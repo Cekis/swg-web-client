@@ -41,7 +41,8 @@ test('only pinned static material identities receive the additional routes',()=>
     assert.equal(sectorSubset(key,Buffer.alloc(3),()=>Buffer.alloc(1),assert.fail,'shader/'+name+'.sht'),undefined);
   }
   assert.equal(createOriginalActorLighting(T,false).sector,undefined);
-  assert.equal(sectorPath('sector:appearance/con_gen_energy_radioactive_lg.apt'),undefined);
+  assert.equal(sectorPath('sector:appearance/con_gen_energy_radioactive_lg.apt'),'appearance/con_gen_energy_radioactive_lg.apt');
+  assert.equal(sectorPath('sector:appearance/con_gen_energy_radioactive_sm.apt'),undefined);
 });
 test('two static dyes keep separate coverage and shine roles',()=>{
   for(const family of [head,coat]){

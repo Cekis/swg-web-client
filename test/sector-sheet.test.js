@@ -29,7 +29,8 @@ test('sealed static tank sheets require a measured HD preview cell',()=>{
   assert.equal(createOriginalActorLighting(T,false).sector,undefined);
   assert.equal(sectorSubset(file,Buffer.alloc(1),()=>Buffer.alloc(1),assert.fail,
     'shader/eqp_medic_bacta_tank_gel_ha7.sht'),undefined);
-  assert.equal(sectorPath('sector:appearance/con_gen_energy_radioactive_lg.apt'),undefined);
+  assert.equal(sectorPath('sector:appearance/con_gen_energy_radioactive_lg.apt'),'appearance/con_gen_energy_radioactive_lg.apt');
+  assert.equal(sectorPath('sector:appearance/con_gen_energy_radioactive_sm.apt'),undefined);
 });
 test('glass uses the authored opacity and independent additive, unmasked shine',()=>{
   for(const family of ['a_alpha_envmask_spec','a_alpha_envmask_spec_collide']){

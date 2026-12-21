@@ -92,6 +92,34 @@ test('a cell lamp reads opacity as emission, never as coverage or a normal map',
   material.dispose();tex.dispose();geo.dispose();
 });
 
+test('W2 cave edge clamps only MAIN V on the authored material and ordered passes',()=>{
+  const data=Buffer.alloc(30);
+  data.set([0,1,0,0,1,1,3]);data[17]=15;
+  const pass=(vs,ps,...slots)=>form('PASS',form('0009',item('DATA',data),
+    form('PVSH',item('0000','vertex_program/'+vs+'.vsh\0')),
+    form('PPSH',form('0001',item('DATA',[1],'pixel_program/'+ps+'.psh\0'),
+      ...slots.map((tag,i)=>form('PTXM',item('0002',[i],tag)))))));
+  const slot=(tag,name,flags)=>form('TXM ',form('0001',item('DATA',tag,flags),item('NAME','texture/'+name+'.dds\0')));
+  const repeat=[0,0,0,0,2,2,2],clampV=[0,0,2,0,2,2,2];
+  function read(flags,{name='cave_rock_mine_wall_blend',normal=repeat,uv=0,swapped=false,hd=true}={}){
+    const effect=form('EFCT',form('0001',item('DATA',[2,1]),
+      pass('w2_c_simple_bump_vs20','a_simple_bump_ps20','NIAM',swapped?'CEPS':'LMRN'),
+      pass('c_simple','a_simple','NIAM')));
+    const shader=form('SSHT',form('0000',item('MATL',Buffer.alloc(68)),
+      slot('NIAM',name,flags),slot('LMRN','relief',normal),
+      form('TCSS',item('0000','NIAM',[0],'LMRN',[uv],'3TOD',[1])),
+      item('NAME','effect/w2_c_simple_bump.eft\0')));
+    return bakedSubset(shader,Buffer.alloc(156),3,0xd20d,()=>effect,()=>undefined,hd)?.wall;
+  }
+  assert.deepEqual(read(clampV),{kind:'simple',hall8:true,clampV:true});
+  const unmarked={kind:'simple',hall8:true};
+  for(const flags of [repeat,[0,2,0,0,2,2,2],[0,2,2,0,2,2,2],[0,0,2]])
+    assert.deepEqual(read(flags),unmarked);
+  assert.deepEqual(read(repeat,{normal:clampV}),unmarked);
+  assert.deepEqual(read(clampV,{name:'cave_rock_mine_wall_blend_alt'}),unmarked);
+  for(const opts of [{hd:false},{swapped:true},{uv:1}])assert.equal(read(clampV,opts),undefined);
+});
+
 test('HD floor drain keeps the signed dirt coordinates independent of MAIN U clamping',()=>{
   const data=Buffer.alloc(30);
   data.set([0,1,0,0,1,1,3]);data[17]=15;

@@ -1,5 +1,5 @@
 import {cellUniformData} from './cell-lights.js';
-import {applyBasis} from './materials.js';
+import {applyBasis,isRoomORM} from './materials.js';
 
 // Prelit architecture. Original color textures are filtered in encoded space.
 // The final transfer keeps the renderer's canvas output convention.
@@ -79,13 +79,37 @@ const bakedFragment=fragmentShader.replace('vec3 value=prelit*pixel.rgb;',`
     vec3 albedo=sRGBTransferEOTF(vec4(pixel.rgb,1.)).rgb;
     vec3 value=sRGBTransferOETF(vec4(albedo*prelit,1.)).rgb;
   `);
-const cellFragment=bakedFragment.replace('void main(){',`
-  uniform sampler2D reliefMap;
+const floorCode=`
   #ifdef CELL_FLOOR
     uniform sampler2D floorVisibility;
     uniform vec4 floorRect;
-    uniform float floorY;
+    uniform float floorY,floorSpan;
+    float contact(vec3 point,float up){
+      if(up<.65 || point.y<floorY-.085 || point.y>floorY+floorSpan+.085)return 1.;
+      vec2 at=(point.xz-floorRect.xy)*floorRect.zw;
+      if(any(lessThanEqual(at,vec2(0.))) || any(greaterThanEqual(at,vec2(1.))))return 1.;
+      vec4 field=texture2D(floorVisibility,at);
+      if(field.r<=0. || field.a<.6)return 1.;
+      // Packed elevation is zero in the original single-channel maps.
+      // Mip filters average height and validity together at the boundary.
+      float h=floorY+floorSpan*dot(field.gb,vec2(256.,1.))/(257.*field.a);
+      float blocked=field.r*(1.-smoothstep(.02,.085,abs(point.y-h)));
+      return pow(max(.13,1.-blocked),.455);
+    }
   #endif
+`;
+const gradeVertex=vertexShader.replace('void main(){',`
+  varying vec3 gradePoint;
+  void main(){
+    gradePoint=position;`);
+const gradeFragment=floorCode+bakedFragment.replace('void main(){',`
+  varying vec3 gradePoint;
+  void main(){`).replace('gl_FragColor=',`
+    vec3 plane=cross(dFdx(gradePoint),dFdy(gradePoint));
+    value*=contact(gradePoint,plane.y*inversesqrt(max(1.e-20,dot(plane,plane))));
+    gl_FragColor=`);
+const cellFragment=floorCode+bakedFragment.replace('void main(){',`
+  uniform sampler2D reliefMap;
   #ifdef CELL_ORM
     uniform sampler2D cellORM;
   #endif
@@ -137,15 +161,7 @@ const cellFragment=bakedFragment.replace('void main(){',`
       occlusion-=(1.-masks.r)*cellAmbient/max(reference,vec3(.0001));
     #endif
     #ifdef CELL_FLOOR
-      float height=abs(pointLocal.y-floorY);
-      if(height<.085 && g.y>.65){
-        vec2 at=(pointLocal.xz-floorRect.xy)*floorRect.zw;
-        if(all(greaterThan(at,vec2(0.))) && all(lessThan(at,vec2(1.)))){
-          float blocked=texture2D(floorVisibility,at).r*(1.-smoothstep(.02,.085,height));
-          // The prelit wall pass has already returned to display values.
-          occlusion*=pow(max(.13,1.-blocked),.455);
-        }
-      }
+      occlusion*=contact(pointLocal,g.y);
     #endif
     return occlusion*(1.+clamp(modulation,vec3(-.32),vec3(.32)));
   }
@@ -215,7 +231,7 @@ const paneFragment=`
 
 export function createOriginalWalls(THREE,cell,contacts=false){
   const floor=contacts && {
-    floorVisibility:{value:null}, floorRect:{value:new THREE.Vector4()}, floorY:{value:0}
+    floorVisibility:{value:null}, floorRect:{value:new THREE.Vector4()}, floorY:{value:0},floorSpan:{value:0}
   };
   function setFloor(data){
     if(!floor)return;
@@ -224,11 +240,46 @@ export function createOriginalWalls(THREE,cell,contacts=false){
     if(data){
       floor.floorRect.value.copy(data.rect);
       floor.floorY.value=data.y;
+      floor.floorSpan.value=data.range||0;
     }else floor.floorRect.value.set(0,0,0,0);
   }
   let lights,paneRoom;
   const wallFogColor={value:new THREE.Vector3()},wallFogDensity={value:0};
+  // A room can contain several shell material groups. Exclude ceilings,
+  // purely vertical surfaces and raised trim from the receiver program.
+  // Scan each indexed group once on load, only within the walk height.
+  let walk,low=Infinity,high=-Infinity;
+  function receives(geo,prelit){
+    if(!floor || low>high)return false;
+    const pos=geo.attributes.position,idx=geo.index.array,n=geo.attributes.normal;
+    for(let i=0;i<idx.length;i+=3){
+      const a=idx[i],b=idx[i+1],c=idx[i+2];
+      const y=pos.getY(a),s=pos.getY(b),t=pos.getY(c);
+      if(Math.max(y,s,t)<low || Math.min(y,s,t)>high)continue;
+      if(!prelit){
+        // Relief uses interpolated vertex normals. Opposing slopes can
+        // interpolate upward even when no corner meets the cutoff.
+        if(!n || Math.max(n.getY(a),n.getY(b),n.getY(c))>0)return true;
+        continue;
+      }
+      const u=pos.getX(b)-pos.getX(a),v=pos.getZ(b)-pos.getZ(a);
+      const w=pos.getX(c)-pos.getX(a),z=pos.getZ(c)-pos.getZ(a);
+      const ny=v*w-u*z;
+      if(ny<=0)continue;
+      const nx=(s-y)*z-v*(t-y),nz=u*(t-y)-(s-y)*w;
+      if(ny*ny>=.42*(nx*nx+ny*ny+nz*nz))return true;
+    }
+    return false;
+  }
   function set(room){
+    if(floor && room?.triangles!==walk){
+      walk=room?.triangles;
+      low=Infinity;high=-Infinity;
+      if(room?.props?.length && walk)for(const tri of walk){
+        low=Math.min(low,tri[1]-.086,tri[4]-.086,tri[7]-.086);
+        high=Math.max(high,tri[1]+.086,tri[4]+.086,tri[7]+.086);
+      }
+    }
     if(cell===10 || cell===42)paneRoom=room?.index===cell && room.environment ? room : undefined;
     if(cell)lights=room?.index===cell ? cellUniforms(THREE,room) : undefined;
     const fog=room?.fog;
@@ -268,7 +319,7 @@ export function createOriginalWalls(THREE,cell,contacts=false){
        applyBasis(THREE,geo,relief.part)){
       // applyBasis also restored winding. Do not invert the mesh twice.
       Object.assign(uniforms,lights,{reliefMap:{value:relief.normal}});
-      if(floor){
+      if(receives(geo,false)){
         Object.assign(uniforms,floor);
         defines.CELL_FLOOR=1;
       }
@@ -288,8 +339,14 @@ export function createOriginalWalls(THREE,cell,contacts=false){
     // C-only rooms have a real bake but no normal map. Keep their
     // diffuse transfer consistent with HD relief, without inventing TBN.
     const baked=wall.baked && cell && wall.cell===cell && !defines.FULL_EMISSION && !defines.EMISSION;
+    const grade=baked && !blend && !defines.CUT && receives(geo,true);
+    if(grade){
+      Object.assign(uniforms,floor);
+      defines.CELL_FLOOR=1;
+    }
     return new THREE.ShaderMaterial({name:(baked?'HD prelit ':'Original prelit ')+wall.kind,
-      defines,uniforms,vertexShader,fragmentShader:baked?bakedFragment:fragmentShader,
+      defines,uniforms,vertexShader:grade?gradeVertex:vertexShader,
+      fragmentShader:grade?gradeFragment:baked?bakedFragment:fragmentShader,
       vertexColors:true,side:THREE.FrontSide,transparent:blend,depthWrite:!blend,toneMapped:false});
   }
   async function pane(part,geo,texture,environment,rank){
@@ -336,9 +393,11 @@ export function createOriginalWalls(THREE,cell,contacts=false){
     if(valid(orm) && !keys.includes(orm) && normal.image.height===1024){
       try{
         const map=await texture(orm,rank,'cellORM');
+        const packed=isRoomORM(map,THREE);
         if(raw(map) && !map.generateMipmaps && map.mipmaps?.length===11 &&
+           (!map.isCompressedTexture || packed) &&
            map.mipmaps.every((m,i)=>m.width===(1024>>i) && m.height===m.width &&
-             m.data?.byteLength===m.width*m.height*4))result.orm=map;
+             m.data?.byteLength===(packed?16*Math.ceil(m.width/4)**2:m.width*m.height*4)))result.orm=map;
       }catch{ /* Keep the normal if only the companion failed. */ }
     }
     return result;

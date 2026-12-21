@@ -17,7 +17,7 @@ export function floorAt(triangles, x, y, z, tolerance = 0.4) {
   return best;
 }
 
-function step(rooms, pose, dx, dz) {
+function step(rooms, pose, dx, dz, guard) {
   const [x,y,z] = pose.position;
   const current = rooms[pose.room];
   if (!current) return;
@@ -34,10 +34,11 @@ function step(rooms, pose, dx, dz) {
   // one axis is blocked instead of allowing the camera to clip through it.
   if (dx && !project(x+dx+Math.sign(dx)*0.22,z+dz)) return;
   if (dz && !project(x+dx,z+dz+Math.sign(dz)*0.22)) return;
+  if(guard && !guard.step(pose.position,candidate.position))return;
   return candidate;
 }
 
-export function walk(rooms, pose, input, seconds) {
+export function walk(rooms, pose, input, seconds, guard) {
   const { forward, right, yaw } = input;
   const length = Math.hypot(forward, right);
   if (!length) return { ...pose, yaw, speed: 0 };
@@ -49,7 +50,7 @@ export function walk(rooms, pose, input, seconds) {
   const dz = (Math.cos(yaw)*forward - Math.sin(yaw)*right) * factor;
   let result = pose;
   for (let i = 0; i < count; i++) {
-    const next = step(rooms, result, dx, dz) || (dx && step(rooms, result, dx, 0)) || (dz && step(rooms, result, 0, dz));
+    const next = step(rooms, result, dx, dz, guard) || (dx && step(rooms, result, dx, 0, guard)) || (dz && step(rooms, result, 0, dz, guard));
     if (!next) break;
     result = next;
   }
@@ -124,34 +125,58 @@ export function previewDoors(scene,load,redraw){
     }
     step(pose,.15);
   }
-  return {sync,step};
+  return {sync,step,open:id=>(pairs.get(id)?.t??0)>0};
 }
 
 // Renderer-only occupant. No floor, local map, actor or selectable target.
-export function portalShell(THREE,scene){
+export function portalShell(THREE,scene,doors){
   const meshes=new Map(),planes=new THREE.Frustum(),clip=new THREE.Matrix4();
   function clear(){
-    for(const {obj} of meshes.values())scene.remove(obj);
+    for(const {obj} of meshes.values())if(obj)scene.remove(obj);
     meshes.clear();
+  }
+  function portalBounds(gate){
+    const [x,y,z]=gate.center,[a,b,c]=gate.extent;
+    const box=new THREE.Box3();
+    box.min.set(x-a,y-b,-z-c);
+    box.max.set(x+a,y+b,-z+c);
+    return box;
   }
   function attach(obj,room){
     const old=meshes.get(room.index);
-    if(old)scene.remove(old.obj);
-    const [x,y,z]=room.center,[a,b,c]=room.extent;
-    const bounds=new THREE.Box3();
-    bounds.min.set(x-a,y-b,-z-c);
-    bounds.max.set(x+a,y+b,-z+c);
-    meshes.set(room.index,{obj,bounds});
+    if(old?.obj)scene.remove(old.obj);
+    const bounds=portalBounds(room);
+    const entry=room.entry && portalBounds(room.entry);
+    meshes.set(room.index,{obj,bounds,entry,heldDoor:room.heldDoor});
     scene.add(obj);
+  }
+  // Gate the first model request as well as later draws. A pending
+  // request has no mesh and is dropped when its scene is replaced.
+  function defer(room,load){
+    if(meshes.has(room.index))return;
+    meshes.set(room.index,{bounds:portalBounds(room),entry:portalBounds(room.entry),heldDoor:room.heldDoor,load});
   }
   function update(camera){
     if(!meshes.size)return;
     camera.updateMatrixWorld();
     clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     planes.setFromProjectionMatrix(clip);
-    for(const {obj,bounds} of meshes.values())obj.visible=planes.intersectsBox(bounds);
+    for(const item of meshes.values()){
+      const {obj,bounds,entry}=item;
+      // Never request or draw through a shut door. The device can be
+      // retired while the view stays active at the release distance.
+      const visible=(item.heldDoor==null || doors?.open(item.heldDoor)===true) &&
+        planes.intersectsBox(bounds) && (!entry || planes.intersectsBox(entry) ||
+        entry.distanceToPoint(camera.position)<=camera.near);
+      if(obj)obj.visible=visible;
+      else if(visible && item.load){
+        const load=item.load;
+        item.load=null;
+        load();
+      }
+    }
   }
-  return {attach,update,clear,owns:obj=>Array.from(meshes.values()).some(q=>q.obj===obj)};
+  return {attach,defer,update,clear,owns:obj=>Array.from(meshes.values()).some(q=>q.obj===obj)};
 }
 
 // qualifyWalls pins the cell mesh and shader sequence before assigning
@@ -187,4 +212,81 @@ export function trimPortalArm(THREE,geometry,room){
   if(!active.length)return false;
   geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(active),1));
   return true;
+}
+
+// An authored floor can extend beyond the rendered side of a bend. Index
+// the visible stationary shell, never the remote shells or moving doors.
+// Coordinates in this helper are in rendering space (Z reflected).
+export function roomClearance(THREE){
+  const active=new Map(),cell=(x,z)=>x*65536+z;
+  const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
+  const eye=new THREE.Vector3(),prior=new THREE.Vector3(),closest=new THREE.Vector3();
+  const tri=new THREE.Triangle(a,b,c),radius=.22;
+  function attach(id,root){
+    const grid=new Map(),parts=[];
+    let refs=0;
+    active.delete(id);
+    for(const m of root.children){
+      const mat=m.material,g=m.geometry;
+      if(!m.isMesh || !m.visible || !mat?.uniforms?.wallTexture || mat.transparent ||
+         !mat.depthWrite || mat.defines?.CUT || !g?.index || !g.attributes.position)continue;
+      const pos=g.attributes.position,index=g.index.array,part=parts.length;
+      const xyz=pos.array;
+      if(pos.itemSize!==3||pos.normalized||!xyz||index.length%3||index.length>=1<<24||part>127)return;
+      parts.push({pos,index});
+      for(let i=0;i<index.length;i+=3){
+        const u=index[i]*3,v=index[i+1]*3,w=index[i+2]*3;
+        const x0=Math.floor(Math.min(xyz[u],xyz[v],xyz[w])-radius);
+        const x1=Math.floor(Math.max(xyz[u],xyz[v],xyz[w])+radius);
+        const z0=Math.floor(Math.min(xyz[u+2],xyz[v+2],xyz[w+2])-radius);
+        const z1=Math.floor(Math.max(xyz[u+2],xyz[v+2],xyz[w+2])+radius);
+        // Reject unbounded input before expanding triangle references.
+        refs+=(x1-x0+1)*(z1-z0+1);
+        if(!(x0>=-32767 && x1<=32767 && z0>=-32767 && z1<=32767 && refs<=1000000))return;
+        for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
+          const key=cell(x,z);
+          let bucket=grid.get(key);
+          if(!bucket)grid.set(key,bucket=[]);
+          bucket.push((part<<24)|i);
+        }
+      }
+    }
+    active.set(id,{grid,parts});
+    return refs;
+  }
+  function clear(x,y,z,escape=false){
+    const key=cell(Math.floor(x),Math.floor(z));
+    eye.set(x,y,z);
+    for(const {grid,parts}of active.values()){
+      const bucket=grid.get(key);
+      if(!bucket)continue;
+      for(let k=0;k<bucket.length;k++){
+        const ref=bucket[k],{pos,index}=parts[ref>>>24],i=ref&0xffffff;
+        a.fromBufferAttribute(pos,index[i]);
+        b.fromBufferAttribute(pos,index[i+1]);
+        c.fromBufferAttribute(pos,index[i+2]);
+        if((a.y>y+radius && b.y>y+radius && c.y>y+radius) ||
+           (a.y<y-radius && b.y<y-radius && c.y<y-radius))continue;
+        tri.closestPointToPoint(eye,closest);
+        if(closest.distanceToSquared(eye)>=radius*radius)continue;
+        // Allow escape from a bad spawn or a newly arrived adjacent
+        // mesh, but never step through the surface to its far side.
+        if(escape){
+          tri.closestPointToPoint(prior,closest);
+          closest.sub(prior);
+          if(closest.lengthSq()<radius*radius && closest.lengthSq()>1e-12 &&
+             (x-prior.x)*closest.x+(y-prior.y)*closest.y+(z-prior.z)*closest.z<=0)continue;
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+  function step([x,y,z],[u,v,w]){
+    prior.set(x,y+1.62,-z);
+    if(!clear(u,v+1.62,-w,true))return false;
+    prior.set(x,y+1.05,-z);
+    return clear(u,v+1.05,-w,true);
+  }
+  return {attach,step,clear,remove:id=>active.delete(id),reset:()=>active.clear()};
 }

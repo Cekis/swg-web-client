@@ -194,3 +194,123 @@ test('Outer atlas mips are bounded by survey position, slopes, UVs and preview c
     assert.equal(await width('economy',flag),512,flag);
   for(const flag of ['abort','short'])assert.equal(await width('economy',flag),undefined,flag);
 });
+
+test('Border tags close only supported parent edges, without changing layer payloads',async()=>{
+  async function inspect(kind){
+    const field=fixture(),s=field.survey,l=s.layers;
+    field.coverRadius=64;
+    const raw=Buffer.from(l.horizon.data,'base64'),cells=Buffer.alloc(2048),parts=[];
+    for(let j=0;j<9;j++){
+      const b=Buffer.from(raw);
+      b.writeInt16LE(6324+(j%3)*4);b.writeInt16LE(6416+Math.floor(j/3)*4,2);
+      if(kind==='local'&&j===1)b[7]=0;
+      parts.push(b);
+      cells[j*8]=j===4||kind==='same'?1:3;
+      cells[j*8+4]=2;
+    }
+    if(kind==='cut')cells[0]=2;
+    if(kind==='overlap')parts[1]=parts[0];
+    if(kind==='tag')cells[7]=8;
+    if(kind==='four')cells.set([1,1,2,3,2,5,6,7],32);
+    Object.assign(l.horizon,{count:9,indices:24*9,bytes:116*9,data:Buffer.concat(parts).toString('base64')});
+    l.cells=cells.toString('base64');
+    const terrain=new THREE.Mesh(new THREE.PlaneGeometry(384,384,192,192));
+    const profile={...previewProfile('hd',kind==='economy'?'economy':'high'),bankBorders:kind!=='off'};
+    const result=await terrainLayers({field,profile,terrain,renderer,resource:async id=>[2,5,8].includes(+id)?gloss:color});
+    assert.ok(result);
+    const {defines,uniforms}=terrain.material,actual=Buffer.from(uniforms.cells.value.image.data);
+    const expect=kind==='join'||kind==='cut';
+    assert.equal(Boolean(defines.RORI_JOINS),expect,kind);
+    if(expect){
+      assert.equal(actual[39],15);
+      actual[39]=0;
+      if(kind==='cut'){assert.equal(actual[7],32);actual[7]=0;}
+    }
+    assert.deepEqual(actual,cells);
+    assert.equal(l.cells,cells.toString('base64'));
+    result.dispose();terrain.geometry.dispose();terrain.material.dispose();
+  }
+  for(const k of ['join','cut','local','same','overlap','tag','off','four','economy'])await inspect(k);
+});
+
+test('HD stitched fans share a measured material only at matching retained poles',async()=>{
+  for(const kind of ['match','alternate','independent','multilayer','height','uv','intact','disabled','fallback']){
+    const field=fixture(),s=field.survey,l=s.layers;
+    field.coverRadius=64;
+    const a=Buffer.from(l.horizon.data,'base64'),b=Buffer.from(a);
+    a[6]=kind==='intact'?255:254;
+    b.writeInt16LE(6320);b.writeUInt16LE(8,4);
+    const slope=(200<<20)+(920<<10)+320;
+    for(let i=0;i<9;i++){
+      a.writeFloatLE(75,8+12*i);
+      b.writeFloatLE(75,8+12*i);
+      b.writeUInt32LE(slope,16+12*i);
+    }
+    if(kind==='height')for(const j of [6,5])b.writeFloatLE(75.5,8+12*j);
+    if(kind==='uv')b[7]=0;
+    const cells=Buffer.alloc(2048);
+    cells.set([1,3,0,0,2,6,0,0,3,0,0,0,3,0,0,0]);
+    if(kind==='alternate'){cells[1]=2;cells[8]=2;}
+    if(kind==='independent')cells[8]=2;
+    if(kind==='multilayer'){cells[2]=2;cells[6]=1;}
+    if(kind==='fallback')field.coverRadius=0;
+    l.cells=cells.toString('base64');
+    Object.assign(l.horizon,{count:2,indices:a[6]===255?48:45,bytes:232,data:Buffer.concat([a,b]).toString('base64')});
+    const old=new THREE.PlaneGeometry(384,384,192,192),terrain=new THREE.Mesh(old),prior=terrain.material;
+    const result=await terrainLayers({field,terrain,renderer,profile:{...hd,stitchLayers:kind!=='disabled'},
+      resource:async id=>[2,5,8].includes(+id)?gloss:color});
+    assert.ok(result,kind);
+    const {stitchWeight:w,poleNormal:n}=terrain.geometry.attributes;
+    const enabled=kind==='match'||kind==='alternate';
+    assert.equal(!!terrain.material.defines.RORI_STITCH,enabled,kind);
+    if(enabled){
+      assert.deepEqual([...w.array].flatMap((q,i)=>q?[i]:[]),[2,8]);
+      assert.equal(n.getX(2),n.getX(9+6));
+      assert.equal(n.getX(8),n.getX(9+5));
+      assert.notEqual(n.getX(0),n.getX(8));
+    }else assert.equal(w,undefined);
+    assert.equal(l.cells,cells.toString('base64'));
+    assert.equal(l.horizon.data,Buffer.concat([a,b]).toString('base64'));
+    result.dispose();
+    assert.equal(terrain.geometry,old);
+    assert.equal(terrain.material,prior);
+    old.dispose();prior.dispose();
+  }
+});
+
+test('Outer 16:32 joins require a measured adjacent material, matching UV and unused rotation',async()=>{
+  for(const mode of ['single','mixed','pair','near','same','height','uv','intact','disabled','occupied','duplicate','missing','corner']){
+    const field=fixture(),l=field.survey.layers;
+    field.coverRadius=64;
+    const a=Buffer.from(l.horizon.data,'base64'),x=mode==='near'?6328:6608;
+    a.writeInt16LE(x);a.writeUInt16LE(16,4);a[6]=mode==='intact'?255:mode==='corner'?250:254;
+    for(let i=0;i<9;i++)a.writeFloatLE(75,8+12*i);
+    const b=Buffer.from(a);
+    b.writeInt16LE(x-(mode==='missing'?34:32));b.writeUInt16LE(32,4);b[6]=255;
+    if(mode==='height')b.writeFloatLE(76,8+6*12);
+    if(mode==='uv')b[7]=0;
+    const pair=mode==='pair'||mode==='duplicate',c=Buffer.from(a);
+    if(pair&&mode!=='duplicate')c.writeInt16LE(6436,2);
+    const cells=Buffer.alloc(2048);
+    cells.set([1,mode==='mixed'?2:0,0,0,4,6,0,mode==='occupied'?4:0,
+       mode==='same'?1:3,0,0,0,5,0,0,0,1,0,0,0,4,0,0,0]);
+    l.cells=cells.toString('base64');
+    const raw=Buffer.concat(pair?[a,b,c]:[a,b]);
+    Object.assign(l.horizon,{count:pair?3:2,indices:pair?66:mode==='intact'?48:mode==='corner'?42:45,
+      bytes:raw.length,data:raw.toString('base64')});
+    const old=new THREE.PlaneGeometry(384,384,192,192),terrain=new THREE.Mesh(old),prior=terrain.material;
+    const result=await terrainLayers({field,terrain,renderer,profile:{...hd,outerStitch:mode!=='disabled'},
+      resource:async id=>[2,5,8].includes(+id)?gloss:color});
+    assert.ok(result,mode);
+    const enabled=['single','mixed','pair'].includes(mode);
+    assert.equal(!!terrain.material.defines.RORI_CROSS,enabled,mode);
+    const data=terrain.material.uniforms.cells.value.image.data;
+    if(enabled){
+      assert.equal(data[7],pair?83:19);
+      if(pair)assert.equal(data[23],147);
+    }else assert.deepEqual([...data],[...cells],mode);
+    assert.equal(l.cells,cells.toString('base64'));
+    assert.equal(l.horizon.data,raw.toString('base64'));
+    result.dispose();old.dispose();prior.dispose();
+  }
+});

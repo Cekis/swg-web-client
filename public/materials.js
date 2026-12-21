@@ -1,5 +1,5 @@
 import { visualProfile } from './visual-profile.js';
-import { decodeDDS, decodeDDSMipmaps, decodeDDSCube, foliageBC3, actorBC3, fixtureBC3 } from './dds.js';
+import { decodeDDS, decodeDDSMipmaps, decodeDDSCube, foliageBC3, actorBC3, fixtureBC3, roomBC1 } from './dds.js';
 
 // The verified HD mesh normal maps use all three RGB components in BGRA8 storage.
 // Mask atlases, compressed normals and scalar heights need different decoding.
@@ -12,6 +12,13 @@ export function isActorBC3(map){
 }
 export function isFixtureBC3(map){
   return materialBlocks.get(map)==='fixture' && map.isCompressedTexture;
+}
+// This exception belongs only to the original cell shader's raw .rg
+// masks. Never accept an actor or color map just because the layout fits.
+export function isRoomORM(map,THREE){
+  return materialBlocks.get(map)==='cellORM' && map.isCompressedTexture &&
+    map.format===THREE.RGBA_S3TC_DXT5_Format && map.image?.width===1024 &&
+    map.image.height===1024 && !map.flipY && !map.premultiplyAlpha;
 }
 export function sourceSize(map) {
   return origins.get(map)??map?.image;
@@ -146,18 +153,86 @@ function foliageLimit(THREE,renderer,profile){
   }catch{return 0;}
 }
 
+// Qualify only the RGBA variant. RGB DXT1 would turn a transparent
+// three-color block index into opaque black. The quality cap stays fixed.
+function roomDevice(THREE,renderer,profile){
+  const limit=profile.textureLimit??2048;
+  if(!profile.lines||![512,1024,2048].includes(limit)||!THREE.CompressedTexture)return;
+  try{
+    const caps=renderer.capabilities;
+    if(!caps.isWebGL2)return;
+    const gl=renderer.getContext(),name='WEBGL_compressed_texture_s3tc';
+    if(gl.isContextLost()||!renderer.extensions.has(name))return;
+    const ext=renderer.extensions.get(name);
+    const formats=gl.getParameter(gl.COMPRESSED_TEXTURE_FORMATS);
+    const bc1=caps.maxTextureSize>=limit && !!THREE.RGBA_S3TC_DXT1_Format &&
+      ext?.COMPRESSED_RGBA_S3TC_DXT1_EXT===0x83f1 && formats?.includes(0x83f1);
+    // Unlike MAIN, the room normal and its mask stay paired at 1024 on
+    // every tier. Qualify each device format independently.
+    const orm=caps.maxTextureSize>=1024 && !!THREE.RGBA_S3TC_DXT5_Format &&
+      ext?.COMPRESSED_RGBA_S3TC_DXT5_EXT===0x83f3 && formats?.includes(0x83f3);
+    if(bc1||orm)return {gl,limit,bc1,orm};
+  }catch{ /* Keep the decoded chain. */ }
+}
+
 // Each viewport owns its cache. Mesh instances share textures until release.
 // Identical asset IDs can occur in roles with incompatible transfer functions.
-export function textureCache(THREE, resource, remastered, anisotropy, selected, previewRenderer) {
+export function textureCache(THREE, resource, remastered, anisotropy, selected, previewRenderer, indoorPreview=false) {
   const entries=new Map();
   const profile=remastered&&selected?.hd?selected:visualProfile(remastered?'hd':'historical');
+  // WebGLRenderer.dispose clears Three's texture properties immediately.
+  // Own each resolved texture until its last prop owner or this viewport
+  // exits. A deferred dispose after renderer teardown cannot delete its GL handle.
+  const resident=new Set();
+  function retire(map){
+    if(resident.delete(map))map.dispose();
+  }
   let closed=false;
   const limit=foliageLimit(THREE,previewRenderer,profile);
+  const room=indoorPreview && remastered && previewRenderer && roomDevice(THREE,previewRenderer,profile);
+  // Three rebuilds its capabilities on context restoration. The cache
+  // also serves in-flight and future loads, so check the full set of
+  // formats selected at entry, even when a map has yet to reach the GPU.
+  const maxSide=Math.min(previewRenderer?.capabilities?.maxTextureSize,
+    Math.max(profile.textureLimit?2048:4096,profile.edgeLimit||0));
+  // Texture.dispose releases the renderer handle and its dispose
+  // listener. The source bytes, texture identity and owners remain
+  // intact for upload by Three's replacement texture manager.
+  function releaseDevice(){
+    for(const map of resident)map.dispose();
+  }
+  function canResume(){
+    if(closed || !remastered || !previewRenderer)return false;
+    try{
+      const gl=previewRenderer.getContext(), caps=previewRenderer.capabilities;
+      if(gl.isContextLost() || !caps.isWebGL2 || !(caps.maxTextureSize>=maxSide))return false;
+      if(limit && foliageLimit(THREE,previewRenderer,profile)<limit)return false;
+      if(!room)return true;
+      const now=roomDevice(THREE,previewRenderer,profile);
+      return gl===room.gl && (!room.bc1 || !!now?.bc1) && (!room.orm || !!now?.orm);
+    }catch{return false;}
+  }
   async function read(key,rank,normal,scope,address,sheet) {
     const bytes=await resource(key,'texture',rank);
     if(closed)return null;
     let map;
-    if(scope){
+    const mask=room?.orm && normal==='cellORM';
+    if(scope==='room' || mask){
+      try{
+        const blocks=!room.gl.isContextLost() &&
+          (mask ? fixtureBC3(bytes,1024) : roomBC1(bytes,room.limit));
+        // The shared reader supports other fixture shapes. Only square
+        // 1024 and 2048 chains qualify as cell masks.
+        if(blocks && (!mask || (blocks.origin.width===blocks.origin.height &&
+           [1024,2048].includes(blocks.origin.width)))){
+          const {width,height}=blocks.levels[0];
+          const format=mask ? THREE.RGBA_S3TC_DXT5_Format : THREE.RGBA_S3TC_DXT1_Format;
+          map=new THREE.CompressedTexture(blocks.levels,width,height,format);
+          if(mask)materialBlocks.set(map,'cellORM');
+          origins.set(map,blocks.origin);
+        }
+      }catch{ /* Keep the ordinary decoder and its validation. */ }
+    }else if(scope){
       try{
         const blocks=scope==='leaf' ? foliageBC3(bytes,limit)
           : (scope==='actor'?actorBC3:fixtureBC3)(bytes,profile.textureLimit);
@@ -190,6 +265,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     map.magFilter=THREE.LinearFilter;
     map.anisotropy=Math.max(1,Math.min(profile.maxAnisotropy,anisotropy||1));
     map.needsUpdate=true;
+    resident.add(map);
     return map;
   }
   function texture(key,rank,normal=false,role=false) {
@@ -210,6 +286,8 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     // that another wall, armor piece or inventory item is already using.
     const address=role==='clampU'||role==='clampV'||role==='clampUV'?role:null;
     if(address && (!remastered || (normal!==false && normal!=='hdEncoded')))return null;
+    // Leave typed actor, leaf, fixture, cloud and normal requests alone.
+    if(room?.bc1 && normal==='hdEncoded' && (role===false || address))scope='room';
     const sheet=role==='cloudSheet';
     if(sheet && (!remastered || (normal!==false && normal!=='hdEncoded')))return null;
     const id=(sheet?'cloud:':'')+(address?address+':':'')+(scope && normal==='hdEncoded'?'hd:'+scope+':':stock||normal==='hdCard'||normal==='hdEncoded'||normal==='cellORM'||normal==='cellNormal'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
@@ -234,6 +312,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     cube.minFilter=THREE.LinearMipmapLinearFilter;
     cube.magFilter=THREE.LinearFilter;
     cube.needsUpdate=true;
+    resident.add(cube);
     return cube;
   }
   function cubeMap(key,rank){
@@ -255,7 +334,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     const id=(address?address+':':'')+role+':'+key;
     let entry=props.get(id);
     if(!entry){
-      const map=read(key,rank,role,null,address).catch(()=>null);
+      const map=read(key,rank,role,room?.bc1 && !bump?'room':null,address).catch(()=>null);
       props.set(id,entry={map,owners:new Set()});
     }
     entry.owners.add(owner);
@@ -265,15 +344,15 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     for(const [id,entry] of props){
       if(owner && (!entry.owners.delete(owner) || entry.owners.size))continue;
       props.delete(id);
-      entry.map.then(map=>map?.dispose());
+      entry.map.then(retire);
     }
   }
   function dispose(){
     if(closed)return;
-    releaseProps();
     closed=true;
-    for(const value of entries.values())value.then(map=>map?.dispose());
+    props.clear();
     entries.clear();
+    for(const map of resident)retire(map);
   }
   // The original swamp material is the only historical preview shader
   // requesting a vector map and day/night environment. Do not enable the
@@ -297,7 +376,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
   // need different MAIN sheets. Only key the prepared model by role
   // if the GPU and current preview support that distinction.
   const modelKey=(key,brush)=>limit&&brush===true?'hdBrush:'+key:key;
-  return {texture,environment,stockEnvironment,stockWaterMap,modelKey,propTexture,releaseProps,dispose};
+  return {texture,environment,stockEnvironment,stockWaterMap,modelKey,propTexture,releaseProps,canResume,releaseDevice,dispose};
 }
 
 // A reflected basis needs matching winding. Only touch the private geometry

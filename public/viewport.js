@@ -16,7 +16,7 @@ import { targeting } from './targeting.js';
 import { MotionTrack } from './motion.js';
 import { visualLoader, priority } from './visual-loader.js';
 import { sourceSize, applyBasis, bindDye, propMaterial, screenTracks, textureCache } from './materials.js';
-import { walk, floorAt, previewDoors, portalShell, trimPortalArm, portalArmPart } from './navigation.js';
+import { walk, roomClearance, floorAt, previewDoors, portalShell, trimPortalArm, portalArmPart } from './navigation.js';
 
 const $ = id => document.getElementById(id);
 const clamp = THREE.MathUtils.clamp;
@@ -229,9 +229,11 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     renderer = new THREE.WebGLRenderer({canvas,context,antialias:profile.antialias});
     if(!profile.pixelLimit)renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
   }
-  const contact=preview && createInteriorOcclusion(THREE,renderer,profile);
+  let contact=preview && createInteriorOcclusion(THREE,renderer,profile);
+  let paused='',lastNotice='';
   let contactActive=false;
   function resize() {
+    if(paused)return;
     dirty=true;
     const {clientWidth:w,clientHeight:h}=stage;
     projectView(camera,w/Math.max(1,h),profile,lock);
@@ -243,14 +245,20 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
   const observer = new ResizeObserver(resize);
   observer.observe(stage);
   ui(window,'resize',resize);
-  const status = msg => { if (!signal.aborted && phase!=='leaving') notice.textContent=msg; };
+  const status = msg => {
+    if(signal.aborted || phase==='leaving')return;
+    lastNotice=msg;
+    notice.textContent=paused||msg;
+  };
   const resource=visualLoader(signal);
-  const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy(),profile,preview?renderer:undefined);
+  const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy(),profile,
+    preview?renderer:undefined,!!(preview && remastered && !outdoorPreview));
   const {texture}=textures;
   const screens=screenTracks(texture);
-  const sightline=remastered && preview && portalShell(THREE,scene);
+  const clearance=remastered && preview ? roomClearance(THREE) : undefined;
   const doors=remastered && preview && previewDoors(scene,
     (key,room)=>model(key,priority.prop,false,room),()=>{dirty=true;});
+  const sightline=remastered && preview && portalShell(THREE,scene,doors);
   async function model(key,rank=priority.prop,brush=false,cell,arm) {
     if(!key)return;
     // Geometry and DDS keys remain reusable. Only the approved prop
@@ -261,7 +269,9 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
       const data=await resource(key,'model',rank);
       if(local && sectionLights.get(cell.index)!==local)return;
       const sourceParts=data.parts||data;
-      const parts=arm?sourceParts.filter((p,i)=>portalArmPart(arm,p,i)):sourceParts;
+      const parts=arm?.sections
+        ? sourceParts.filter((p,i)=>arm.sections.includes(i) && p.wall?.cell===arm.index)
+        : arm ? sourceParts.filter((p,i)=>portalArmPart(arm,p,i)) : sourceParts;
       if(!parts.length)return;
       const rig=prepareRig(THREE,data);
       const meshes=await Promise.all(parts.map(async part=>{
@@ -292,7 +302,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
           const wallGeo=geometry(part,true);
           const wall=walls.material(part.wall,wallGeo,main,detail,relief);
           if(wall){
-            if(arm && !trimPortalArm(THREE,wallGeo,arm)){
+            if(arm && !arm.sections && !trimPortalArm(THREE,wallGeo,arm)){
               wallGeo.dispose();wall.dispose();return null;
             }
             return new THREE.Mesh(wallGeo,wall);
@@ -351,7 +361,8 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
             ['a_envmask_specmap','h_color2_envmask_specmap','a_envmask_specmap_cbmp','h_alpha_color2_envmask_specmap',
              'a_alpha_envmask_spec','a_alpha_envmask_spec_collide'].includes(s.family) &&
               textures.environment(cell.environment,rank),
-            s.layers && Promise.all(s.layers.map(k=>textures.propTexture(k,rank,local)))
+            s.layers && Promise.all(s.layers.map(k=>textures.propTexture(k,rank,local,false,
+              s.family==='a_replace0_specmap_decal'?'clampUV':null)))
           ]);
           if(signal.aborted || sectionLights.get(cell.index)!==local)return;
           const geo=geometry(part,s.family==='radar');
@@ -459,7 +470,8 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
         const Material=part.lit || mapped ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial;
         // An absent color is an identity multiplier. Authored color sets,
         // emissive markers and every dedicated material stay independent.
-        const neutral=preview && remastered && part.missingColor===true && !part.light && !part.skin;
+        const neutral=remastered && !part.light && !part.skin &&
+          (part.neutralFoliage===true || (preview && part.missingColor===true));
         const material=new Material({vertexColors:!neutral,side:THREE.DoubleSide,map,
           color: part.color ?? (map ? 0xffffff : 0x877d70), alphaTest:punch ? punch.alpha/255 : part.cutout ? 0.42 : 0});
         if(map && part.blend){
@@ -639,14 +651,21 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     const extra=sightline && !event.field && event.sightline;
     rooms=event.rooms; walkRooms=[];
     // Keep camera collision, walkable cells, doors and radar at one hop.
-    const rendered=extra?[...rooms,extra,...(extra.sides||[])]:rooms;
+    // A held exit is only useful on a return visit. Reuse an existing
+    // ordinary shell request from the previous neighborhood. Cold
+    // previews never request remote geometry for these doorways.
+    const passages=sightline && !event.field ? event.passages?.filter(r=>
+      r.heldDoor==null || (doors.open(r.heldDoor) && models.has(textures.modelKey(r.model,false)))
+    ) : undefined;
+    const rendered=extra?[...rooms,extra,...(extra.sides||[])]:rooms.slice();
+    if(passages)rendered.push(...passages);
     for(const room of rooms)walkRooms[room.index]=room;
     walking=false;
     $('room-name').textContent=event.area;
     status('Loading '+event.area+'…');
     for(const [id,obj] of loaded) if(!rooms.some(r=>r.index===id)){
       if(cellWalls)cellWalls.get(id)?.setFloor(null);
-      scene.remove(obj); loaded.delete(id);
+      scene.remove(obj); loaded.delete(id); clearance?.remove(id);
     }
     if(sectionLights){
       for(const [index,light] of sectionLights){
@@ -669,7 +688,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     // Start the occupied room before fan-out from nearby actors. Its
     // textures inherit the same priority when the mesh finishes loading.
     const current=rooms.find(room=>room.index===pose.room);
-    contactActive=Boolean(contact && current && !event.field && current.lights?.length);
+    contactActive=Boolean(preview && remastered && current && !event.field && current.lights?.length);
     if(contact && !contactActive)contact.release();
     if(remastered && survey)actorLights.setExterior(event.field,undefined,camera.far);
     if(remastered && preview && !event.field){
@@ -727,12 +746,15 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
       event.corrected ? 'Position updated by the game server.' : '');
     for(const room of rendered) {
       if(signal.aborted||version!==sequence)return;
-      if(room!==current)await loadRoom(room,priority.adjacent);
+      if(passages?.includes(room)){
+        sightline.defer(room,()=>loadRoom(room,priority.adjacent).catch(()=>{}));
+        dirty=true;
+      }else if(room!==current)await loadRoom(room,priority.adjacent);
     }
 
     async function loadRoom(room,rank) {
-      const arm=extra && (room===extra ? extra.arm : extra.sides?.includes(room));
-      const distant=room===extra || arm;
+      const arm=(passages?.includes(room) && room.sections) || (extra && (room===extra ? extra.arm : extra.sides?.includes(room)));
+      const distant=room===extra || arm || passages?.includes(room);
       if(loaded.has(room.index))return;
       if(event.field && preview && room===current){
         const area=await fieldZone({field:event.field,room,scene,player,camera,renderer,hemi,ambient,sun,model,texture,signal,
@@ -761,7 +783,10 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
       const obj=mesh||floorMesh(room);
       obj.userData.floorOnly=!mesh;
       if(distant)sightline.attach(obj,room);
-      else {loaded.set(room.index,obj);scene.add(obj);}
+      else {
+        loaded.set(room.index,obj);scene.add(obj);
+        if(mesh && !event.field)clearance?.attach(room.index,mesh);
+      }
       dirty=true;
       const placements=(room.props||[]).map(prop=>model(prop.model,priority.prop,false,prop.localLighting?room:undefined).then(item=>{
         if(!item||signal.aborted||(distant?!sightline.owns(obj):loaded.get(room.index)!==obj))return;
@@ -843,7 +868,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     }
   }
   const {reset:resetKeys}=bindControls({ui,canvas,keys,targeting:targets,switchCamera,stop,
-    ready:()=>phase==='ready' && Boolean(pose),
+    ready:()=>!paused && phase==='ready' && Boolean(pose),
     turn({pan,tilt,turnPlayer}) {
       freeView();
       targets.interrupt();
@@ -867,6 +892,63 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     },
   });
 
+  // Three owns restoration. A new device may no longer accept the
+  // existing compressed maps. Do not mutate shared maps or replay entry
+  // actions. End preview opens the normal chooser with the prior settings.
+  if(preview && remastered && renderer && !outdoorPreview){
+    let lost;
+    ui(canvas,'webglcontextlost',event=>{
+      event.preventDefault();
+      lost=renderer.capabilities;
+      paused='Graphics paused. Wait for recovery or choose End preview.';
+      status(lastNotice);
+      resetKeys();
+      // Three replaces its attribute and VAO caches on restore, but the
+      // old caches still listen to BufferGeometry.dispose. Detach them
+      // now, while the context is lost. Scene clones share resources,
+      // including floor masks and animated bones outside textureCache.
+      const retired=new Set(),attempt=lost;
+      function release(item){
+        if(item && !retired.has(item)){
+          retired.add(item);
+          item.dispose();
+        }
+      }
+      function retire(group){
+        group?.traverse(node=>{
+          release(node.geometry);
+          release(node.skeleton?.boneTexture);
+          release(node.material?.uniforms?.floorVisibility?.value);
+        });
+      }
+      retire(scene);
+      // Already-resolved models can live outside the current room.
+      // Pending models never rendered and may resolve after recovery.
+      for(const value of models.values())value.then(source=>{
+        if(lost===attempt && !signal.aborted)retire(source?.group);
+      });
+      textures.releaseDevice();
+      contact?.dispose();
+      contact=undefined;
+    });
+    ui(canvas,'webglcontextrestored',()=>{
+      if(!lost)return;
+      // The renderer listener, registered first, replaces this object.
+      const restored=renderer.capabilities!==lost;
+      lost=undefined;
+      if(!restored || !textures.canResume()){
+        paused='Graphics changed. Choose End preview, then open the preview again.';
+        status(lastNotice);
+        return;
+      }
+      // Recheck MSAA and renderbuffer limits before reusing contact lighting.
+      try{contact=createInteriorOcclusion(THREE,renderer,profile);}catch{contact=undefined;}
+      paused='';
+      status(lastNotice);
+      resize();
+    });
+  }
+
   function controls(now,dt) {
     const input=movementInput(keys,yaw);
     if (!input.forward && !input.right) { if (held || pose.speed) stop(); return; }
@@ -876,7 +958,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     held=true;
     $('stop-moving').hidden=false;
     if(preview){
-      const next=walk(walkRooms,pose,input,dt);
+      const next=walk(walkRooms,pose,input,dt,field?undefined:clearance);
       if(next.room!==pose.room){
         walking=false;
         fetch('/api/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Visual-Edition':profile.edition},
@@ -908,7 +990,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     if(signal.aborted)return;
     frame=requestAnimationFrame(render);
     const dt=clamp((now-last)/1000,0,0.1);last=now;
-    if(!pose||!renderer)return;
+    if(paused||!pose||!renderer)return;
     if(screens.advance(dt))dirty=true;
     if(phase==='ready'&&walking)controls(now,dt);
     if(doors && doors.step(pose,dt))dirty=true;
@@ -951,15 +1033,21 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
       camera.position.x+=x;camera.position.y+=y;camera.position.z+=z;
     }else if(third && !lock){
       let follow=rooms.length?0:cameraDistance;
-      for(let d=0.2;rooms.length && d<cameraDistance;d+=0.15){
+      const lift=clamp(0.26-pitch*0.7,0,0.48);
+      const guard=!field && clearance;
+      // A 0.22 m shell clearance encloses the 0.045 m near plane
+      // and the intervals sampled by the existing chase boom.
+      const free=!guard || guard.clear(camera.position.x,camera.position.y,camera.position.z);
+      for(let d=0.2;free && rooms.length && d<cameraDistance;d+=0.15){
         const x=here.x-Math.sin(yaw)*d, z=-here.z-Math.cos(yaw)*d;
         if(!rooms.some(r=>floorAt(r.triangles,x,here.y,z,d*0.8+0.5)!=null))break;
+        if(guard && !guard.clear(x,camera.position.y+lift*d,-z))break;
         follow=d;
       }
       player.visible=follow>0.6&&Boolean(player.body);
       camera.position.x-=Math.sin(yaw)*follow;
       camera.position.z+=Math.cos(yaw)*follow;
-      camera.position.y+=clamp(0.26-pitch*0.7,0,0.48)*follow;
+      camera.position.y+=lift*follow;
       camera.rotation.x=clamp(pitch-0.26,-1.2,1.2);
     }
     if(lock){
@@ -972,11 +1060,11 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     }
     if(now>nextRadar){radar(rooms,pose,yaw,objects,targets.selected?.entity);nextRadar=now+65;}
     // Use the actual horizontal follow distance after camera collision.
-    // Survey views and first person retain their authored visibility.
+    // Only free first person can lower cattails touching the eye.
     field?.update(now,remastered && third && player.visible && !lock
-      ? Math.hypot(camera.position.x-here.x,camera.position.z-here.z) : 0);
+      ? Math.hypot(camera.position.x-here.x,camera.position.z-here.z) : 0, Boolean(remastered && preview && !third && !lock));
     if(sightline)sightline.update(camera);
-    if(!contactActive || !contact.draw(scene,camera))renderer.render(scene,camera);
+    if(!contactActive || !contact || !contact.draw(scene,camera))renderer.render(scene,camera);
     targets.afterRender(now);
   }
   frame=requestAnimationFrame(render);
@@ -996,6 +1084,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     cameraButton.textContent='Free view';
     if(doors)doors.sync([]);
     if(sightline)sightline.clear();
+    clearance?.reset();
     dispose(scene);
     if(contact)contact.dispose();
     if(cellWalls)for(const walls of cellWalls.values())walls.setFloor(null);
@@ -1020,6 +1109,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
         if(cellWalls)for(const walls of cellWalls.values())walls.setFloor(null);
         for(const obj of loaded.values())scene.remove(obj);
         loaded.clear();
+        clearance?.reset();
         if(sightline)sightline.clear();
         if(doors)doors.sync([]);
         nearby([]);

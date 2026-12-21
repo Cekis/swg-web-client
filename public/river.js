@@ -31,7 +31,40 @@ export function reflectCamera(eye,mirror,height,viewScale=1,clipBias=.008) {
   return true;
 }
 
-export function wetCells(surface) {
+// The walking sampler ends at the 192 m boundary. The actual terrain fans
+// continue beyond it. Project each wet face at its real water elevation,
+// including the long edges where neighbouring LODs were stitched.
+function wetFans(surface,g){
+  const p=g.attributes?.position,idx=g.index?.array,n=p?.count;
+  if(surface.size!==193||surface.step!==2||surface.half!==192||surface.water!==0||
+     !g.isBufferGeometry||!p?.isBufferAttribute||p.itemSize!==3||p.normalized||
+     !(p.array instanceof Float32Array)||n<9||n%9||n>65535||
+     !(idx instanceof Uint16Array)||idx.length%3||idx.length<2*n||idx.length>24*n/9)return;
+  const xyz=p.array,keys=new Uint16Array(n);
+  const ix=[],position=[],depth=[];
+  function vertex(i){
+    if(!keys[i]){
+      const k=i*3;
+      position.push(xyz[k],0,xyz[k+2]);
+      keys[i]=depth.push(-xyz[k+1]);
+    }
+    return keys[i]-1;
+  }
+  for(let t=0;t<idx.length;t+=3){
+    const a=idx[t],b=idx[t+1],c=idx[t+2];
+    // One centre and two distinct neighbours from the same fan.
+    if(a%9||a>=n||b<=a||c<=a||b>a+8||c>a+8||b===c)return;
+    const low=Math.min(xyz[3*a+1],xyz[3*b+1],xyz[3*c+1]);
+    if(!Number.isFinite(low))return;
+    if(low<0)ix.push(vertex(a),vertex(b),vertex(c));
+  }
+  if(!ix.length||!position.every(Number.isFinite)||!depth.every(Number.isFinite))return;
+  return {ix,position,depth};
+}
+
+export function wetCells(surface,terrainFans) {
+  const fans=terrainFans&&wetFans(surface,terrainFans);
+  if(fans)return wetGeometry(fans.position,fans.depth,fans.ix);
   const {size,step,half,water,at}=surface;
   const position=[],depth=[],ix=[];
   const index=new Map();
@@ -50,6 +83,10 @@ export function wetCells(surface) {
     if(surface.reversed?.(i,j))ix.push(a,b,d,b,c,d);
     else ix.push(a,b,c,a,c,d);
   }
+  return wetGeometry(position,depth,ix);
+}
+
+function wetGeometry(position,depth,ix){
   const geo=new THREE.BufferGeometry();
   geo.setIndex(ix);
   geo.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
@@ -327,8 +364,8 @@ const fragmentShader=/* glsl */`
     #include <colorspace_fragment>
   }`;
 
-export function river({scene,camera,renderer,surface,maps={},lights,sun,resolution=1440,transmission=true,ripplePercent=18,mirrorAgeMs=33,resolveRipples=false,reflectCards}){
-  const geometry=wetCells(surface);
+export function river({scene,camera,renderer,surface,maps={},lights,sun,resolution=1440,transmission=true,ripplePercent=18,mirrorAgeMs=33,resolveRipples=false,reflectCards,terrainFans}){
+  const geometry=wetCells(surface,terrainFans);
   const normal=maps.wave,base=maps.waterBase;
   const useBed=!!(transmission&&base&&lights&&renderer.copyFramebufferToTexture);
   const cap=Number.isFinite(resolution)?Math.max(256,Math.min(3840,Math.round(resolution))):1440;

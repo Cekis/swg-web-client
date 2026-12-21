@@ -389,3 +389,39 @@ test('Only active HD displacement resolves its two bands at the guarded mirror s
   }
   water.dispose();
 });
+
+test('HD river follows measured fans beyond the movement square, including mixed triangles',()=>{
+  const bank={size:193,step:2,half:192,water:0,at:()=>1};
+  const g=new THREE.BufferGeometry();
+  const y=[0,-1,1,2,3,-.5,-.25,0,1];
+  const p=new THREE.Float32BufferAttribute(y.flatMap((h,i)=>[
+    [194,192,192,194,196,196,196,194,192][i],h,[0,0,-2,-2,-2,0,2,2,2][i]
+  ]),3);
+  g.setAttribute('position',p);
+  g.setIndex([0,2,1,0,3,2,0,4,3,0,6,4,0,7,6,0,8,7,0,1,8]);
+  const before=p.array.slice();
+  const shape=wetCells(bank,g);
+  assert.equal(shape.index.count,12);
+  let k=0;
+  for(const i of [0,2,1,0,6,4,0,7,6,0,1,8]){
+    const j=shape.index.getX(k++);
+    assert.equal(shape.attributes.position.getX(j),p.getX(i));
+    assert.equal(shape.attributes.position.getY(j),0);
+    assert.equal(shape.attributes.position.getZ(j),p.getZ(i));
+    assert.equal(shape.attributes.waterDepth.getX(j),-y[i]);
+  }
+  assert.deepEqual(p.array,before);
+  assert.equal(shape.attributes.position.count,7);
+  shape.dispose();
+  assert.equal(wetCells(bank).index.count,0);
+  assert.equal(wetCells(field,g).index.count,24);
+  assert.equal(wetCells(bank,{}).index.count,0);
+  for(const invalid of [0,1,9,65535]){
+    g.index.setX(1,invalid);
+    assert.equal(wetCells(bank,g).index.count,0);
+  }
+  g.index.setX(1,2);
+  p.setY(1,NaN);
+  assert.equal(wetCells(bank,g).index.count,0);
+  g.dispose();
+});

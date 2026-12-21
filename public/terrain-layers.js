@@ -31,8 +31,19 @@ export function surveyControls(field,profile,renderer){
 }
 
 const vertexShader=(hd,bank)=>`
+  #ifdef RORI_STEM
+    attribute float stemId;
+    uniform vec4 stemPose[64];
+    uniform float stemAlpha[64];
+    varying vec4 stemGround;
+  #endif
   ${bank?`varying vec4 bankPole;
-  varying vec3 bankLocal;
+  #ifdef RORI_STITCH
+    attribute float stitchWeight;
+    varying vec4 bankLocal;
+  #else
+    varying vec3 bankLocal;
+  #endif
   `:''}attribute vec3 poleColor,poleNormal;
   varying vec3 bankLight,bankColor,bankDirection,bankEye,bankHalf;
   varying vec2 bankXZ;
@@ -64,7 +75,11 @@ const vertexShader=(hd,bank)=>`
     int pole=gl_VertexID%9;
     const vec2 coords[9]=vec2[9](vec2(.5),vec2(0,.5),vec2(0,0),vec2(.5,0),
       vec2(1,0),vec2(1,.5),vec2(1,1),vec2(.5,1),vec2(0,1));
-    bankLocal=vec3(coords[pole],position.y);
+    #ifdef RORI_STITCH
+      bankLocal=vec4(coords[pole],position.y,stitchWeight);
+    #else
+      bankLocal=vec3(coords[pole],position.y);
+    #endif
     if(cameraPosition.y>0. && bankPole.w<64.){
       vec3 j=cross(swgNormal,vec3(1,0,0));
       vec3 i=cross(j,swgNormal);
@@ -79,6 +94,14 @@ const vertexShader=(hd,bank)=>`
       nativeUV=uv;
     #endif
     bankXZ=position.xz*vec2(1.,-1.)+192.;
+    #ifdef RORI_STEM
+      stemGround=vec4(0.);
+      if(stemId>.5){
+        int owner=int(stemId)-1;
+        vec4 root=stemPose[owner];
+        stemGround=vec4((position-root.xyz)*root.w,stemAlpha[owner]);
+      }
+    #endif
     bankColor=poleColor;
     vec3 fill=normalize(vec3(0.,1.,-1.));
     vec3 indirect=ambientRamp+fillRamp*max(0.,dot(fill,n))+bounceRamp*max(0.,dot(-sunDir,n));
@@ -97,7 +120,11 @@ const bankSurface=/* glsl */`
   // additional layer. Derive the latter at the vertices to avoid wrapping
   // a boundary sample to the opposite edge of its mask.
   varying vec4 bankPole;
-  varying vec3 bankLocal;
+  #ifdef RORI_STITCH
+    varying vec4 bankLocal;
+  #else
+    varying vec3 bankLocal;
+  #endif
   uniform ivec3 shoreIds;
   uniform vec4 shoreControls;
   #ifdef RORI_ORM
@@ -285,17 +312,40 @@ const bankBlend=/* glsl */`
     float fade=cameraPosition.y>0. && all(lessThanEqual(ids,ivec4(shoreControls.w)))?
       1.-smoothstep(48.,64.,bankPole.w):0.;
     vec3 rgb=vec3(0.);
+    #ifdef RORI_STITCH
+      float stitch=smoothstep(.5,1.,bankLocal.w);
+    #endif
     if(fade>0.){
       Ground f=groundAt(uv,dx,dy);
       int substrate=ids.x==shoreIds.x?0:(ids.x==shoreIds.y?1:(ids.x==shoreIds.z?2:-1));
       if(ids.w!=0)substrate=-1;
       rgb=groundLayer(f,ids.x-1,substrate,shade,heightGrad);
+      #ifdef RORI_JOINS
+      // Fan edge and endcap bits are only stored on a measured parent
+      // variant. Protect genuine fourth-layer rotations. Keep all upper
+      // masks and their authored materials on the regular loop.
+      if(turns.x==2 && turns.w!=0 && substrate>0){
+        vec4 d=vec4(bankLocal.x,1.-bankLocal.x,bankLocal.y,1.-bankLocal.y);
+        if(min(min(d.x,d.y),min(d.z,d.w))<.015625){
+          vec4 edge=1.-smoothstep(vec4(0.),vec4(.015625),d);
+          ivec4 bits=ivec4(turns.w) >> ivec4(0,1,2,3);
+          vec4 line=edge*vec4(bits&1);
+          vec4 cap=edge.xyxy*edge.zzww*vec4((bits>>4)&1);
+          float x=line.x+line.y,y=line.z+line.w;
+          float w=clamp(x+y-x*y+dot(cap,vec4(1.)),0.,1.);
+          if(w>0.)rgb=mix(rgb,groundLayer(f,shoreIds.x-1,0,shade,heightGrad),w);
+        }
+      }
+      #endif
       for(int k=1;k<4;k++){
         if(ids[k]==0)break;
         int r=turns[k]>>2;
         vec2 tc=rotateUV(bankLocal.xy-.5,r)+.5;
         float a=textureGrad(masks,vec3(tc,0.),rotateUV(dx,r)*(4./span),rotateUV(dy,r)*(4./span))[(turns[k]&3)-1];
         a=groundMask(a,f.transition);
+        #ifdef RORI_STITCH
+          a=mix(a,1.,stitch);
+        #endif
         if(a>0.)rgb=mix(rgb,groundLayer(f,ids[k]-1,-1,shade,heightGrad),a);
       }
     }
@@ -306,8 +356,24 @@ const bankBlend=/* glsl */`
         int r=turns[k]>>2;
         vec2 tc=rotateUV(local-.5,r)+.5;
         float a=textureGrad(masks,vec3(tc,0.),rotateUV(dx,r)*(4./span),rotateUV(dy,r)*(4./span))[(turns[k]&3)-1];
+        #ifdef RORI_STITCH
+          a=mix(a,1.,stitch);
+        #endif
         original=mix(original,lit(ids[k],uv,dx,dy,shade),a);
       }
+      #ifdef RORI_CROSS
+        if(turns.x==4&&turns.w>15){
+          int side=(turns.w>>4)-1;
+          vec2 q=(side&1)==0?bankLocal.xy:bankLocal.yx;
+          float inward=(side&2)==0?q.x:1.-q.x;
+          if(inward<.1875){
+            float weight=1.-smoothstep(0.,.1875,inward);
+            if((side&4)==0)weight*=smoothstep(0.,.125,q.y);
+            if((side&8)==0)weight*=smoothstep(0.,.125,1.-q.y);
+            original=mix(original,lit(turns.w&15,uv,dx,dy,shade),weight);
+          }
+        }
+      #endif
       rgb=mix(original,rgb,fade);
     }`;
 
@@ -368,6 +434,38 @@ const fragmentShader=(hd,bank,elevated)=>`
     if(r==3)return vec2(tc.y,-tc.x);
     return tc;
   }
+#ifdef RORI_STEM
+  varying vec4 stemGround;
+  float stemAccess=1.;
+  // Project the lower diamond of the measured L1 trunk along the sun
+  // vector. The taper comes from its two rings at y=-.958 and +.458.
+  // Limit support in object space to the near trunk, never the crown.
+  void stemLight(inout float visibility){
+    vec3 p=stemGround.xyz;
+    float rr=dot(p.xz,p.xz);
+    if(stemGround.w<=0. || rr>=4. || p.y<=-.95 || p.y>=1.85)return;
+    vec2 center=p.xz-vec2(.042,.041)+p.y*vec2(.012,-.13);
+    vec2 slope=sunDir.xz+sunDir.y*vec2(.012,-.13);
+    vec4 side=vec4(center.x,center.x,-center.x,-center.x)+
+              vec4(1.,-1.,1.,-1.)*(1.155*center.y)-.655+.08*p.y;
+    vec4 stepRay=vec4(slope.x,slope.x,-slope.x,-slope.x)+
+                 vec4(1.,-1.,1.,-1.)*(1.155*slope.y)+.08*sunDir.y;
+    vec4 s=mix(stepRay,vec4(.000001),lessThan(abs(stepRay),vec4(.000001)));
+    vec4 t=-side/s;
+    vec4 enter=mix(vec4(-10.),t,lessThan(s,vec4(0.)));
+    vec4 leave=mix(vec4(10.),t,greaterThan(s,vec4(0.)));
+    float first=max(0.,max(max(enter.x,enter.y),max(enter.z,enter.w)));
+    float last=min((1.85-p.y)/max(.001,sunDir.y),min(min(leave.x,leave.y),min(leave.z,leave.w)));
+    float coverage=stemGround.w*(1.-smoothstep(1.2,2.,sqrt(rr)))*smoothstep(-.95,-.58,p.y);
+    float shade=smoothstep(0.,.37,last-first)*(1.-smoothstep(1.12,1.85,p.y+sunDir.y*first));
+    if(sunDir.y>0.)visibility=min(visibility,1.-coverage*shade);
+    // Diffuse sky fraction, bounded by the lower trunk angular width
+    // and projected height. Tint and directional highlights stay separate.
+    float r=max(.0001,length(center)),h=max(.01,1.62-p.y);
+    float wedge=asin(clamp((.41-.05*p.y)/r,0.,1.))*.318309886;
+    stemAccess=1.-coverage*wedge*h*h/(h*h+r*r);
+  }
+#endif
   ${bank?bankSurface:''}vec3 lit(int id,vec2 uv,vec2 dx,vec2 dy${hd?',float shadow':''}){
     bool detail=id<128;
     int item=(id&127)-1;
@@ -393,7 +491,11 @@ const fragmentShader=(hd,bank,elevated)=>`
     float d=dot(normalize(bankDirection),n);
     vec3 key=tangentRamp+max(d,0.)*${hd?'shadow*':''}(keyRamp-tangentRamp)+min(d,0.)*(tangentRamp-backRamp);
     vec3 highlight=specRamp*power*${hd?'shadow*':''}pow(clamp(dot(normalize(bankHalf),n),0.,1.),16.);
-    return diffuse*clamp(bankLight+bankColor*key,0.,1.)+highlight;
+    #ifdef RORI_STEM
+      return diffuse*clamp(bankLight*stemAccess+bankColor*key,0.,1.)+highlight;
+    #else
+      return diffuse*clamp(bankLight+bankColor*key,0.,1.)+highlight;
+    #endif
   }
   void main(){
     #ifdef OFEN_FANS
@@ -414,6 +516,9 @@ const fragmentShader=(hd,bank,elevated)=>`
     vec2 dx=dFdx(uv),dy=dFdy(uv);
     vec2 local=fract(world/span);local.y=1.-local.y;
     ${hd?`float shade=getShadowMask();
+    #ifdef RORI_STEM
+      stemLight(shade);
+    #endif
     #ifdef RORI_PILOT
       shade=min(shade,pilotVisibility(airToSurface.xyz+cameraPosition));
     #endif
@@ -467,6 +572,46 @@ function stack(maps,repeat){
   texture.magFilter=THREE.LinearFilter;
   texture.needsUpdate=true;
   return texture;
+}
+
+// Only join adjacent four-metre exterior cells where the measured parent
+// material actually touches one of its variants. The fourth rotation byte
+// is unused when there are at most three layers. Keep masks, rotations,
+// sampler count, primary data and all other material families untouched.
+function bankBorders(cells,geometry,ids){
+  const {position:p,uv}=geometry.attributes,tiles=new Map();
+  const key=(x,z)=>x+z*32768;
+  for(let i=0;i<p.count;i+=9){
+    const a=i/9*8;
+    if(cells[a+4]!==2 || cells[a+3] || !ids.includes(cells[a]))continue;
+    if(cells[a+7] || cells[a+1]&&!cells[a+2]&&cells[a+6] ||
+       !cells[a+1]&&cells[a+2] || ids.includes(cells[a+1]) || ids.includes(cells[a+2]))return false;
+    for(let j=i;j<i+9;j++)if(uv.getX(j)!==(p.getX(j)+6328)*.25||
+      uv.getY(j)!==(p.getZ(j)-6422)*.25)return false;
+    const x=p.getX(i),z=p.getZ(i),k=key(x,z);
+    if(tiles.has(k))return false;
+    tiles.set(k,a);
+  }
+  const parent=ids[0],step=key(0,4);
+  let any=false;
+  for(const [k,a] of tiles){
+    if(cells[a]===parent)continue;
+    const left=tiles.get(k-4),right=tiles.get(k+4);
+    const top=tiles.get(k-step),bottom=tiles.get(k+step);
+    // A join may terminate only in a complete four-fan meeting. Its
+    // perpendicular neighbours need matching endcaps along their edge.
+    const shared=(x,y,d)=>x!==undefined&&y!==undefined&&d!==undefined&&
+      (cells[x]===parent||cells[y]===parent||cells[d]===parent);
+    const tl=shared(left,top,tiles.get(k-4-step)),tr=shared(right,top,tiles.get(k+4-step));
+    const bl=shared(left,bottom,tiles.get(k-4+step)),br=shared(right,bottom,tiles.get(k+4+step));
+    const l=tl&&bl&&cells[left]===parent,r=tr&&br&&cells[right]===parent;
+    const t=tl&&tr&&cells[top]===parent,b=bl&&br&&cells[bottom]===parent;
+    const tag=l|(r<<1)|(t<<2)|(b<<3)|((tl&&!l&&!t)<<4)|((tr&&!r&&!t)<<5)|
+      ((bl&&!l&&!b)<<6)|((br&&!r&&!b)<<7);
+    cells[a+7]=tag;
+    any||=!!tag;
+  }
+  return any;
 }
 
 // Only the view-only outer palette may drop levels. Bound magnification
@@ -590,6 +735,137 @@ async function packHD(input,resource,signal,anisotropy,bank,outer=1){
   return textures;
 }
 
+// A stitched edge can connect a mixed fan to one twice its size. Native
+// height already agrees there, but the fine mask can expose the wrong
+// substrate. Only carry a material the two measured sides already share.
+function stitchExposure(geometry,cells,limit){
+  const {position:p,poleNormal:n,uv}=geometry.attributes;
+  const key=(x,z)=>x+z*65536;
+  const centers=new Map(),joints=new Map(),used=new Uint8Array(p.count);
+  for(const i of geometry.index.array)used[i]=1;
+  for(let i=0;i<p.count;i+=9){
+    const id=key(p.getX(i),p.getZ(i));
+    if(centers.has(id))return false;
+    centers.set(id,i);
+  }
+  const slot=i=>8*Math.floor(i/9);
+  const mixed=(i,id)=>{
+    const a=slot(i);
+    return cells[a]<=limit&&cells[a+1]===id&&!cells[a+2]&&!cells[a+3];
+  };
+  const single=(i,id)=>{
+    const a=slot(i);
+    return cells[a]===id&&!cells[a+1]&&!cells[a+2]&&!cells[a+3];
+  };
+  for(let i=0;i<p.count;i+=9){
+    const a=slot(i),id=cells[a+1],d=1<<cells[a+4];
+    if(!id||id>limit||!mixed(i,id)||d>16)continue;
+    const x=p.getX(i),z=p.getZ(i);
+    for(const [u,v,k] of [[-1,0,1],[0,-1,3],[1,0,5],[0,1,7]]){
+      // Only the two corners are retained on the fine side of a stitch.
+      if(used[i+k])continue;
+      for(const h of [-1,1]){
+        const parent=centers.get(key(x+(3*u+h*v)*d/2,z+(3*v+h*u)*d/2));
+        if(parent===undefined||1<<cells[slot(parent)+4]!==2*d||!single(parent,id))continue;
+        for(const j of [i+(k===1?8:k-1),i+k+1]){
+          const tag=key(p.getX(j),p.getZ(j));
+          if(!joints.has(tag))joints.set(tag,{id,poles:[]});
+          else if(joints.get(tag).id!==id)joints.get(tag).id=0;
+        }
+      }
+    }
+  }
+  if(!joints.size)return false;
+  for(let j=1;j<p.count;j++){
+    if(j%9&&used[j])joints.get(key(p.getX(j),p.getZ(j)))?.poles.push(j);
+  }
+  // A diagonal neighbour may have its own layer. Every shared edge must
+  // agree on the remedy, including faces meeting at the end of the stitch.
+  function adjacent(i,j){
+    i-=i%9;j-=j%9;
+    return Math.min(p.getX(i+6),p.getX(j+6))>Math.max(p.getX(i+2),p.getX(j+2))||
+      Math.min(p.getZ(i+6),p.getZ(j+6))>Math.max(p.getZ(i+2),p.getZ(j+2));
+  }
+  const tag=new Uint8Array(p.count);
+  let count=0;
+  for(const {id,poles} of joints.values()){
+    if(!id||poles.length<2||poles.length>4)continue;
+    const group=poles.filter(j=>mixed(j,id));
+    const other=poles.filter(j=>group.some(i=>adjacent(i,j)));
+    if(other.some(j=>!mixed(j,id)&&!single(j,id)))continue;
+    const src=other.find(j=>single(j,id));
+    if(src===undefined||other.some(j=>p.getY(j)!==p.getY(src)||
+      uv.getX(j)!==uv.getX(src)||uv.getY(j)!==uv.getY(src)))continue;
+    for(const j of group){
+      tag[j]=255;
+      // Use the coarser sample at this actual shared pole, never a shifted
+      // height or a new fan. This geometry is private to this HD draw.
+      n.array.set(n.array.subarray(src*3,src*3+3),j*3);
+      count++;
+    }
+  }
+  if(!count)return false;
+  geometry.setAttribute('stitchWeight',new THREE.BufferAttribute(tag,1,true));
+  return true;
+}
+
+// An outer measured fan can end at a coarser, single-material parent
+// without sharing any pigment. Use only the layer present on that edge.
+// Encode the parent and orientation in the unused fourth rotation byte
+// of this private draw. Existing fourth layers and their rotations stand.
+function crossExposure(geometry,cells,limit){
+  const {position:p,uv,stitchWeight:w}=geometry.attributes;
+  const key=(x,z)=>x+z*65536;
+  const centers=new Map(),used=new Uint8Array(p.count),pieces=new Map();
+  for(const i of geometry.index.array)used[i]=1;
+  for(let i=0,a=0;i<p.count;i+=9,a+=8){
+    if(cells[a+7]>15)return false;
+    const id=key(p.getX(i),p.getZ(i));
+    if(centers.has(id))return false;
+    centers.set(id,i);
+  }
+  const matches=(i,j)=>p.getX(i)===p.getX(j)&&p.getY(i)===p.getY(j)&&p.getZ(i)===p.getZ(j)&&
+    uv.getX(i)===uv.getX(j)&&uv.getY(i)===uv.getY(j);
+  const slots=[[-1,0,1],[0,-1,3],[1,0,5],[0,1,7]];
+  for(let i=0,a=0;i<p.count;i+=9,a+=8){
+    const x=p.getX(i),z=p.getZ(i);
+    // All four corners stay beyond the 192 m walk square and the 64 m
+    // near-material perimeter even with the shoulder camera offset.
+    if(Math.max(Math.abs(x),Math.abs(z))<272 || cells[a+4]!==4 ||
+       cells[a]>limit||cells[a+1]>limit||cells[a+2]||cells[a+3]||cells[a+7])continue;
+    if(w&&w.array.subarray(i,i+9).some(v=>v!==0))continue;
+    const sides=slots.filter(([,,k])=>!used[i+k]);
+    if(sides.length!==1)continue;
+    const [u,v,k]=sides[0],side=(k-1)/2;
+    const first=i+(k===1?8:k-1),last=i+k+1;
+    if(!used[first]||!used[last])continue;
+    for(const h of [-1,1]){
+      const b=centers.get(key(x+24*u+8*h*v,z+24*v+8*h*u));
+      if(b===undefined)continue;
+      const t=b/9*8,id=cells[t];
+      if(cells[t+4]!==5||!id||id>limit||cells[t+1]||cells[t+2]||cells[t+3]||
+         id===cells[a]||id===cells[a+1])continue;
+      let start=false,end=false;
+      for(let j=b+1;j<=b+8;j++)if(used[j]){
+        if(matches(first,j))start=true;
+        if(matches(last,j))end=true;
+      }
+      if(start&&end)pieces.set(i,{a,id,side,b,x,z,u,v});
+    }
+  }
+  for(const {a,id,side,b,x,z,u,v} of pieces.values()){
+    // Continue across the two halves of the same parent. Feather toward
+    // zero at unrelated end points, so no new hard seam is introduced.
+    let along=0;
+    for(const sign of [-1,1]){
+      const twin=pieces.get(centers.get(key(x+16*sign*Math.abs(v),z+16*sign*Math.abs(u))));
+      if(twin?.b===b&&twin.side===side)along=sign<0?1:2;
+    }
+    cells[a+7]=id+16*(1+side+4*along);
+  }
+  return pieces.size>0;
+}
+
 export async function terrainLayers({field,terrain,texture,resource,profile,signal,renderer,horizonRamp}){
   const input=field?.survey?.layers;
   if(!input||signal?.aborted)return;
@@ -697,6 +973,18 @@ export async function terrainLayers({field,terrain,texture,resource,profile,sign
         defines.RORI_ORM=1;
         uniforms.shoreMaps={value:shoreMaps};
       }
+    }
+    const join=profile.bankBorders!==false&&profile.textureLimit!==512;
+    if(bank&&field.coverRadius===64&&fans?.far===1536&&(join||profile.stitchLayers!==false)){
+      if(!actual){
+        actual=horizonGeometry(fans,bytes);
+        owned.push(actual);
+      }
+      if(profile.stitchLayers!==false){
+        if(stitchExposure(actual,cellBytes,fans.local))defines.RORI_STITCH=1;
+        if(profile.outerStitch!==false&&crossExposure(actual,cellBytes,fans.local))defines.RORI_CROSS=1;
+      }
+      if(join&&bankBorders(cellBytes,actual,bank.ids))defines.RORI_JOINS=1;
     }
     const mat=new THREE.ShaderMaterial({name:hd?'Rori HD layers':'Rori stock layers',fog:true,toneMapped:false,
       defines,lights:!!hd,uniforms,vertexShader:vertexShader(hd,bank),fragmentShader:fragmentShader(hd,bank,elevated)});

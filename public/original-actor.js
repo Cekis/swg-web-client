@@ -5,6 +5,10 @@ import {cellUniformData} from './cell-lights.js';
 
 const vertexShader = /* glsl */`
   #include <skinning_pars_vertex>
+  #ifdef AK_REPLACE0
+    attribute vec2 replacementUV;
+    varying vec2 rep0;
+  #endif
   #ifdef AK_PROBE_BORE
     attribute vec3 socketSeat;
     varying vec3 seat;
@@ -42,6 +46,9 @@ const vertexShader = /* glsl */`
     vec4 world=modelMatrix*vec4(transformed,1.);
     gl_Position=projectionMatrix*viewMatrix*world;
     tc=uv;
+    #ifdef AK_REPLACE0
+      rep0=replacementUV;
+    #endif
     #ifdef AK_PROBE_BORE
       seat=socketSeat;
     #endif
@@ -105,6 +112,10 @@ const fragmentShader = /* glsl */`
   #endif
   uniform float actorPower;
   uniform sampler2D mainSheet, normalSheet;
+  #ifdef AK_REPLACE0
+    uniform sampler2D replacementSheet;
+    varying vec2 rep0;
+  #endif
   #ifdef AK_ENV_MASK
     varying vec3 envNormal,envView;
     uniform samplerCube cellEnvironment;
@@ -200,6 +211,11 @@ const fragmentShader = /* glsl */`
   #endif
   void main(){
     vec4 paint=texture2D(mainSheet,tc);
+    #ifdef AK_REPLACE0
+      // MAIN alpha remains the gloss mask, even under the decal.
+      vec4 rep=texture2D(replacementSheet,rep0);
+      paint.rgb=mix(paint.rgb,rep.rgb,rep.a);
+    #endif
     #ifdef AK_PROBE_BORE
       // Cut beneath the lip, which overlaps the opening by 0.3 texels.
       if(seat.z>.999 && dot(seat.xy,seat.xy)<3.4*3.4)discard;
@@ -723,6 +739,29 @@ export function createOriginalActorLighting(THREE,remastered=false) {
   function sector(s,paint,relief,spec,cube,geo,layers){
     const raw=t=>t?.isTexture && t.colorSpace===THREE.NoColorSpace;
     const f=s?.family;
+    if(f==='a_replace0_specmap_decal'){
+      const n=geo?.attributes?.position?.count,layer=layers?.[0];
+      if(!remastered || !active || outside || !geo?.index || n!==1105 ||
+         !geo.hasAttribute('uv') || !geo.hasAttribute('normal') || geo.hasAttribute('tangent') ||
+         relief || spec || cube || s.normal || s.spec || !raw(paint) || !raw(layer) || layer===paint ||
+         !Array.isArray(layers) || layers.length!==1 || layer.image?.width!==64 || layer.image.height!==64 ||
+         paint.wrapS!==THREE.RepeatWrapping || paint.wrapT!==THREE.RepeatWrapping ||
+         layer.wrapS!==THREE.ClampToEdgeWrapping || layer.wrapT!==THREE.ClampToEdgeWrapping ||
+         !rgb(s.shine) || s.shine.some(k=>k!==.5) || s.power!==20 ||
+         typeof s.uv!=='string' || s.uv.length!==4*Math.ceil(8*n/3))return;
+      let uv;
+      try{uv=new Float32Array(Uint8Array.from(atob(s.uv),c=>c.charCodeAt(0)).buffer);}catch{return;}
+      if(uv.length!==2*n || !uv.every(Number.isFinite))return;
+      geo.setAttribute('replacementUV',new THREE.BufferAttribute(uv,2));
+      return new THREE.ShaderMaterial({
+        name:'HD room '+f,vertexShader,fragmentShader,side:THREE.FrontSide,toneMapped:false,
+        defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:1,AK_DUAL:0,AK_COMPRESSED:0,
+          AK_ENV_MASK:1,AK_PLAIN_SPEC:1,AK_REPLACE0:1},
+        uniforms:{...roomState,mainSheet:{value:paint},replacementSheet:{value:layer},
+          actorHue:{value:new THREE.Vector3(1,1,1)},actorEmission:vec(),
+          actorShine:{value:new THREE.Vector3(...s.shine)},actorPower:{value:s.power}}
+      });
+    }
     if(f==='radar'){
       const pane=s.surface===2,rail=s.surface===3;
       if(!remastered||!active||outside||layers||!geo?.index||!raw(paint)||

@@ -439,7 +439,10 @@ export async function fieldZone({field,room,scene,player,camera,renderer,hemi,am
     layers=await terrainLayers({field,terrain:ground,texture,profile,signal,resource,renderer,horizonRamp:sky.horizonRamp});
     if(signal.aborted){unloadIncomplete();return;}
     if(field.survey?.layers && !layers)throw Error('Original terrain layer data unavailable');
-    cards=await buildRadial({field,surface,camera,group:root,texture,profile,signal,model});
+    cards=await buildRadial({field,surface,camera,group:root,texture,profile,signal,model,
+      terrainFans:measured&&layers?ground.geometry:undefined,
+      stemHost:measured&&profile.directionalShadows&&renderer.capabilities?.maxVaryings>=16&&
+        renderer.capabilities?.maxVertexUniforms>=256?ground:undefined});
     if(signal.aborted){unloadIncomplete();return;}
     if(!cards && field.survey)throw Error('Measured ground cover unavailable');
     const gl=forceFlora && renderer.getContext?.();
@@ -455,6 +458,8 @@ export async function fieldZone({field,room,scene,player,camera,renderer,hemi,am
   const plants=cards ? new THREE.Group() : groundCover(surface,maps,profile);
   const water=profile.planarReflection
     ? river({scene,camera,renderer,surface,sun,maps,lights:field.survey?.layers?.lights,
+        terrainFans:measured&&layers&&field.survey.layers.horizon.far===1536&&
+          profile.riverFans!==false?ground.geometry:undefined,
         resolution:profile.mirrorLimit,ripplePercent:profile.mirrorRipplePercent,
         resolveRipples:measured && profile.resolveRipples!==false,
         transmission:profile.waterTransmission,reflectCards:cards?.reflectCards})
@@ -500,11 +505,11 @@ export async function fieldZone({field,room,scene,player,camera,renderer,hemi,am
     if (event.detail) renderer.domElement.focus({preventScroll:true});
   });
   const keyShift=new THREE.Vector3();
-  function update(now,follow=0){
+  function update(now,follow=0,firstPerson=false){
     cards?.update(camera,here,now*.001);
     changed=trees.update(camera,now)||changed;
     flight?.update(camera,here,now);
-    if(brush)changed=brush.update(camera,here,follow)||changed;
+    if(brush)changed=brush.update(camera,here,follow,firstPerson)||changed;
     const eye=camera.position;
     if(profile.directionalShadows){
       if(Math.hypot(sun.target.position.x-eye.x,sun.target.position.z-eye.z)>14){

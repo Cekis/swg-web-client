@@ -47,13 +47,49 @@ function brushMaterial(THREE,source,fade){
   return result;
 }
 
+// Only free first person. Keep the opaque reed planted and size its whole
+// clump from the closest original triangle, never from a previous frame.
+// The enclosing near-plane sphere keeps turning in place from pumping it.
+// Work in local metres, using the survey's rigid axes and uniform scale.
+function reedPassage(THREE) {
+  const tri=new THREE.Triangle(),point=new THREE.Vector3(),hit=new THREE.Vector3();
+  const inverse=new THREE.Matrix4(),adjusted=new THREE.Matrix4(),scale=new THREE.Vector3();
+  const center=new THREE.Vector3();
+  return (geometry,node,eye,radius)=>{
+    const {matrix,origin}=node;
+    if(!geometry.boundingSphere)geometry.computeBoundingSphere();
+    const {center:c,radius:r}=geometry.boundingSphere;
+    center.copy(c).applyMatrix4(matrix);
+    const unit=matrix.getMaxScaleOnAxis();
+    if(!(unit>0&&center.distanceToSquared(eye)<(r*unit+radius)**2))return matrix;
+    point.copy(eye).applyMatrix4(inverse.copy(matrix).invert());
+    const a=geometry.attributes.position,index=geometry.index;
+    let closest=(radius/unit)**2;
+    for(let k=0;k<index.count;k+=3){
+      tri.setFromAttributeAndIndices(a,index.getX(k),index.getX(k+1),index.getX(k+2));
+      tri.closestPointToPoint(point,hit);
+      closest=Math.min(closest,point.distanceToSquared(hit));
+    }
+    const d=Math.sqrt(closest)*unit;
+    if(!(d<radius))return matrix;
+    const t=Math.min(1,(1-d/radius)*2);
+    // Put the highest tip below eye level, retaining shape, normals,
+    // cutouts, shadow participation and submerged parts in every pass.
+    const top=center.y-origin.y+r*unit;
+    const target=THREE.MathUtils.clamp((eye.y-origin.y-radius)/top,.2,1);
+    if(!(target<1))return matrix;
+    return adjusted.copy(matrix).scale(scale.setScalar(1-(1-target)*t*t*(3-2*t)));
+  };
+}
+
 export function brushStand(THREE,{brush,model,signal,redraw,hd,forceFlora=false,lensCoverage=false}) {
   if(!brush)return;
   const {range,items}=brush;
   if((hd ? range!==96 && range!==192 : range!==64)||!items?.length)
     throw Error('Invalid static flora range');
   const root=new THREE.Group();
-  let lensCamera,clearance=0;
+  let lensCamera,clearance=0,lastRadius=0;
+  const reeds=hd&&forceFlora?new Map():null,passage=reeds&&reedPassage(THREE);
   root.name='Noncollidable vegetation';
   const sources=new Map(),loading=new Set(),failed=new Set(),capacity=new Map(),batches=new Map();
   let dirty=true,closed=false;
@@ -72,7 +108,11 @@ export function brushStand(THREE,{brush,model,signal,redraw,hd,forceFlora=false,
       matrix.multiply(new THREE.Matrix4().makeRotationY(-reedAngle(row.x,row.z)));
     const levels=treeBands(row.levels);
     if(!levels.length)throw Error('Missing plant detail levels');
-    for(const {model:key} of levels)capacity.set(key,(capacity.get(key)||0)+1);
+    for(const {model:key} of levels){
+      capacity.set(key,(capacity.get(key)||0)+1);
+      // A shared batch must consist entirely of known cattail clumps.
+      reeds?.set(key,reeds.get(key)!==false && row.lensReed===true);
+    }
     return {matrix,origin,centre,levels,reach:index<items.length?range:48,fades:row.consumesAlpha===true,desired:-1,alpha:1,order:0};
   });
   function request(key,distance) {
@@ -134,20 +174,30 @@ export function brushStand(THREE,{brush,model,signal,redraw,hd,forceFlora=false,
         root.add(member);
         members.push(member);
       }
-      batches.set(id,{members,rows:[]});
+      const first=members[0];
+      const reed=reeds?.get(key) && sources.get(key).children.length===1 &&
+        first && !first.material.transparent && !first.material.alphaTest &&
+        !first.material.defines.FIX_PUNCH && first.geometry.attributes.position?.itemSize===3 &&
+        first.geometry.index?.count>0 && first.geometry.index.count%3===0;
+      batches.set(id,{members,rows:[],reed});
     }
     return batches.get(id);
   }
   const tint=new THREE.Color();
   const lastEye=new THREE.Vector3(NaN,NaN,NaN),lastHere=lastEye.clone();
   const ready=entry=>sources.has(entry.model);
-  function update(camera,here,follow=0) {
+  function update(camera,here,follow=0,firstPerson=false) {
     if(closed||signal.aborted)return false;
     lensCamera=camera;
     clearance=Number.isFinite(follow) && follow>0 && camera.isPerspectiveCamera ? Math.min(follow,3.4) : 0;
     const eye=camera.position;
-    if(!dirty&&eye.equals(lastEye)&&here.equals(lastHere))return false;
-    lastEye.copy(eye);lastHere.copy(here);dirty=false;
+    let radius=0;
+    if(reeds&&firstPerson===true&&follow===0&&camera.isPerspectiveCamera&&camera.near>0&&camera.near<=.25){
+      const p=camera.projectionMatrix.elements;
+      if(p[0]>0&&p[5]>0)radius=camera.near*Math.min(2,Math.hypot(1,1/p[0],1/p[5]));
+    }
+    if(!dirty&&radius===lastRadius&&eye.equals(lastEye)&&here.equals(lastHere))return false;
+    lastRadius=radius;lastEye.copy(eye);lastHere.copy(here);dirty=false;
     for(const list of batches.values())list.rows.length=0;
     // The reference object drives the moving XZ disk. Only the raw
     // MeshAppearance consumes setAlpha. DetailAppearance inherits the
@@ -169,14 +219,14 @@ export function brushStand(THREE,{brush,model,signal,redraw,hd,forceFlora=false,
       node.order=distance;
       batch(levels[index].model,node.alpha<1).rows.push(node);
     }
-    for(const {members,rows} of batches.values()){
+    for(const {members,rows,reed} of batches.values()){
       rows.sort((a,b)=>b.order-a.order);
       for(const member of members){
         member.count=rows.length;
         member.visible=rows.length>0;
         if(!member.visible)continue;
         for(let i=0;i<rows.length;i++){
-          member.setMatrixAt(i,rows[i].matrix);
+          member.setMatrixAt(i,reed&&radius ? passage(member.geometry,rows[i],eye,radius) : rows[i].matrix);
           member.setColorAt(i,tint.setScalar(rows[i].alpha));
         }
         member.instanceMatrix.needsUpdate=true;

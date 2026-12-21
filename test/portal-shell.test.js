@@ -122,3 +122,29 @@ test('the Transition 5 cave side includes only the verified detail grate',()=>{
     assert(!portalArmPart(room,{wall:{cell:6,kind}},3));
   }
 });
+
+test('a remote cell cannot show when the player faces away from the first portal',()=>{
+  const scene=new THREE.Scene(),view=portalShell(THREE,scene),camera=new THREE.PerspectiveCamera(40,1,.045,280);
+  const inner=new THREE.Group();
+  const target={index:3,center:[0,0,10],extent:[2,2,0],entry:{center:[0,0,1],extent:[.5,1,0]}};
+  view.attach(inner,target);view.update(camera);assert(inner.visible);
+  camera.position.set(5,0,0);camera.lookAt(0,0,-10);
+  view.update(camera);assert(!inner.visible);
+  camera.position.set(0,0,-.99);camera.lookAt(0,0,-10);
+  view.update(camera);assert(inner.visible);
+  view.clear();assert(!view.owns(inner));
+});
+
+test('request a passage at most once, including a deferred request across a transition',()=>{
+  const scene=new THREE.Scene(),view=portalShell(THREE,scene),camera=new THREE.PerspectiveCamera(60,1,.045,280);
+  const room={index:35,center:[0,0,12],extent:[2,2,0],entry:{center:[0,0,4],extent:[1,1,0]}};
+  let requests=0;
+  camera.rotation.y=Math.PI;
+  view.defer(room,()=>requests++);view.update(camera);
+  assert.equal(requests,0);
+  view.clear();camera.rotation.y=0;view.update(camera);
+  assert.equal(requests,0);
+  view.defer(room,()=>requests++);view.update(camera);view.update(camera);
+  assert.equal(requests,1);
+  view.clear();
+});

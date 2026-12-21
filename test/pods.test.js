@@ -26,13 +26,13 @@ function source(){
   return group;
 }
 
-async function scene(options={}){
+async function scene(options={},extra=[]){
   const {buildRadial}=await modules();
-  const rows=[[12,0,0],[155,1,0],[151,1,-1],[163,3,-1],[210,1,-1],[181,1,.5]];
+  const rows=[[12,0,0],[155,1,0],[151,1,-1],[163,3,-1],[210,1,-1],[181,1,.5],...extra];
   const sets=[rows.slice(0,1),rows.slice(1)].map((list,index)=>{
     // Repeat one deliberately rejected point outside the supported area.
-    const entries=index?list.concat(Array(189).fill([420,1,0])):list;
-    const data=entries.map(([x,y,d])=>[x,y,0,0,1,0,0,1,0,1,0,0,1,1,1,36,30,0,d>0?d:0,1]);
+    const entries=index?list.concat(Array(189-extra.length).fill([420,1,0])):list;
+    const data=entries.map(([x,y,d,z=0])=>[x,y,z,0,1,0,0,1,0,1,0,0,1,1,1,36,30,0,d>0?d:0,1]);
     return {texture:'set'+index,index,ref:1,count:entries.length,
       points:Buffer.from(new Float32Array(data.flat()).buffer).toString('base64'),rows:data};
   });
@@ -124,5 +124,91 @@ test('Other profiles and controls do not request a model',async()=>{
     assert.equal(s.requests.length,0);assert.equal(s.meshes.length,0);
     assert.equal(s.cards().includes(155),opts.farCards!==false);
     s.active.dispose();
+  }
+});
+
+test('A supported diagonal root keeps its exact pose while both unsupported axes stay cards',async()=>{
+  const points=[[112.7,1,0,-176.86],[192,1,0,-175],[111,1,0,190.02],[180,3,0,177]];
+  const s=await scene({},points);
+  assert.deepEqual(s.meshes.map(m=>m.count),[2,0,2,2]);
+  const t=new THREE.Matrix4();
+  s.meshes[0].getMatrixAt(0,t);
+  assert.deepEqual(t.elements.slice(12,15),[Math.fround(112.7),1,Math.fround(176.86)]);
+  assert(!s.cards().includes(Math.fround(112.7)));
+  for(const x of [192,111,180])assert(s.cards().includes(x));
+  s.active.dispose();
+});
+
+test('Outer crowns require complete measured triangle support and no recentered roots',async()=>{
+  const tile=new THREE.BufferGeometry();
+  // The missing left midpoint has an extreme value. Only the stitched
+  // live edge may be interpolated for the ring around the central anchor.
+  const rows=[[0,1,0],[-2,-30,0],[-2,1,-2],[0,1,-2],[2,1,-2],
+    [2,1,0],[2,1,2],[0,1,2],[-2,1,2]];
+  const xyz=new THREE.Float32BufferAttribute(rows.flatMap(([x,y,z])=>[x+210,y,z]),3);
+  tile.setAttribute('position',xyz);
+  const indices=[0,3,2,0,4,3,0,5,4,0,6,5,0,7,6,0,8,7,0,2,8];
+  tile.setIndex(indices);
+  const s=await scene({terrainFans:tile},[[211.25,1,0],[215,1,0]]);
+  assert.deepEqual(s.meshes.map(m=>m.count),[2,0,2,2]);
+  assert(!s.cards().includes(210));
+  for(const x of [211.25,215])assert(s.cards().includes(x));
+  s.active.dispose();
+  for(const fault of ['nan','gap','wrong','short','range']){
+    const bad=tile.clone();
+    if(fault==='nan')bad.attributes.position.setY(0,NaN);
+    if(fault==='gap')bad.attributes.position.setY(8,-10);
+    if(fault==='wrong')bad.index.setX(1,100);
+    if(fault==='short')bad.setIndex(indices.slice(3,18));
+    if(fault==='range')bad.translate(120,0,0);
+    const failed=await scene({terrainFans:bad},[[330,1,0]]);
+    assert.deepEqual(failed.meshes.map(m=>m.count),[1,0,1,1],fault);
+    assert(failed.cards().includes(210)&&failed.cards().includes(330));
+    failed.active.dispose();
+  }
+});
+
+test('Only live L1 trunks affect the measured receiver, including a return from near',async()=>{
+  function reset(){
+    const ground=new THREE.BufferGeometry();
+    const xy=[[0,0],[-2,0],[-2,-2],[0,-2],[2,-2],[2,0],[2,2],[0,2],[-2,2]];
+    ground.setAttribute('position',new THREE.Float32BufferAttribute(xy.flatMap(([x,z])=>[x+155,1,z]),3));
+    ground.setIndex([0,2,1,0,3,2,0,4,3,0,5,4,0,6,5,0,7,6,0,8,7,0,1,8]);
+    const m=new THREE.ShaderMaterial({name:'Rori HD layers',defines:{OFEN_FANS:1},uniforms:{shoreControls:{value:{}}}});
+    return {terrainFans:ground,stemHost:new THREE.Mesh(ground,m),mutate(group){
+      const p=group.children[0].geometry.attributes.position;
+      for(const [i,x,y,z]of [[7,.782,-.958,-.082],[8,.053,-.958,.550],[11,.053,-.958,-.713],
+        [13,-.676,-.958,-.082],[80,.661,.458,.102],[83,.038,.404,.636],
+        [84,.035,.510,-.423],[107,-.587,.458,.104]])p.setXYZ(i,x,y,z);
+    }};
+  }
+  const p=reset(),s=await scene(p);
+  const m=p.stemHost.material;
+  assert.equal(m.defines.RORI_STEM,1);
+  assert.deepEqual([...p.terrainFans.attributes.stemId.array],Array(9).fill(1));
+  const fade=m.uniforms.stemAlpha.value;
+  const seq=[];
+  for(let i=0;i<=70;i++) {
+    s.camera.position.x=i;
+    s.active.update(s.camera,s.camera.position,0);
+    seq.push(fade[0]);
+    const t=s.meshes.find(t=>t.material.defines.FIX_CANOPY===4&&t.count);
+    assert.equal(fade[0],t?.instanceColor.getX(0)??0);
+  }
+  assert.equal(seq[0],1);assert.equal(seq.at(-1),0);
+  assert(seq.some(a=>a>0&&a<1));
+  assert(seq.every((a,i)=>!i||a<=seq[i-1]));
+  s.camera.position.x=0;s.active.update(s.camera,s.camera.position,0);
+  assert.equal(fade[0],1);
+  s.active.dispose();assert.equal(fade[0],0);
+  for(const key of ['model','detached','overlap','profile']){
+    const o=reset();
+    if(key==='model')o.mutate=()=>{};
+    if(key==='detached')o.stemHost.geometry=new THREE.PlaneGeometry();
+    if(key==='profile')delete o.stemHost.material.uniforms.shoreControls;
+    const r=await scene(o,key==='overlap'?[[156,1,0]]:[]);
+    assert.equal(o.stemHost.material.defines.RORI_STEM,undefined,key);
+    assert(!o.terrainFans.attributes.stemId);
+    r.active.dispose();
   }
 });

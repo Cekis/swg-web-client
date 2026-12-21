@@ -404,14 +404,61 @@ function contactY(surface,x,y,z,height) {
   return Math.abs(original-y)<=.001?floor:y;
 }
 
+// Beyond the walk square, use only triangles already submitted by the
+// measured terrain. A fan has nine poles. Its live index list omits poles
+// along LOD transitions, so never use a regular bilinear height here.
+// This temporary lookup is built once on entry, never on camera movement.
+function podFloor(g){
+  const p=g?.attributes?.position,idx=g?.index;
+  if(!p || p.itemSize!==3 || p.count%9 || !p.count || p.count>9*65536 ||
+     !idx || idx.itemSize!==1 || idx.count%3 || idx.count>p.count*8/3)return;
+  const start=new Uint32Array(p.count/9+1);
+  let next=0;
+  for(let k=0;k<p.count;k+=9){
+    const at=next;
+    while(next<idx.count && idx.getX(next)===k)next+=3;
+    if(next-at<18||next-at>24)return;
+    start[k/9+1]=next;
+  }
+  if(next!==idx.count)return;
+  let cell=-1;
+  function contains(k,x,z){
+    return k>=0 && x>=p.getX(k+8) && x<p.getX(k+4) &&
+      z>p.getZ(k+4) && z<=p.getZ(k+8);
+  }
+  return {height(x,z){
+    z=-z;
+    if(!contains(cell,x,z)){
+      cell=-1;
+      for(let k=0;k<p.count;k+=9)if(contains(k,x,z)){cell=k;break;}
+      if(cell<0)return;
+    }
+    const a=cell,px=x-p.getX(a),pz=z-p.getZ(a);
+    for(let i=start[a/9];i<start[a/9+1];i+=3){
+      const b=idx.getX(i+1),c=idx.getX(i+2);
+      if(!(b>a&&b<a+9&&c>a&&c<a+9))return;
+      const u=p.getX(b)-p.getX(a),v=p.getZ(b)-p.getZ(a);
+      const s=p.getX(c)-p.getX(a),t=p.getZ(c)-p.getZ(a);
+      const det=u*t-v*s;
+      if(!det)return;
+      const l=(px*t-pz*s)/det,m=(u*pz-v*px)/det;
+      if(l>=0&&m>=0&&l+m<=1)return p.getY(a)*(1-l-m)+p.getY(b)*l+p.getY(c)*m;
+    }
+  }};
+}
+
 // Only the authenticated HD MKpod set has matching L1 art in the local
 // tree catalogue. Keep a fixed assignment for the entire visit. Walking,
 // camera movement and the reflected pass cannot swap a crown mid-fade.
-function podAnchor({values:v},surface,placements){
+function podAnchor({values:v},surface,placements,horizon){
   const [x,y,negZ]=v,z=-negZ;
   if(v[17]!==100||v[18]!==512||v[6]!==0||v[7]!==1||v[8]!==0||v[20]!==0||
       !(v[16]>=28.79&&v[16]<=33.61)||Math.abs(v[15]-1.2*v[16])>.001||
-      x*x+z*z>192*192||Math.max(Math.abs(x),Math.abs(z))>190||y<=0)return false;
+      x*x+z*z>320*320||y<=0)return false;
+  if(Math.max(Math.abs(x),Math.abs(z))>190){
+    if(!horizon)return false;
+    surface=horizon;
+  }
   // These are measured placements, not a second scatter pass. Some
   // distant source roots were placed on another terrain LOD. Reject
   // uncertain seats instead of translating the supplied X/Y/Z.
@@ -450,7 +497,44 @@ async function podSource(field,model,signal){
   return parts;
 }
 
-function podStand(cards,parts,group){
+// Attach a contact only to a real HD trunk and the fan material that
+// receives it. Every pole of a selected fan gets the same owner. Require
+// disjoint support so a neighbour cannot drop a contact mid-triangle.
+function podContacts(cards,part,host,geometry){
+  const m=host?.material,p=geometry?.attributes?.position;
+  if(!host || host.geometry!==geometry || !p || p.count%9 || !cards.length || cards.length>64 ||
+     m?.name!=='Rori HD layers' || !m.defines?.OFEN_FANS || !m.uniforms?.shoreControls ||
+     geometry.hasAttribute('stemId') || m.defines.RORI_STEM)return;
+  const bark=part.geometry.attributes.position;
+  // Another tree revision may keep the same polygon count without the
+  // same footing. Only accept the measured lower and middle rings.
+  const rings=[[7,.782,-.958,-.082],[8,.053,-.958,.550],[11,.053,-.958,-.713],
+    [13,-.676,-.958,-.082],[80,.661,.458,.102],[83,.038,.404,.636],
+    [84,.035,.510,-.423],[107,-.587,.458,.104]];
+  for(const [i,x,y,z] of rings)if(!(Math.hypot(bark.getX(i)-x,bark.getY(i)-y,bark.getZ(i)-z)<.002))return;
+  const owner=new Uint8Array(p.count),roots=new Float32Array(64*4),fade=new Float32Array(64);
+  for(let i=0;i<cards.length;i++){
+    const v=cards[i].values,x=v[0],z=v[2],k=podScale(v[16]);
+    roots.set([x,v[1],z,1/k],4*i);
+    for(let j=0;j<p.count;j+=9){
+      const dx=Math.max(0,p.getX(j+8)-x,x-p.getX(j+4));
+      const dz=Math.max(0,p.getZ(j+4)-z,z-p.getZ(j+8));
+      if(dx*dx+dz*dz>4*k*k)continue;
+      if(owner[j])return;
+      owner.fill(i+1,j,j+9);
+    }
+  }
+  // Lane 31 is otherwise zero for tree instances. Positive values cannot
+  // request the negative sibling code reserved for near grass.
+  for(let i=0;i<cards.length;i++)cards[i].values[31]=i;
+  geometry.setAttribute('stemId',new THREE.BufferAttribute(owner,1));
+  m.defines.RORI_STEM=1;
+  m.uniforms.stemPose={value:roots};
+  m.uniforms.stemAlpha={value:fade};
+  return fade;
+}
+
+function podStand(cards,parts,group,stem){
   const capacity=cards.length,rows=new Float32Array(capacity*32);
   const sort=depthOrder(cards,rows,64,true);
   const matrix=new THREE.Matrix4(),tint=new THREE.Color();
@@ -486,10 +570,12 @@ function podStand(cards,parts,group){
   }
   function order(eye,player){
     const count=sort(eye,player);
+    stem?.fill(0);
     for(const mesh of members)mesh.count=0;
     for(let i=0;i<count*32;i+=32){
       const opacity=Math.floor(rows[i+30]*255)/255;
       if(!opacity)continue;
+      if(stem)stem[rows[i+31]]=opacity;
       const k=podScale(rows[i+16]);
       matrix.makeScale(k,k,k).setPosition(rows[i],rows[i+1],rows[i+2]);
       tint.setScalar(opacity);
@@ -505,6 +591,7 @@ function podStand(cards,parts,group){
     }
   }
   function dispose(){
+    stem?.fill(0);
     for(const mesh of members){
       mesh.removeFromParent();
       mesh.material.dispose();
@@ -514,7 +601,7 @@ function podStand(cards,parts,group){
   return {order,dispose};
 }
 
-export async function buildRadial({field,surface,camera,group,texture,profile,signal,nearReach=64,farCards=true,canopyEntrance=true,model,meshCrowns=true}){
+export async function buildRadial({field,surface,camera,group,texture,profile,signal,nearReach=64,farCards=true,canopyEntrance=true,model,meshCrowns=true,terrainFans,stemHost}){
   const survey=field?.survey?.radial;
   if(!survey||signal.aborted)return;
   const hd=survey.version===2;
@@ -583,11 +670,13 @@ export async function buildRadial({field,surface,camera,group,texture,profile,si
     // Separate farther cards so they draw behind transparent L1 leaves.
     let canopy;
     if(parts){
-      const chosen=above.filter(c=>podAnchor(c,surface,field.placements));
+      const horizon=podFloor(terrainFans);
+      const chosen=above.filter(c=>podAnchor(c,surface,field.placements,horizon));
       if(chosen.length){
         const taken=new Set(chosen);
         canopy=above.filter(c=>c.values[17]&&!taken.has(c));
-        pods=podStand(chosen,parts,group);
+        const stem=podContacts(chosen,parts[0],stemHost,terrainFans);
+        pods=podStand(chosen,parts,group,stem);
         let n=0;
         for(const c of above)if(!c.values[17])above[n++]=c;
         above.length=n;
