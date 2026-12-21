@@ -1,0 +1,464 @@
+// Original opaque character and identified portal prop passes.
+// Baked architecture, blended cutouts and vegetation use other routes.
+import {roriHDLights,roriHDFog} from './rori-sky.js';
+import {cellUniformData} from './cell-lights.js';
+
+const vertexShader = /* glsl */`
+  #include <skinning_pars_vertex>
+  #ifdef AK_ENV_MASK
+    varying vec3 envNormal,envView;
+  #elif !defined(USE_TANGENT)
+    attribute vec4 tangent;
+  #endif
+  uniform vec3 roomAmbient, roomDirection[3], roomDiffuse[3], roomPoint[5], roomEnergy[5], roomFalloff[5];
+  uniform vec3 roomShine, actorShine, actorEmission;
+  uniform float actorPower, roomFogDensity;
+  varying vec2 tc;
+  varying vec3 fillLight, vertexShine, sourceT, halfT;
+  varying float transmittance;
+  vec3 unitOrZero(vec3 v) { return v*inversesqrt(max(dot(v,v),1.e-12)); }
+  void main(){
+    vec3 transformed=position;
+    vec3 objectNormal=normal;
+    #ifndef AK_ENV_MASK
+      vec3 objectTangent=tangent.xyz;
+    #endif
+    #include <skinbase_vertex>
+    #include <skinnormal_vertex>
+    #if defined(USE_SKINNING) && !defined(AK_ENV_MASK)
+      #ifndef USE_TANGENT
+        objectTangent=mat3(skinMatrix)*objectTangent;
+      #endif
+    #endif
+    #include <skinning_vertex>
+    vec4 world=modelMatrix*vec4(transformed,1.);
+    gl_Position=projectionMatrix*viewMatrix*world;
+    tc=uv;
+    vec3 normalW=unitOrZero(mat3(modelMatrix)*objectNormal);
+    #ifdef AK_HD_ACTOR
+      vec3 transformedNormal=normalMatrix*objectNormal;
+      vec4 worldPosition=world;
+      #include <shadowmap_vertex>
+    #endif
+    #ifdef AK_ENV_MASK
+    mat3 basis=mat3(modelMatrix);
+    #else
+    vec3 tangentW=unitOrZero(mat3(modelMatrix)*objectTangent);
+    mat3 basis=mat3(tangentW,cross(normalW,tangentW)*tangent.w,normalW);
+    #endif
+    vec3 ray=cameraPosition-world.xyz;
+    transmittance=exp(-dot(ray,ray)*roomFogDensity*roomFogDensity);
+    vec3 viewer=unitOrZero(ray);
+    #ifdef AK_ENV_MASK
+      envNormal=unitOrZero(objectNormal);
+      envView=unitOrZero(viewer*basis);
+      sourceT=unitOrZero(roomDirection[0]*basis);
+    #else
+      sourceT=roomDirection[0]*basis;
+    #endif
+    halfT=unitOrZero(roomDirection[0]+viewer)*basis;
+    vec3 light=roomAmbient+actorEmission;
+    for(int i=1;i<3;i++) light+=max(0.,dot(normalW,roomDirection[i]))*roomDiffuse[i];
+    vertexShine=vec3(0.);
+    for(int j=0;j<5;j++){
+      vec3 offset=roomPoint[j]-world.xyz;
+      float d2=max(1.e-10,dot(offset,offset));
+      vec3 dir=offset*inversesqrt(d2);
+      float att=1./max(.00001,dot(roomFalloff[j],vec3(1.,sqrt(d2),d2)));
+      float incidence=dot(normalW,dir);
+      light+=roomEnergy[j]*max(0.,incidence)*att;
+      if(j==0 && incidence>0.){
+        float h=clamp(dot(normalW,unitOrZero(dir+viewer)),0.,1.);
+        vertexShine=actorShine*roomShine*pow(h,actorPower)*att;
+      }
+    }
+    vertexShine=clamp(vertexShine,0.,1.);
+    fillLight=clamp(light,0.,1.);
+  }
+`;
+const fragmentShader = /* glsl */`
+  varying vec2 tc;
+  varying vec3 fillLight, vertexShine, sourceT, halfT;
+  varying float transmittance;
+  uniform vec3 roomDiffuse[3], roomKeyShine, roomFogTint;
+  uniform vec3 actorHue,actorHue2,actorShine;
+  #ifdef AK_EXTERIOR
+    uniform vec3 skyTangent,skyBack;
+  #endif
+  uniform float actorPower;
+  uniform sampler2D mainSheet, normalSheet;
+  #ifdef AK_ENV_MASK
+    varying vec3 envNormal,envView;
+    uniform samplerCube cellEnvironment;
+    uniform bool hasEnvironment;
+  #endif
+  #ifdef AK_HUE_ENV
+    uniform sampler2D hueSheet;
+  #endif
+  #if AK_SPEC == 3
+    uniform sampler2D specSheet;
+  #endif
+  // The HD exterior controller admits exactly two dual-tint normal-alpha
+  // actor families. MAIN.a selects dye, NRML.a is the finish mask.
+  #if defined(AK_HD_ACTOR) && defined(AK_EXTERIOR) && AK_DUAL == 1 && AK_SPEC == 2 && AK_COMPRESSED == 0
+  #define AK_HD_PAINT 1
+  float paintMax(vec3 c){return max(c.r,max(c.g,c.b));}
+  vec3 paintUnit(vec3 v){return v*inversesqrt(max(dot(v,v),.0001));}
+  float fifth(float x){float y=x*x;return y*y*x;}
+  vec3 exteriorPaint(vec3 base,vec4 relief,float visibility){
+    vec3 n=paintUnit((2.*relief.rgb-1.)*vec3(1.08,1.08,1.));
+    vec3 l=paintUnit(sourceT),h=paintUnit(halfT);
+    float m=relief.a, signedCos=clamp(dot(n,l),-1.,1.);
+    float nl=max(0.,signedCos),nh=clamp(dot(n,h),0.,1.),lh=clamp(dot(l,h),0.,1.);
+    vec3 view=2.*lh*h-l;
+    float nv=clamp(dot(n,view),0.,1.);
+    vec3 front=max(vec3(0.),roomDiffuse[0]);
+    vec3 side=max(vec3(0.),skyTangent),back=max(vec3(0.),skyBack);
+    vec3 sky=mix(side,back,.35),bounce=sky*(.48+.22*(1.-abs(signedCos)));
+    // PCF covers direct light only. The unoccluded case follows the
+    // native dual-dye, scene-radiance paint branch with bloom disabled.
+    float beam=nl*visibility;
+    vec3 hemi=mix(side*side,front*front,beam)+(back*back-side*side)*max(0.,-signedCos);
+    vec3 coat=mix(side,front,beam)+(back-side)*max(0.,-signedCos);
+    float finish=sqrt(m)*clamp(2.*paintMax(actorShine),0.,1.);
+    vec3 key=mix(sqrt(max(vec3(0.),hemi+bounce*bounce)),coat,finish)*(1.-.36*finish*beam);
+
+    float rough=clamp(sqrt(sqrt(2./(max(1.,actorPower)+2.)))+.17*(1.-m),.32,.9);
+    float width=rough*rough, w=width*width;
+    float d=1.+nh*nh*(w-1.);
+    vec2 c=vec2(nl,nv),projected=sqrt(w+(1.-w)*c*c);
+    float lobe=(w/(3.14159265*d*d))*(.5*nl/max(.0001,dot(c,projected.yx)));
+    vec3 f0=.16*clamp(actorShine,0.,1.);
+    float grazing=clamp(50.*paintMax(f0),0.,1.);
+    vec3 fresnel=mix(f0,vec3(grazing),fifth(1.-lh));
+    vec3 response=fresnel*lobe;
+    #ifdef AK_ANISO
+      float ridge=1.-abs(1.-1.25*nh);
+      response+=f0*max(0.,pow(ridge,max(.15,.15*actorPower))-.15)*nl;
+    #endif
+
+    // Keep painted sky return separate from dielectric key highlights.
+    float aligned=clamp(dot(reflect(-view,n),l),0.,1.);
+    vec3 tone=base/max(.05,paintMax(base));
+    vec3 skyColor=mix(sky,front,.4*aligned*aligned*visibility)
+      *mix(vec3(.12),tone,.88)*(.4+.6*finish);
+    vec3 skyF=mix(f0,max(f0,vec3(1.-rough)),fifth(1.-nv));
+    vec3 reflected=sqrt(skyF)*skyColor*(m*(1.-.60*rough)*clamp(nv*16.,0.,1.)*grazing);
+    float weight=m*clamp(nv*32.,0.,1.)*visibility;
+    vec3 spent=min(key*key,max(vec3(0.),front*front-side*side)*fresnel*(weight*nl));
+    vec3 other=m*vertexShine;
+    vec3 energy=base*base*(fillLight*fillLight+key*key-spent)+reflected*reflected
+      +other*other+roomKeyShine*roomKeyShine*response*weight;
+    vec3 rgb=sqrt(max(vec3(0.),energy));
+    float peak=paintMax(rgb),over=max(0.,peak-.76);
+    return rgb*((peak-over+over/(1.+over/.24))/max(.00001,peak));
+  }
+  #endif
+  void main(){
+    vec4 paint=texture2D(mainSheet,tc);
+    #ifdef AK_ENV_MASK
+      vec3 n=envNormal;
+    #else
+    vec4 data=texture2D(normalSheet,tc);
+    #if AK_COMPRESSED == 1
+      vec2 xy=data.ag*2.-1.;
+      vec3 n=vec3(xy,sqrt(max(0.,1.-dot(xy,xy))));
+    #else
+      vec3 n=data.rgb*2.-1.;
+    #endif
+    #endif
+    vec3 hue=actorHue;
+    #ifdef AK_HUE_ENV
+      vec4 gloss=texture2D(specSheet,tc);
+      float tint=clamp(paint.a-texture2D(hueSheet,tc).a,0.,1.);
+      hue=mix(actorHue2,actorHue,tint);
+      float opacity=clamp(paint.a+tint+gloss.a,0.,1.);
+    #elif AK_DUAL == 1
+      hue=mix(actorHue,actorHue2,paint.a);
+    #endif
+    #ifdef AK_HD_PAINT
+      vec3 value=exteriorPaint(paint.rgb*hue,data,getShadowMask());
+    #else
+    #if AK_SPEC != 0 || defined(AK_ENV_MASK)
+      n*=inversesqrt(max(dot(n,n),1.e-10));
+    #endif
+    #ifdef AK_EXTERIOR
+    float facing=dot(sourceT,n);
+    #ifdef AK_HD_ACTOR
+      float keyVisibility=getShadowMask();
+    #else
+      const float keyVisibility=1.;
+    #endif
+    vec3 direct=skyTangent+max(0.,facing)*keyVisibility*(roomDiffuse[0]-skyTangent)
+      +min(0.,facing)*(skyTangent-skyBack);
+    vec3 diffuse=clamp(fillLight+direct,0.,1.);
+    #else
+    // Cell parallel lights have black tangent and back colors.
+    vec3 diffuse=clamp(fillLight+max(dot(sourceT,n),0.)*roomDiffuse[0],0.,1.);
+    #endif
+    vec3 value=paint.rgb*hue*diffuse;
+    #if defined(AK_ENV_MASK) && !defined(AK_PLAIN_SPEC)
+      // The authored vertex program passes object-space vectors through.
+      // Undo the browser's object-space Z reflection only at cube lookup.
+      if(hasEnvironment){
+        vec3 v=envView*inversesqrt(max(dot(envView,envView),1.e-10));
+        vec3 ray=reflect(-v,n)*vec3(1.,1.,-1.);
+        vec3 env=sRGBTransferOETF(textureCube(cellEnvironment,ray)).rgb;
+        #ifdef AK_HUE_ENV
+          value=mix(value,env,gloss.a);
+        #else
+          value=mix(value,env,paint.a);
+        #endif
+      }
+    #endif
+    #if AK_SPEC != 0
+      #ifdef AK_HUE_ENV
+        float mask=gloss.r;
+      #elif defined(AK_UNMASKED_SHINE)
+        float mask=1.;
+      #elif AK_SPEC == 1
+        float mask=paint.a;
+      #elif AK_SPEC == 2
+        float mask=data.a;
+      #else
+        float mask=texture2D(specSheet,tc).a;
+      #endif
+      vec3 h=halfT*inversesqrt(max(dot(halfT,halfT),1.e-10));
+      #ifdef AK_ANISO
+        // Mounted h_color2_specmap_bump_aniso uses the PS2 analytic lobe,
+        // not the artist's lookup texture from an alternate pass.
+        float ridge=1.-abs(1.-1.25*clamp(dot(h,n),0.,1.));
+        float shine=max(0.,pow(ridge,.15*actorPower)-.15)*clamp(facing,0.,1.);
+      #else
+        float shine=pow(clamp(dot(h,n),0.,1.),actorPower);
+      #endif
+      // The original test uses the saturated dot product. Even a
+      // back-facing light can contribute a grazing reflection.
+      #ifdef AK_HD_ACTOR
+        shine*=keyVisibility;
+      #endif
+      vec3 reflection=mask*(vertexShine+shine*roomKeyShine*actorShine);
+      #ifndef AK_HUE_ENV
+        value+=reflection;
+      #endif
+    #endif
+    #endif
+    #ifdef AK_HUE_ENV
+      // First pass is SRCALPHA, INVSRCALPHA. Its second pass is ONE, ONE
+      // with black additive fog. Combine these before the framebuffer blend.
+      vec3 composed=mix(roomFogTint,value,transmittance)*opacity + reflection*transmittance;
+      gl_FragColor=sRGBTransferEOTF(vec4(clamp(composed,0.,1.),opacity));
+    #else
+      gl_FragColor=sRGBTransferEOTF(vec4(clamp(mix(roomFogTint,value,transmittance),0.,1.),1.));
+    #endif
+    #include <colorspace_fragment>
+  }
+`;
+
+const slots=new Map([['none',0],['main',1],['normal',2],['separate',3]]);
+const rgb=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+function dye(THREE,value) {
+  const c=Number.isInteger(value)?value:0xffffff;
+  return new THREE.Vector3((c>>>16&255)/255,(c>>>8&255)/255,(c&255)/255);
+}
+
+// The survey already carries the original signed, authored light scales.
+// Phase.key and the Three lamps use a different, display-linear convention.
+export function exteriorActorData(field,phase=field?.sky?.phases?.noon,far=280,remastered=false){
+  const layers=field?.survey?.layers;
+  const data=layers?.lights?.[phase?.x];
+  if(layers?.v!==(remastered?2:1)||field?.sky?.planet!=='rori'||field?.sky?.family!=='mainswamp'||
+      !Array.isArray(data)||data.length!==7||!data.every(rgb)||
+      !rgb(phase?.keyDirection)||Math.abs(Math.hypot(...phase.keyDirection)-1)>.001||
+      !rgb(phase.fog)||!Number.isFinite(far)||far<=0)return;
+  // Apply the lab profile once, before uploading the signed environment ramp.
+  // Tests and previews without a clock keep their existing authored values.
+  const corrected=remastered&&roriHDLights(data,phase.raw);
+  const [ambient,key,specular,fill,bounce,back,tangent]=corrected||data;
+  const sun=phase.keyDirection;
+  const fog=phase.fog.map(x=>Math.round(255*(x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055))/255);
+  return {ambient,key,specular,fill,bounce,back,tangent,fog,
+    directions:[sun,[0,Math.SQRT1_2,-Math.SQRT1_2],sun.map(x=>-x)],
+    density:corrected?roriHDFog(far):.008-.003*Math.min(1,Math.max(0,(far-512)/1536))};
+}
+
+export function createOriginalActorLighting(THREE,remastered=false) {
+  const vec=()=>({value:new THREE.Vector3()});
+  const array=n=>({value:Array.from({length:n},()=>new THREE.Vector3())});
+  const roomState={roomAmbient:vec(),roomKeyShine:vec(),roomShine:vec(),
+    roomDirection:array(3),roomDiffuse:array(3),roomPoint:array(5),roomEnergy:array(5),
+    roomFalloff:array(5),roomFogDensity:{value:0},roomFogTint:vec()};
+  const skyState={skyTangent:vec(),skyBack:vec()};
+  let active=false,outside=false,night=false;
+  const environmentState={cellEnvironment:{value:null},hasEnvironment:{value:false}};
+  const cubes=[null,null];
+  function refreshEnvironment(){
+    const map=outside?cubes[Number(night)]:null;
+    environmentState.cellEnvironment.value=map;
+    environmentState.hasEnvironment.value=!!map;
+  }
+  // Texture ownership remains with the shared cache. Reevaluate the active
+  // phase here too, in case the player changed time while DDS data loaded.
+  function setEnvironment(day,afterDark){
+    const valid=map=>map?.isCubeTexture&&map.colorSpace===THREE.SRGBColorSpace?map:null;
+    cubes[0]=valid(day);cubes[1]=valid(afterDark);
+    refreshEnvironment();
+    return environmentState.hasEnvironment.value;
+  }
+  // Indoor cubes are deliberately separate from the exterior phase pair.
+  // A late request for another room cannot overwrite its successor.
+  let cellKey;
+  const indoor={cellEnvironment:{value:null},hasEnvironment:{value:false}};
+  function setCellEnvironment(map,key){
+    if(outside || !active || !cellKey || key!==cellKey)return false;
+    const valid=!!map?.isCubeTexture && map.colorSpace===THREE.SRGBColorSpace;
+    indoor.cellEnvironment.value=valid?map:null;
+    indoor.hasEnvironment.value=valid;
+    return valid;
+  }
+  function set(room) {
+    const next=room?.environment;
+    if(!next || next!==cellKey){
+      indoor.cellEnvironment.value=null;
+      indoor.hasEnvironment.value=false;
+    }
+    cellKey=next;
+    outside=false;
+    refreshEnvironment();
+    skyState.skyTangent.value.set(0,0,0);
+    skyState.skyBack.value.set(0,0,0);
+    const d=cellUniformData(room?.lights);
+    active=!!d && !!room.lights.length;
+    // Instances may share materials while crossing portals. Clear all stale
+    // slots, including the previous specular and the last room's fog.
+    const dark=[0,0,0];
+    roomState.roomAmbient.value.fromArray(active?d.ambient:[1,1,1]);
+    roomState.roomKeyShine.value.fromArray(d?.parallel[0]?.specular??dark);
+    roomState.roomShine.value.fromArray(d?.point[0]?.specular??dark);
+    for(let i=0;i<3;i++){
+      roomState.roomDirection.value[i].fromArray(d?.parallel[i]?.direction??dark);
+      roomState.roomDiffuse.value[i].fromArray(d?.parallel[i]?.diffuse??dark);
+    }
+    for(let i=0;i<5;i++){
+      roomState.roomPoint.value[i].fromArray(d?.point[i]?.position??dark);
+      roomState.roomEnergy.value[i].fromArray(d?.point[i]?.diffuse??dark);
+      roomState.roomFalloff.value[i].fromArray(d?.point[i]?.attenuation??[1,0,0]);
+    }
+    const fog=room?.fog;
+    const valid=active && fog?.enabled && rgb(fog.color) && Number.isFinite(fog.density) && fog.density>=0;
+    roomState.roomFogDensity.value=valid?fog.density:0;
+    roomState.roomFogTint.value.fromArray(valid?fog.color:dark);
+    return active;
+  }
+  function setExterior(field,phase,far) {
+    const d=exteriorActorData(field,phase,far,remastered);
+    // Also clears local-light slots and the last portal's fog.
+    set(null);
+    if(!d)return false;
+    roomState.roomAmbient.value.fromArray(d.ambient);
+    roomState.roomKeyShine.value.fromArray(d.specular);
+    for(const [i,rgb] of [d.key,d.fill,d.bounce].entries()){
+      roomState.roomDirection.value[i].fromArray(d.directions[i]);
+      roomState.roomDiffuse.value[i].fromArray(rgb);
+    }
+    skyState.skyTangent.value.fromArray(d.tangent);
+    skyState.skyBack.value.fromArray(d.back);
+    roomState.roomFogDensity.value=d.density;
+    roomState.roomFogTint.value.fromArray(d.fog);
+    active=outside=true;
+    night=(phase??field.sky.phases.noon).raw>=.7;
+    refreshEnvironment();
+    return true;
+  }
+  function material(part,map,detail,geo,separateSpec) {
+    const a=part?.actor;
+    if(!active || !a || (!outside&&a.exteriorOnly) || !part.lit || part.light || part.blend || part.cutout || part.foliage ||
+        !map?.isTexture || map.colorSpace!==THREE.NoColorSpace || !detail?.isTexture || detail.colorSpace!==THREE.NoColorSpace ||
+        !geo?.hasAttribute('tangent') || !geo.hasAttribute('normal') ||
+        !slots.has(a.mask) || !rgb(a.specular) || !rgb(a.emissive) || !Number.isFinite(a.power))return null;
+    if(a.mask==='separate' && (!separateSpec?.isTexture || separateSpec.colorSpace!==THREE.NoColorSpace))return null;
+    return new THREE.ShaderMaterial({
+      name:'Historical actor '+a.family,vertexShader,fragmentShader,side:THREE.DoubleSide,toneMapped:false,
+      defines:{...(outside?{AK_EXTERIOR:1,...(a.family==='h_color2_specmap_bump_aniso'?{AK_ANISO:1}:{})}:{}),
+        AK_SPEC:slots.get(a.mask),AK_COMPRESSED:a.compressed?1:0,AK_DUAL:a.dual?1:0},
+      uniforms:{...roomState,...(outside?skyState:{}),mainSheet:{value:map},normalSheet:{value:detail},specSheet:{value:separateSpec??null},
+        actorHue:{value:dye(THREE,part.color)},actorHue2:{value:dye(THREE,part.secondary)},
+        actorShine:{value:new THREE.Vector3(...a.specular)},actorEmission:{value:new THREE.Vector3(...a.emissive)},
+        actorPower:{value:Math.max(.0001,a.power)}}
+    });
+  }
+  function plain(part,map,gloss,hue,geo){
+    const a=part?.actor, layered=a?.family==='h_alpha_color2_envmask_specmap_prealpha';
+    const encoded=t=>t?.isTexture && t.colorSpace===THREE.NoColorSpace;
+    const flight=a?.dragonfly===true&&a.family==='a_spec';
+    const portal=remastered && active && !outside && a?.wardrobe==='portal' && !flight;
+    if((!outside&&!portal) || !a?.plain || !a.exteriorOnly || (!flight&&!layered && a.family!=='a_specmap') ||
+       !part.lit || part.blend || part.cutout || part.light || part.foliage || part.normal ||
+       !encoded(map)|| (!flight&&(!encoded(gloss)||!a.specMap)) || !geo?.hasAttribute('normal') ||
+       geo.hasAttribute('tangent') || !geo.hasAttribute('skinIndex') || !geo.hasAttribute('skinWeight') ||
+       !rgb(a.specular) || !(a.power>0 && a.power<=1024) ||
+       (layered && (!a.hueMap || !encoded(hue) || !Number.isInteger(part.color) ||
+                    !Number.isInteger(part.secondary))))return null;
+    const white=new THREE.Vector3(1,1,1);
+    return new THREE.ShaderMaterial({
+      name:'Historical plain '+a.family,vertexShader,fragmentShader,side:THREE.FrontSide,toneMapped:false,
+      defines:{AK_ENV_MASK:1,...(outside&&{AK_EXTERIOR:1}),AK_SPEC:3,AK_COMPRESSED:0,AK_DUAL:0,
+        ...(layered?{AK_HUE_ENV:1}:{AK_PLAIN_SPEC:1}),
+        ...(flight&&{AK_SPEC:1,AK_UNMASKED_SHINE:1})},
+      ...(layered && {transparent:true,depthWrite:false,blending:THREE.CustomBlending,
+        blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor}),
+      uniforms:{...roomState,...skyState,mainSheet:{value:map},specSheet:{value:gloss},
+        ...(layered && {...(outside?environmentState:indoor),hueSheet:{value:hue},actorHue2:{value:dye(THREE,part.secondary)}}),
+        actorHue:{value:layered?dye(THREE,part.color):white},
+        actorPower:{value:a.power},actorShine:{value:new THREE.Vector3(...a.specular)},actorEmission:flight?{value:new THREE.Vector3(...a.emissive)}:vec()}
+    });
+  }
+  function environment(part,map,geo){
+    const a=part?.actor;
+    const portal=remastered && active && !outside && a?.wardrobe==='portal';
+    const cornea=portal && a.family==='h_envmask' && a.mask==='none' && Number.isInteger(part.color);
+    if((!outside&&!portal)||!a?.envmask||(!cornea && (a.family!=='a_envmask_specmap'||a.mask!=='main'))||
+       !part.lit||part.light||part.blend||part.cutout||part.foliage||
+       !map?.isTexture||map.colorSpace!==THREE.NoColorSpace||
+       !geo?.hasAttribute('normal')||geo.hasAttribute('tangent')||
+       !rgb(a.specular)||!rgb(a.emissive)||!Number.isFinite(a.power)||a.power<=0)return null;
+    return new THREE.ShaderMaterial({
+      name:'Historical actor '+a.family,vertexShader,fragmentShader,side:THREE.DoubleSide,toneMapped:false,
+      defines:{...(outside&&{AK_EXTERIOR:1}),AK_ENV_MASK:1,AK_SPEC:cornea?0:1,AK_DUAL:0,AK_COMPRESSED:0},
+      uniforms:{...roomState,...skyState,...(outside?environmentState:indoor),mainSheet:{value:map},
+        actorHue:{value:cornea?dye(THREE,part.color):new THREE.Vector3(1,1,1)},actorShine:{value:new THREE.Vector3(...a.specular)},
+        actorEmission:{value:new THREE.Vector3(...a.emissive)},actorPower:{value:a.power}}
+    });
+  }
+  function prop(part,map,detail,geo){
+    const a=part?.cellProp;
+    if(!active || outside || !a || part.actor || part.prop || part.light || part.blend ||
+       part.wall || part.cutout || part.foliage || part.screen ||
+       !map?.isTexture || map.colorSpace!==THREE.NoColorSpace ||
+       !geo?.hasAttribute('normal') || geo.hasAttribute('tangent')!==a.terminal ||
+       !rgb(a.specular) || !Number.isFinite(a.power) || a.power<1 || a.power>128)return null;
+    if(a.terminal){
+      if(a.family!=='a_specmap_bump' || !detail?.isTexture || detail.colorSpace!==THREE.NoColorSpace)return null;
+    }else if(a.family!=='a_envmask_spec' && a.family!=='a_envmask_specmap')return null;
+    return new THREE.ShaderMaterial({
+      name:'Historical prop '+a.family,vertexShader,fragmentShader,side:THREE.DoubleSide,toneMapped:false,
+      defines:{AK_CELL_PROP:1,AK_SPEC:1,AK_DUAL:0,AK_COMPRESSED:0,
+        ...(!a.terminal && {AK_ENV_MASK:1}),...(a.family==='a_envmask_spec' && {AK_UNMASKED_SHINE:1})},
+      uniforms:{...roomState,mainSheet:{value:map},...(a.terminal?{normalSheet:{value:detail}}:indoor),
+        actorHue:{value:new THREE.Vector3(1,1,1)},actorShine:{value:new THREE.Vector3(...a.specular)},
+        actorEmission:vec(),actorPower:{value:a.power}}
+    });
+  }
+  // Reuse the field's raw ramp and fog. Retain the uniform references so
+  // existing LOD meshes follow the same phase changes as their viewer.
+  function fieldLighting(reflections=false){
+    if(!outside || !active)return;
+    const {roomAmbient,roomDirection,roomDiffuse,roomFogDensity,roomFogTint}=roomState;
+    return {roomAmbient,roomDirection,roomDiffuse,roomFogDensity,roomFogTint,...skyState,
+      ...(reflections && {roomKeyShine:roomState.roomKeyShine,...environmentState})};
+  }
+  function wardrobeLighting(mode){
+    return remastered && active && mode===(outside?'exterior':'portal');
+  }
+  return {set,setExterior,setEnvironment,setCellEnvironment,material,environment,prop,fieldLighting,plain,wardrobeLighting};
+}

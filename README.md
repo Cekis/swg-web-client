@@ -62,6 +62,44 @@ Git ignores the two local settings files. Keep them private and leave them out o
 
 To build a Windows package, install the source dependencies on Windows x64 and run [PackageClient.ps1](host/PackageClient.ps1) with a new output filename. By default, the package contains no server settings. Only include a preset when preparing a private package for a specific group.
 
+## Choose a visual edition
+
+Use the selector on the game folder screen, before opening a scene. Leave the world to switch editions. The gateway validates the new reader before replacing the current one. Restart the gateway after changing installed archives.
+
+* **Historical Preservation** is the default. It reads the original SKU catalogs. It ignores loose artwork, project overlays and HD-only rendering settings. Stock water, clouds, vegetation and actor materials can still be detailed. Use a clean installation with all four original catalogs for a stock comparison. The reader cannot authenticate a custom repack under an original filename.
+* **Akilleez HD Remaster** uses the remaster archives in your own game folder. Missing art can resolve to the originals. Explicit project entries in `custom.cfg` take precedence over auto-discovery. A mounted archive does not guarantee that a model or renderer uses a particular map.
+* The browser renders its own WebGL scene. The desktop client's native renderer, saved preset, drivers and post-processing do not transfer in a TRE. Keep the menu and scene tests separate from the results of a connected game.
+
+### Local Rori comparison
+
+For a local preview with no game-server connection, run the gateway in preview mode. These variables are optional for the normal indoor preview. Use an absolute game folder and a dedicated settings file outside the installation. Point the two lab folders at complete approved runs. Each contains the camera receipts, a study folder and the matching logs. All paths are local to the gateway.
+
+```sh
+SWG_CLIENT="$GAME_FOLDER" \
+SWG_PREVIEW_SETTINGS="$LAB_DIR/browser-settings.json" \
+SWG_RORI_STUDY="$STOCK_RUN/study" \
+SWG_RORI_FIXTURES="$STOCK_RUN" \
+SWG_RORI_HD_STUDY="$HD_RUN/study" \
+SWG_RORI_HD_FIXTURES="$HD_RUN" \
+node server.js --preview-only
+```
+
+Open the loopback link, choose an edition, then select **Rori riverbank** or **Rori material lab** when available. The material lab has measured views of the canopy, bank, house, marsh, grove and river. Cycle the camera back to **Free view** to resume movement. Compare the same subject and time of day. The generated tree trail is a separate HD exercise.
+
+When the records are missing, mixed or unrecognized, the corresponding measured preview stays unavailable. Check the launch messages and the run manifests. Choose **Explore in 3D** to use the standard local scene without those files. The gateway and its source patch do not distribute game data.
+
+Keep the original bytes of each capture file, including line endings. The gateway checks the study, placement, camera and light records for each edition. Set `SWG_RORI_MARSH=1` for the measured marsh survey and `SWG_RORI_V29_FIXTURES=1` for the corresponding v2.9 HD fixtures. Two optional comparisons enable surveyed dragonflies with `SWG_RORI_DRAGONFLIES=1` and vary HD reed orientation with `SWG_HD_REED_YAW=1`. Leave those variables unset for the baseline.
+
+### Optional HD rock materials
+
+The source checkout and the Windows package include an offline verifier for a specific ten-archive companion package. Run it on the same computer that hosts the gateway. It streams the archives once and records their local file identities. It also tests the four eligible mossy rock maps through the gateway reader. It requires the four matching JSON manifests and about 20 GiB of archive reads. No download occurs. Use the real absolute paths to the archives and a new private file outside the game and source folders.
+
+```sh
+node tools/seal-rock-trees.mjs "$COMPANION_DIR" "$LAB_DIR/rocks.json"
+```
+
+After a successful check, set `SWG_HD_ROCK_ORM_TRE_ROOT` to `$COMPANION_DIR` and `SWG_HD_ROCK_ORM_TRE_SEAL` to `$LAB_DIR/rocks.json` on the gateway. Generate a fresh receipt after moving or replacing files. Keep the receipt local. For a loose comparison, unset both variables and point `SWG_HD_ROCK_ORM_ROOT` at the directory containing `texture/pbr/orm`. Mixed inputs, mismatched geometry and missing media leave the ordinary material in place. Historical ignores these options. The companion stays separate from the general asset search path.
+
 ## Explore the scene
 
 | Control | Action |

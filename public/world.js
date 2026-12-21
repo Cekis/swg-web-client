@@ -54,12 +54,16 @@ const node = (tag, text, className) => {
 async function post(path, data, signal, key) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers['X-World-Session'] = key;
+  // The gateway can also be used in a second tab. Recheck before entering
+  // so a stale setup screen never opens an unselected visual edition.
+  if (path === 'enter' || path === 'preview')
+    headers['X-Visual-Edition'] = document.documentElement.dataset.edition ?? 'historical';
   const response = await fetch('/api/' + path, { method: 'POST', headers, body: JSON.stringify(data), signal });
   if (!response.ok) throw new Error((await response.json()).error);
   return response;
 }
 
-export async function enterWorld({ character, galaxy, preview, username, target, onReturn }) {
+export async function enterWorld({ character, galaxy, preview, scene, username, target, onReturn }) {
   const controller = new AbortController();
   const { signal } = controller;
   const listen = (id, event, fn) => $(id).addEventListener(event, fn, { signal });
@@ -363,7 +367,9 @@ export async function enterWorld({ character, galaxy, preview, username, target,
 
   $('comms').classList.add('folded');
   $('read-notice').hidden = preview;
-  $('galaxy').textContent = preview ? 'Offline preview  /  ' + galaxy.name : galaxy.name;
+  const hd = document.documentElement.dataset.edition === 'hd';
+  $('galaxy').textContent = hd ? 'Akilleez HD  /  ' + galaxy.name
+    : preview ? 'Offline preview  /  ' + galaxy.name : galaxy.name;
   $('player').textContent = character.name;
   $('player').focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -410,18 +416,22 @@ export async function enterWorld({ character, galaxy, preview, username, target,
   window.addEventListener('pagehide', () => finish('cancelled', true), { signal });
 
   if (preview) {
-    setPhase({ phase: 'ready', scene: 'dungeon1', position: [-104, -32, -201] });
+    const field=scene==='rori'||scene==='survey'||scene==='fixtures';
+    setPhase({ phase: 'ready', scene: field?'rori':'dungeon1', position: field?[0,0,0]:[-104, -32, -201] });
     line({ kind: 'system', from: 'Preview', text: 'Sample session. Messages stay in this tab.' });
-    line({ kind: 'say', from: 'Nera Sol', text: 'The next shuttle leaves from the east platform.' });
+    if(scene==='fixtures') line({kind:'system',from:'Rori',text:'Static lab placements. Cycle the camera to House to compare materials. Walk to leave a fixed view.'});
+    else if (scene==='survey') line({kind:'system',from:'Rori',text:'Surveyed riverbank. Use W to walk and V for first person. Select the time above to change the light.'});
+    else if (field) line({kind:'system',from:'Rori',text:'Walk up the trail with W. Press V for first person. Select the time above to change the light.'});
+    else line({ kind: 'say', from: 'Nera Sol', text: 'The next shuttle leaves from the east platform.' });
     letters.set(1, { id: 1, from: 'Nera Sol', time: Date.now() / 1000, subject: 'Shuttle schedule',
       unread: true, text: 'Meet me by the terminal before departure.' });
     updateInbox();
     try {
-      const data = await (await post('preview', {}, signal)).json();
+      const data = await (await post('preview', field ? {scene} : {}, signal)).json();
       if (!signal.aborted) { view.receive(data); inventory.receive(data); }
     } catch (error) {
       if (error.message === 'gameFiles') return finish('gameFiles');
-      if (!signal.aborted) $('scene-notice').textContent = 'Preview room unavailable. Check the local client data folder.';
+      if (!signal.aborted) $('scene-notice').textContent = field ? 'Rori needs the complete ground terrain and tree assets. Check the selected game folder.' : 'Preview room unavailable. Check the local client data folder.';
     }
     return;
   }

@@ -9,6 +9,7 @@
   "config": { "webPort": 8787 },
   "scripts": {
     "start": "node server.js",
+    "preview": "node server.js --preview-only",
     "test": "node --test --test-isolation=none test/*.test.js"
   },
   "dependencies": {

@@ -1,6 +1,7 @@
 // SWG uses Y up and local coordinates inside a building. Resolve height on
 // the actual floor triangles, including sloped ramps and overlapping levels.
 export function floorAt(triangles, x, y, z, tolerance = 0.4) {
+  if (triangles.sample) return triangles.sample(x,y,z,tolerance);
   let best, nearest = tolerance;
   for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of triangles) {
     if (x < Math.min(ax,bx,cx) - 0.001 || x > Math.max(ax,bx,cx) + 0.001 ||

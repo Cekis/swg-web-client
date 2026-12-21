@@ -1,0 +1,418 @@
+// Measured stock radial cards for the optional Ofen survey. Texture lifetime
+// belongs to the shared material loader. Water is a separate translucent pass.
+import * as THREE from './three.module.js';
+import {roriHDLights,surveyAir,surveyAirFragment} from './rori-sky.js';
+import {priority} from './visual-loader.js';
+import {radialCountsMatch,decodeCards} from './rori-census.js';
+
+const vertexShader=hd=>`
+#include <fog_pars_vertex>${hd?'\nvarying vec4 airToSurface;':''}
+attribute vec3 anchor;
+attribute vec3 soil;
+attribute vec3 upright;
+attribute vec3 across;
+attribute vec3 tint;
+attribute vec4 shape;
+attribute vec4 wind;
+attribute vec2 block;
+uniform float seconds;
+uniform vec3 keyLight;
+uniform vec3 sunlight;
+uniform vec3 ambientLight;
+uniform vec3 lowerLight;
+uniform vec3 upperLight;
+#if STOCK_RADIAL
+uniform vec3 backLight,tangentLight;
+varying float visibility;
+#ifdef FOG_EXP2
+uniform float fogDensity;
+#endif
+#endif
+varying vec2 cardUV;
+varying vec4 diffuse;
+varying vec2 sampleInfo;
+#if HD_RADIAL
+// partner is fixed in terrain space, and stem.xy carry the two seeded
+// strengths. CPU fills stem.zw for the current camera direction.
+attribute vec3 partner;
+attribute vec4 stem;
+vec3 planted(vec3 axis,float t){
+  vec3 side=axis*(shape.x*.5);
+  float lift=dot(soil,side)/max(.25,dot(soil,upright));
+  return side-upright*t*clamp(lift,-.16*shape.y,.16*shape.y);
+}
+float quadFade(vec3 eye,vec3 side,vec3 rise){
+  // Project onto the parallelogram. If outside, minimize over its edges.
+  float a=dot(side,side),b=dot(side,rise),c=dot(rise,rise);
+  float d=dot(side,eye),e=dot(rise,eye),det=a*c-b*b;
+  vec2 q=vec2(c*d-b*e,a*e-b*d)/max(det,1.e-15);
+  float d2=1.;
+  if(det>1.e-6*a*c&&abs(q.x)<=1.&&q.y>=0.&&q.y<=1.){
+    vec3 delta=eye-side*q.x-rise*q.y;
+    d2=dot(delta,delta);
+  }else{
+    for(int i=0;i<2;i++){
+      float h=float(i),s=h*2.-1.;
+      vec3 u=eye-h*rise-side*clamp((d-h*b)/max(a,1.e-12),-1.,1.);
+      vec3 v=eye-s*side-rise*clamp((e-s*b)/max(c,1.e-12),0.,1.);
+      d2=min(d2,min(dot(u,u),dot(v,v)));
+    }
+  }
+  return smoothstep(.12,.55,sqrt(d2));
+}
+#endif
+void main(){
+  vec3 ray=cameraPosition-anchor;
+  float depth=length(ray);
+  float feather=.375*(shape.w-shape.z);
+  float shoulder=min((shape.w-depth)/feather,shape.z==0.0?1.0:(depth-shape.z)/feather);
+  // Native packing truncates the root opacity to eight bits before texturing.
+  float alpha=floor(255.0*smoothstep(0.0,1.0,shoulder))/255.0;
+  vec3 right=across;
+  if(shape.z>0.0){
+    // Reflecting Z reverses the cross product. This follows local-Y billboard
+    // rotation around the observed pivot even on sloping ground.
+    vec3 x=cross(ray,upright);
+    if(dot(x,x)>1.e-10)right=normalize(x);
+  }
+  vec3 cardNormal=soil, pigment=tint;
+  #if HD_RADIAL
+  bool child=stem.w>0.;
+  float t=abs(stem.w);
+  float scale=child?stem.y:1.;
+  vec3 origin=anchor-upright*(shape.y*.03*t);
+  vec3 rise=upright*shape.y;
+  rise.x+=wind.y*sin(wind.z*(wind.w+wind.x+6.28318530718*seconds));
+  vec3 first=planted(right,t),second=planted(partner,t)*stem.y;
+  vec3 p=origin+(child?second:first)*(2.*position.x)+rise*(position.y*scale);
+  alpha=stem.z*(child?t:1.);
+  if(depth<shape.x*.5+1.16*shape.y+abs(wind.y)+.55){
+    vec3 eye=cameraPosition-origin;
+    float one=quadFade(eye,first,rise);
+    float two=t>0.?min(one,quadFade(eye,second,rise*stem.y)):one;
+    alpha*=child?two:mix(one,two,t);
+  }
+  alpha=floor(255.*alpha)/255.;
+  if(t>0.){
+    vec3 side=child?partner:right;
+    vec3 tangent=side-soil*dot(soil,side);
+    float slope=.55*t*mix(.45,1.65,position.y);
+    cardNormal=normalize(soil+tangent*(sign(position.x)*slope));
+    float root=stem.x<0.?1.+.25*stem.x*t:(1.-.16*t)*(1.-stem.x*t);
+    pigment=floor(255.*tint*mix(root,1.,position.y)+.0001)/255.;
+  }
+  #else
+  vec3 p=anchor+right*(position.x*shape.x)+upright*(position.y*shape.y);
+  p.x+=position.y*wind.y*sin(wind.z*(wind.w+wind.x+6.28318530718*seconds));
+  #endif
+  vec4 mvPosition=modelViewMatrix*vec4(p,1.0);
+  gl_Position=projectionMatrix*mvPosition;${hd?'airToSurface=vec4((modelMatrix*vec4(p,1.)).xyz-cameraPosition,gl_Position.w);':''}
+  #if STOCK_RADIAL
+  // Wave the silhouette, but light the whole card with its captured soil
+  // normal, packed tint and the signed sky ramp from the mounted tables.
+  float facing=dot(cardNormal,sunlight);
+  vec3 hemi=tangentLight+max(facing,0.)*(keyLight-tangentLight)
+    +min(facing,0.)*(tangentLight-backLight);
+  float fill=max(0.,dot(cardNormal,vec3(0.,.70710678,-.70710678)));
+  diffuse=vec4(clamp(pigment*(ambientLight+hemi+upperLight*fill+lowerLight*max(-facing,0.)),0.,1.),alpha);
+  visibility=1.;
+  #ifdef FOG_EXP2
+    visibility=exp(-dot(mvPosition.xyz,mvPosition.xyz)*fogDensity*fogDensity);
+  #endif
+  #else
+  vec3 hemi=mix(lowerLight,upperLight,.5+.5*dot(soil,vec3(0.0,.70710678,-.70710678)));
+  diffuse=vec4(tint*(ambientLight+hemi+keyLight*max(0.0,dot(soil,sunlight))),alpha);
+  #endif
+  sampleInfo=block;
+  cardUV=uv;
+  #if HD_RADIAL
+    if(stem.y<0.)cardUV.x=1.-cardUV.x;
+  #endif
+  #include <fog_vertex>
+}`;
+
+// Sample the right MAIN for each sorted instance. Compute implicit UV gradients
+// before material selection so adjacent quads can use different texture sizes.
+function fragmentShader(count,hd){
+  const declarations=[],lookups=[];
+  for(let i=0;i<count;i++){
+    declarations.push('uniform sampler2D cardMap'+i+';');
+    lookups.push('if(sampleInfo.x<'+i+'.5) return textureGrad(cardMap'+i+',cardUV,dx,dy);');
+  }
+  return `
+#include <fog_pars_fragment>${hd?'\nuniform vec3 sunlight;'+surveyAirFragment:''}
+#if STOCK_RADIAL
+uniform vec3 skyFog;
+varying float visibility;
+#endif
+varying vec2 cardUV;
+varying vec4 diffuse;
+varying vec2 sampleInfo;
+${declarations.join('\n')}
+vec4 sampleCard(){
+  vec2 dx=dFdx(cardUV),dy=dFdy(cardUV);
+  ${lookups.join('\n  ')}
+  return vec4(0.0);
+}
+void main(){
+  gl_FragColor=sampleCard()*diffuse;
+  if(gl_FragColor.a<=sampleInfo.y)discard;
+  #if STOCK_RADIAL
+  gl_FragColor.rgb=mix(skyFog,gl_FragColor.rgb,visibility);${hd?`
+  #ifdef FOG_EXP2
+    gl_FragColor.rgb=resolveSurveyAir(gl_FragColor.rgb,skyFog,sunlight,fogDensity);
+  #endif`:''}
+  gl_FragColor=sRGBTransferEOTF(gl_FragColor);
+  #include <colorspace_fragment>
+  #else
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+  #endif
+}`;
+}
+
+// Signed SWG Z is still in the survey frame here. Absolute world coordinates
+// recover the exact 1/8 m seed before converting to the reflected scene.
+function hdFrame(row,baked,far){
+  const [x,,z,,,,ux,uy,uz,ix,iy,iz]=row;
+  let id=(Math.imul(Math.floor(8*(x+6328)),0x9e3779b1)+Math.imul(Math.floor(8*(z+6422)),0x85ebca77)+0x68bc21eb)>>>0;
+  id^=id>>>16;id=Math.imul(id,0x7feb352d);id=(id^(id>>>15))>>>0;
+  if(far)return [ix,iy,-iz,0,id&0x1000000?-1:1,0,0,id&255];
+  const span=5+((id>>>5)&1)+((id>>>6)&1);
+  const angle=((id&128?span:-span)+(id&256?16:0))*Math.PI/16;
+  const c=Math.cos(angle),s=Math.sin(angle);
+  return [ix*c+(iy*uz-iz*uy)*s,iy*c+(iz*ux-ix*uz)*s,-iz*c-(ix*uy-iy*ux)*s,
+    (.16+.01*((id>>>13)&15))*(baked?-1:1),.75+.0125*((id>>>9)&15),0,0,0];
+}
+
+function smooth(x){const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);}
+// Controls can only reduce the measured radius. Nothing beyond the captured
+// disk is filled procedurally. A separate far lane never changes near roots.
+// Sort nonnegative squared distances using two 11-bit passes. Refine ties
+// using the exact depth. Storage for the active list and sibling cards is
+// reserved just once. A rotation in place requires no new buffer upload.
+function depthOrder(cards,target,reach){
+  const size=cards.length;
+  const depths=new Float64Array(size),keys=new Float32Array(size),bits=new Uint32Array(keys.buffer);
+  const first=new Uint32Array(2048),last=new Uint32Array(2048);
+  const ids=new Uint32Array(size),scratch=new Uint32Array(size),order=new Uint32Array(size);
+  const rows=new Float32Array(size*32),sectors=new Uint8Array(size);
+  for(let i=0;i<size;i++){rows.set(cards[i].values,i*32);sectors[i]=cards[i].sector;}
+  cards.length=0;
+  return (eye,player)=>{
+    first.fill(0);last.fill(0);
+    let n=0;
+    for(let i=0;i<size;i++){
+      const at=i*32,x=rows[at],y=rows[at+1],z=rows[at+2];
+      const disk=(x-player.x)**2+(z-player.z)**2;
+      const r=rows[at+18],min=rows[at+17];
+      if(disk>r*r+.001)continue;
+      const d2=(x-eye.x)**2+(y-eye.y)**2+(z-eye.z)**2;
+      if(d2<=min*min||d2>=r*r)continue;
+      const d=Math.sqrt(d2);
+      if(min){
+        rows[at+30]=smooth(Math.min((d-100-44*sectors[i]/255)/26,(512-d)/35.1));
+      }else{
+        rows[at+30]=Math.min(smooth((64-d)/24),smooth((64-Math.sqrt(disk))/10),
+          reach<64?smooth((reach-d)/Math.min(10,reach*.375)):1);
+        rows[at+31]=-smooth((44*44-d2)/(.58*44*44));
+      }
+      if(!rows[at+30])continue;
+      depths[i]=d2;keys[i]=d2;ids[n++]=i;
+      first[(bits[i]>>>10)&2047]++;
+      last[bits[i]>>>21]++;
+    }
+    let a=0,b=0;
+    for(let i=2047;i>=0;i--){
+      const f=first[i],l=last[i];
+      first[i]=a;last[i]=b;a+=f;b+=l;
+    }
+    for(let i=0;i<n;i++){
+      const j=ids[i];
+      scratch[first[(bits[j]>>>10)&2047]++]=j;
+    }
+    for(let i=0;i<n;i++){
+      const j=scratch[i];
+      order[last[bits[j]>>>21]++]=j;
+    }
+    for(let i=1;i<n;i++){
+      const id=order[i],depth=depths[id];
+      let j=i;
+      while(j>0&&depth>depths[order[j-1]]){order[j]=order[j-1];j--;}
+      order[j]=id;
+    }
+    let offset=0;
+    for(let i=0;i<n;i++){
+      const at=order[i]*32;
+      for(let j=0;j<32;j++)target[offset++]=rows[at+j];
+      if(rows[at+31]<0){
+        for(let j=0;j<31;j++)target[offset++]=rows[at+j];
+        target[offset++]=-rows[at+31];
+      }
+    }
+    return offset/32;
+  };
+}
+
+function batch(cards,maps,uniforms,under,hd,reach){
+  const geometry=new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute([-.5,0,0,-.5,1,0,.5,1,0,.5,0,0],3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute([0,1,0,0,1,0,1,1],2));
+  geometry.setIndex([0,1,2,0,2,3]);
+  const stride=hd?32:25;
+  const data=new THREE.InstancedInterleavedBuffer(new Float32Array(cards.length*stride*(hd?2:1)),stride);
+  data.setUsage(THREE.DynamicDrawUsage);
+  let offset=0;
+  for(const [name,width] of Object.entries({anchor:3,soil:3,upright:3,across:3,tint:3,shape:4,wind:4,block:2,...(hd?{partner:3,stem:4}:{})})){
+    geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(data,width,offset));
+    offset+=width;
+  }
+  const parameters={...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),...uniforms};
+  maps.forEach((map,i)=>parameters['cardMap'+i]={value:map});
+  const material=new THREE.ShaderMaterial({uniforms:parameters,vertexShader:vertexShader(hd),fragmentShader:fragmentShader(maps.length,hd),
+    defines:{HD_RADIAL:hd?1:0,STOCK_RADIAL:uniforms.tangentLight?1:0},fog:true,transparent:true,depthTest:true,depthWrite:false,side:THREE.DoubleSide});
+  material.forceSinglePass=true;
+  const mesh=new THREE.Mesh(geometry,material);
+  mesh.name=under?'Rori submerged roots':'Rori bank and distant canopy';
+  mesh.renderOrder=under?-1:1;
+  mesh.frustumCulled=false;
+  const visible=[];
+  const updateHd=hd?depthOrder(cards,data.array,reach):null;
+  function order(eye,player){
+    if(updateHd){
+      const count=updateHd(eye,player);
+      geometry.instanceCount=count;mesh.visible=count>0;
+      if(count){
+        data.clearUpdateRanges();
+        data.addUpdateRange(0,stride*count);
+        data.needsUpdate=true;
+      }
+      return;
+    }
+    visible.length=0;
+    for(const card of cards){
+      const [x,y,z]=card.values;
+      // Source residency is a horizontal disk around the reference object.
+      // Opacity instead uses full 3D distance from the current camera.
+      if((x-player.x)**2+(z-player.z)**2>card.max2+.001)continue;
+      card.d=(x-eye.x)**2+(y-eye.y)**2+(z-eye.z)**2;
+      if(card.d<=card.min2||card.d>=card.max2)continue;
+      visible.push(card);
+    }
+    visible.sort((a,b)=>b.d-a.d);
+    for(let i=0;i<visible.length;i++)data.array.set(visible[i].values,i*stride);
+    geometry.instanceCount=visible.length;
+    mesh.visible=visible.length!==0;
+    if(mesh.visible){
+      data.clearUpdateRanges();
+      data.addUpdateRange(0,stride*visible.length);
+      data.needsUpdate=true;
+    }
+  }
+  return {mesh,order,dispose(){mesh.removeFromParent();geometry.dispose();material.dispose();}};
+}
+
+// Some HD roots were positioned on the 8 m parent before the 4 m
+// native fans arrived. Repair only a proven previous contact, once when
+// building the batch. Do not cross water, move XZ or resample a species.
+function contactY(surface,x,y,z,height) {
+  const floor=surface.height(x,z);
+  const gap=Math.abs(y-floor);
+  if(!Number.isFinite(floor) || gap<.01 || gap>Math.min(.5,height*.5) || (y<0)!==(floor<0))return y;
+  // Fan quadrants alternate diagonals. Locate the coarse quadrant
+  // in absolute SWG coordinates before reflecting Z for the browser.
+  const i=Math.floor((x+6328)/4),j=Math.floor((z+6422)/4);
+  const left=i*4-6328,back=j*4-6422;
+  const u=(x-left)*.25,v=(z-back)*.25;
+  const a=surface.height(left,back),b=surface.height(left+4,back);
+  const c=surface.height(left,back+4),d=surface.height(left+4,back+4);
+  const original=(i^j)&1
+    ? (u+v<=1 ? a*(1-u-v)+b*u+c*v : d*(u+v-1)+b*(1-v)+c*(1-u))
+    : (u>=v ? a*(1-u)+b*(u-v)+d*v : a*(1-v)+c*(v-u)+d*u);
+  return Math.abs(original-y)<=.001?floor:y;
+}
+
+export async function buildRadial({field,surface,camera,group,texture,profile,signal,nearReach=64,farCards=true}){
+  const survey=field?.survey?.radial;
+  if(!survey||signal.aborted)return;
+  const hd=survey.version===2;
+  if(hd&&(!profile?.hd||!Number.isFinite(nearReach)||nearReach<1||nearReach>64||
+      !radialCountsMatch(survey)))throw Error('Invalid HD radial survey');
+  if((!hd&&survey.version!==1)||!survey.sets.length)throw new Error('Unsupported radial capture');
+  const lights=(hd||profile?.hd===false)&&field.survey.layers?.lights;
+  const stock=lights&&field.sky?.phases&&Object.values(field.sky.phases).every(p=>lights[p.x]);
+  if(hd&&!stock)throw Error('Missing HD radial lighting');
+  const maps=await Promise.all(survey.sets.map(s=>texture(s.texture,priority.room,hd?'hdCard':stock?'stockCard':false)));
+  if(signal.aborted)return;
+  if(maps.some(map=>!map))throw new Error('Rori card texture unavailable');
+  const vec=(v=0)=>({value:new THREE.Vector3(v,v,v)});
+  const uniforms={seconds:{value:0},keyLight:vec(),sunlight:vec(),ambientLight:vec(1),lowerLight:vec(),upperLight:vec()};
+  if(stock)Object.assign(uniforms,{backLight:vec(),tangentLight:vec(),skyFog:vec()});
+  if(hd)uniforms.airSurvey={value:0};
+  const support=hd&&field.survey.layers?.horizon&&surface?.reversed&&surface.step===2&&
+    surface.half===192&&surface.water===0&&typeof surface.height==='function';
+  const batches=[];
+  // Eight or fewer samplers per shader. Depth-sort different materials together
+  // within a batch and separate underwater stems before the water pass.
+  for(let base=0;base<survey.sets.length;base+=8){
+    const above=[],under=[];
+    for(const [slot,set] of survey.sets.slice(base,base+8).entries()){
+      const {min,max,angle}=survey.layers[set.index];
+      if(hd&&set.index&&!farCards)continue;
+      const input=hd?decodeCards(set):set.rows;
+      for(let j=0;j<input.length;j+=hd?20:1){
+        const row=hd?input.subarray(j,j+20):input[j];
+        const [x,sourceY,z,nx,ny,nz,ux,uy,uz,ix,iy,iz,r,g,b,w,h,phase,sway,period]=row;
+        const y=support&&!set.index?contactY(surface,x,sourceY,z,h):sourceY;
+        const extra=hd?hdFrame(row,set.baked,set.index):[];
+        const sector=hd?extra.pop():0;
+        const values=new Float32Array([x,y,-z,nx,ny,-nz,ux,uy,-uz,ix,iy,-iz,
+          r,g,b,w,h,min,max,phase,sway,period,angle,slot,set.ref/255,...extra]);
+        (y<0?under:above).push({values,sector,min2:min*min,max2:max*max,d:0});
+      }
+    }
+    for(const list of [under,above]){
+      if(!list.length)continue;
+      const entry=batch(list,maps.slice(base,base+8),uniforms,list===under,hd,nearReach);
+      batches.push(entry);
+      group.add(entry.mesh);
+    }
+  }
+  let closed=false;
+  const prev=new THREE.Vector3(Infinity,0,0),center=new THREE.Vector3();
+  const [rx,ry,rz]=field.brush?.reference??[-.0137,.61339,-.2944];
+  const anchor=new THREE.Vector3(rx,ry,-rz);
+  function setLight(phase,sun){
+    if(!phase||closed)return;
+    if(stock){
+      if(hd)uniforms.airSurvey.value=surveyAir(field,profile,phase);
+      const authored=lights[phase.x];
+      const [ambient,key,,fill,bounce,back,tangent]=(hd&&roriHDLights(authored,phase.raw))||authored;
+      for(const [name,color] of Object.entries({ambient,key,upper:fill,lower:bounce,back,tangent}))
+        uniforms[name+'Light'].value.fromArray(color);
+      uniforms.skyFog.value.fromArray(new THREE.Color(...phase.fog).convertLinearToSRGB().toArray());
+    }else for(const name of ['ambient','lower','upper','key'])uniforms[name+'Light'].value.fromArray(phase[name]);
+    if(phase.keyDirection)uniforms.sunlight.value.fromArray(phase.keyDirection);
+    else if(sun)uniforms.sunlight.value.copy(sun);
+    uniforms.sunlight.value.normalize();
+  }
+  function update(view=camera,here=anchor,seconds=0){
+    if(closed)return;
+    uniforms.seconds.value=Number.isFinite(seconds)?seconds:0;
+    const eye=view.position;
+    if(prev.equals(eye)&&center.x===here.x&&center.z===here.z)return;
+    prev.copy(eye);
+    center.copy(here);
+    for(const entry of batches)entry.order(eye,here);
+  }
+  function dispose(){
+    if(closed)return;
+    closed=true;
+    batches.forEach(b=>b.dispose());
+    batches.length=0;
+  }
+  setLight(field.sky?.phases?.noon);
+  update();
+  return {setLight,update,dispose};
+}

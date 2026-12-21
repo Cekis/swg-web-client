@@ -58,6 +58,8 @@ let selectingFolder = false;
 
 function fileIssue({ issue, detail, ready }) {
   const messages = {
+    invalidRemaster: 'The remaster could not load. Check the replacement files and try again.',
+    noRemaster: 'No remaster files found. Install the Akilleez HD archives in this game folder and select HD again.',
     invalid: 'Paste the full path to your game installation.',
     drives: 'Could not list drives. Paste the installation path from File Explorer.',
     folder: 'That folder is unavailable. Reconnect the drive or choose another installation.',
@@ -71,10 +73,59 @@ function fileIssue({ issue, detail, ready }) {
     save: 'Cannot save the folder. Extract the web client to a writable folder and try again.',
   };
   const error = messages[issue] || errors[issue];
+  if (issue === 'noRemaster' || issue === 'invalidRemaster') return error;
   return error ? error + (ready ? ' Your current folder is still in use.' : '') : '';
 }
 
+const editions = $('visual-edition');
+let fileState;
+
+function displayEdition(result) {
+  const mode = result.edition === 'hd' ? 'hd' : 'historical';
+  document.documentElement.dataset.edition = mode;
+  $('rori').hidden = mode !== 'hd';
+  $('survey').hidden = !preset?.survey || !preset.surveyEditions?.includes(mode);
+  $('fixtures').hidden = !preset?.fixtureEditions?.includes(mode);
+  editions.hidden = !result.ready;
+  for (const button of editions.querySelectorAll('input')) button.checked = button.value === mode;
+  const overlay = result.overlay;
+  const description = overlay?.project ? overlay.project + ' Akilleez archives'
+    : overlay?.visuals ? overlay.visuals.toLocaleString() + ' replacement assets' : 'Local artwork';
+  $('edition-note').textContent = mode === 'hd' && overlay
+    ? description +
+      ' · ' + (overlay.missing ? overlay.missing + ' mounts unavailable' : 'Originals fill any gaps')
+    : 'Original archives · Stock rendering settings';
+}
+
+editions.addEventListener('change', async event => {
+  if (selectingFolder || checking || !filesReady) { displayEdition(fileState); return; }
+  selectingFolder = true;
+  const chosen = event.target.value;
+  editions.setAttribute('aria-busy','true');
+  editions.disabled = $('choose-folder').disabled = $('explore').disabled = $('rori').disabled = $('survey').disabled = $('fixtures').disabled =
+    $('preview').disabled = submit.disabled = true;
+  $('edition-note').textContent = chosen === 'hd' ? 'Reading remaster archives…' : 'Restoring original artwork…';
+  try {
+    const state = await api('game-files', { action:'edition', edition:chosen });
+    displayFiles(state);
+  } catch (error) {
+    // A timeout can race a completed worker swap. Reconcile with the gateway
+    // before enabling entry to the world, never guess which reader is live.
+    try { displayFiles(await api('game-files',{action:'status'})); }
+    catch { displayFiles({ ready:false, issue:'internal' }); }
+    $('folder-error').textContent = errors[error.message] || 'Unable to change the visual mode. Check your game files and retry.';
+    $('folder-error').hidden = false;
+  } finally {
+    selectingFolder = false;
+    editions.disabled = $('choose-folder').disabled = $('explore').disabled = $('rori').disabled = $('survey').disabled = $('fixtures').disabled = $('preview').disabled = false;
+    editions.setAttribute('aria-busy','false');
+    editions.querySelector('input:checked')?.focus({preventScroll:true});
+  }
+});
+
 function displayFiles(result) {
+  fileState = result;
+  displayEdition(result);
   const { ready, folder, count, archives } = result;
   filesReady = Boolean(ready);
   const section = $('client-files');
@@ -94,8 +145,9 @@ function displayFiles(result) {
   $('choose-folder').className = filesReady ? 'link' : 'primary';
   $('choose-folder').querySelector('span').textContent = filesReady ? 'Change folder' : 'Choose client folder';
   $('recheck-folder').hidden = filesReady;
-  $('sign-in-fields').hidden = $('sign-in-fields').disabled = $('previews').hidden = !filesReady;
-  submit.disabled = !filesReady || checking || !preset;
+  $('previews').hidden = !filesReady;
+  $('sign-in-fields').hidden = $('sign-in-fields').disabled = !filesReady || Boolean(preset?.previewOnly);
+  submit.disabled = !filesReady || checking || !preset || preset.previewOnly;
 }
 
 async function setupFiles(action) {
@@ -105,7 +157,7 @@ async function setupFiles(action) {
   $('client-files').setAttribute('aria-busy', 'true');
   $('files-label').textContent = 'Checking game files…';
   for (const id of ['folder-path', 'folder-help', 'folder-error', 'choose-folder', 'recheck-folder',
-    'sign-in-fields', 'previews', 'notice']) $(id).hidden = true;
+    'sign-in-fields', 'visual-edition', 'previews', 'notice']) $(id).hidden = true;
   $('sign-in-fields').disabled = true;
   try {
     const result = await api('game-files', { action });
@@ -116,8 +168,10 @@ async function setupFiles(action) {
     selectingFolder = false;
   }
   if (filesReady && location.hash === '#preview') $('explore').click();
+  else if (filesReady && location.hash === '#rori') $('rori').click();
+  else if (filesReady && preset?.survey && location.hash === '#survey') $('survey').click();
   else if (action !== 'status') {
-    (filesReady ? account : $('choose-folder')).focus({ preventScroll: true });
+    setupFocus();
   }
 }
 
@@ -194,7 +248,9 @@ async function openFolder(folder, verify = false) {
       displayFiles(result);
       folderDialog.close();
       if (location.hash === '#preview') $('explore').click();
-      else account.focus({ preventScroll: true });
+      if (location.hash === '#rori') $('rori').click();
+      if (preset?.survey && location.hash === '#survey') $('survey').click();
+      else setupFocus();
       return;
     }
   } catch (error) {
@@ -312,8 +368,8 @@ function serverChanged() {
 }
 
 function setServerBusy(busy) {
-  for (const control of [host, port, useLocal, $('refresh'), $('check')]) control.disabled = busy;
-  submit.disabled = busy || !filesReady || selectingFolder;
+  for (const control of [host, port, useLocal, editions, $('refresh'), $('check')]) control.disabled = busy;
+  submit.disabled = busy || !filesReady || selectingFolder || Boolean(preset?.previewOnly);
 }
 
 host.oninput = port.oninput = serverChanged;
@@ -485,22 +541,35 @@ function reset() {
   roster.hidden = true;
   login.hidden = false;
 }
+function setupFocus() {
+  const target = !filesReady ? $('choose-folder') : preset?.previewOnly
+    ? editions.querySelector('input:checked') : account;
+  target?.focus({ preventScroll:true });
+}
 $('back').onclick = () => {
   reset();
-  account.focus({ preventScroll: true });
+  setupFocus();
   window.scrollTo(0, 0);
 };
 window.addEventListener('pagehide', reset);
 $('preview').onclick = () => { if (filesReady && !selectingFolder) showRoster(sample, true); };
-$('explore').onclick = () => {
+$('explore').onclick = () => explore();
+$('rori').onclick = () => explore('rori');
+$('survey').onclick = () => { if (!$('survey').hidden && preset?.survey) explore('survey'); };
+$('fixtures').onclick = () => { if(!$('fixtures').hidden) explore('fixtures'); };
+function explore(scene) {
+  if(scene==='fixtures' && !preset?.fixtureEditions?.includes(document.documentElement.dataset.edition))return;
   if (!filesReady || selectingFolder) return;
+  // A URL fragment can programmatically click a hidden button.
+  if (scene==='rori' && document.documentElement.dataset.edition!=='hd') return;
   login.hidden = true;
-  enterWorld({ character: sample.characters[0], galaxy: sample.galaxies[0], preview: true,
+  const character = scene ? { ...sample.characters[0], name: 'Ofen', species: 'Human' } : sample.characters[0];
+  enterWorld({ character, galaxy: sample.galaxies[0], preview: true, scene,
     onReturn: (reason, loggedOut, code) => {
-      if (location.hash === '#preview') history.replaceState(null, '', location.pathname);
+      if (['#preview','#rori','#survey'].includes(location.hash)) history.replaceState(null, '', location.pathname);
       if (code === 'gameFiles') return returnToSetup();
       login.hidden = false;
-      account.focus({ preventScroll: true });
+      setupFocus();
     } });
 };
 
@@ -511,7 +580,7 @@ async function loadRoster(refresh) {
   const notice = $(refresh ? 'refresh-error' : 'notice');
   notice.hidden = true;
   setServerBusy(true);
-  $('choose-folder').disabled = $('explore').disabled = $('back').disabled = $('preview').disabled = server.disabled = account.disabled = true;
+  $('choose-folder').disabled = $('explore').disabled = $('rori').disabled = $('survey').disabled = $('fixtures').disabled = $('back').disabled = $('preview').disabled = server.disabled = account.disabled = true;
   $('refresh').querySelector('span').textContent = 'Refreshing…';
   submit.querySelector('span').textContent = 'Loading roster…';
   try {
@@ -528,7 +597,7 @@ async function loadRoster(refresh) {
     notice.hidden = false;
   } finally {
     setServerBusy(false);
-    $('choose-folder').disabled = $('explore').disabled = $('back').disabled = $('preview').disabled = server.disabled = account.disabled = false;
+    $('choose-folder').disabled = $('explore').disabled = $('rori').disabled = $('survey').disabled = $('fixtures').disabled = $('back').disabled = $('preview').disabled = server.disabled = account.disabled = false;
     $('refresh').querySelector('span').textContent = 'Refresh';
     submit.querySelector('span').textContent = 'Sign in';
   }
@@ -544,11 +613,18 @@ try {
   if (preset.host && !preset.gamePort) useLocal.textContent = 'Use saved server';
   host.value = preset.host;
   port.value = preset.port;
-  serverChanged();
-  server.disabled = host.disabled = port.disabled = false;
+  if (preset.previewOnly) {
+    server.hidden = $('server-fields').hidden = true;
+    $('survey').hidden = !preset.survey || !preset.surveyEditions?.includes(document.documentElement.dataset.edition);
+    $('fixtures').hidden = !preset.fixtureEditions?.includes(document.documentElement.dataset.edition);
+    document.querySelector('.brand .edition').textContent = 'Offline preview';
+  } else {
+    serverChanged();
+    server.disabled = host.disabled = port.disabled = false;
+  }
   await setupFiles('status');
   if (preset.host && !login.hidden) await checkConnection();
-  else if (!login.hidden) host.focus();
+  else if (!login.hidden) { if (preset.previewOnly) setupFocus(); else host.focus(); }
 } catch {
   displayFiles({ ready: false, issue: 'internal' });
 }
