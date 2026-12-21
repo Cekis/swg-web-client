@@ -3,6 +3,8 @@ import test from 'node:test';
 import { normalName, skinFrame, staticFrame } from '../lib/tangent-frame.js';
 import { characterModel } from '../lib/characters.js';
 import { meshParts } from '../lib/assets.js';
+import { bindDye } from '../public/materials.js';
+import * as THREE from 'three';
 
 // Minimal IFF records. No data files or running services required.
 const concat=(...items)=>Buffer.concat(items.map(s=>typeof s==='string'?Buffer.from(s):s));
@@ -121,5 +123,30 @@ test('all verified palette tuples honor MAIN at zero alpha, including the shared
   for(const name of ['hum_m_mouth','zab_m_mouth']){
     const part=render(name,shader({main:'hum_m_mouth',effect:'h_color2_specmap'}));
     assert.equal(part.mainFirst,true);assert(!part.normal);
+  }
+});
+
+test('only verified HD eye masks tint MAIN at zero alpha and HUEB at one',()=>{
+  for(const [name,main] of [
+    ['twk_m_mouth','hum_m_mouth'],['bth_f_eye','twk_m_eye'],['bth_m_eye','twk_m_eye'],
+    ['wke_eye','wke_eye'],['wke_eye_hcs16','wke_eye']
+  ]){
+    const source={main,effect:'h_color2_specmap'};
+    const part=render(name,shader(source));
+    const {mainFirst,...prior}=part;
+    assert.equal(mainFirst,true);
+    assert.deepEqual(prior,render(name,shader(source),false));
+    assert(!part.cutout && !part.normal);
+    const material=new THREE.MeshLambertMaterial({map:new THREE.Texture(),color:part.color});
+    bindDye(THREE,material,part);
+    const program={uniforms:{},fragmentShader:THREE.ShaderLib.lambert.fragmentShader};
+    material.onBeforeCompile(program);
+    assert.equal(program.uniforms.secondary.value.getHex(),part.secondary);
+    assert.equal(material.customProgramCacheKey(),'dual-color-main-first');
+    assert.match(program.fragmentShader,/mix\(diffuse, secondary, sampledDiffuseColor\.a\)/);
+    for(const diff of [{main:'other'},{effect:'h_envmask_specmap'},{dual:false}]){
+      assert(!render(name,shader({...source,...diff})).mainFirst);
+    }
+    assert(!render('unknown_eye',shader(source)).mainFirst);
   }
 });
