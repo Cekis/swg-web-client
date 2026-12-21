@@ -126,3 +126,24 @@ test('Missing, wrong shape, color converted or damaged optional levels preserve 
   const bad=await render({alter:(name,t)=>{if(name==='normal')t.image.width=4;}});
   assert(!bad.calls.some(a=>a[0]===id));
 });
+
+test('Only an approved opaque tree may pair 1024×2048 MAIN and companion with 512×1024 normals',async()=>{
+  const mutate=(_,f)=>f.halfNormal=true;
+  const alter=(k,t)=>Object.assign(t,k==='normal'?map(512,1024):map(1024,2048));
+  const good=await render({tree:true,mutate,alter});
+  assert.equal(good.m.defines.FIX_OPAQUE_ORM,1);
+  assert.equal(good.m.uniforms.opaqueORM.value.mipmaps.length,12);
+  for(const options of [{tree:true},{mutate},{mutate,hd:false}])
+    assert(!(await render({...options,alter})).m.uniforms.opaqueORM);
+  for(const change of [
+    (k,t)=>{if(k==='normal')Object.assign(t,map(512,512));},
+    (k,t)=>{if(k===id)Object.assign(t,map(512,1024));},
+    (k,t)=>{if(k==='normal')t.mipmaps.pop();},
+    (k,t)=>{if(k==='main')t.generateMipmaps=true;},
+    (k,t)=>{if(k===id)t.mipmaps[1].data=null;}
+  ]){
+    const {m}=await render({tree:true,mutate,alter(k,t){alter(k,t);change(k,t);}});
+    assert(!m.uniforms.opaqueORM);
+    assert.equal(m.defines.FIX_BUMP,1);
+  }
+});

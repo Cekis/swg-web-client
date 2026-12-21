@@ -39,22 +39,38 @@ async function wardrobeMaterial(THREE,controller,part,geo,texture,rank){
 // The first pass blends the black shell and reflected light over the iris.
 // The second adds unmasked shine. Use premultiplied blending so shine never
 // receives the first pass's opacity. An ordinary scene has no cell cube.
-async function cornea(THREE,controller,part,geo,texture,rank){
+async function eyeMaterial(THREE,controller,part,geo,texture,rank){
   const a=part.actor;
-  if(!controller?.shellLighting || !a.hd || !a.envmask || a.family!=='a_alpha_envmask_spec' || a.power!==70 ||
-     !Array.isArray(a.specular) || a.specular.length!==3 || !a.specular.every(v=>v===2) ||
+  const iris=a.eye && !a.shell && a.family==='h_envmask_specmap' && a.mask==='main' &&
+    Number.isInteger(part.color) && part.color>=0 && part.color<=0xffffff && part.secondary==null;
+  const shell=a.shell && !a.eye && a.family==='a_alpha_envmask_spec' && a.power===70;
+  if(!controller?.shellLighting || !a.hd || !a.envmask || (!shell&&!iris) ||
+     !Array.isArray(a.specular) || a.specular.length!==3 ||
+     !a.specular.every(v=>Number.isFinite(v) && (shell?v===2:v>=0&&v<=2)) ||
+     !Number.isFinite(a.power) || a.power<1 || a.power>100 ||
      !part.skin || !part.lit || !part.texture || part.light || part.normal || part.cutout ||
      part.blend || part.foliage || !geo?.hasAttribute('skinIndex') || !geo.hasAttribute('skinWeight') ||
      geo.hasAttribute('normal') || geo.hasAttribute('tangent') || !geo.index?.count || geo.index.count%3)return;
   const map=await texture(part.texture,rank,'hdEncoded');
-  if(!map?.isTexture || map.colorSpace!==THREE.NoColorSpace || map.image?.width!==32 ||
-     map.image.height!==32 || !applyBasis(THREE,geo,part))return;
+  if(!map?.isTexture || map.colorSpace!==THREE.NoColorSpace || !map.image ||
+     (map.image.width!==32 && (!iris || map.image.width!==64)) ||
+     map.image.height!==map.image.width || !applyBasis(THREE,geo,part))return;
   const scene=controller.shellLighting();
+  if(iris && scene){
+    const material=controller.environment(part,map,geo);
+    if(!material)return;
+    material.name='HD reflecting eye';
+    return controller.fieldLighting() ? exteriorShadows(THREE,material) : material;
+  }
+  // Connected views currently have Three scene lights, without a reliable
+  // room environment. Retain Lambert diffuse and the measured masked lobe.
   return new THREE.ShaderMaterial({
-    name:'HD Mon Calamari cornea', transparent:true, depthWrite:false, side:THREE.FrontSide,
-    blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
-    lights:!scene,fog:!scene,toneMapped:false,defines:scene?{CELL_LIGHTS:1}:{},
+    name:iris?'HD lit eye':'HD Mon Calamari cornea',side:iris?THREE.DoubleSide:THREE.FrontSide,
+    ...(shell && {transparent:true,depthWrite:false,blending:THREE.CustomBlending,
+      blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor}),
+    lights:!scene,fog:!scene,toneMapped:false,defines:scene?{CELL_LIGHTS:1}:iris?{LIT_IRIS:1}:{},
     uniforms:{...(scene??THREE.UniformsUtils.merge([THREE.UniformsLib.lights,THREE.UniformsLib.fog])),
+      ...(iris && {pigment:{value:new THREE.Color(part.color)}}),
       sheet:{value:map},shine:{value:new THREE.Vector3(...a.specular)},power:{value:a.power}},
     vertexShader: `
       #include <skinning_pars_vertex>
@@ -65,6 +81,14 @@ async function cornea(THREE,controller,part,geo,texture,rank){
         #if NUM_DIR_LIGHTS > 0
           struct DirectionalLight { vec3 direction; vec3 color; };
           uniform DirectionalLight directionalLights[NUM_DIR_LIGHTS];
+        #endif
+        #ifdef LIT_IRIS
+          varying vec3 eyeLight;
+          uniform vec3 ambientLightColor;
+          #if NUM_HEMI_LIGHTS > 0
+            struct HemisphereLight { vec3 direction; vec3 skyColor; vec3 groundColor; };
+            uniform HemisphereLight hemisphereLights[NUM_HEMI_LIGHTS];
+          #endif
         #endif
         #include <fog_pars_vertex>
       #endif
@@ -104,6 +128,20 @@ async function cornea(THREE,controller,part,geo,texture,rank){
           transmittance=exp(-dot(delta,delta)*roomFogDensity*roomFogDensity);
         #else
           #include <fog_vertex>
+          #ifdef LIT_IRIS
+            vec3 vn=unitOrZero(normalMatrix*objectNormal);
+            eyeLight=ambientLightColor;
+            #if NUM_HEMI_LIGHTS > 0
+              for(int i=0;i<NUM_HEMI_LIGHTS;i++){
+                float up=.5+.5*dot(vn,hemisphereLights[i].direction);
+                eyeLight+=mix(hemisphereLights[i].groundColor,hemisphereLights[i].skyColor,up);
+              }
+            #endif
+            #if NUM_DIR_LIGHTS > 0
+              for(int i=0;i<NUM_DIR_LIGHTS;i++)
+                eyeLight+=directionalLights[i].color*max(0.,dot(vn,directionalLights[i].direction));
+            #endif
+          #endif
           #if NUM_DIR_LIGHTS > 0
             vec3 dir=unitOrZero(directionalLights[0].direction*mat3(viewMatrix));
             H=unitOrZero(dir+viewer)*basis;
@@ -119,6 +157,10 @@ async function cornea(THREE,controller,part,geo,texture,rank){
       varying vec3 N,V,H,pointShine,keyShine;
       varying float transmittance;
       uniform sampler2D sheet;
+      #ifdef LIT_IRIS
+        uniform vec3 pigment;
+        varying vec3 eyeLight;
+      #endif
       uniform vec3 shine;
       uniform float power;
       #ifdef CELL_LIGHTS
@@ -129,8 +171,13 @@ async function cornea(THREE,controller,part,geo,texture,rank){
         #include <fog_pars_fragment>
       #endif
       void main(){
-        float mask=texture2D(sheet,tc).a;
-        float opacity=min(1.,mask+mask);
+        vec4 paint=texture2D(sheet,tc);
+        float mask=paint.a;
+        #ifdef LIT_IRIS
+          float opacity=1.;
+        #else
+          float opacity=min(1.,mask+mask);
+        #endif
         vec3 n=N*inversesqrt(max(dot(N,N),1.e-10));
         vec3 h=H*inversesqrt(max(dot(H,H),1.e-10));
         vec3 spec=keyShine*shine*pow(clamp(dot(n,h),0.,1.),power)+pointShine;
@@ -142,6 +189,9 @@ async function cornea(THREE,controller,part,geo,texture,rank){
           }
           vec3 color=mix(roomFogTint,base,transmittance)*opacity + spec*transmittance;
           gl_FragColor=sRGBTransferEOTF(vec4(clamp(color,0.,1.),opacity));
+        #elif defined(LIT_IRIS)
+          vec3 base=sRGBTransferEOTF(paint).rgb*pigment*eyeLight/3.14159265;
+          gl_FragColor=vec4(base+spec*mask,1.);
         #else
           gl_FragColor=vec4(spec,opacity);
         #endif
@@ -160,7 +210,7 @@ async function cornea(THREE,controller,part,geo,texture,rank){
 
 // Use only with a private geometry, exactly as in the original actor path.
 export async function hdActorMaterial(THREE,controller,part,geo,texture,rank){
-  if(part?.actor?.shell)return cornea(THREE,controller,part,geo,texture,rank);
+  if(part?.actor?.shell||part?.actor?.eye)return eyeMaterial(THREE,controller,part,geo,texture,rank);
   if(part?.actor?.wardrobe)return wardrobeMaterial(THREE,controller,part,geo,texture,rank);
   const a=part?.actor,role=roles.get(a?.family);
   if(!a?.hd || !role || !part.basis || !part.lit || part.light || part.blend ||

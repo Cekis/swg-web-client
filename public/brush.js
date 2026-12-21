@@ -78,7 +78,7 @@ export function brushStand(THREE,{brush,model,signal,redraw,hd,forceFlora=false,
   function request(key,distance) {
     if(closed||signal.aborted||loading.has(key)||sources.has(key)||failed.has(key))return;
     loading.add(key);
-    model(key,distance<32?priority.adjacent:priority.prop).then(group=>{
+    model(key,distance<32?priority.adjacent:priority.prop,hd&&forceFlora).then(group=>{
       if(closed||signal.aborted)return;
       if(group?.children?.length)sources.set(key,group);
       else failed.add(key);

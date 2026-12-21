@@ -236,12 +236,13 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   ui(window,'resize',resize);
   const status = msg => { if (!signal.aborted && phase!=='leaving') notice.textContent=msg; };
   const resource=visualLoader(signal);
-  const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy(),profile);
+  const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy(),profile,preview?renderer:undefined);
   const {texture}=textures;
   const screens=screenTracks(texture);
-  async function model(key,rank=priority.prop) {
+  async function model(key,rank=priority.prop,brush=false) {
     if(!key)return;
-    if(!models.has(key))models.set(key,(async()=>{
+    const id=textures.modelKey(key,brush);
+    if(!models.has(id))models.set(id,(async()=>{
       const data=await resource(key,'model',rank);
       const parts=data.parts||data;
       if(!parts.length)return;
@@ -249,7 +250,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       const meshes=await Promise.all(parts.map(async part=>{
         if(part.fixture || (remastered && part.foliage && part.canopy)){
           const fixtureGeo=geometry(part);
-          const surface=await originalFixtureMesh(THREE,actorLights,part,fixtureGeo,texture,rank,remastered);
+          const surface=await originalFixtureMesh(THREE,actorLights,part,fixtureGeo,texture,rank,remastered,brush);
           if(surface)return surface;
           fixtureGeo.dispose();
         }
@@ -371,7 +372,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       group.add(...meshes);
       return {group,rig};
     })().catch(()=>null));
-    const source=await models.get(key);
+    const source=await models.get(id);
     if(!source||signal.aborted)return;
     return source.rig ? createActor(THREE,source.group.children,source.rig) : source.group.clone();
   }

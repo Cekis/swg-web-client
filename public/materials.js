@@ -1,5 +1,5 @@
 import { visualProfile } from './visual-profile.js';
-import { decodeDDS, decodeDDSMipmaps, decodeDDSCube } from './dds.js';
+import { decodeDDS, decodeDDSMipmaps, decodeDDSCube, foliageBC3 } from './dds.js';
 
 // The verified HD mesh normal maps use all three RGB components in BGRA8 storage.
 // Mask atlases, compressed normals and scalar heights need different decoding.
@@ -58,39 +58,72 @@ function imageData(bytes, remastered, normal, stockCard=false, limit) {
   return {image:decodeDDS(bytes)};
 }
 
+// One raw BC3 texel costs a quarter of decoded RGBA. Spend the savings
+// on one more authored level for foliage in the two limited HD previews.
+// Use the decoded route if the WebGL2 device cannot upload the raw format.
+function foliageLimit(THREE,renderer,profile){
+  if(!renderer||![512,1024].includes(profile.textureLimit)||
+     !THREE.CompressedTexture||!THREE.RGBA_S3TC_DXT5_Format)return 0;
+  try{
+    const caps=renderer.capabilities;
+    if(!caps.isWebGL2||!(caps.maxTextureSize>=1024))return 0;
+    const gl=renderer.getContext(),name='WEBGL_compressed_texture_s3tc';
+    if(gl.isContextLost()||!renderer.extensions.has(name))return 0;
+    const format=renderer.extensions.get(name)?.COMPRESSED_RGBA_S3TC_DXT5_EXT;
+    if(format!==0x83f3||!gl.getParameter(gl.COMPRESSED_TEXTURE_FORMATS)?.includes(format))return 0;
+    return profile.textureLimit===1024 && caps.maxTextureSize>=2048?2048:1024;
+  }catch{return 0;}
+}
+
 // Each viewport owns its cache. Mesh instances share textures until release.
 // Identical asset IDs can occur in roles with incompatible transfer functions.
-export function textureCache(THREE, resource, remastered, anisotropy, selected) {
+export function textureCache(THREE, resource, remastered, anisotropy, selected, previewRenderer) {
   const entries=new Map();
   const profile=remastered&&selected?.hd?selected:visualProfile(remastered?'hd':'historical');
   let closed=false;
-  async function read(key,rank,normal) {
+  const limit=foliageLimit(THREE,previewRenderer,profile);
+  async function read(key,rank,normal,leaf) {
     const bytes=await resource(key,'texture',rank);
     if(closed)return null;
-    const data=imageData(bytes,remastered,normal==='stockCard'||normal==='hdCard'||normal==='hdEncoded'?'encoded':normal,normal==='stockCard',
-      normal==='cellNormal'?undefined:profile.textureLimit);
-    if(!data)return null;
-    const {image,levels}=data;
-    const map=new THREE.DataTexture(image.pixels,image.width,image.height,THREE.RGBAFormat);
-    if(data.origin)origins.set(map,data.origin);
+    let map;
+    if(limit&&(normal==='hdCard'||leaf)){
+      try{
+        const blocks=foliageBC3(bytes,limit);
+        if(blocks){
+          const {width,height}=blocks.levels[0];
+          map=new THREE.CompressedTexture(blocks.levels,width,height,THREE.RGBA_S3TC_DXT5_Format);
+          origins.set(map,blocks.origin);
+        }
+      }catch{ /* The ordinary decoder still validates the texture below. */ }
+    }
+    if(!map){
+      const raw=normal==='stockCard'||normal==='hdCard'||normal==='hdEncoded';
+      const data=imageData(bytes,remastered,raw?'encoded':normal,normal==='stockCard',
+        normal==='cellNormal'?undefined:profile.textureLimit);
+      if(!data)return null;
+      const {image,levels}=data;
+      map=new THREE.DataTexture(image.pixels,image.width,image.height,THREE.RGBAFormat);
+      if(data.origin)origins.set(map,data.origin);
+      if(levels)map.mipmaps=levels.map(({pixels,width,height})=>({data:pixels,width,height}));
+      map.generateMipmaps=!levels;
+    }
     map.colorSpace=normal?THREE.NoColorSpace:THREE.SRGBColorSpace;
     map.wrapS=map.wrapT=normal==='stockCard'||normal==='hdCard'?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping;
-    if(levels)map.mipmaps=levels.map(({pixels,width,height})=>({data:pixels,width,height}));
-    map.generateMipmaps=!levels;
     map.minFilter=THREE.LinearMipmapLinearFilter;
     map.magFilter=THREE.LinearFilter;
     map.anisotropy=Math.max(1,Math.min(profile.maxAnisotropy,anisotropy||1));
     map.needsUpdate=true;
     return map;
   }
-  function texture(key,rank,normal=false) {
+  function texture(key,rank,normal=false,foliage=false) {
     if(closed || !key)return null;
     // Original pixel programs take raw gamma-encoded colors. Their packed
     // actor data stays separate from both color samples and HD normals.
     const stock=normal==='actorCompressed'||normal==='actor'||normal==='encoded'||normal==='stockCard';
     if(normal && stock===remastered)return null;
-    const id=(stock||normal==='hdCard'||normal==='hdEncoded'||normal==='cellORM'||normal==='cellNormal'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
-    if(!entries.has(id))entries.set(id,read(key,rank,normal).catch(()=>null));
+    const leaf=limit&&foliage===true&&normal==='hdEncoded';
+    const id=(leaf?'hdLeaf:':stock||normal==='hdCard'||normal==='hdEncoded'||normal==='cellORM'||normal==='cellNormal'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
+    if(!entries.has(id))entries.set(id,read(key,rank,normal,leaf).catch(()=>null));
     return entries.get(id);
   }
   async function readCube(key,rank){
@@ -143,7 +176,11 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected) 
   function stockEnvironment(key,rank){
     return remastered ? null : cubeMap(key,rank);
   }
-  return {texture,environment,stockEnvironment,stockWaterMap,dispose};
+  // A regular request and a brush request can share a source ID but
+  // need different MAIN sheets. Only key the prepared model by role
+  // if the GPU and current preview support that distinction.
+  const modelKey=(key,brush)=>limit&&brush===true?'hdBrush:'+key:key;
+  return {texture,environment,stockEnvironment,stockWaterMap,modelKey,dispose};
 }
 
 // A reflected basis needs matching winding. Only touch the private geometry

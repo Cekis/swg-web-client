@@ -426,14 +426,9 @@ function prepareFrame(THREE,geo,frame,bump,detail,baked){
   return true;
 }
 
-function matchedChain(t,base,nrm){
-  // Equal selected mip sizes alone cannot prove source compatibility.
-  const source=sourceSize(base);
-  if(!source || [nrm,t].some(map=>sourceSize(map)?.width!==source.width||
-      sourceSize(map)?.height!==source.height))return false;
-  const w=base.image?.width,h=base.image?.height;
+function completeChain(t,w,h){
   const power=n=>Number.isInteger(n)&&n>0&&n<=4096&&(n&(n-1))===0;
-  if(!power(w)||!power(h)||w!==nrm.image?.width||h!==nrm.image?.height||
+  if(!power(w)||!power(h)||
      w!==t.image?.width||h!==t.image?.height||t.generateMipmaps!==false||
      !Array.isArray(t.mipmaps)||t.mipmaps.length!==1+Math.log2(Math.max(w,h)))return false;
   for(let i=0;i<t.mipmaps.length;i++){
@@ -444,7 +439,26 @@ function matchedChain(t,base,nrm){
   return true;
 }
 
-export async function originalFixtureMesh(THREE,controller,part,geo,texture,rank,hd=false){
+function matchedChain(t,base,nrm,halfNormal){
+  // Equal selected mip sizes alone cannot prove source compatibility.
+  const source=sourceSize(base),normal=sourceSize(nrm),orm=sourceSize(t);
+  const w=base.image?.width,h=base.image?.height;
+  if(!source || source.width!==orm?.width || source.height!==orm.height ||
+     !completeChain(t,w,h))return false;
+  if(halfNormal){
+    // The smaller normal has its own normalized UV0 and implicit LOD.
+    // At lower settings MAIN and the normal reach the same selected size.
+    const nw=Math.min(512,w);
+    return source.width===1024 && source.height===2048 &&
+      normal?.width===512 && normal.height===1024 &&
+      [1024,512,256].includes(w) && h===2*w &&
+      completeChain(base,w,h) && completeChain(nrm,nw,2*nw);
+  }
+  return normal?.width===source.width && normal.height===source.height &&
+    nrm.image?.width===w && nrm.image?.height===h;
+}
+
+export async function originalFixtureMesh(THREE,controller,part,geo,texture,rank,hd=false,brush=false){
   const tree=hd===true && part?.foliage===true && !part.fixture && !!part.canopy;
   const f=tree?part.canopy:part?.fixture;
   if(tree){
@@ -464,8 +478,9 @@ export async function originalFixtureMesh(THREE,controller,part,geo,texture,rank
      (has('SHINE')&&!(f.power>0&&f.power<=1024))||
      (has('HUE')&&!(f.hue?.length===2&&f.hue.every(Number.isInteger))))return;
   const pigmentRole=hd?'hdEncoded':'encoded',normalRole=hd?true:'actor';
+  const foliage=hd && (tree||brush===true) && (has('PUNCH')||has('ALPHA'));
   const [base,nrm,detail,mask]=await Promise.all([part.texture,f.normal,f.layer,f.gloss]
-    .map((key,i)=>key?texture(key,rank,i===1?normalRole:pigmentRole):null));
+    .map((key,i)=>key?texture(key,rank,i===1?normalRole:pigmentRole,i===0&&foliage):null));
   const raw=t=>t?.isTexture&&t.colorSpace===THREE.NoColorSpace;
   const lights=controller.fieldLighting(true);
   if(!lights||!raw(base)||(f.bump&&!raw(nrm))||(layer&&!raw(detail))||(f.gloss&&!raw(mask))||
@@ -484,15 +499,16 @@ export async function originalFixtureMesh(THREE,controller,part,geo,texture,rank
         rock=t;
     }catch{ /* Keep normal and diffuse. */ }
   }
+  const halfNormal=tree && f.kind===4 && f.family==='a_simple_bump' && f.halfNormal===true;
   let opaque;
   if(hd===true&&!f.rockORM&&!part.blend&&!part.cutout&&!part.light&&
      (!tree||f.kind===4)&&(f.family==='a_simple_bump'||f.family==='a_detail_bump')&&
      f.emission.every(n=>n===0)&&!f.hue&&typeof f.opaqueORM==='string'&&
      /^[0-9a-f]{24}$/.test(f.opaqueORM)&&![part.texture,f.normal,f.layer].includes(f.opaqueORM)&&
-     base.image?.width===nrm.image?.width&&base.image?.height===nrm.image?.height){
+     (halfNormal || base.image?.width===nrm.image?.width&&base.image?.height===nrm.image?.height)){
     try{
       const t=await texture(f.opaqueORM,rank,'hdEncoded');
-      if(raw(t)&&matchedChain(t,base,nrm))opaque=t;
+      if(raw(t)&&matchedChain(t,base,nrm,halfNormal))opaque=t;
     }catch{ /* Retain the base program if transport or decoding fails. */ }
   }
   const vector=arr=>({value:new THREE.Vector3(...arr)});

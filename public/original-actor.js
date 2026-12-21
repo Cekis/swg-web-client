@@ -417,7 +417,9 @@ export function createOriginalActorLighting(THREE,remastered=false) {
     const a=part?.actor;
     const portal=remastered && active && !outside && a?.wardrobe==='portal';
     const cornea=portal && a.family==='h_envmask' && a.mask==='none' && Number.isInteger(part.color);
-    if((!outside&&!portal)||!a?.envmask||(!cornea && (a.family!=='a_envmask_specmap'||a.mask!=='main'))||
+    const iris=remastered && active && a?.hd && a.eye && a.family==='h_envmask_specmap' &&
+      a.mask==='main' && Number.isInteger(part.color);
+    if((!outside&&!portal&&!iris)||!a?.envmask||(!cornea&&!iris && (a.family!=='a_envmask_specmap'||a.mask!=='main'))||
        !part.lit||part.light||part.blend||part.cutout||part.foliage||
        !map?.isTexture||map.colorSpace!==THREE.NoColorSpace||
        !geo?.hasAttribute('normal')||geo.hasAttribute('tangent')||
@@ -426,7 +428,7 @@ export function createOriginalActorLighting(THREE,remastered=false) {
       name:'Historical actor '+a.family,vertexShader,fragmentShader,side:THREE.DoubleSide,toneMapped:false,
       defines:{...(outside&&{AK_EXTERIOR:1}),AK_ENV_MASK:1,AK_SPEC:cornea?0:1,AK_DUAL:0,AK_COMPRESSED:0},
       uniforms:{...roomState,...skyState,...(outside?environmentState:indoor),mainSheet:{value:map},
-        actorHue:{value:cornea?dye(THREE,part.color):new THREE.Vector3(1,1,1)},actorShine:{value:new THREE.Vector3(...a.specular)},
+        actorHue:{value:cornea||iris?dye(THREE,part.color):new THREE.Vector3(1,1,1)},actorShine:{value:new THREE.Vector3(...a.specular)},
         actorEmission:{value:new THREE.Vector3(...a.emissive)},actorPower:{value:a.power}}
     });
   }

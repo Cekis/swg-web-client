@@ -76,9 +76,10 @@ test('static frames require known stride, orthogonal finite vectors and unit han
   }
 });
 
-function render(name,material,hd=true){
+function render(name,material,hd=true,extra={}){
   const q=floats(1,0,0,0),binding=concat(ints(0),floats(1));
   const files={
+    ...extra,
     pilot:Buffer.from('appearance/pilot_m.sat\0'),
     'appearance/pilot_m.sat':Buffer.from('appearance/mesh/kit.mgn\0appearance/skeleton/test.skt\0'),
     'appearance/skeleton/test.skt':form('SKTM',form('0002',chunk('NAME','Root\0'),chunk('PRNT',ints(-1)),
@@ -149,4 +150,46 @@ test('only verified HD eye masks tint MAIN at zero alpha and HUEB at one',()=>{
     }
     assert(!render('unknown_eye',shader(source)).mainFirst);
   }
+});
+
+
+function hair(wrap=false,request={}){
+  const main=wrap?'rod_f_wrap_hue':'braid';
+  const path=wrap?'effect/h_color2.eft':'effect/h_specmap_aniso.eft';
+  const name=wrap?'rod_f_wrap_hac14':'hum_f_hair_braids_hsa15';
+  const shader=form('CSHD',form('0001',form('SSHT',form('0000',
+    form('TXMS',tx('NIAM',request.main??main),
+      wrap?Buffer.alloc(0):concat(tx('CEPS',main),tx('PUKL','lookup'))),
+    form('TCSS',chunk('0000','NIAM',Buffer.of(request.uv??0))),
+    chunk('NAME',(request.effect??path)+'\0'))),
+    pal('NIAM',0),wrap?pal('BEUH',1):Buffer.alloc(0)));
+  const state=Buffer.alloc(56);
+  state[4]=state[5]=1;state[7]=+!!request.blend;state[11]=+!!request.alpha;
+  state[17]=15;state.write(wrap?'NIAMBEUH':'NIAM',18);
+  const program=wrap?'pixel_program/h_color2_pp_ps20.psh':'pixel_program/h_specmap_aniso_ps20.psh';
+  const slots=wrap?['NIAM']:['NIAM',request.badSlot?'BEUH':'CEPS','PUKL'];
+  const pass=form('PASS',form('0009',chunk('DATA',state),
+    form('PPSH',form('0001',chunk('DATA',Buffer.of(slots.length),(request.program??program)+'\0'),
+      ...slots.map((s,i)=>form('PTXM',chunk('0002',Buffer.of(i),s)))))));
+  const effect=form('EFCT',form('0001',form('IMPL',form('0005',pass,request.extra?pass:Buffer.alloc(0)))));
+  return render(request.name??name,shader,!request.historical,
+    {[path]:request.truncated?effect.subarray(0,25):effect});
+}
+
+test('both editions use the mounted opaque hair pass and retain true strand alpha',()=>{
+  for(const wrap of [false,true]){
+    const opaque=hair(wrap);
+    assert.equal(opaque.cutout,false);
+    const stock=hair(wrap,{historical:true});
+    assert.deepEqual(stock,opaque);
+    assert.equal(!!stock.mainFirst,wrap);
+    for(const wrong of [{blend:true},{alpha:true},{extra:true},{truncated:true},{uv:1},
+      {effect:'effect/h_alpha_specmap_aniso.eft'},{program:'pixel_program/h_alpha.psh'},
+      {name:'hum_f_hair_strand_hasa21'},{name:'hum_f_eyelash'}]){
+      assert(hair(wrap,wrong).cutout);
+      assert(hair(wrap,{...wrong,historical:true}).cutout);
+    }
+  }
+  assert(hair(false,{badSlot:true}).cutout);
+  assert(hair(true,{main:'unknown'}).cutout);
 });

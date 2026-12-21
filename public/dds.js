@@ -61,6 +61,35 @@ export function decodeDDSMipmaps(bytes,firstMip=0) {
   return levels.slice(firstMip).map(args => decodeLevel(info, ...args));
 }
 
+// Straight-alpha DXT5 companion for the measured raw leaf and card
+// samplers only. Keep the same complete layout validation as the decoder.
+// Return independent retained bytes if the first authored level is omitted.
+export function foliageBC3(bytes,limit) {
+  if(limit!==1024 && limit!==2048)return;
+  const info=header(bytes);
+  const {data,width,height,mipCount}=info;
+  const word=i=>data.getUint32(i,true);
+  if(info.format!=='DXT5'||word(4)!==124||word(76)!==32||word(80)!==4||
+     word(112)!==0||!(width===height||width===512&&height===1024)||
+     ![256,512,1024,2048].includes(height)||mipCount!==Math.log2(height)+1)return;
+  let offset=128;
+  const layout=[];
+  for(let i=0;i<mipCount;i++){
+    const w=Math.max(1,width>>i),h=Math.max(1,height>>i);
+    const length=levelSize(info,w,h);
+    if(h<=limit)layout.push({width:w,height:h,offset,length});
+    offset+=length;
+  }
+  if(offset!==data.byteLength)return;
+  const start=layout[0].offset;
+  const view=new Uint8Array(data.buffer,data.byteOffset+start,offset-start);
+  const body=start===128 && data.byteLength===data.buffer.byteLength?view:view.slice();
+  const levels=layout.map(({width,height,offset,length})=>({
+    width,height,data:body.subarray(offset-start,offset-start+length)
+  }));
+  return {levels,origin:Object.freeze({width,height,skip:mipCount-levels.length})};
+}
+
 // DDS stores all levels of +X, -X, +Y, -Y, +Z, -Z consecutively.
 // Validate the entire layout before allocating any decoded face.
 export function decodeDDSCube(bytes) {
