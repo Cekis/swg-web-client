@@ -126,3 +126,34 @@ test('no gradient uses the clear color, absent or corrupt ramp leaves the old li
   assert.deepEqual(scene.background.toArray(),data.phases.noon.clear);
   controller.dispose();
 });
+
+test('the HD highlands borrow the live sky ramp only for complete measured phases',()=>{
+  function setup(){
+    const f=fixture(1536),data=profile();
+    const clouds=['cloudTop','cloudBottom','cloudTopDetail','cloudBottomDetail'];
+    f.maps=Object.fromEntries(clouds.map(n=>{
+      const t=new THREE.Texture();
+      if(!n.endsWith('Detail'))t.colorSpace=THREE.SRGBColorSpace;
+      return [n,t];
+    }));
+    f.profile={hd:true,cloudRelief:true};
+    f.lights=Object.fromEntries(Object.values(data.phases).map(p=>[p.x,Array.from({length:7},()=>[.4,.5,.6])]));
+    return {f,data};
+  }
+  const {f,data}=setup(),sky=createRoriSky(THREE,f,data),t=sky.horizonRamp;
+  assert.ok(t?.isDataTexture);
+  assert.equal(t,f.scene.children.at(-1).material.uniforms.ramp.value);
+  for(const phase of Object.keys(data.phases)){
+    assert.ok(sky.set(phase));
+    assert.deepEqual([...t.image.data],data.phases[phase].gradient);
+  }
+  sky.dispose();
+  for(const change of [(f,d)=>d.phases.night.gradient=null,f=>f.profile.hd=false,
+    f=>f.maps.cloudTopDetail=null,f=>f.lights=null]){
+    const {f,data}=setup();
+    change(f,data);
+    const legacy=createRoriSky(THREE,f,data);
+    assert.equal(legacy.horizonRamp,undefined);
+    legacy.dispose();
+  }
+});

@@ -1,7 +1,7 @@
 // Authored surfaces from operator-registered meshes. Keep stock programs
 // independent from optional remaster-only shadow reception and samplers.
 import {shadowVertexPars,shadowVertex,shadowFragmentPars,receiveHDShadow} from './hd-shadow.js';
-import {sourceSize} from './materials.js';
+import {sourceSize,isFixtureBC3} from './materials.js';
 const roles={
   c_simple:['HD','BAKED','VERTEX_RAMP'],w2_c_simple_bump:['HD','BAKED','BUMP'],
   a_spec:['HD','SHINE','UNMASKED'],
@@ -426,10 +426,10 @@ function prepareFrame(THREE,geo,frame,bump,detail,baked){
   return true;
 }
 
-// Two rigid metal subsets in Transition 6. The recorded UV1 and tangent
-// occupy different slots. Light with this prop's owner, even through a door.
+// Metal details and tangents occupy separate slots. Light with the prop's
+// owner, even when the player views it through a door.
 export async function portalPanelMesh(THREE,lights,part,geo,texture,rank){
-  const f=part.panel;
+  const f=part.panel||part.metalPanel;
   if(!lights?.wardrobeLighting('portal') || f?.family!=='a_specmap_bump_detail' ||
      f.bump!==true || f.detail!==true || f.gloss || f.hue ||
      part.actor || part.fixture || part.wall || part.cellProp || part.foliage ||
@@ -445,7 +445,26 @@ export async function portalPanelMesh(THREE,lights,part,geo,texture,rank){
   if(material)return new THREE.Mesh(geo,material);
 }
 
-function completeChain(t,w,h){
+// A punched plate uses MAIN.a for coverage, never as a gloss mask.
+// Isolate both samplers so edge filtering cannot borrow the far side.
+export async function punchedPlateMesh(THREE,lights,part,geo,texture,rank){
+  const f=part.plate;
+  if(!lights?.wardrobeLighting('portal') || f?.family!=='a_punchout_bump' ||
+     !f.bump || f.detail || f.layer || part.blend || !part.cutout || part.light ||
+     part.punchout?.alpha!==128 || part.punchout.clamp!=='clampUV' ||
+     !f.normal || !part.texture || f.normal===part.texture)return;
+  const [map,normal]=await Promise.all([part.texture,f.normal].map(k=>texture(k,rank,'hdEncoded','clampUV')));
+  if(![map,normal].every(t=>t?.isTexture && t.wrapS===THREE.ClampToEdgeWrapping &&
+      t.wrapT===THREE.ClampToEdgeWrapping) || !prepareFrame(THREE,geo,f.frame,true,false,false))return;
+  geo.setAttribute('tangent',geo.getAttribute('fixtureTangent'));
+  geo.deleteAttribute('fixtureTangent');
+  const material=lights.portable(map,normal,null,geo,true);
+  if(material)return new THREE.Mesh(geo,material);
+}
+
+function completeChain(t,w,h,companion=false){
+  const bc3=companion&&isFixtureBC3(t);
+  if(t.isCompressedTexture&&!bc3)return false;
   const power=n=>Number.isInteger(n)&&n>0&&n<=4096&&(n&(n-1))===0;
   if(!power(w)||!power(h)||
      w!==t.image?.width||h!==t.image?.height||t.generateMipmaps!==false||
@@ -453,7 +472,7 @@ function completeChain(t,w,h){
   for(let i=0;i<t.mipmaps.length;i++){
     const m=t.mipmaps[i];
     if(m?.width!==Math.max(1,w>>i)||m.height!==Math.max(1,h>>i)||
-       m.data?.byteLength!==m.width*m.height*4)return false;
+       m.data?.byteLength!==(bc3 ? 16*Math.ceil(m.width/4)*Math.ceil(m.height/4) : m.width*m.height*4))return false;
   }
   return true;
 }
@@ -463,7 +482,7 @@ function matchedChain(t,base,nrm,halfNormal){
   const source=sourceSize(base),normal=sourceSize(nrm),orm=sourceSize(t);
   const w=base.image?.width,h=base.image?.height;
   if(!source || source.width!==orm?.width || source.height!==orm.height ||
-     !completeChain(t,w,h))return false;
+     !completeChain(t,w,h,true))return false;
   if(halfNormal){
     // The smaller normal has its own normalized UV0 and implicit LOD.
     // At lower settings MAIN and the normal reach the same selected size.
@@ -509,12 +528,10 @@ export async function originalFixtureMesh(THREE,controller,part,geo,texture,rank
     // Optional sheets use raw bytes. A failed transport, decode or mip chain
     // leaves the already validated opaque material intact.
     try{
-      const t=await texture(f.rockORM,rank,'hdEncoded');
+      const t=await texture(f.rockORM,rank,'hdEncoded','fixture');
       const source=sourceSize(t),skip=source?.skip??0;
-      if(raw(t)&&!t.generateMipmaps&&source?.width===2048&&source.height===2048&&
-         t.mipmaps?.length===12-skip&&
-         t.mipmaps.every((m,i)=>m.width===(2048>>(i+skip))&&m.height===(2048>>(i+skip))&&
-                                    m.data?.byteLength===m.width*m.height*4))
+      if(raw(t)&&source?.width===2048&&source.height===2048&&
+         Number.isInteger(skip)&&skip>=0&&skip<12&&completeChain(t,2048>>skip,2048>>skip,true))
         rock=t;
     }catch{ /* Keep normal and diffuse. */ }
   }
@@ -526,7 +543,7 @@ export async function originalFixtureMesh(THREE,controller,part,geo,texture,rank
      /^[0-9a-f]{24}$/.test(f.opaqueORM)&&![part.texture,f.normal,f.layer].includes(f.opaqueORM)&&
      (halfNormal || base.image?.width===nrm.image?.width&&base.image?.height===nrm.image?.height)){
     try{
-      const t=await texture(f.opaqueORM,rank,'hdEncoded');
+      const t=await texture(f.opaqueORM,rank,'hdEncoded','fixture');
       if(raw(t)&&matchedChain(t,base,nrm,halfNormal))opaque=t;
     }catch{ /* Retain the base program if transport or decoding fails. */ }
   }

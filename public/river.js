@@ -1,5 +1,5 @@
 import * as THREE from './three.module.js';
-import {makeRiverWaves,waveGLSL} from './river-waves.js';
+import {makeRiverWaves,waveGLSL,riverTarget} from './river-waves.js';
 import {roriHDLights} from './rori-sky.js';
 
 // Reflect the view, then promote the water plane to the near plane. The
@@ -236,7 +236,10 @@ const fragmentShader=/* glsl */`
       vec2 travel=min(vec2(.014*viewScale),room);
       float weight=rippleGain*freePath*smoothstep(.075,.45,eyePath);
       vec2 uv=line+weight*clamp(moved,-travel,travel);
-      vec3 mirror=encoded(texture2D(image,uv).rgb);
+      vec3 mirror=texture2D(image,uv).rgb;
+      #if !RIVER_DISPLAY_MIRROR
+        mirror=encoded(mirror);
+      #endif
       reflection=mix(reflection,mirror,boundary(line,mirrorSize));
     }
 
@@ -317,6 +320,18 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
   const mirrorDepth=new THREE.DepthTexture(1,1,THREE.UnsignedIntType);
   mirrorDepth.minFilter=mirrorDepth.magFilter=THREE.NearestFilter;
   const target=new THREE.WebGLRenderTarget(1,1,{depthBuffer:true,depthTexture:mirrorDepth});
+  // Three r180 writes display values directly to RGBA8 presentation targets.
+  // Match the camera transfer before alpha blending and omit re-encoding when
+  // the reflected color is sampled. No global renderer or XR state changes.
+  const display=THREE.REVISION==='180'&&renderer.outputColorSpace===THREE.SRGBColorSpace&&
+                !renderer.xr?.isPresenting;
+  if(display){
+    target.texture.colorSpace=THREE.SRGBColorSpace;
+    target.texture.internalFormat='RGBA8';
+    target.isXRRenderTarget=true;
+  }
+  target.texture.name='Rori reflection';
+  const output=riverTarget(renderer,target);
   const camera2=new THREE.PerspectiveCamera(),size=new THREE.Vector2();
   const drawReflection=()=>renderer.render(scene,camera2);
   const matrix=new THREE.Matrix4(),clip=new THREE.Matrix4(),frustum=new THREE.Frustum();
@@ -334,7 +349,7 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
     ripplePhase:{value:new THREE.Vector2()},swellPhase:{value:new THREE.Vector2()}
   };
   const material=new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,toneMapped:false,
-    defines:{RIVER_NORMALS:normal?1:0,RIVER_PIGMENT:base?1:0,RIVER_BED:useBed?1:0},
+    defines:{RIVER_DISPLAY_MIRROR:display?1:0,RIVER_NORMALS:normal?1:0,RIVER_PIGMENT:base?1:0,RIVER_BED:useBed?1:0},
     vertexShader,fragmentShader});
   const mesh=new THREE.Mesh(geometry,material);
   // Keep the exact successful source pose. A hit never advances its timestamp.
@@ -408,10 +423,11 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
     }
     // The wave clock follows the normal maps, including between mirror refreshes.
     uniforms.waveReady.value=field.update((now-firstFrame)*.001)?1:0;
+    uniforms.waveField.value=uniforms.waveReady.value?field.texture:null;
     renderer.getDrawingBufferSize(size);
     const scale=Math.min(.5,cap/Math.max(size.x,size.y,1));
     const width=Math.max(1,Math.round(size.x*scale)),height=Math.max(1,Math.round(size.y*scale));
-    if(eligible&&!changed&&ordered&&hits<2&&now-last<maxAge&&
+    if(eligible&&output.ready()&&!changed&&ordered&&hits<2&&now-last<maxAge&&
        width===target.width&&height===target.height&&size.equals(sourceSize)&&
        surface.water===sourcePlane&&camera.near===sourceNear&&camera.far===sourceFar&&
        sourceEye.equals(camera.matrixWorld)&&sourceLens.equals(camera.projectionMatrix)&&
@@ -427,6 +443,7 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
     matrix.multiplyMatrices(camera2.projectionMatrix,camera2.matrixWorldInverse);
     uniforms.inverseClip.value.copy(matrix).invert();
     const original=renderer.getRenderTarget(),wasVisible=mesh.visible;
+    const face=renderer.getActiveCubeFace?.()??0,level=renderer.getActiveMipmapLevel?.()??0;
     sourceEye.copy(camera.matrixWorld);
     sourceLens.copy(camera.projectionMatrix);
     sourceSize.copy(size);
@@ -437,12 +454,15 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
     sourceSky.copy(uniforms.sky.value);
     mesh.visible=false;
     try{
-      renderer.setRenderTarget(target);
+      if(!output.bind()){
+        uniforms.image.value=uniforms.mirrorDepth.value=null;
+        return;
+      }
       if(reflectCards)reflectCards(drawReflection);
       else drawReflection();
     }finally{
       mesh.visible=wasVisible;
-      renderer.setRenderTarget(original);
+      renderer.setRenderTarget(original,face,level);
     }
     last=now;
     hits=0;
@@ -452,7 +472,7 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
     if(closed)return;
     closed=true;
     field.dispose();
-    target.dispose();
+    output.dispose();
     bed?.dispose();
     uniforms.sceneColor.value=null;
     uniforms.sceneReady.value=uniforms.reflectionReady.value=0;

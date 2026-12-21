@@ -119,9 +119,11 @@ Replace `starter` with `core` or `full` for the larger releases. Use `--to "path
 
 For a 4K display, choose High and maximize the browser or enter full screen. The **Resolution limit** slider adjusts the 3D view from 720p to 2160p independently of texture detail, shadows and the interface. The window size, display scale and aspect ratio determine the actual dimensions shown below it. Choosing a preset resets the slider. End the preview to make a different selection.
 
+Inside supported rooms, High and Balanced use depth to shade nearby corners and project stationary props onto flat floors. High samples eight directions and uses a floor mask up to 768 pixels wide. Balanced samples five directions and caps that mask at 512. Economy skips both passes. If a browser cannot allocate the extra depth buffers, it draws the room directly.
+
 Balanced and Economy keep antialiasing and water. They use smaller material maps where possible. With compatible WebGL 2 hardware, selected foliage stays compressed on the GPU, preserving more leaf detail. High and Balanced also cast the player's moving shadow onto the Rori riverbank. Historical Preservation and connected play ignore these preview controls.
 
-**Rori riverbank** uses a fixed sample of terrain, vegetation and lighting. The distance readout marks the 64 m near-grass survey. You can keep walking beyond it or select **Return to start**. Use the camera button for the canopy and waterline, the time button to change light, and the wheel for zoom. Press Esc to release the pointer. **Tree lab** uses generated terrain. Both are offline scenes.
+**Rori riverbank** uses a fixed sample of terrain, vegetation and lighting. On High, eligible distant tree cards use a lower-detail 3D tree when the corresponding mesh and materials are present. The distance readout marks the 64 m near-grass survey. You can keep walking beyond it or select **Return to start**. Use the camera button for the canopy and waterline, the time button to change light, and the wheel for zoom. Press Esc to release the pointer. **Tree lab** uses generated terrain. Both are offline scenes.
 
 ### Operator comparisons with recorded Rori studies
 

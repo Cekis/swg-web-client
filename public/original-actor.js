@@ -174,6 +174,9 @@ const fragmentShader = /* glsl */`
   #endif
   void main(){
     vec4 paint=texture2D(mainSheet,tc);
+    #ifdef AK_PUNCHOUT
+      if(paint.a<128./255.)discard;
+    #endif
     #ifdef AK_ENV_MASK
       vec3 n=envNormal;
     #else
@@ -200,8 +203,10 @@ const fragmentShader = /* glsl */`
     #if AK_SPEC != 0 || defined(AK_ENV_MASK)
       n*=inversesqrt(max(dot(n,n),1.e-10));
     #endif
-    #ifdef AK_EXTERIOR
+    #if defined(AK_EXTERIOR) || defined(AK_ANISO)
     float facing=dot(sourceT,n);
+    #endif
+    #ifdef AK_EXTERIOR
     #ifdef AK_HD_ACTOR
       float keyVisibility=getShadowMask();
     #else
@@ -214,7 +219,14 @@ const fragmentShader = /* glsl */`
     // Cell parallel lights have black tangent and back colors.
     vec3 diffuse=clamp(fillLight+max(dot(sourceT,n),0.)*roomDiffuse[0],0.,1.);
     #endif
-    vec3 value=paint.rgb*hue*diffuse;
+    #ifdef AK_CELL_LINEAR
+      // Use the same irradiance convention as the opaque HD shell.
+      // Keep the gloss mask, additive light and emission in their own slots.
+      vec3 albedo=sRGBTransferEOTF(vec4(paint.rgb*hue,1.)).rgb;
+      vec3 value=sRGBTransferOETF(vec4(albedo*diffuse,1.)).rgb;
+    #else
+      vec3 value=paint.rgb*hue*diffuse;
+    #endif
     #if defined(AK_ENV_MASK) && !defined(AK_PLAIN_SPEC)
       // The authored vertex program passes object-space vectors through.
       // Undo the browser's object-space Z reflection only at cube lookup.
@@ -256,12 +268,31 @@ const fragmentShader = /* glsl */`
         shine*=keyVisibility;
       #endif
       vec3 reflection=mask*(vertexShine+shine*roomKeyShine*actorShine);
-      #ifndef AK_HUE_ENV
+      #if !defined(AK_HUE_ENV) && !defined(AK_CELL_BLEND)
         value+=reflection;
       #endif
     #endif
     #endif
-    #ifdef AK_HUE_ENV
+    #ifdef AK_CELL_BLEND
+      // The diffuse pass reads MAIN.a, tests GREATER 1 and has Z-write
+      // disabled. Where present, the independent additive shine pass
+      // reads SPEC.a. It is not scaled by the diffuse coverage.
+      float coverage=paint.a>1./255.?paint.a:0.;
+      #ifdef AK_CELL_LAMP
+        value=paint.rgb;
+      #endif
+      vec3 composed=mix(roomFogTint,value,transmittance)*coverage;
+      #if AK_SPEC != 0
+        #ifdef AK_ANISO
+          // specmap_aniso_light_pass_ps20 applies its mask twice.
+          reflection*=mask;
+        #endif
+        composed+=reflection*transmittance;
+      #else
+        if(coverage==0.)discard;
+      #endif
+      gl_FragColor=sRGBTransferEOTF(vec4(clamp(composed,0.,1.),coverage));
+    #elif defined(AK_HUE_ENV)
       // First pass is SRCALPHA, INVSRCALPHA. Its second pass is ONE, ONE
       // with black additive fog. Combine these before the framebuffer blend.
       vec3 composed=mix(roomFogTint,value,transmittance)*opacity + reflection*transmittance;
@@ -300,8 +331,26 @@ export function exteriorActorData(field,phase=field?.sky?.phases?.noon,far=280,r
     density:corrected?roriHDFog(far):.008-.003*Math.min(1,Math.max(0,(far-512)/1536))};
 }
 
-// Only the two known opaque Transition 6 subsets add UV1 detail to the
-// portal shader. MAIN alpha remains a gloss mask, not layer opacity.
+// a_2blend_dirt_bump_ps20 blends *encoded* A/B with the authored
+// mask alpha. The dirt map modulates that color before room lighting.
+const layeredVertex=`
+  attribute vec4 secondMask;
+  attribute vec2 dirtCoord;
+  varying vec4 uvSecondMask;
+  varying vec2 uvDirt;
+`+vertexShader.replace('tc=uv;', 'tc=uv; uvSecondMask=secondMask; uvDirt=dirtCoord;');
+const layeredFragment=`
+  uniform sampler2D secondSheet,maskSheet,dirtSheet;
+  varying vec4 uvSecondMask;
+  varying vec2 uvDirt;
+`+fragmentShader.replace('vec4 paint=texture2D(mainSheet,tc);',`
+    vec3 a=texture2D(mainSheet,tc).rgb;
+    vec3 b=texture2D(secondSheet,uvSecondMask.xy).rgb;
+    float weight=texture2D(maskSheet,uvSecondMask.zw).a;
+    vec4 paint=vec4(mix(b,a,weight)*texture2D(dirtSheet,uvDirt).rgb,1.);
+`);
+
+// The verified metal panels multiply UV1 detail into color. MAIN alpha controls gloss.
 const panelVertex='attribute vec2 fixtureDetail; varying vec2 panelUv;'+
   vertexShader.replace('tc=uv;', 'tc=uv; panelUv=fixtureDetail;');
 const panelFragment='varying vec2 panelUv; uniform sampler2D panelDetail;'+
@@ -464,12 +513,134 @@ export function createOriginalActorLighting(THREE,remastered=false) {
        ![base,normal,detail].every(t=>t?.isTexture && t.colorSpace===THREE.NoColorSpace) ||
        !['normal','tangent','fixtureDetail'].every(k=>geo.hasAttribute(k)))return;
     return new THREE.ShaderMaterial({
-      name:'HD Transition 6 power panel',side:THREE.FrontSide,toneMapped:false,
-      defines:{AK_CELL_PROP:1,AK_SPEC:1,AK_DUAL:0,AK_COMPRESSED:0,AK_PANEL:1},
+      name:'HD two-layer metal',side:THREE.FrontSide,toneMapped:false,
+      defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:1,AK_DUAL:0,AK_COMPRESSED:0,AK_PANEL:1},
       vertexShader:panelVertex,fragmentShader:panelFragment,
       uniforms:{...roomState,mainSheet:{value:base},normalSheet:{value:normal},panelDetail:{value:detail},
         actorHue:{value:new THREE.Vector3(1,1,1)},actorShine:{value:new THREE.Vector3(...f.shine)},
         actorEmission:vec(),actorPower:{value:f.power}}
+    });
+  }
+  // The sectional console's native a_specmap_bump_emismap pass reads
+  // gloss from MAIN.a and adds NRML.a before diffuse saturation.
+  function sectional(part,map,normal,geo){
+    const a=part.sectional;
+    if(!remastered || !active || outside || !a || ![10,25].includes(a.cell) ||
+       !rgb(a.specular) || !(a.power>0 && a.power<=128) ||
+       ![map,normal].every(t=>t?.isTexture && t.colorSpace===THREE.NoColorSpace) ||
+       !geo.hasAttribute('normal') || !geo.hasAttribute('tangent'))return;
+    return new THREE.ShaderMaterial({
+      name:'HD sectional console',vertexShader,side:THREE.FrontSide,toneMapped:false,
+      fragmentShader:fragmentShader.replace('clamp(fillLight+max(dot(sourceT,n),0.)',
+        'clamp(fillLight+vec3(data.a)+max(dot(sourceT,n),0.)'),
+      defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:1,AK_DUAL:0,AK_COMPRESSED:0,AK_SECTIONAL:1},
+      uniforms:{...roomState,mainSheet:{value:map},normalSheet:{value:normal},
+        actorHue:{value:new THREE.Vector3(1,1,1)},actorShine:{value:new THREE.Vector3(...a.specular)},
+        actorEmission:vec(),actorPower:{value:a.power}}
+    });
+  }
+  function sector(s,paint,relief,spec,cube,geo,layers){
+    const raw=t=>t?.isTexture && t.colorSpace===THREE.NoColorSpace;
+    const f=s?.family;
+    if(f==='a_2blend_dirt_bump'){
+      if(!remastered || !active || outside || !s.normal || s.spec || spec || cube ||
+         !geo?.index || !geo.hasAttribute('normal') || !geo.hasAttribute('tangent') ||
+         !geo.hasAttribute('uv') || !Array.isArray(layers) || layers.length!==3 ||
+         ![paint,relief,...layers].every(raw) || new Set([paint,relief,...layers]).size!==5)return;
+      const count=geo.attributes.position?.count;
+      if(!(count>0) || typeof s.uv!=='string' || s.uv.length!==count*32)return;
+      let uv;
+      try{uv=new Float32Array(Uint8Array.from(atob(s.uv),c=>c.charCodeAt(0)).buffer);}catch{return;}
+      if(uv.length!==6*count || !uv.every(Number.isFinite))return;
+      const extra=new THREE.InterleavedBuffer(uv,6);
+      geo.setAttribute('secondMask',new THREE.InterleavedBufferAttribute(extra,4,0));
+      geo.setAttribute('dirtCoord',new THREE.InterleavedBufferAttribute(extra,2,4));
+      return new THREE.ShaderMaterial({
+        name:'HD room '+f,vertexShader:layeredVertex,fragmentShader:layeredFragment,
+        side:THREE.FrontSide,toneMapped:false,
+        defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:0,AK_DUAL:0,AK_COMPRESSED:0},
+        uniforms:{...roomState,mainSheet:{value:paint},normalSheet:{value:relief},
+          secondSheet:{value:layers[0]},maskSheet:{value:layers[1]},dirtSheet:{value:layers[2]},
+          actorHue:{value:new THREE.Vector3(1,1,1)},actorEmission:vec(),actorShine:vec(),actorPower:{value:1}}
+      });
+    }
+    // a_emisadd.psh adds encoded MAIN RGB without sampling alpha. The
+    // source pass has black fog, ONE/ONE blending and RGB writes only.
+    if(f==='a_emisadd'){
+      if(!remastered || !active || outside || !raw(paint) || relief || spec || cube ||
+         s.normal || s.spec || !geo?.index || !geo.hasAttribute('uv') ||
+         !geo.hasAttribute('normal') || geo.hasAttribute('tangent'))return;
+      return new THREE.ShaderMaterial({
+        name:'HD room a_emisadd',side:THREE.FrontSide,toneMapped:false,
+        transparent:true,depthWrite:false,depthTest:true,blending:THREE.CustomBlending,
+        blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,
+        blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor,
+        uniforms:{roomFogDensity:roomState.roomFogDensity,mainSheet:{value:paint}},
+        vertexShader:`
+          varying vec2 tc;
+          varying float visibility;
+          uniform float roomFogDensity;
+          void main(){
+            tc=uv;
+            vec4 view=modelViewMatrix*vec4(position,1.);
+            visibility=exp(-dot(view.xyz,view.xyz)*roomFogDensity*roomFogDensity);
+            gl_Position=projectionMatrix*view;
+          }
+        `,
+        fragmentShader:`
+          varying vec2 tc;
+          varying float visibility;
+          uniform sampler2D mainSheet;
+          void main(){
+            gl_FragColor=sRGBTransferEOTF(vec4(texture2D(mainSheet,tc).rgb*visibility,0.));
+            #include <colorspace_fragment>
+          }
+        `
+      });
+    }
+    if(!remastered || !active || outside || !raw(paint) || !geo?.hasAttribute('normal') ||
+        !['a_simple','a_simple_bump','a_specmap_bump','a_alpha_bump','a_alpha','a_alpha_emis_full','a_envmask_specmap',
+          'a_alpha_specmap','a_alpha_specmap_aniso'].includes(f))return;
+    const env=f==='a_envmask_specmap',bump=f.endsWith('_bump');
+    const blend=f.startsWith('a_alpha'),separate=env||f.startsWith('a_alpha_specmap');
+    const mainGloss=f==='a_specmap_bump',shininess=separate||mainGloss;
+    if(f==='a_simple' && (!rgb(s.emission)||relief||spec||cube))return;
+    if(mainGloss && (spec||cube||paint===relief))return;
+    if(geo.hasAttribute('tangent')!==bump || bump!==!!s.normal || separate!==!!s.spec ||
+       (bump&&!raw(relief)) || (env&&(!cube?.isCubeTexture||cube.colorSpace!==THREE.SRGBColorSpace)) ||
+       (separate&&!raw(spec)) || (shininess&&(!rgb(s.shine)||!(s.power>0&&s.power<=1024))))return;
+    return new THREE.ShaderMaterial({
+      name:'HD room '+f,vertexShader,fragmentShader,side:THREE.FrontSide,toneMapped:false,
+      defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:mainGloss?1:separate?3:0,AK_DUAL:0,AK_COMPRESSED:0,
+        ...(!bump&&{AK_ENV_MASK:1}), ...(!bump&&!env&&{AK_PLAIN_SPEC:1}),
+        ...(blend&&{AK_CELL_BLEND:1}), ...(f.endsWith('_aniso')&&{AK_ANISO:1}),
+        ...(f==='a_alpha_emis_full'&&{AK_CELL_LAMP:1})},
+      ...(blend&&{transparent:true,depthWrite:false,blending:THREE.CustomBlending,
+        blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor}),
+      uniforms:{...roomState,mainSheet:{value:paint},actorHue:{value:new THREE.Vector3(1,1,1)},
+        actorEmission:f==='a_simple'?{value:new THREE.Vector3(...s.emission)}:vec(),
+        actorShine:shininess?{value:new THREE.Vector3(...s.shine)}:vec(),
+        actorPower:{value:shininess?s.power:1},
+        ...(bump&&{normalSheet:{value:relief}}), ...(separate&&{specSheet:{value:spec}}),
+        ...(env&&{cellEnvironment:{value:cube},hasEnvironment:{value:true}})}
+    });
+  }
+  // Opaque a_simple_bump samples the unnormalised signed RGB directly.
+  // a_envmask blends the local portal cube by MAIN alpha after lighting.
+  // Neither effect adds specular or treats MAIN alpha as transparency.
+  function portable(map,normal,cube,geo,plate=false){
+    const bump=!!normal;
+    if(!remastered || !active || outside || !map?.isTexture || map.colorSpace!==THREE.NoColorSpace ||
+       !geo.hasAttribute('normal') || geo.hasAttribute('tangent')!==bump ||
+       (bump ? !normal.isTexture || normal.colorSpace!==THREE.NoColorSpace || !!cube
+         : !cube?.isCubeTexture || cube.colorSpace!==THREE.SRGBColorSpace))return;
+    return new THREE.ShaderMaterial({
+      name:plate?'HD punched metal':bump?'HD opaque prop relief':'HD opaque prop reflection',
+      vertexShader,fragmentShader,side:THREE.FrontSide,toneMapped:false,
+      defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,...(plate?{AK_PUNCHOUT:1}:{AK_PORTABLE:1}),AK_SPEC:0,AK_COMPRESSED:0,AK_DUAL:0,...(!bump&&{AK_ENV_MASK:1})},
+      uniforms:{...roomState,mainSheet:{value:map},actorHue:{value:new THREE.Vector3(1,1,1)},
+        actorShine:vec(),actorEmission:vec(),actorPower:{value:1},
+        ...(bump?{normalSheet:{value:normal}}:{cellEnvironment:{value:cube},hasEnvironment:{value:true}})}
     });
   }
   function prop(part,map,detail,geo){
@@ -508,5 +679,5 @@ export function createOriginalActorLighting(THREE,remastered=false) {
     return remastered && active && mode===(outside?'exterior':'portal');
   }
   return {set,setExterior,setEnvironment,setCellEnvironment,material,environment,prop,fieldLighting,plain,wardrobeLighting,
-    ...(remastered && {shellLighting,panel})};
+    ...(remastered && {shellLighting,panel,sectional,portable,sector})};
 }

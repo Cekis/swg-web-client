@@ -311,7 +311,28 @@ const bankBlend=/* glsl */`
       rgb=mix(original,rgb,fade);
     }`;
 
-const fragmentShader=(hd,bank)=>`
+// Distant terrain shares the low sky's authored ramp. Above the eye,
+// integrate the same vertical density falloff as resolveSurveyAir, so a
+// ridge above the marsh is not extinguished like ground at sea level.
+// Stay in the source encoded domain until the final surface conversion.
+const elevatedAir=/* glsl */`
+  uniform sampler2D horizonRamp;
+  void upland(inout vec3 haze,inout float visibility){
+    vec3 ray=airToSurface.xyz;
+    float d2=dot(ray,ray);
+    if(airSurvey<=0. || d2<=512.*512. || ray.y<=0. || fogDensity<=0.)return;
+    float fade=smoothstep(512.,1024.,sqrt(d2));
+    float k=min(7.,ray.y*.018);
+    float column=k<.02?1.-.5*k:(1.-exp(-k))/k;
+    // Match the sky dome's halved local Y and V=1-originalY.
+    float v=1.-normalize(ray*vec3(1.,2.,1.)).y;
+    vec3 sky=textureLod(horizonRamp,vec2(.5,v),0.).rgb;
+    haze=mix(haze,sky,(1.-column)*fade);
+    visibility=mix(visibility,pow(clamp(visibility,0.,1.),column),fade);
+  }
+`;
+
+const fragmentShader=(hd,bank,elevated)=>`
   uniform highp sampler2DArray pigments,masks;
   uniform sampler2D cells;
   #ifdef OFEN_NEAR
@@ -339,7 +360,7 @@ const fragmentShader=(hd,bank)=>`
   #include <packing>
   #include <shadowmap_pars_fragment>
   #include <shadowmask_pars_fragment>
-  `:''}uniform vec3 bankFog;
+  `:''}${elevated?elevatedAir:''}uniform vec3 bankFog;
   varying float bankVisibility;
   vec2 rotateUV(vec2 tc,int r){
     if(r==1)return vec2(-tc.y,tc.x);
@@ -408,7 +429,11 @@ const fragmentShader=(hd,bank)=>`
     // Native fog is evaluated per vertex over the radial eye distance.
     // Blend the ramp and terrain in their common stored color space. The
     // render target can be either the main canvas or the reflection buffer.
-    rgb=mix(bankFog,clamp(rgb,0.,1.),bankVisibility);${hd?'rgb=resolveSurveyAir(rgb,bankFog,sunDir,fogDensity);':''}
+    ${elevated?`vec3 haze=bankFog;
+    float visibility=bankVisibility;
+    upland(haze,visibility);
+    rgb=mix(haze,clamp(rgb,0.,1.),visibility);
+    rgb=resolveSurveyAir(rgb,haze,sunDir,fogDensity);`:`rgb=mix(bankFog,clamp(rgb,0.,1.),bankVisibility);${hd?'rgb=resolveSurveyAir(rgb,bankFog,sunDir,fogDensity);':''}`}
     gl_FragColor=sRGBTransferEOTF(vec4(rgb,1.));
     #include <colorspace_fragment>
   }`;
@@ -529,7 +554,7 @@ async function packHD(input,resource,signal,anisotropy,bank){
   return textures;
 }
 
-export async function terrainLayers({field,terrain,texture,resource,profile,signal,renderer}){
+export async function terrainLayers({field,terrain,texture,resource,profile,signal,renderer,horizonRamp}){
   const input=field?.survey?.layers;
   if(!input||signal?.aborted)return;
   const hd=input.v===2&&profile?.edition==='hd'&&profile.hd;
@@ -600,6 +625,17 @@ export async function terrainLayers({field,terrain,texture,resource,profile,sign
     }
     if(!setLight(field.sky.phases.noon))throw Error('No terrain lighting');
     const defines=fans?{OFEN_FANS:1}:{};
+    // Borrow the 128-byte live sky ramp. Do not own or duplicate it.
+    const elevated=bank && profile.horizonAir!==false && fans?.far===1536 &&
+      renderer.capabilities.maxTextures>=13 && horizonRamp?.isDataTexture &&
+      horizonRamp.image?.width===1 && horizonRamp.image.height===32 &&
+      horizonRamp.image.data instanceof Uint8Array && horizonRamp.image.data.length===128 &&
+      horizonRamp.colorSpace===THREE.NoColorSpace && horizonRamp.magFilter===THREE.LinearFilter &&
+      horizonRamp.minFilter===THREE.LinearFilter;
+    if(elevated){
+      defines.RORI_UPLAND=1;
+      uniforms.horizonRamp={value:horizonRamp};
+    }
     if(distantPigments){
       defines.OFEN_NEAR=fans.local;
       Object.assign(uniforms,{distantPigments:{value:distantPigments},distantReflections:{value:distantReflections}});
@@ -614,7 +650,7 @@ export async function terrainLayers({field,terrain,texture,resource,profile,sign
       }
     }
     const mat=new THREE.ShaderMaterial({name:hd?'Rori HD layers':'Rori stock layers',fog:true,toneMapped:false,
-      defines,lights:!!hd,uniforms,vertexShader:vertexShader(hd,bank),fragmentShader:fragmentShader(hd,bank)});
+      defines,lights:!!hd,uniforms,vertexShader:vertexShader(hd,bank),fragmentShader:fragmentShader(hd,bank,elevated)});
     owned.push(mat);
     const actual=fans?horizonGeometry(fans,bytes):null;
     if(actual){

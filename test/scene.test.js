@@ -205,3 +205,22 @@ test('negative server resync sequences are acknowledged for the controlled actor
   cb.receive(message(actor.id));
   assert.deepEqual(sent,[teleportAck(actor.id,-3)]);
 });
+
+test('room props distinguish missing COLOR0 from an authored identical color',()=>{
+  const part=(color,preview)=>{
+    const vertex=cat(f(2),f(1),f(-3),f(0),f(1),f(0),
+      color?u32(0xffbbbbbb):Buffer.alloc(0),f(.75),f(.5));
+    const mesh=form('MESH',form('SPS ',chunk('NAME','shader/plate.sht\0'),
+      form('0001',form('VTXA',chunk('INFO',u32(color?0x110d:0x1105),u32(3)),
+        chunk('DATA',vertex,vertex,vertex)),chunk('INDX',u32(3),Buffer.of(0,0,1,0,2,0)))));
+    const find=()=> 'metal';
+    if(preview)find.roomProp=true;
+    return meshParts(mesh,find)[0];
+  };
+  const synthetic=part(false,true),authored=part(true,true),original=part(false,false);
+  assert.equal(synthetic.missingColor,true);
+  assert.equal(authored.missingColor,undefined);
+  assert.equal(original.missingColor,undefined);
+  assert.equal(authored.v,synthetic.v);
+  assert.deepEqual(original,authored);
+});

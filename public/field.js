@@ -429,10 +429,10 @@ export async function fieldZone({field,room,scene,player,camera,renderer,hemi,am
     sky.dispose();
   }
   try{
-    layers=await terrainLayers({field,terrain:ground,texture,profile,signal,resource,renderer});
+    layers=await terrainLayers({field,terrain:ground,texture,profile,signal,resource,renderer,horizonRamp:sky.horizonRamp});
     if(signal.aborted){unloadIncomplete();return;}
     if(field.survey?.layers && !layers)throw Error('Original terrain layer data unavailable');
-    cards=await buildRadial({field,surface,camera,group:root,texture,profile,signal});
+    cards=await buildRadial({field,surface,camera,group:root,texture,profile,signal,model});
     if(signal.aborted){unloadIncomplete();return;}
     if(!cards && field.survey)throw Error('Measured ground cover unavailable');
     const gl=forceFlora && renderer.getContext?.();

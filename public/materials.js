@@ -1,11 +1,18 @@
 import { visualProfile } from './visual-profile.js';
-import { decodeDDS, decodeDDSMipmaps, decodeDDSCube, foliageBC3 } from './dds.js';
+import { decodeDDS, decodeDDSMipmaps, decodeDDSCube, foliageBC3, actorBC3, fixtureBC3 } from './dds.js';
 
 // The verified HD mesh normal maps use all three RGB components in BGRA8 storage.
 // Mask atlases, compressed normals and scalar heights need different decoding.
 // A reduced authored chain must still be checked against its source
 // dimensions. Keep that provenance private to textures made here.
 const origins=new WeakMap();
+const materialBlocks=new WeakMap();
+export function isActorBC3(map){
+  return materialBlocks.get(map)==='actor' && map.isCompressedTexture;
+}
+export function isFixtureBC3(map){
+  return materialBlocks.get(map)==='fixture' && map.isCompressedTexture;
+}
 export function sourceSize(map) {
   return origins.get(map)??map?.image;
 }
@@ -31,6 +38,29 @@ function imageData(bytes, remastered, normal, stockCard=false, limit) {
   if(actorPacked && (u(80)!==4 || u(84)!==0x35545844))return;
   if(normal && normal!=='encoded' && !actorPacked && !relief && (u(80)!==65 || u(88)!==32 || u(92)!==0xff0000 || u(96)!==0xff00 ||
       u(100)!==0xff || u(104)!==0xff000000))return;
+  // This additional normal sampler shares the decoded authored pyramid.
+  // Keep the source size to check the paired MAIN even on a reduced tier.
+  if(normal==='sectorNormal'){
+    // Signed RGB, rectangular chains including the 128 x 256 wire.
+    const width=u(16),height=u(12),largest=Math.max(width,height);
+    // The fitted astromech body is a vertical 1024 x 2048 atlas.
+    // Validate its whole chain and start one mip lower to keep the cap.
+    const tall=width===1024 && height===2048;
+    if(!remastered || Math.min(width,height)<128 || (largest>1024 && !tall) ||
+        (width&(width-1)) || (height&(height-1)) || u(112)!==0 ||
+        u(28)!==1+Math.log2(largest))return;
+    const skip=Math.max(0,Math.log2(largest/(limit===512?512:1024)));
+    const levels=decodeDDSMipmaps(bytes,skip);
+    return {image:levels[0],levels,origin:Object.freeze({width,height,skip})};
+  }
+  if(normal==='propNormal'){
+    const width=u(16),height=u(12);
+    if(!remastered || width!==height || ![512,1024,2048].includes(width) ||
+        u(28)!==1+Math.log2(width) || u(112)!==0)return;
+    const skip=Math.max(0,Math.log2(width/(limit===512?512:1024)));
+    const levels=decodeDDSMipmaps(bytes,skip);
+    return {image:levels[0],levels,origin:Object.freeze({width,height,skip})};
+  }
   // The Historical 128x256 DXT5 cattail cards declare eight levels
   // through 1x2. Native Texture::loadSurface stops there, before a
   // trailing 1x1 block. Keep general DDS size checks strict.
@@ -82,17 +112,19 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
   const profile=remastered&&selected?.hd?selected:visualProfile(remastered?'hd':'historical');
   let closed=false;
   const limit=foliageLimit(THREE,previewRenderer,profile);
-  async function read(key,rank,normal,leaf) {
+  async function read(key,rank,normal,scope,address) {
     const bytes=await resource(key,'texture',rank);
     if(closed)return null;
     let map;
-    if(limit&&(normal==='hdCard'||leaf)){
+    if(scope){
       try{
-        const blocks=foliageBC3(bytes,limit);
+        const blocks=scope==='leaf' ? foliageBC3(bytes,limit)
+          : (scope==='actor'?actorBC3:fixtureBC3)(bytes,profile.textureLimit);
         if(blocks){
           const {width,height}=blocks.levels[0];
           map=new THREE.CompressedTexture(blocks.levels,width,height,THREE.RGBA_S3TC_DXT5_Format);
           origins.set(map,blocks.origin);
+          if(scope!=='leaf')materialBlocks.set(map,scope);
         }
       }catch{ /* The ordinary decoder still validates the texture below. */ }
     }
@@ -109,21 +141,34 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     }
     map.colorSpace=normal?THREE.NoColorSpace:THREE.SRGBColorSpace;
     map.wrapS=map.wrapT=normal==='stockCard'||normal==='hdCard'?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping;
+    if(address==='clampU'||address==='clampUV')map.wrapS=THREE.ClampToEdgeWrapping;
+    if(address==='clampV'||address==='clampUV')map.wrapT=THREE.ClampToEdgeWrapping;
     map.minFilter=THREE.LinearMipmapLinearFilter;
     map.magFilter=THREE.LinearFilter;
     map.anisotropy=Math.max(1,Math.min(profile.maxAnisotropy,anisotropy||1));
     map.needsUpdate=true;
     return map;
   }
-  function texture(key,rank,normal=false,foliage=false) {
+  function texture(key,rank,normal=false,role=false) {
     if(closed || !key)return null;
     // Original pixel programs take raw gamma-encoded colors. Their packed
     // actor data stays separate from both color samples and HD normals.
     const stock=normal==='actorCompressed'||normal==='actor'||normal==='encoded'||normal==='stockCard';
     if(normal && stock===remastered)return null;
-    const leaf=limit&&foliage===true&&normal==='hdEncoded';
-    const id=(leaf?'hdLeaf:':stock||normal==='hdCard'||normal==='hdEncoded'||normal==='cellORM'||normal==='cellNormal'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
-    if(!entries.has(id))entries.set(id,read(key,rank,normal,leaf).catch(()=>null));
+    let scope;
+    if(limit){
+      if(normal==='hdCard')scope='leaf';
+      else if(normal==='hdEncoded'){
+        if(role===true)scope='leaf';
+        else if(role==='actor'||role==='fixture')scope=role;
+      }
+    }
+    // Addressing belongs to a sampler. Never change a cached repeat map
+    // that another wall, armor piece or inventory item is already using.
+    const address=role==='clampU'||role==='clampV'||role==='clampUV'?role:null;
+    if(address && (!remastered || (normal!==false && normal!=='hdEncoded')))return null;
+    const id=(address?address+':':'')+(scope && normal==='hdEncoded'?'hd:'+scope+':':stock||normal==='hdCard'||normal==='hdEncoded'||normal==='cellORM'||normal==='cellNormal'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
+    if(!entries.has(id))entries.set(id,read(key,rank,normal,scope,address).catch(()=>null));
     return entries.get(id);
   }
   async function readCube(key,rank){
@@ -152,8 +197,33 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     if(!entries.has(id))entries.set(id,readCube(key,rank).catch(()=>null));
     return entries.get(id);
   }
+  // A survey can cross dozens of doors in one viewport. Share the
+  // additional samplers across visible cells, not the entire session.
+  // The light rig identifies a residency, including same-index reentry.
+  const props=new Map();
+  function propTexture(key,rank,owner,bump=false,address=null){
+    if(!remastered || !owner || closed || !key)return null;
+    // Per-material clamp modes must never mutate another sampler.
+    if(address && (address!=='clampU'||bump))return null;
+    const id=(address?address+':':'')+(bump==='sector'?'sector:':bump?'normal:':'paint:')+key;
+    let entry=props.get(id);
+    if(!entry){
+      const map=read(key,rank,bump==='sector'?'sectorNormal':bump?'propNormal':'hdEncoded',null,address).catch(()=>null);
+      props.set(id,entry={map,owners:new Set()});
+    }
+    entry.owners.add(owner);
+    return entry.map;
+  }
+  function releaseProps(owner){
+    for(const [id,entry] of props){
+      if(owner && (!entry.owners.delete(owner) || entry.owners.size))continue;
+      props.delete(id);
+      entry.map.then(map=>map?.dispose());
+    }
+  }
   function dispose(){
     if(closed)return;
+    releaseProps();
     closed=true;
     for(const value of entries.values())value.then(map=>map?.dispose());
     entries.clear();
@@ -180,7 +250,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
   // need different MAIN sheets. Only key the prepared model by role
   // if the GPU and current preview support that distinction.
   const modelKey=(key,brush)=>limit&&brush===true?'hdBrush:'+key:key;
-  return {texture,environment,stockEnvironment,stockWaterMap,modelKey,dispose};
+  return {texture,environment,stockEnvironment,stockWaterMap,modelKey,propTexture,releaseProps,dispose};
 }
 
 // A reflected basis needs matching winding. Only touch the private geometry
@@ -272,11 +342,12 @@ function chestReflection(shader){
 export function screenTracks(texture) {
   const tracks=new Map();
   let closed=false;
-  function add(material,{keys,seconds},rank){
+  // Some switchers drive a raw shader uniform, not a color-managed map.
+  function add(material,{keys,seconds},rank,sheet){
     if(closed || tracks.has(material))return;
-    const track={index:0,time:0,seconds,frames:[material.map]};
+    const track={index:0,time:0,seconds,sheet,frames:[sheet ? sheet.value : material.map]};
     tracks.set(material,track);
-    Promise.all(keys.map(key=>texture(key,rank))).then(frames=>{
+    Promise.all(keys.map(key=>sheet ? texture(key,rank,'hdEncoded') : texture(key,rank))).then(frames=>{
       if(!closed && frames.every(Boolean))track.frames=frames;
     }).catch(()=>{}); // Keep the authored first frame on incomplete transfers.
   }
@@ -289,7 +360,8 @@ export function screenTracks(texture) {
       if(!steps)continue;
       t.time-=steps*t.seconds;
       t.index=(t.index+steps)%t.frames.length;
-      material.map=t.frames[t.index];
+      if(t.sheet)t.sheet.value=t.frames[t.index];
+      else material.map=t.frames[t.index];
       changed=true;
     }
     return changed;

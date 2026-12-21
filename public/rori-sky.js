@@ -397,5 +397,9 @@ export function createRoriSky(THREE,{scene,sun,hemi,ambient,far=280,maps={},prof
     start??=now;
     sky.mesh.material.uniforms.time.value=(now-start)*.001;
   }
+  // The sky owns this texture. Only share the actual, animated data
+  // ramp when every phase draws the authored HD dome.
+  if(hdSheets && sky && Object.values(profile.phases).every(p=>p.gradient))
+    return {set,dispose,update,horizonRamp:sky.texture};
   return {set,dispose,update};
 }

@@ -72,12 +72,45 @@ export function foliageBC3(bytes,limit) {
   if(info.format!=='DXT5'||word(4)!==124||word(76)!==32||word(80)!==4||
      word(112)!==0||!(width===height||width===512&&height===1024)||
      ![256,512,1024,2048].includes(height)||mipCount!==Math.log2(height)+1)return;
+  return retainedBC3(info,limit);
+}
+
+// Linear actor sheets use the selected budget exactly, including landscape
+// and portrait atlases. Do not treat the compressed normal alpha as opacity.
+export function actorBC3(bytes,limit){
+  return materialBC3(bytes,limit,false);
+}
+
+// Only the measured source dimensions for verified Rori companions.
+// Their packed A channel is not an opacity signal.
+export function fixtureBC3(bytes,limit){
+  return materialBC3(bytes,limit,true);
+}
+
+function materialBC3(bytes,limit,fixture){
+  if(limit!==512 && limit!==1024)return;
+  const info=header(bytes);
+  const {data,width,height,mipCount}=info;
+  const word=i=>data.getUint32(i,true);
+  if(info.format!=='DXT5'||word(4)!==124||word(76)!==32||word(80)!==4||
+     word(112)!==0||mipCount!==1+Math.log2(Math.max(width,height)))return;
+  if(fixture){
+    if(!(width===height && [512,1024,2048].includes(width) ||
+         width===1024 && height===2048))return;
+  }else if(!(width===height && [128,256,512,1024].includes(width) ||
+       height===2*width && [256,512,1024].includes(width) ||
+       width===1024 && height===512))return;
+  return retainedBC3(info,limit);
+}
+
+function retainedBC3(info,limit){
+  const {data,width,height,mipCount}=info;
   let offset=128;
   const layout=[];
   for(let i=0;i<mipCount;i++){
     const w=Math.max(1,width>>i),h=Math.max(1,height>>i);
     const length=levelSize(info,w,h);
-    if(h<=limit)layout.push({width:w,height:h,offset,length});
+    if(Math.max(w,h)<=limit)layout.push({width:w,height:h,offset,length});
     offset+=length;
   }
   if(offset!==data.byteLength)return;

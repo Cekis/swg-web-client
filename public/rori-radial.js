@@ -5,7 +5,7 @@ import {roriHDLights,surveyAir,surveyAirFragment} from './rori-sky.js';
 import {priority} from './visual-loader.js';
 import {radialCountsMatch,decodeCards} from './rori-census.js';
 
-const vertexShader=hd=>`
+const vertexShader=(hd,waterline)=>`
 #include <fog_pars_vertex>${hd?'\nvarying vec4 airToSurface;':''}
 attribute vec3 anchor;
 attribute vec3 soil;
@@ -30,7 +30,7 @@ uniform float fogDensity;
 #endif
 varying vec2 cardUV;
 varying vec4 diffuse;
-varying vec2 sampleInfo;
+varying ${waterline?'vec3':'vec2'} sampleInfo;
 #if HD_RADIAL
 // partner is fixed in terrain space, and stem.xy carry the two seeded
 // strengths. CPU fills stem.zw for the current camera direction.
@@ -123,7 +123,7 @@ void main(){
   vec3 hemi=mix(lowerLight,upperLight,.5+.5*dot(soil,vec3(0.0,.70710678,-.70710678)));
   diffuse=vec4(tint*(ambientLight+hemi+keyLight*max(0.0,dot(soil,sunlight))),alpha);
   #endif
-  sampleInfo=block;
+  sampleInfo=${waterline?'vec3(block,shape.z)':'block'};
   cardUV=uv;
   #if HD_RADIAL
     if(stem.y<0.)cardUV.x=1.-cardUV.x;
@@ -133,7 +133,7 @@ void main(){
 
 // Sample the right MAIN for each sorted instance. Compute implicit UV gradients
 // before material selection so adjacent quads can use different texture sizes.
-function fragmentShader(count,hd){
+function fragmentShader(count,hd,lane){
   const declarations=[],lookups=[];
   for(let i=0;i<count;i++){
     declarations.push('uniform sampler2D cardMap'+i+';');
@@ -147,7 +147,7 @@ varying float visibility;
 #endif
 varying vec2 cardUV;
 varying vec4 diffuse;
-varying vec2 sampleInfo;
+varying ${lane?'vec3':'vec2'} sampleInfo;
 ${declarations.join('\n')}
 vec4 sampleCard(){
   vec2 dx=dFdx(cardUV),dy=dFdy(cardUV);
@@ -156,7 +156,10 @@ vec4 sampleCard(){
 }
 void main(){
   gl_FragColor=sampleCard()*diffuse;
-  if(gl_FragColor.a<=sampleInfo.y)discard;
+  if(gl_FragColor.a<=sampleInfo.y)discard;${lane?`
+  // Clip only after the UV derivatives. Root Y alone misclassifies reeds
+  // crossing the water. Both passes use the same animated world position.
+  if(sampleInfo.z==0. && airToSurface.y+cameraPosition.y${lane<0?'>=':'<'}0.)discard;`:''}
   #if STOCK_RADIAL
   gl_FragColor.rgb=mix(skyFog,gl_FragColor.rgb,visibility);${hd?`
   #ifdef FOG_EXP2
@@ -174,25 +177,68 @@ void main(){
 
 // Signed SWG Z is still in the survey frame here. Absolute world coordinates
 // recover the exact 1/8 m seed before converting to the reflected scene.
-function hdFrame(row,baked,far){
+// A native 2 m cell selects one radial family. The HD capture often has
+// a dozen identical cattails right up against an empty cell. Map all near
+// species together once, before the visibility sort. A fern or grass patch
+// is occupied, and the outer rim of the captured disk is unknown.
+function reedEdges(sets){
+  const occupied=new Uint8Array(64*64);
+  for(const [set,data] of sets){
+    if(set.index)continue;
+    for(let i=0;i<data.length;i+=20){
+      const x=Math.floor(data[i]*.5)+32,z=Math.floor(data[i+2]*.5)+32;
+      if(x>=0&&x<64&&z>=0&&z<64)occupied[x+64*z]=1;
+    }
+  }
+  return (x,z)=>{
+    if(x*x+z*z>56*56)return 0;
+    const i=Math.floor(x*.5),j=Math.floor(z*.5),k=i+32+64*(j+32);
+    const u=x-2*i,v=z-2*j;
+    const d=Math.min(occupied[k-1]?2:u,occupied[k+1]?2:2-u,
+      occupied[k-64]?2:v,occupied[k+64]?2:2-v);
+    return smooth(1-d);
+  };
+}
+
+function hdFrame(row,baked,far,edge=0){
   const [x,,z,,,,ux,uy,uz,ix,iy,iz]=row;
   let id=(Math.imul(Math.floor(8*(x+6328)),0x9e3779b1)+Math.imul(Math.floor(8*(z+6422)),0x85ebca77)+0x68bc21eb)>>>0;
   id^=id>>>16;id=Math.imul(id,0x7feb352d);id=(id^(id>>>15))>>>0;
   if(far)return [ix,iy,-iz,0,id&0x1000000?-1:1,0,0,id&255];
   const span=5+((id>>>5)&1)+((id>>>6)&1);
-  const angle=((id&128?span:-span)+(id&256?16:0))*Math.PI/16;
+  // Vary only a dry edge tuft's silhouette. Keep the measured upright,
+  // anchor, height, wind, tint and primary heading. Taper toward the low
+  // end of the HD sibling scale, with the same 5..7 step crossing angle.
+  let steps=span,scale=.75+.0125*((id>>>9)&15);
+  if(edge){
+    steps+=edge*(5+2*((id>>>24)&255)/255-span);
+    scale+=.6*edge*(.75-scale);
+  }
+  const angle=((id&128?steps:-steps)+(id&256?16:0))*Math.PI/16;
   const c=Math.cos(angle),s=Math.sin(angle);
   return [ix*c+(iy*uz-iz*uy)*s,iy*c+(iz*ux-ix*uz)*s,-iz*c-(ix*uy-iy*ux)*s,
-    (.16+.01*((id>>>13)&15))*(baked?-1:1),.75+.0125*((id>>>9)&15),0,0,0];
+    (.16+.01*((id>>>13)&15))*(baked?-1:1),scale,0,0,0];
 }
 
 function smooth(x){const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);}
+// HD MKpod crowns have no incoming mesh in the measured 100..512 m lane.
+// Stagger the entry over 32 m, then ease over 21 m. The linear middle
+// keeps peak gain (1.2/21) below the old smoothstep peak (1.5/26).
+function crownFade(d,disk,sector){
+  const t=Math.max(0,Math.min(1,(d-100-32*sector/255)/21));
+  const rise=t<1/6?3.6*t*t:t>5/6?1-3.6*(1-t)*(1-t):1.2*t-.1;
+  // A chase eye can still be inside the fade when the player leaves
+  // the captured disk. Fade to zero at whichever boundary comes first.
+  const edge=disk>476.9*476.9?Math.max(d,Math.sqrt(disk)):d;
+  return Math.min(rise,smooth((512-edge)/35.1));
+}
+
 // Controls can only reduce the measured radius. Nothing beyond the captured
 // disk is filled procedurally. A separate far lane never changes near roots.
 // Sort nonnegative squared distances using two 11-bit passes. Refine ties
 // using the exact depth. Storage for the active list and sibling cards is
 // reserved just once. A rotation in place requires no new buffer upload.
-function depthOrder(cards,target,reach){
+function depthOrder(cards,target,reach,crowns){
   const size=cards.length;
   const depths=new Float64Array(size),keys=new Float32Array(size),bits=new Uint32Array(keys.buffer);
   const first=new Uint32Array(2048),last=new Uint32Array(2048);
@@ -212,7 +258,8 @@ function depthOrder(cards,target,reach){
       if(d2<=min*min||d2>=r*r)continue;
       const d=Math.sqrt(d2);
       if(min){
-        rows[at+30]=smooth(Math.min((d-100-44*sectors[i]/255)/26,(512-d)/35.1));
+        rows[at+30]=crowns?crownFade(d,disk,sectors[i]):
+          smooth(Math.min((d-100-44*sectors[i]/255)/26,(512-d)/35.1));
       }else{
         rows[at+30]=Math.min(smooth((64-d)/24),smooth((64-Math.sqrt(disk))/10),
           reach<64?smooth((reach-d)/Math.min(10,reach*.375)):1);
@@ -255,7 +302,25 @@ function depthOrder(cards,target,reach){
   };
 }
 
-function batch(cards,maps,uniforms,under,hd,reach){
+// For each planted edge the sink and slope adjustment are affine in
+// fade. Bound both endpoints, including the other card at full width.
+// Its scale is <=1 and wind moves X only. The 0.1 mm pad covers rounding.
+function waterSides(row){
+  const [,y,,nx,ny,nz,ux,uy,uz,ix,iy,iz]=row;
+  const w=.5*row[15],h=row[16],sink=-.03*h*uy;
+  const slope=w/Math.max(.25,nx*ux+ny*uy+nz*uz);
+  function radius(i,j,k){
+    const lift=slope*(nx*i+ny*j+nz*k);
+    return Math.abs(w*j-uy*Math.max(-.16*h,Math.min(.16*h,lift)));
+  }
+  const flat=w*Math.max(Math.abs(iy),Math.abs(row[26]));
+  const tilted=Math.max(radius(ix,iy,iz),radius(row[25],row[26],row[27]));
+  const low=y+Math.min(0,uy*h)+Math.min(-flat,sink-tilted);
+  const high=y+Math.max(0,uy*h)+Math.max(flat,sink+tilted);
+  return (low<.0001?1:0)|(high>=-.0001?2:0);
+}
+
+function batch(cards,maps,uniforms,under,hd,reach,waterline,crowns){
   const geometry=new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute([-.5,0,0,-.5,1,0,.5,1,0,.5,0,0],3));
   geometry.setAttribute('uv',new THREE.Float32BufferAttribute([0,1,0,0,1,0,1,1],2));
@@ -270,7 +335,7 @@ function batch(cards,maps,uniforms,under,hd,reach){
   }
   const parameters={...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),...uniforms};
   maps.forEach((map,i)=>parameters['cardMap'+i]={value:map});
-  const material=new THREE.ShaderMaterial({uniforms:parameters,vertexShader:vertexShader(hd),fragmentShader:fragmentShader(maps.length,hd),
+  const material=new THREE.ShaderMaterial({uniforms:parameters,vertexShader:vertexShader(hd,waterline),fragmentShader:fragmentShader(maps.length,hd,waterline?(under?-1:1):0),
     defines:{HD_RADIAL:hd?1:0,STOCK_RADIAL:uniforms.tangentLight?1:0},fog:true,transparent:true,depthTest:true,depthWrite:false,side:THREE.DoubleSide});
   material.forceSinglePass=true;
   const mesh=new THREE.Mesh(geometry,material);
@@ -278,7 +343,7 @@ function batch(cards,maps,uniforms,under,hd,reach){
   mesh.renderOrder=under?-1:1;
   mesh.frustumCulled=false;
   const visible=[];
-  const updateHd=hd?depthOrder(cards,data.array,reach):null;
+  const updateHd=hd?depthOrder(cards,data.array,reach,crowns):null;
   let farCount=0;
   function order(eye,player){
     if(updateHd){
@@ -316,7 +381,7 @@ function batch(cards,maps,uniforms,under,hd,reach){
       data.needsUpdate=true;
     }
   }
-  return {mesh,order,get farCount(){return farCount;},dispose(){mesh.removeFromParent();geometry.dispose();material.dispose();}};
+  return {mesh,order,under,get farCount(){return farCount;},dispose(){mesh.removeFromParent();geometry.dispose();material.dispose();}};
 }
 
 // Some HD roots were positioned on the 8 m parent before the 4 m
@@ -339,7 +404,117 @@ function contactY(surface,x,y,z,height) {
   return Math.abs(original-y)<=.001?floor:y;
 }
 
-export async function buildRadial({field,surface,camera,group,texture,profile,signal,nearReach=64,farCards=true}){
+// Only the authenticated HD MKpod set has matching L1 art in the local
+// tree catalogue. Keep a fixed assignment for the entire visit. Walking,
+// camera movement and the reflected pass cannot swap a crown mid-fade.
+function podAnchor({values:v},surface,placements){
+  const [x,y,negZ]=v,z=-negZ;
+  if(v[17]!==100||v[18]!==512||v[6]!==0||v[7]!==1||v[8]!==0||v[20]!==0||
+      !(v[16]>=28.79&&v[16]<=33.61)||Math.abs(v[15]-1.2*v[16])>.001||
+      x*x+z*z>192*192||Math.max(Math.abs(x),Math.abs(z))>190||y<=0)return false;
+  // These are measured placements, not a second scatter pass. Some
+  // distant source roots were placed on another terrain LOD. Reject
+  // uncertain seats instead of translating the supplied X/Y/Z.
+  if(!(Math.abs(surface.height(x,z)-y)<=.75)||
+      placements.some(t=>(x-t.x)**2+(z-t.z)**2<16))return false;
+  const foot=y-.96*podScale(v[16]);
+  for(let i=0;i<16;i++){
+    const a=i*Math.PI/8;
+    const bed=surface.height(x+1.2*Math.cos(a),z+1.2*Math.sin(a));
+    if(!(bed>Math.max(.05,foot)))return false;
+  }
+  return true;
+}
+
+// Use the occupied height of decd_mkpod_spr (649 of 1024 texels) and
+// the corresponding 8.44 m L1 crown reference in the native mesh trial.
+function podScale(height){return height*649/(1024*8.44);}
+
+async function podSource(field,model,signal){
+  const levels=field.species?.decd_mkpodtree?.levels;
+  if(typeof model!=='function'||!Array.isArray(field.placements)||!levels||
+      levels.length!==3||levels[1]?.near!==30||levels[1]?.far!==60||!levels[1]?.model)return;
+  let parts;
+  try{parts=(await model(levels[1].model,priority.prop))?.children;}catch{return;}
+  // A missing leaf texture, generic material fallback or another asset
+  // edition must not replace the complete billboard with a naked trunk.
+  if(signal.aborted||!Array.isArray(parts)||parts.length!==3)return;
+  for(const [i,part] of parts.entries()){
+    const m=part?.material,g=part?.geometry;
+    if(!part?.isMesh||!g?.isBufferGeometry||g.index?.count!==[492,360,192][i]||
+       g.attributes.position?.count!==[115,69,72][i]||!m?.isShaderMaterial||
+       !m.userData?.exteriorFixture||m.defines?.FIX_CANOPY!==[4,0,1][i]||
+       m.transparent!==(i!==0)||m.depthWrite!==(i===0)||!m.uniforms?.mainSheet?.value?.isTexture||
+       !m.uniforms?.normalSheet?.value?.isTexture||m.defines.FIX_BUMP!==1)return;
+  }
+  return parts;
+}
+
+function podStand(cards,parts,group){
+  const capacity=cards.length,rows=new Float32Array(capacity*32);
+  const sort=depthOrder(cards,rows,64,true);
+  const matrix=new THREE.Matrix4(),tint=new THREE.Color();
+  const members=[];
+  function member(part,fade,order){
+    // Same instanced fixture program as static brush. Source geometry,
+    // maps, phase uniforms and material belong to the viewport cache.
+    const source=part.material,blend=source.transparent||fade;
+    const m=new THREE.ShaderMaterial({
+      name:'MKpod L1 '+source.name,defines:{...source.defines,FIX_BRUSH:1},
+      vertexShader:source.vertexShader,fragmentShader:source.fragmentShader,
+      uniforms:source.uniforms,lights:source.lights,side:source.side,
+      transparent:blend,depthWrite:!blend,toneMapped:false
+    });
+    const mesh=new THREE.InstancedMesh(part.geometry,m,capacity);
+    mesh.name='MKpod L1 '+(fade?'fade':source.defines.FIX_CANOPY);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.count=0;
+    mesh.visible=false;
+    mesh.frustumCulled=false;
+    mesh.receiveShadow=part.receiveShadow;
+    mesh.renderOrder=order;
+    group.add(mesh);
+    members.push(mesh);
+    return mesh;
+  }
+  const core=member(parts[0],false,0),fade=member(parts[0],true,-5);
+  const branches=member(parts[2],false,-4),leaves=member(parts[1],false,-3);
+  function submit(mesh){
+    const index=mesh.count++;
+    mesh.setMatrixAt(index,matrix);
+    mesh.setColorAt(index,tint);
+  }
+  function order(eye,player){
+    const count=sort(eye,player);
+    for(const mesh of members)mesh.count=0;
+    for(let i=0;i<count*32;i+=32){
+      const opacity=Math.floor(rows[i+30]*255)/255;
+      if(!opacity)continue;
+      const k=podScale(rows[i+16]);
+      matrix.makeScale(k,k,k).setPosition(rows[i],rows[i+1],rows[i+2]);
+      tint.setScalar(opacity);
+      submit(opacity===1?core:fade);
+      submit(branches);
+      submit(leaves);
+    }
+    for(const mesh of members){
+      mesh.visible=mesh.count>0;
+      if(!mesh.visible)continue;
+      mesh.instanceMatrix.needsUpdate=true;
+      mesh.instanceColor.needsUpdate=true;
+    }
+  }
+  function dispose(){
+    for(const mesh of members){
+      mesh.removeFromParent();
+      mesh.material.dispose();
+      mesh.dispose();
+    }
+  }
+  return {order,dispose};
+}
+
+export async function buildRadial({field,surface,camera,group,texture,profile,signal,nearReach=64,farCards=true,canopyEntrance=true,model,meshCrowns=true}){
   const survey=field?.survey?.radial;
   if(!survey||signal.aborted)return;
   const hd=survey.version===2;
@@ -358,6 +533,24 @@ export async function buildRadial({field,surface,camera,group,texture,profile,si
   if(hd)uniforms.airSurvey={value:0};
   const support=hd&&field.survey.layers?.horizon&&surface?.reversed&&surface.step===2&&
     surface.half===192&&surface.water===0&&typeof surface.height==='function';
+  const [near,far]=survey.layers;
+  const bank=hd && near.min===0 && near.max===64 && far.min===100 && far.max===512;
+  // lib/radial.js admits only MKpod as the far survey family. Keep
+  // unmeasured captures and other cutout contracts on the original curve.
+  const crowns=bank && support && canopyEntrance===true &&
+    survey.sets.every(s=>!s.index || (s.ref===1 && s.count===far.count && !s.baked));
+  const borders=bank && support && survey.sets.some(s=>!s.index&&s.baked===true);
+  const records=borders?new Map(survey.sets.filter(s=>!s.index).map(s=>[s,decodeCards(s)])):null;
+  const edgeAt=records&&reedEdges(records);
+  // Refract only the part of a plant below the measured water plane.
+  // An exposed tip also belongs in the reflection, regardless of root depth.
+  const waterline=bank && support && profile.planarReflection===true;
+  const parts=waterline && crowns && farCards && meshCrowns===true && !profile.textureLimit &&
+    profile.canopyNormals && field.sky?.planet==='rori' && field.sky.family==='mainswamp' &&
+    field.survey.origin?.join(',')==='6328,75,6422' && far.count===194 &&
+    await podSource(field,model,signal);
+  if(signal.aborted)return;
+  let pods;
   const batches=[];
   // Eight or fewer samplers per shader. Depth-sort different materials together
   // within a batch and separate underwater stems before the water pass.
@@ -366,25 +559,49 @@ export async function buildRadial({field,surface,camera,group,texture,profile,si
     for(const [slot,set] of survey.sets.slice(base,base+8).entries()){
       const {min,max,angle}=survey.layers[set.index];
       if(hd&&set.index&&!farCards)continue;
-      const input=hd?decodeCards(set):set.rows;
+      const input=hd?(records?.get(set)??decodeCards(set)):set.rows;
       for(let j=0;j<input.length;j+=hd?20:1){
         const row=hd?input.subarray(j,j+20):input[j];
         const [x,sourceY,z,nx,ny,nz,ux,uy,uz,ix,iy,iz,r,g,b,w,h,phase,sway,period]=row;
         const y=support&&!set.index?contactY(surface,x,sourceY,z,h):sourceY;
-        const extra=hd?hdFrame(row,set.baked,set.index):[];
+        // compileRadial marks just the two baked swamp cattail sheets.
+        const edge=edgeAt&&set.baked===true&&!set.index&&y>0&&surface.height(x,z)>0?edgeAt(x,z):0;
+        const extra=hd?hdFrame(row,set.baked,set.index,edge):[];
         const sector=hd?extra.pop():0;
         const values=new Float32Array([x,y,-z,nx,ny,-nz,ux,uy,-uz,ix,iy,-iz,
           r,g,b,w,h,min,max,phase,sway,period,angle,slot,set.ref/255,...extra]);
-        (y<0?under:above).push({values,sector,min2:min*min,max2:max*max,d:0});
+        if(edge)values[15]=w*(1-edge*(.015+.065*Math.min(1,Math.abs(phase)/(2*Math.PI))));
+        const card={values,sector,min2:min*min,max2:max*max,d:0};
+        if(waterline&&!set.index){
+          const sides=waterSides(values);
+          if(sides&1)under.push(card);
+          if(sides&2)above.push(card);
+        }else (y<0?under:above).push(card);
       }
     }
-    for(const list of [under,above]){
+    // radialCountsMatch admits a single batch of up to eight materials.
+    // Separate farther cards so they draw behind transparent L1 leaves.
+    let canopy;
+    if(parts){
+      const chosen=above.filter(c=>podAnchor(c,surface,field.placements));
+      if(chosen.length){
+        const taken=new Set(chosen);
+        canopy=above.filter(c=>c.values[17]&&!taken.has(c));
+        pods=podStand(chosen,parts,group);
+        let n=0;
+        for(const c of above)if(!c.values[17])above[n++]=c;
+        above.length=n;
+      }
+    }
+    for(const list of canopy?[canopy,under,above]:[under,above]){
       if(!list.length)continue;
-      const entry=batch(list,maps.slice(base,base+8),uniforms,list===under,hd,nearReach);
+      const entry=batch(list,maps.slice(base,base+8),uniforms,list===under,hd,nearReach,waterline,crowns);
+      if(list===canopy)entry.mesh.renderOrder=-6;
       batches.push(entry);
       group.add(entry.mesh);
     }
   }
+  records?.clear();
   let closed=false;
   const prev=new THREE.Vector3(Infinity,0,0),center=new THREE.Vector3();
   const [rx,ry,rz]=field.brush?.reference??[-.0137,.61339,-.2944];
@@ -410,11 +627,13 @@ export async function buildRadial({field,surface,camera,group,texture,profile,si
     if(prev.equals(eye)&&center.x===here.x&&center.z===here.z)return;
     prev.copy(eye);
     center.copy(here);
+    pods?.order(eye,here);
     for(const entry of batches)entry.order(eye,here);
   }
   function dispose(){
     if(closed)return;
     closed=true;
+    pods?.dispose();
     batches.forEach(b=>b.dispose());
     batches.length=0;
   }
@@ -425,6 +644,9 @@ export async function buildRadial({field,surface,camera,group,texture,profile,si
     try{
       for(const batch of batches){
         const g=batch.mesh.geometry;
+        // The mirrored near plane already excludes geometry under the
+        // surface. Submit the same air-side cards that the main eye sees.
+        if(waterline&&!batch.under)continue;
         if(g.instanceCount<=batch.farCount)continue;
         saved.push(g,g.instanceCount);
         g.instanceCount=batch.farCount;
@@ -436,8 +658,7 @@ export async function buildRadial({field,surface,camera,group,texture,profile,si
   }
   setLight(field.sky?.phases?.noon);
   update();
-  const [near,far]=survey.layers;
-  if(hd&&near.min===0&&near.max===64&&far.min===100&&far.max===512)
+  if(bank)
     return {setLight,update,dispose,reflectCards};
   return {setLight,update,dispose};
 }

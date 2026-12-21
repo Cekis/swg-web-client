@@ -60,6 +60,54 @@ const fragmentShader=/* glsl */`
   }
 `;
 
+
+// Check the single-sample color/depth attachments after allocation, not on
+// every frame. A complete default canvas is not the requested framebuffer.
+// Never hide a scene render error or publish a partially rendered target.
+export function riverTarget(renderer,target){
+  let ready=false,disabled=false;
+  function invalidate(){ready=false;}
+  const canvas=renderer.domElement;
+  canvas?.addEventListener('webglcontextrestored',invalidate);
+  target.addEventListener('dispose',invalidate);
+  return {
+    ready:()=>ready,
+    bind(){
+      if(disabled)return false;
+      if(ready){
+        renderer.setRenderTarget(target);
+        return true;
+      }
+      try{
+        renderer.setRenderTarget(target);
+        const gl=renderer.getContext?.();
+        // Only a WebGLRenderer supplies a context. Controller test doubles
+        // have no GPU allocation to inspect.
+        if(gl){
+          const texture=point=>gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER,point,
+            gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)===gl.TEXTURE;
+          if(!gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) ||
+             gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE ||
+             !texture(gl.COLOR_ATTACHMENT0) || (target.depthTexture&&!texture(gl.DEPTH_ATTACHMENT)))
+            throw Error('incomplete color or depth attachments');
+        }
+        ready=true;
+        return true;
+      }catch(error){
+        console.warn('River offscreen target unavailable',target.texture.name,error);
+        disabled=true;
+        return false;
+      }
+    },
+    dispose(){
+      canvas?.removeEventListener('webglcontextrestored',invalidate);
+      target.removeEventListener('dispose',invalidate);
+      ready=false;
+      target.dispose();
+    }
+  };
+}
+
 // The Rori field is driven by weather direction times authored scale.
 // Phase always travels at its own angular frequency. Missing or rejected
 // wind retains the unforced spectrum, exactly as in the native path.
@@ -71,6 +119,7 @@ export function makeRiverWaves(renderer,THREE){
     type:THREE.UnsignedByteType,format:THREE.RGBAFormat,colorSpace:THREE.NoColorSpace
   });
   target.texture.name='Rori swell field';
+  const output=riverTarget(renderer,target);
   const data=new Float32Array(2*modes.length);
   const material=new THREE.ShaderMaterial({
     uniforms:{modeInput:{value:data}},vertexShader,fragmentShader,
@@ -101,7 +150,7 @@ export function makeRiverWaves(renderer,THREE){
     const last=renderer.getRenderTarget(),face=renderer.getActiveCubeFace?.()??0,level=renderer.getActiveMipmapLevel?.()??0;
     then=undefined;
     try{
-      renderer.setRenderTarget(target);
+      if(!output.bind())return false;
       renderer.render(scene,camera);
       if(valid)then=t;
       return true;
@@ -112,7 +161,7 @@ export function makeRiverWaves(renderer,THREE){
   function dispose() {
     if(closed)return;
     closed=true;
-    target.dispose();geometry.dispose();material.dispose();
+    output.dispose();geometry.dispose();material.dispose();
   }
   return {texture:target.texture,update,dispose};
 }

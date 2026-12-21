@@ -1,6 +1,9 @@
+import {bakeFloor} from './interior-floor.js';
+import {createInteriorOcclusion} from './interior-occlusion.js';
+import {addSockets} from './console-sockets.js';
 import { createOriginalWalls } from './original-wall.js';
 import { createCellLights } from './cell-lights.js';
-import { originalFixtureMesh, portalPanelMesh } from './original-fixture.js';
+import { originalFixtureMesh, portalPanelMesh, punchedPlateMesh } from './original-fixture.js';
 import { hdActorMaterial } from './hd-actor.js';
 import { originalFieldMesh } from './original-field.js';
 import { createOriginalActorLighting } from './original-actor.js';
@@ -12,7 +15,7 @@ import { bindControls, movementInput } from './controls.js';
 import { targeting } from './targeting.js';
 import { MotionTrack } from './motion.js';
 import { visualLoader, priority } from './visual-loader.js';
-import { applyBasis, bindDye, propMaterial, screenTracks, textureCache } from './materials.js';
+import { sourceSize, applyBasis, bindDye, propMaterial, screenTracks, textureCache } from './materials.js';
 import { walk, floorAt } from './navigation.js';
 
 const $ = id => document.getElementById(id);
@@ -190,7 +193,8 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   const cellLights=!remastered && createCellLights(THREE,scene);
   const originalWalls=!remastered && createOriginalWalls(THREE);
   const hallWalls=remastered && preview && createOriginalWalls(THREE);
-  const cellWalls=hallWalls && new Map([26,27,28].map(i=>[i,createOriginalWalls(THREE,i)]));
+  const cellWalls=hallWalls && new Map();
+  const sectionLights=hallWalls && new Map();
   const panelLights=hallWalls && createOriginalActorLighting(THREE,true);
   const actorLights=createOriginalActorLighting(THREE,remastered);
   let hasOriginalLights=false;
@@ -225,6 +229,8 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     renderer = new THREE.WebGLRenderer({canvas,context,antialias:profile.antialias});
     if(!profile.pixelLimit)renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
   }
+  const contact=preview && createInteriorOcclusion(THREE,renderer,profile);
+  let contactActive=false;
   function resize() {
     dirty=true;
     const {clientWidth:w,clientHeight:h}=stage;
@@ -242,11 +248,15 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy(),profile,preview?renderer:undefined);
   const {texture}=textures;
   const screens=screenTracks(texture);
-  async function model(key,rank=priority.prop,brush=false) {
+  async function model(key,rank=priority.prop,brush=false,cell) {
     if(!key)return;
-    const id=textures.modelKey(key,brush);
+    // Geometry and DDS keys remain reusable. Only the approved prop
+    // materials must not carry their light references through portals.
+    const local=cell && sectionLights && sectionLights.get(cell.index);
+    const id=local?'portable:'+cell.index+':'+key:textures.modelKey(key,brush);
     if(!models.has(id))models.set(id,(async()=>{
       const data=await resource(key,'model',rank);
+      if(local && sectionLights.get(cell.index)!==local)return;
       const parts=data.parts||data;
       if(!parts.length)return;
       const rig=prepareRig(THREE,data);
@@ -259,9 +269,17 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
         }
         const walls=part.wall?.cell ? cellWalls && cellWalls.get(part.wall.cell)
           : part.wall?.hall8 ? hallWalls : originalWalls;
-        if(walls && part.wall){
+        if(remastered && walls && part.wall?.kind==='pane'){
+          const shell=geometry(part,true);
+          const pane=await walls.pane(part,shell,texture,textures.environment,rank);
+          if(pane)return new THREE.Mesh(shell,pane);
+          shell.dispose();
+        }else if(walls && part.wall){
           const role=remastered?'hdEncoded':'encoded';
-          const [main,detail,relief]=await Promise.all([texture(part.texture,rank,role),
+          const address=remastered && part.wall.cell
+            ? part.wall.clampU ? 'clampU' : part.wall.clampV ? 'clampV' : undefined
+            : undefined;
+          const [main,detail,relief]=await Promise.all([texture(part.texture,rank,role,address),
             part.wall.detail && texture(part.wall.detail,rank,role),
             // Room relief validates the authored normal's exact dimensions.
             part.wall.cell && walls.relief(part,profile.textureLimit
@@ -305,6 +323,64 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
           }
           stockGeo.dispose();
         }
+        if(local && part.sector && !part.punchout){
+          const s=part.sector;
+          const [paint,relief,gloss,cube,layers]=await Promise.all([
+            textures.propTexture(part.texture,rank,local,false,s.clampU?'clampU':null),
+            s.normal && textures.propTexture(s.normal,rank,local,'sector'),
+            s.spec && textures.propTexture(s.spec,rank,local),
+            s.family==='a_envmask_specmap' && textures.environment(cell.environment,rank),
+            s.layers && Promise.all(s.layers.map(k=>textures.propTexture(k,rank,local)))
+          ]);
+          if(signal.aborted || sectionLights.get(cell.index)!==local)return;
+          const geo=geometry(part);
+          if(applyBasis(THREE,geo,{basis:s.basis,cellProp:{terminal:!!s.normal}})){
+            const mat=local.sector(s,paint,relief,gloss,cube,geo,layers);
+            if(mat)return new THREE.Mesh(geo,mat);
+          }
+          geo.dispose();
+        }
+        if(local && part.portable){
+          const {basis,bump,normal,size}=part.portable;
+          const [pigment,detail,cube]=await Promise.all([
+            textures.propTexture(part.texture,rank,local),bump?textures.propTexture(normal,rank,local,true):null,
+            bump?null:textures.environment(cell.environment,rank)
+          ]);
+          if(signal.aborted || sectionLights.get(cell.index)!==local)return;
+          const aligned=t=>sourceSize(t)?.width===size && sourceSize(t)?.height===size;
+          if(aligned(pigment) && (bump?aligned(detail):cube)){
+            const geo=geometry(part);
+            if(applyBasis(THREE,geo,{basis,cellProp:{terminal:bump}})){
+              const mat=local.portable(pigment,detail,cube,geo);
+              if(mat)return new THREE.Mesh(geo,mat);
+            }
+            geo.dispose();
+          }
+        }
+        if(sectionLights && part.sectional){
+          const local=sectionLights.get(part.sectional.cell);
+          const [pigment,normal]=await Promise.all([
+            texture(part.texture,rank,'hdEncoded'),texture(part.normal,rank,true)
+          ]);
+          const geo=geometry(part);
+          if(local && applyBasis(THREE,geo,part)){
+            const mat=local.sectional(part,pigment,normal,geo);
+            if(mat){
+              screens.add(mat,part.sectional,rank,mat.uniforms.mainSheet);
+              const body=new THREE.Mesh(geo,mat);
+              addSockets(THREE,body,part.sectional.cell,profile.textureLimit===512?24:48);
+              return body;
+            }
+          }
+          geo.dispose();
+        }
+        if(local && (part.metalPanel || part.plate)){
+          const geo=geometry(part);
+          const make=part.plate?punchedPlateMesh:portalPanelMesh;
+          const mesh=await make(THREE,local,part,geo,texture,rank);
+          if(mesh)return mesh;
+          geo.dispose();
+        }
         if(panelLights && part.panel){
           const panelGeo=geometry(part);
           const panel=await portalPanelMesh(THREE,panelLights,part,panelGeo,texture,rank);
@@ -333,7 +409,8 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
           actorGeo.dispose();
         }
         const originalActor=hasOriginalLights && part.actor && part.lit && part.normal && part.basis;
-        let map=await texture(part.texture,rank,originalActor?'encoded':false);
+        const punch=remastered && part.cutout && !part.blend && part.punchout?.alpha===128 && part.punchout;
+        let map=await texture(part.texture,rank,originalActor?'encoded':false,punch?.clamp);
         const geo=geometry(part);
         if(part.foliage)return treeMesh(geo,part,map,profile,context.getContextAttributes()?.antialias);
         if(originalActor && map) {
@@ -359,8 +436,11 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
         }
         const mapped=detail && !part.prop && applyBasis(THREE,geo,part);
         const Material=part.lit || mapped ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial;
-        const material=new Material({vertexColors:true,side:THREE.DoubleSide,map,
-          color: part.color ?? (map ? 0xffffff : 0x877d70), alphaTest:part.cutout ? 0.42 : 0});
+        // An absent color is an identity multiplier. Authored color sets,
+        // emissive markers and every dedicated material stay independent.
+        const neutral=preview && remastered && part.missingColor===true && !part.light && !part.skin;
+        const material=new Material({vertexColors:!neutral,side:THREE.DoubleSide,map,
+          color: part.color ?? (map ? 0xffffff : 0x877d70), alphaTest:punch ? punch.alpha/255 : part.cutout ? 0.42 : 0});
         if(map && part.blend){
           material.transparent=true;
           material.forceSinglePass=true;
@@ -377,12 +457,13 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
         }else if(part.lit)geo.computeVertexNormals();
         return new THREE.Mesh(geo,material);
       }));
+      if(meshes.some(m=>!m))return;
       const group=new THREE.Group();
       group.add(...meshes);
       return {group,rig};
     })().catch(()=>null));
     const source=await models.get(id);
-    if(!source||signal.aborted)return;
+    if(!source||signal.aborted||(local && sectionLights.get(cell.index)!==local))return;
     return source.rig ? createActor(THREE,source.group.children,source.rig) : source.group.clone();
   }
 
@@ -538,7 +619,22 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     $('room-name').textContent=event.area;
     status('Loading '+event.area+'…');
     for(const [id,obj] of loaded) if(!rooms.some(r=>r.index===id)){
+      if(cellWalls)cellWalls.get(id)?.setFloor(null);
       scene.remove(obj); loaded.delete(id);
+    }
+    if(sectionLights){
+      for(const [index,light] of sectionLights){
+        if(walkRooms[index])continue;
+        textures.releaseProps(light);
+        // A cache promise might still be waiting on a DDS read. Never
+        // let a late result populate a new visit to the same cell.
+        const prefix='portable:'+index+':';
+        for(const [id,value] of models)if(id.startsWith(prefix)){
+          models.delete(id);
+          value.then(source=>dispose(source?.group));
+        }
+        sectionLights.delete(index);
+      }
     }
     if (!renderer) {
       status('3D graphics unavailable. Enable WebGL 2 in this browser.');
@@ -547,13 +643,23 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     // Start the occupied room before fan-out from nearby actors. Its
     // textures inherit the same priority when the mesh finishes loading.
     const current=rooms.find(room=>room.index===pose.room);
+    contactActive=Boolean(contact && current && !event.field && current.lights?.length);
+    if(contact && !contactActive)contact.release();
     if(remastered && survey)actorLights.setExterior(event.field,undefined,camera.far);
     if(remastered && preview && !event.field){
       // Each visible room keeps its own fog and stationary lighting when
       // the player crosses a portal. Hall 8 also has an original fallback.
       hallWalls.set(rooms.find(room=>room.index===27 && room.name==='Hall 8'));
-      for(const room of rooms)cellWalls.get(room.index)?.set(room);
+      for(const room of rooms){
+        if(!cellWalls.has(room.index))cellWalls.set(room.index,createOriginalWalls(THREE,room.index,!!profile.contactRays));
+        cellWalls.get(room.index).set(room);
+      }
       panelLights.set(rooms.find(room=>room.index===28));
+      for(const room of rooms){
+        if(room.index!==10 && room.index!==25 && !room.props?.some(p=>p.localLighting))continue;
+        if(!sectionLights.has(room.index))sectionLights.set(room.index,createOriginalActorLighting(THREE,true));
+        sectionLights.get(room.index).set(room);
+      }
       const lit=actorLights.set(current);
       if(lit && current?.environment){
         const key=current.environment;
@@ -626,13 +732,20 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       obj.userData.floorOnly=!mesh;
       loaded.set(room.index,obj);scene.add(obj);
       dirty=true;
-      for(const prop of room.props || [])model(prop.model).then(item=>{
+      const placements=(room.props||[]).map(prop=>model(prop.model,priority.prop,false,prop.localLighting?room:undefined).then(item=>{
         if(!item||signal.aborted||loaded.get(room.index)!==obj)return;
         const a=prop.matrix;
         item.matrixAutoUpdate=false;
         item.matrix.set(a[0],a[1],-a[2],a[3], a[4],a[5],-a[6],a[7], -a[8],-a[9],a[10],-a[11], 0,0,0,1);
         obj.add(item);
         dirty=true;
+        return item;
+      }));
+      const receiver=mesh && cellWalls && profile.contactRays && cellWalls.get(room.index);
+      if(receiver && placements.length)Promise.all(placements).then(props=>{
+        if(signal.aborted || loaded.get(room.index)!==obj)return;
+        const map=bakeFloor(THREE,room,props.filter(Boolean),profile.contactRays);
+        if(map){receiver.setFloor(map);dirty=true;}
       });
     }
   }
@@ -830,7 +943,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     // Survey views and first person retain their authored visibility.
     field?.update(now,remastered && third && player.visible && !lock
       ? Math.hypot(camera.position.x-here.x,camera.position.z-here.z) : 0);
-    renderer.render(scene,camera);
+    if(!contactActive || !contact.draw(scene,camera))renderer.render(scene,camera);
     targets.afterRender(now);
   }
   frame=requestAnimationFrame(render);
@@ -849,6 +962,8 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     cameraButton.hidden=true;
     cameraButton.textContent='Free view';
     dispose(scene);
+    if(contact)contact.dispose();
+    if(cellWalls)for(const walls of cellWalls.values())walls.setFloor(null);
     screens.dispose();
     textures.dispose();
     for(const value of models.values())value.then(source=>dispose(source?.group));
@@ -867,6 +982,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       if(value!=='ready'){ resetKeys(); targets.reset(); }
       if(value==='loading'){
         ++sequence;
+        if(cellWalls)for(const walls of cellWalls.values())walls.setFloor(null);
         for(const obj of loaded.values())scene.remove(obj);
         loaded.clear();
         nearby([]);

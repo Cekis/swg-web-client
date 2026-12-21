@@ -3,14 +3,14 @@
 // remaster choices have separate values, even on the same WebGL2 device.
 const historical = Object.freeze({
   edition: 'historical', hd: false, antialias: false, maxAnisotropy: 1,
-  contactShadow: false, canopyNormals: false, alphaCoverage: false,
+  contactShadow: false, contactRays: 0, canopyNormals: false, alphaCoverage: false,
   radialSpacing: 1, radialStart: 20, radialEnd: 32, radialClip: 34,
   planarReflection: false, mirrorLimit: 0, mirrorRipplePercent: 0, waterTransmission: false, cloudRelief: false, skyHighlights: false,
   terrainRelief: false, directionalShadows: false, horizontalFov: 60
 });
 const remaster = Object.freeze({
   edition: 'hd', hd: true, antialias: true, maxAnisotropy: 16,
-  contactShadow: true, canopyNormals: true, alphaCoverage: true,
+  contactShadow: true, contactRays: 8, canopyNormals: true, alphaCoverage: true,
   radialSpacing: .6, radialStart: 33, radialEnd: 44, radialClip: 46,
   planarReflection: true, mirrorLimit: 1440, mirrorRipplePercent: 18, waterTransmission: true, cloudRelief: true, skyHighlights: true,
   terrainRelief: true, directionalShadows: true, horizontalFov: 0
@@ -18,9 +18,9 @@ const remaster = Object.freeze({
 
 // Capture a preview choice once, before materials start loading. Values
 // constrain only the HD preview. Never change an active session's edition.
-const balanced=Object.freeze({...remaster,maxAnisotropy:8,mirrorLimit:1024,
+const balanced=Object.freeze({...remaster,contactRays:5,maxAnisotropy:8,mirrorLimit:1024,
   pixelLimit:2560*1440,edgeLimit:2560,textureLimit:1024,shadowSize:1536});
-const economy=Object.freeze({...remaster,maxAnisotropy:4,mirrorLimit:768,
+const economy=Object.freeze({...remaster,contactRays:0,maxAnisotropy:4,mirrorLimit:768,
   pixelLimit:1920*1080,edgeLimit:1920,textureLimit:512,shadowSize:1024,terrainSize:512});
 
 export function visualProfile(edition,previewQuality) {

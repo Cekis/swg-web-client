@@ -82,7 +82,7 @@ function dds(w){
   b.writeUInt32LE(Math.log2(w)+1,28);b.write('DXT5',84);return b;
 }
 const color=dds(1024),gloss=dds(512);
-async function bind(mode,failure){
+async function bind(mode,failure,horizonRamp,expected=false,profile=hd){
   const field=fixture(),initial=new THREE.PlaneGeometry(384,384,192,192);
   const terrain=new THREE.Mesh(initial),prior=terrain.material;
   const request=new AbortController(),seen=[];
@@ -98,7 +98,7 @@ async function bind(mode,failure){
     }
     return [2,5,8].includes(+id)?gloss:color;
   };
-  const ctl=await terrainLayers({field,terrain,renderer,profile:hd,resource,signal:request.signal});
+  const ctl=await terrainLayers({field,terrain,renderer,profile,resource,signal:request.signal,horizonRamp});
   if(failure==='cancel')assert.equal(ctl,undefined);
   else{
     assert.ok(ctl);
@@ -114,7 +114,10 @@ async function bind(mode,failure){
       assert.doesNotMatch(material.fragmentShader,/groundLayer/);
       assert.deepEqual(seen,[]);
     }
-    const owned=[material,terrain.geometry,...Object.values(u).map(x=>x.value).filter(t=>t?.isTexture)];
+    assert.equal(!!material.defines.RORI_UPLAND,expected);
+    assert.equal(u.horizonRamp?.value,expected?horizonRamp:undefined);
+    assert.equal(material.fragmentShader.includes('void upland('),expected);
+    const owned=[material,terrain.geometry,...Object.values(u).map(x=>x.value).filter(t=>t?.isTexture && t!==horizonRamp)];
     if(u.shoreMaps)assert.equal(u.shoreMaps.value.mipmaps.length,10);
     let releases=0;
     for(const obj of owned)obj.addEventListener('dispose',()=>releases++);
@@ -127,4 +130,19 @@ async function bind(mode,failure){
 test('Matched one-fan transactions preserve the mesh on abort and release every acquired map once',async()=>{
   for(const mode of [0,1,2,3,4])await bind(mode);
   for(const failure of ['cancel','broken','missing'])await bind(3,failure);
+});
+
+test('elevated air needs a verified bank, a compatible sky ramp and a live phase owner',async()=>{
+  const t=new THREE.DataTexture(new Uint8Array(128),1,32);
+  let disposed=0;
+  t.addEventListener('dispose',()=>disposed++);
+  await bind(3,null,t);
+  t.magFilter=t.minFilter=THREE.LinearFilter;
+  await bind(0,null,t);
+  await bind(3,null,t,true);
+  await bind(3,null,t,false,{...hd,horizonAir:false});
+  t.colorSpace=THREE.SRGBColorSpace;
+  await bind(3,null,t);
+  assert.equal(disposed,0);
+  t.dispose();
 });

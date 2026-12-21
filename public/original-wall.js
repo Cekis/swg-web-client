@@ -69,12 +69,29 @@ const cellVertex=vertexShader.replace('void main(){',`
     pointLocal=position;
     surfaceN=normal;
     surfaceT=tangent;`);
-const cellFragment=fragmentShader.replace('void main(){',`
+// Evaluate the HD albedo and baked incident light in linear space. The
+// detail and relief passes retain their authored contrast. Stock and
+// unsupported families still use the unmodified fragment program above.
+const bakedFragment=fragmentShader.replace('vec3 value=prelit*pixel.rgb;',`
+    vec3 albedo=sRGBTransferEOTF(vec4(pixel.rgb,1.)).rgb;
+    vec3 value=sRGBTransferOETF(vec4(albedo*prelit,1.)).rgb;
+  `);
+const cellFragment=bakedFragment.replace('void main(){',`
   uniform sampler2D reliefMap;
+  #ifdef CELL_FLOOR
+    uniform sampler2D floorVisibility;
+    uniform vec4 floorRect;
+    uniform float floorY;
+  #endif
   #ifdef CELL_ORM
     uniform sampler2D cellORM;
   #endif
-  uniform vec3 cellAmbient, cellDir[3], cellEnergy[3], cellPos[2], cellPoint[2];
+  uniform vec3 cellAmbient, cellDir[3], cellEnergy[3];
+  #ifdef CELL_ATTENUATION
+    uniform vec3 cellPos[3], cellPoint[3], cellFalloff[3];
+  #else
+    uniform vec3 cellPos[2], cellPoint[2];
+  #endif
   varying vec3 pointLocal, surfaceN;
   varying vec4 surfaceT;
   vec3 safeUnit(vec3 v){ return v*inversesqrt(max(dot(v,v),1.e-10)); }
@@ -89,11 +106,20 @@ const cellFragment=fragmentShader.replace('void main(){',`
       reference+=cellEnergy[i]*max(dot(g,cellDir[i]),0.);
       lit+=cellEnergy[i]*max(dot(n,cellDir[i]),0.);
     }
+    #ifdef CELL_ATTENUATION
+    for(int i=0;i<3;i++){
+    #else
     for(int i=0;i<2;i++){
+    #endif
       vec3 v=cellPos[i]-pointLocal;
       float d2=max(dot(v,v),1.e-5);
       vec3 l=v*inversesqrt(d2);
-      vec3 e=cellPoint[i]/d2;
+      #ifdef CELL_ATTENUATION
+        float denominator=dot(cellFalloff[i],vec3(1.,sqrt(d2),d2));
+        vec3 e=cellPoint[i]/max(denominator,1.e-5);
+      #else
+        vec3 e=cellPoint[i]/d2;
+      #endif
       reference+=e*max(dot(g,l),0.);
       lit+=e*max(dot(n,l),0.);
     }
@@ -107,28 +133,100 @@ const cellFragment=fragmentShader.replace('void main(){',`
       modulation*=1.-.5*variance/(variance+.33);
       occlusion-=(1.-masks.r)*cellAmbient/max(reference,vec3(.0001));
     #endif
+    #ifdef CELL_FLOOR
+      float height=abs(pointLocal.y-floorY);
+      if(height<.085 && g.y>.65){
+        vec2 at=(pointLocal.xz-floorRect.xy)*floorRect.zw;
+        if(all(greaterThan(at,vec2(0.))) && all(lessThan(at,vec2(1.)))){
+          float blocked=texture2D(floorVisibility,at).r*(1.-smoothstep(.02,.085,height));
+          // The prelit wall pass has already returned to display values.
+          occlusion*=pow(max(.13,1.-blocked),.455);
+        }
+      }
+    #endif
     return occlusion*(1.+clamp(modulation,vec3(-.32),vec3(.32)));
   }
   void main(){`).replace('gl_FragColor=', 'value*=cellResponse(); gl_FragColor=');
 
 function cellUniforms(THREE,room){
   const data=cellUniformData(room?.lights);
-  if(!data || data.parallel.length!==3 || ![1,2].includes(data.point.length) ||
-    data.point.some(({attenuation:[a,b,c]})=>a!==0 || b!==0 || c!==1))return;
+  if(!data || data.parallel.length!==3 || data.point.length>3 ||
+    data.point.some(({attenuation:[a,b,c]})=>a!==0 || !((b===0 && c===1) || (b===1 && c===0))))return;
+  const mixed=data.point.length===3 || data.point.some(p=>p.attenuation[1]!==0);
   const vector=v=>new THREE.Vector3(...v);
   const list=(items,key)=>({value:items.map(light=>vector(light[key]))});
-  if(data.point.length===1)data.point.push({position:[0,0,0],diffuse:[0,0,0]});
+  while(data.point.length<(mixed?3:2))data.point.push({position:[0,0,0],diffuse:[0,0,0],attenuation:[0,0,1]});
   return {
     cellAmbient:{value:vector(data.ambient)},
     cellDir:list(data.parallel,'direction'),cellEnergy:list(data.parallel,'diffuse'),
-    cellPos:list(data.point,'position'),cellPoint:list(data.point,'diffuse')
+    cellPos:list(data.point,'position'),cellPoint:list(data.point,'diffuse'),
+    ...(mixed && {cellFalloff:list(data.point,'attenuation')})
   };
 }
 
-export function createOriginalWalls(THREE,cell){
-  let lights;
+// c_alpha_envmask / c_alpha_envmask_specmap. These stationary room
+// shells use building coordinates. Generate the reflected ray per vertex
+// and undo the browser's Z reflection only for the cube lookup.
+const paneVertex=vertexShader.replace('void main(){',`
+  varying vec3 paneRay;
+  #ifdef PANE_SPEC
+    uniform vec3 paneSun, paneSunEnergy, panePos, panePointEnergy;
+    varying vec3 paneGloss;
+  #endif
+  vec3 paneUnit(vec3 x){return x*inversesqrt(max(dot(x,x),1.e-10));}
+  void main(){
+    vec3 n=paneUnit(normal);
+    vec3 v=paneUnit(cameraPosition-position);
+    paneRay=reflect(-v,n)*vec3(1.,1.,-1.);
+    #ifdef PANE_SPEC
+      // Patch 23 diffuse_specular.inc writes dp3 over the parallel
+      // LIT result. Only the attenuated point retains the MATL power.
+      vec3 delta=panePos-position;
+      vec3 l=paneUnit(delta);
+      float point=dot(n,l)>0.?pow(max(dot(n,paneUnit(l+v)),0.),35.)/max(dot(delta,delta),1.e-6):0.;
+      paneGloss=clamp(paneSunEnergy*dot(n,paneSun)+panePointEnergy*point,0.,1.);
+    #endif`);
+const paneFragment=`
+  uniform sampler2D wallTexture;
+  uniform samplerCube paneEnvironment;
+  uniform vec3 wallFogColor;
+  varying vec3 prelit,paneRay;
+  varying vec2 tc;
+  varying float visibility;
+  #ifdef PANE_SPEC
+    varying vec3 paneGloss;
+  #endif
+  void main(){
+    vec4 paint=texture2D(wallTexture,tc);
+    float opacity=min(1.,2.*paint.a);
+    if(opacity<=1./255.)discard;
+    vec3 env=sRGBTransferOETF(textureCube(paneEnvironment,paneRay)).rgb;
+    vec3 value=mix(paint.rgb*prelit,env,paint.a);
+    #ifdef PANE_SPEC
+      value+=paint.a*paneGloss;
+    #endif
+    gl_FragColor=sRGBTransferEOTF(vec4(mix(wallFogColor,clamp(value,0.,1.),visibility),opacity));
+    #include <colorspace_fragment>
+  }
+`;
+
+export function createOriginalWalls(THREE,cell,contacts=false){
+  const floor=contacts && {
+    floorVisibility:{value:null}, floorRect:{value:new THREE.Vector4()}, floorY:{value:0}
+  };
+  function setFloor(data){
+    if(!floor)return;
+    floor.floorVisibility.value?.dispose();
+    floor.floorVisibility.value=data?.map??null;
+    if(data){
+      floor.floorRect.value.copy(data.rect);
+      floor.floorY.value=data.y;
+    }else floor.floorRect.value.set(0,0,0,0);
+  }
+  let lights,paneRoom;
   const wallFogColor={value:new THREE.Vector3()},wallFogDensity={value:0};
   function set(room){
+    if(cell===10 || cell===42)paneRoom=room?.index===cell && room.environment ? room : undefined;
     if(cell)lights=room?.index===cell ? cellUniforms(THREE,room) : undefined;
     const fog=room?.fog;
     if(fog?.enabled && Number.isFinite(fog.density) && fog.density>0 && fog.color?.length===3 && fog.color.every(Number.isFinite)){
@@ -164,6 +262,11 @@ export function createOriginalWalls(THREE,cell){
        applyBasis(THREE,geo,relief.part)){
       // applyBasis also restored winding. Do not invert the mesh twice.
       Object.assign(uniforms,lights,{reliefMap:{value:relief.normal}});
+      if(floor){
+        Object.assign(uniforms,floor);
+        defines.CELL_FLOOR=1;
+      }
+      if(lights.cellFalloff)defines.CELL_ATTENUATION=1;
       if(relief.orm){
         defines.CELL_ORM=1;
         uniforms.cellORM={value:relief.orm};
@@ -176,8 +279,40 @@ export function createOriginalWalls(THREE,cell){
     for(let i=0;i<indices.length;i+=3){
       const j=indices[i+1];indices[i+1]=indices[i+2];indices[i+2]=j;
     }
-    return new THREE.ShaderMaterial({name:'Original prelit '+wall.kind,defines,uniforms,vertexShader,fragmentShader,
+    // C-only rooms have a real bake but no normal map. Keep their
+    // diffuse transfer consistent with HD relief, without inventing TBN.
+    const baked=wall.baked && cell && wall.cell===cell && !blend && !defines.EMISSION;
+    return new THREE.ShaderMaterial({name:(baked?'HD prelit ':'Original prelit ')+wall.kind,
+      defines,uniforms,vertexShader,fragmentShader:baked?bakedFragment:fragmentShader,
       vertexColors:true,side:THREE.FrontSide,transparent:blend,depthWrite:!blend,toneMapped:false});
+  }
+  async function pane(part,geo,texture,environment,rank){
+    const wall=part?.wall, room=paneRoom;
+    if(!room || !lights || !lights.cellFalloff || wall?.kind!=='pane' || wall.cell!==cell ||
+       wall.water!==(cell===10) || !part.cutout || part.punchout || part.blend || part.light ||
+       part.skin || part.normal || !geo.index || !geo.hasAttribute('color') || !geo.hasAttribute('uv'))return;
+    const uniforms={wallFogColor,wallFogDensity};
+    if(wall.water){
+      // CellObject duplicates the authored specular lights with black
+      // diffuse for prelit shaders. The bake already includes diffuse.
+      const data=cellUniformData(room.lights);
+      const sun=data?.parallel[0], point=data?.point[0];
+      if(!sun || !point || point.attenuation.join()!=='0,0,1')return;
+      const vector=v=>({value:new THREE.Vector3(...v)});
+      Object.assign(uniforms,{paneSun:vector(sun.direction),paneSunEnergy:vector(sun.specular),
+        panePos:vector(point.position),panePointEnergy:vector(point.specular)});
+    }
+    let map,cube;
+    try{[map,cube]=await Promise.all([texture(part.texture,rank,'hdEncoded'),environment(room.environment,rank)]);}
+    catch{return;}
+    if(paneRoom?.environment!==room.environment || !map?.isTexture || map.colorSpace!==THREE.NoColorSpace ||
+       !cube?.isCubeTexture || cube.colorSpace!==THREE.SRGBColorSpace ||
+       !applyBasis(THREE,geo,{basis:wall.basis,cellProp:{terminal:false}}))return;
+    uniforms.wallTexture={value:map};
+    uniforms.paneEnvironment={value:cube};
+    return new THREE.ShaderMaterial({name:'HD cell '+cell+' pane',defines:wall.water?{PANE_SPEC:1}:{},
+      uniforms,vertexShader:paneVertex,fragmentShader:paneFragment,vertexColors:true,side:THREE.FrontSide,
+      transparent:true,depthWrite:false,toneMapped:false});
   }
   async function relief(part,texture,rank){
     if(!lights || !cell || part?.wall?.cell!==cell || !part.normal || !part.basis ||
@@ -202,5 +337,5 @@ export function createOriginalWalls(THREE,cell){
     }
     return result;
   }
-  return {set,material,relief};
+  return {set,material,pane,relief,setFloor};
 }

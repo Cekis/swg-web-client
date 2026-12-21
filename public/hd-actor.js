@@ -1,4 +1,4 @@
-import {applyBasis,sourceSize} from './materials.js';
+import {applyBasis,sourceSize,isActorBC3} from './materials.js';
 import {shadowVertexPars,shadowFragmentPars,receiveHDShadow} from './hd-shadow.js';
 
 const roles=new Map([
@@ -19,10 +19,10 @@ async function wardrobeMaterial(THREE,controller,part,geo,texture,rank){
      !geo?.hasAttribute('skinIndex') || !geo.hasAttribute('skinWeight') ||
      geo.hasAttribute('normal') || !geo.index?.count || geo.index.count%3)return;
   const [main,detail,spec,hue]=await Promise.all([
-    texture(part.texture,rank,'hdEncoded'),
-    part.normal && texture(part.normal,rank,a.compressed?'hdEncoded':true),
-    a.specMap && texture(a.specMap,rank,'hdEncoded'),
-    a.hueMap && texture(a.hueMap,rank,'hdEncoded')
+    texture(part.texture,rank,'hdEncoded','actor'),
+    part.normal && texture(part.normal,rank,a.compressed?'hdEncoded':true,'actor'),
+    a.specMap && texture(a.specMap,rank,'hdEncoded','actor'),
+    a.hueMap && texture(a.hueMap,rank,'hdEncoded','actor')
   ]);
   const raw=m=>m?.isTexture&&m.colorSpace===THREE.NoColorSpace;
   if(!controller.wardrobeLighting(a.wardrobe)||!raw(main)||(part.normal&&!raw(detail))||
@@ -211,14 +211,15 @@ async function eyeMaterial(THREE,controller,part,geo,texture,rank){
 // Optional linear companion. Limit checks to the two demonstrated source
 // pairings and reject even a single missing or regenerated level.
 function plateChain(map,source,selected){
-  if(!map?.isDataTexture || !map.image || map.generateMipmaps!==false ||
+  const bc3=isActorBC3(map);
+  if(!(map?.isDataTexture || bc3) || !map.image || map.generateMipmaps!==false ||
      sourceSize(map)?.width!==source || sourceSize(map).height!==source ||
      map.image.width!==selected || map.image.height!==selected ||
      !Array.isArray(map.mipmaps) || map.mipmaps.length!==1+Math.log2(selected))return false;
   for(let i=0;i<map.mipmaps.length;i++){
     const m=map.mipmaps[i];
     if(m?.width!==(selected>>i) || m.height!==(selected>>i) ||
-       m.data?.byteLength!==4*m.width*m.height)return false;
+       m.data?.byteLength!==(bc3 ? 16*Math.ceil(m.width/4)*Math.ceil(m.height/4) : 4*m.width*m.height))return false;
   }
   return true;
 }
@@ -230,7 +231,7 @@ async function plateFinish(THREE,part,main,nrm,texture,rank){
      typeof p.key!=='string' || !/^[a-f0-9]{24}$/.test(p.key) ||
      p.key===part.texture || p.key===part.normal)return;
   try{
-    const map=await texture(p.key,rank,'hdEncoded');
+    const map=await texture(p.key,rank,'hdEncoded','actor');
     if(map!==main && map!==nrm && map?.colorSpace===THREE.NoColorSpace &&
        plateChain(map,p.size,w))return map;
   }catch{ /* Retain the authored paint when the optional resource fails. */ }
@@ -248,7 +249,7 @@ export async function hdActorMaterial(THREE,controller,part,geo,texture,rank){
      role[0]!==a.mask || role[1]!==!!a.dual || role[2]!==!!a.envmask ||
      !!a.envmask===!!part.normal || a.compressed || a.specMap || a.plain)return;
   const [main,nrm]=await Promise.all([
-    texture(part.texture,rank,'hdEncoded'),
+    texture(part.texture,rank,'hdEncoded','actor'),
     part.normal?texture(part.normal,rank,true):null
   ]);
   const raw=m=>m?.isTexture&&m.colorSpace===THREE.NoColorSpace;

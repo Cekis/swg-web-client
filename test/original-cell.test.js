@@ -89,3 +89,36 @@ test('cell relief is specific to one room, preserves winding and degrades one la
   assert(!original.fragmentShader.includes('cellResponse'));
   cache.dispose();
 });
+
+test('extended wall reads require a managed room, valid pin and opaque source',()=>{
+  const mesh='appearance/mesh/poi_all_bunker_mad_bio_s01_r25_office_mesh_r25.msh';
+  assert.equal(previewWallPath('prelit:'+mesh,true),mesh);
+  assert.equal(previewWallPath('prelit:'+mesh),undefined);
+  assert.equal(previewWallPath('prelit:'+mesh+'.lod',true),undefined);
+  assert.equal(previewWallKey({...room,index:25,name:'office',mesh},true),undefined);
+  const p={cutout:true,wall:{kind:'detail',grateFrame:{basis:'unused'}}};
+  qualifyWalls(mesh,Buffer.alloc(8),[Buffer.alloc(8)],[p],assert.fail,assert.fail);
+  assert.deepEqual(p,{cutout:true});
+});
+
+test('different cell light rigs keep three points and mixed attenuation or none',async()=>{
+  const wall=createOriginalWalls(T,25),base=new T.Texture(),normal=new T.Texture({width:1024,height:1024});
+  const p={...part,wall:{kind:'simple',cell:25}};
+  const load=async (...points)=>{
+    wall.set({index:25,lights:[dir,dir,dir,...points]});
+    const relief=await wall.relief(p,()=>normal,1);
+    return relief && wall.material(p.wall,geometry(),base,null,relief);
+  };
+  const pad=await load();
+  assert.deepEqual(pad.uniforms.cellPoint.value.map(v=>v.toArray()),[[0,0,0],[0,0,0]]);
+  const linear={...point,attenuation:[0,1,0]};
+  const m=await load(linear,point,point);
+  assert.equal(m.defines.CELL_ATTENUATION,1);
+  assert.deepEqual(m.uniforms.cellFalloff.value.map(v=>v.toArray()),[[0,1,0],[0,0,1],[0,0,1]]);
+  assert.deepEqual(m.uniforms.cellPoint.value[2].toArray(),[1,2,3]);
+  assert.match(m.fragmentShader,/dot\(cellFalloff\[i\],vec3\(1\.,sqrt\(d2\),d2\)\)/);
+  assert.equal((await load(point,point)).defines.CELL_ATTENUATION,undefined);
+  assert.equal(await load(linear,point,point,point),undefined);
+  assert.equal(await load({...point,attenuation:[1,1,1]}),undefined);
+  assert.equal(await load({...point,attenuation:[0,-1,0]}),undefined);
+});

@@ -59,3 +59,124 @@ test('original surface programs preserve front faces, alpha, light and room chan
   walls.set(null);assert.equal(a.uniforms.wallFogDensity.value,0);
   t.colorSpace=T.SRGBColorSpace;assert.equal(walls.material({kind:'simple'},mesh(),t),undefined);
 });
+test('a cell lamp reads opacity as emission, never as coverage or a normal map', async()=>{
+  const T=await import(process.env.THREE_MODULE||'three');
+  const data=Buffer.alloc(30);
+  data.set([0,1,0,0,1,1,3]);
+  data[17]=15;
+  const shader=form('SSHT',form('0000',item('MATL',Buffer.alloc(68)),
+    form('TXM ',form('0001',item('DATA','NIAM'),item('NAME','texture/local_light.dds\0'))),
+    form('TCSS',item('0000','NIAM',[0])),item('NAME','effect/c_emismap.eft\0')));
+  const pass=()=>form('EFCT',form('0001',item('DATA',[2,1]),form('PASS',form('0008',item('DATA',data),
+    form('PVSH',item('0000','vertex_program/tfcl.vsh\0')),
+    form('PPSH',form('0001',item('DATA',[1],'pixel_program/emismap.psh\0'),
+      form('PTXM',item('0002',[0],'NIAM'))))))));
+  const read=()=>bakedSubset(shader,Buffer.alloc(108),3,0x110d,pass,assert.fail,true);
+  const {wall}=read();
+  assert.equal(wall.kind,'lamp');
+  const room=createOriginalWalls(T,25),geo=new T.BufferGeometry();
+  room.set({index:25,fog:{enabled:true,color:[.1,.2,.3],density:.01}});
+  geo.setIndex([0,1,2]);
+  for(const a of ['position','color','uv'])geo.setAttribute(a,new T.BufferAttribute(new Float32Array(a==='uv'?6:9),a==='uv'?2:3));
+  const tex=new T.Texture();
+  const lamp={kind:wall.kind,cell:25};
+  const material=room.material(lamp,geo,tex,null,null);
+  assert.equal(material.defines.EMISSION,1);
+  assert.equal(material.transparent,false);
+  assert.equal(material.depthWrite,true);
+  assert.equal(material.uniforms.wallFogDensity.value,.01);
+  assert.match(material.fragmentShader,/mix\(value,pixel.rgb,pixel.a\)/);
+  assert.equal(await room.relief({wall:lamp,light:true},assert.fail,1),undefined);
+  data[7]=1;
+  assert.equal(read(),undefined);
+  material.dispose();tex.dispose();geo.dispose();
+});
+
+test('HD floor drain keeps the signed dirt coordinates independent of MAIN U clamping',()=>{
+  const data=Buffer.alloc(30);
+  data.set([0,1,0,0,1,1,3]);data[17]=15;
+  const pass=(vs,ps,...slots)=>form('PASS',form('0009',item('DATA',data),
+    form('PVSH',item('0000','vertex_program/'+vs+'.vsh\0')),
+    form('PPSH',form('0001',item('DATA',[1],'pixel_program/'+ps+'.psh\0'),
+      ...slots.map((tag,i)=>form('PTXM',item('0002',[i],tag)))))));
+  const effect=form('EFCT',form('0001',item('DATA',[2,1]),
+    pass('w2_c_detail_bump_vs20','a_detail_bump_ps20','NIAM','LMRN','ATED'),
+    pass('tfcl_2uv','mul_mta','NIAM','ATED')));
+  const slot=(tag,name,flags)=>form('TXM ',form('0001',item('DATA',tag,flags),item('NAME','texture/'+name+'.dds\0')));
+  const repeat=[0,0,0,0,2,2,2],clampU=[0,2,0,0,2,2,2];
+  function read(flags,name='bunk_mine_concfloor_drain'){
+    const shader=form('SSHT',form('0000',item('MATL',Buffer.alloc(68)),
+      slot('ATED','dirt',repeat),slot('NIAM',name,flags),slot('LMRN','relief',repeat),
+      form('TCSS',item('0000','NIAM',[0],'ATED',[1],'LMRN',[0],'3TOD',[2])),
+      item('NAME','effect/w2_c_detail_bump.eft\0')));
+    const v=Buffer.alloc(180);
+    v.writeFloatLE(-2.75,36);v.writeFloatLE(4,40);
+    return bakedSubset(shader,v,3,0x3530d,()=>effect,n=>n==='texture/dirt.dds'?'dirt':undefined,true).wall;
+  }
+  const wall=read(clampU);
+  assert.equal(wall.clampU,true);
+  assert.equal(wall.detail,'dirt');
+  const uv=Buffer.from(wall.uv,'base64');
+  assert.equal(uv.readFloatLE(0),-2.75);
+  assert.equal(uv.readFloatLE(4),4);
+  for(const f of [repeat,[0,0,2,0,2,2,2],[0,2,2,0,2,2,2],[0,2]])
+    assert.equal(read(f).clampU,undefined);
+  assert.equal(read(clampU,'unrelated').clampU,undefined);
+});
+
+test('HD prelit glass and sump use the owning cube, not cutout or a second diffuse light', async()=>{
+  const T=await import(process.env.THREE_MODULE||'three');
+  const lights=[
+    ...[1,0,0].map(a=>({kind:'parallel',direction:[0,1,0],diffuse:[1,1,1],specular:[a,a,a]})),
+    ...[1,0,0].map(a=>({kind:'point',position:[1,2,3],attenuation:[0,0,1],diffuse:[9,9,9],specular:[a,a,a]}))
+  ];
+  for(const cell of [10,42]){
+    const w=createOriginalWalls(T,cell);
+    const g=new T.BufferGeometry();
+    for(const k of ['color','uv','position'])g.setAttribute(k,new T.BufferAttribute(new Float32Array(9),3));
+    g.setIndex([0,1,2]);
+    const wall={kind:'pane',water:cell===10,cell,basis:Buffer.from([0,127,0,0,127,0,0,127,0]).toString('base64')};
+    const p={wall,texture:'main',cutout:true};
+    const map=(key,rank,role)=>key==='main' && role==='hdEncoded' && new T.Texture();
+    const cube=key=>key==='local' && Object.assign(new T.CubeTexture(),{colorSpace:T.SRGBColorSpace});
+    assert.equal(await w.pane(p,g,map,cube),undefined);
+    w.set({index:cell,environment:'local',lights});
+    assert.equal(await w.pane(p,g,map,()=>null),undefined);
+    assert.equal(await w.pane(p,g,()=>null,cube),undefined);
+    assert.equal(await w.pane({...p,punchout:{}},g,map,cube),undefined);
+    assert.equal(await w.pane({...p,wall:{...wall,water:!wall.water}},g,map,cube),undefined);
+    assert.deepEqual([...g.index.array],[0,1,2]);
+    const m=await w.pane(p,g,map,cube);
+    assert.equal(m.side,T.FrontSide);
+    assert(m.transparent && !m.depthWrite && m.depthTest && !m.alphaTest && !m.toneMapped);
+    assert(!m.uniforms.cellEnergy && !m.uniforms.cellPoint);
+    assert.equal(!!m.defines.PANE_SPEC,cell===10);
+    assert.deepEqual([...g.index.array],[0,2,1]);
+    if(cell===10)assert.deepEqual(m.uniforms.panePos.value.toArray(),[1,2,-3]);
+    assert.match(m.fragmentShader,/2\.\*paint\.a/);
+    assert.match(m.fragmentShader,/textureCube\(paneEnvironment,paneRay\)/);
+    m.dispose();g.dispose();
+  }
+});
+
+test('HD plain cell detail needs both UVs, its opaque pass and a verified owner',async()=>{
+  assert.equal(bakedSubset(...inputs(),true),undefined);
+  for(const x of [{aux:0},{valid:false},{writes:0},{prelit:0}])assert.equal(bakedSubset(...inputs(x),true,true),undefined);
+  const {wall}=bakedSubset(...inputs(),true,true);
+  assert.equal(wall.bakedMain,'texture/mortar.dds');
+  assert.equal(wall.detail,'detail-id');
+  const T=await import(process.env.THREE_MODULE||'three');
+  function fragment(id){
+    const w=createOriginalWalls(T,id),g=new T.BufferGeometry();
+    for(const key of ['position','color','uv'])g.setAttribute(key,new T.BufferAttribute(new Float32Array(9),3));
+    g.setIndex([0,1,2]);
+    const m=w.material({...wall,baked:true,cell:10},g,new T.Texture(),new T.Texture());
+    assert(m && m.depthWrite && !m.transparent);
+    assert.deepEqual([...g.getAttribute('secondaryUV').array],[1,-1,2,-2,3,-3]);
+    assert.equal(m.defines.DETA,1);
+    assert(!m.uniforms.reliefMap && !m.uniforms.cellORM);
+    return m.fragmentShader;
+  }
+  assert.match(fragment(10),/sRGBTransferOETF\(vec4\(albedo\*prelit/);
+  for(const id of [undefined,33])assert.match(fragment(id),/prelit\*pixel.rgb/);
+});
