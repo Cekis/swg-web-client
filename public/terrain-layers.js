@@ -34,7 +34,7 @@ const vertexShader=(hd,bank)=>`
   #ifdef RORI_STEM
     attribute float stemId;
     uniform vec4 stemPose[64];
-    uniform float stemAlpha[64];
+    uniform vec3 stemAlpha[64];
     varying vec4 stemGround;
   #endif
   ${bank?`varying vec4 bankPole;
@@ -58,7 +58,13 @@ const vertexShader=(hd,bank)=>`
   }
   #include <shadowmap_pars_vertex>
   `:''}uniform float fogDensity;
-  varying float bankVisibility;
+  #ifdef RORI_STEM
+    // Share the existing visibility slot with the local sun direction.
+    varying vec3 stemBeam;
+    #define bankVisibility stemBeam.x
+  #else
+    varying float bankVisibility;
+  #endif
   void main(){
     vec3 n=normalize(poleNormal*vec3(2.,2.,-2.)-vec3(1.,1.,-1.));
     vec3 t=normalize(vec3(n.y,-n.x,0.));
@@ -96,10 +102,18 @@ const vertexShader=(hd,bank)=>`
     bankXZ=position.xz*vec2(1.,-1.)+192.;
     #ifdef RORI_STEM
       stemGround=vec4(0.);
+      stemBeam.yz=vec2(0.);
       if(stemId>.5){
         int owner=int(stemId)-1;
         vec4 root=stemPose[owner];
-        stemGround=vec4((position-root.xyz)*root.w,stemAlpha[owner]);
+        vec3 info=stemAlpha[owner];
+        // Inverse of the reflected-Z instance frame. Every triangle of
+        // the fan sees a single owner, so both interpolations are affine.
+        mat2 local=mat2(info.y,-info.z,info.z,info.y);
+        vec3 p=(position-root.xyz)*root.w;
+        p.xz=local*p.xz;
+        stemGround=vec4(p,info.x);
+        stemBeam.yz=local*sunDir.xz;
       }
     #endif
     bankColor=poleColor;
@@ -427,7 +441,13 @@ const fragmentShader=(hd,bank,elevated)=>`
   #include <shadowmap_pars_fragment>
   #include <shadowmask_pars_fragment>
   `:''}${elevated?elevatedAir:''}uniform vec3 bankFog;
-  varying float bankVisibility;
+  #ifdef RORI_STEM
+    // Share the existing visibility slot with the local sun direction.
+    varying vec3 stemBeam;
+    #define bankVisibility stemBeam.x
+  #else
+    varying float bankVisibility;
+  #endif
   vec2 rotateUV(vec2 tc,int r){
     if(r==1)return vec2(-tc.y,tc.x);
     if(r==2)return -tc;
@@ -445,7 +465,7 @@ const fragmentShader=(hd,bank,elevated)=>`
     float rr=dot(p.xz,p.xz);
     if(stemGround.w<=0. || rr>=4. || p.y<=-.95 || p.y>=1.85)return;
     vec2 center=p.xz-vec2(.042,.041)+p.y*vec2(.012,-.13);
-    vec2 slope=sunDir.xz+sunDir.y*vec2(.012,-.13);
+    vec2 slope=stemBeam.yz+sunDir.y*vec2(.012,-.13);
     vec4 side=vec4(center.x,center.x,-center.x,-center.x)+
               vec4(1.,-1.,1.,-1.)*(1.155*center.y)-.655+.08*p.y;
     vec4 stepRay=vec4(slope.x,slope.x,-slope.x,-slope.x)+

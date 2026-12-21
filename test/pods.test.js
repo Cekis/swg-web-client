@@ -187,6 +187,10 @@ test('Only live L1 trunks affect the measured receiver, including a return from 
   assert.equal(m.defines.RORI_STEM,1);
   assert.deepEqual([...p.terrainFans.attributes.stemId.array],Array(9).fill(1));
   const fade=m.uniforms.stemAlpha.value;
+  assert.equal(fade.length,64*3);
+  const yaw=Math.fround(6328+155+6422);
+  assert(Math.abs(fade[1]-Math.cos(yaw))<1e-7);
+  assert(Math.abs(fade[2]-Math.sin(yaw))<1e-7);
   const seq=[];
   for(let i=0;i<=70;i++) {
     s.camera.position.x=i;
@@ -194,6 +198,12 @@ test('Only live L1 trunks affect the measured receiver, including a return from 
     seq.push(fade[0]);
     const t=s.meshes.find(t=>t.material.defines.FIX_CANOPY===4&&t.count);
     assert.equal(fade[0],t?.instanceColor.getX(0)??0);
+    if(t){
+      const m=new THREE.Matrix4();
+      t.getMatrixAt(0,m);
+      assert(Math.abs(m.elements[0]/m.elements[5]-fade[1])<2e-7);
+      assert(Math.abs(m.elements[2]/m.elements[5]-fade[2])<2e-7);
+    }
   }
   assert.equal(seq[0],1);assert.equal(seq.at(-1),0);
   assert(seq.some(a=>a>0&&a<1));
@@ -211,4 +221,59 @@ test('Only live L1 trunks affect the measured receiver, including a return from 
     assert(!o.terrainFans.attributes.stemId);
     r.active.dispose();
   }
+});
+
+test('Outer MKpod keeps a supported full trunk only where the 100 m handoff is unreachable',async()=>{
+  const terrainFans=new THREE.BufferGeometry();
+  const p=[],idx=[];
+  for(const x of [294,302,322,338,359]){
+    const i=p.length/3;
+    for(const [dx,z] of [[0,0],[-2,0],[-2,-2],[0,-2],[2,-2],[2,0],[2,2],[0,2],[-2,2]])
+      p.push(x+1.75*dx,x===322?5:1,-180+1.75*z);
+    for(let j=1;j<=8;j++)idx.push(i,i+j%8+1,i+j);
+  }
+  terrainFans.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  terrainFans.setIndex(idx);
+  const roots=[294,302,322,359].map(x=>[x,1,0,180]);
+  const s=await scene({terrainFans},roots);
+  const [core,fade]=s.meshes;
+  function opacity(){
+    const m=new THREE.Matrix4(),c=new THREE.Color();
+    for(const part of [core,fade])for(let j=0;j<part.count;j++){
+      part.getMatrixAt(j,m);
+      if(m.elements[12]!==302)continue;
+      assert.deepEqual(m.elements.slice(12,15),[302,1,-180]);
+      const yaw=Math.fround((6328+302)+(6422+180));
+      const k=30*649/(1024*8.44);
+      assert(Math.abs(m.elements[0]-k*Math.cos(yaw))<3e-7);
+      assert(Math.abs(m.elements[2]-k*Math.sin(yaw))<3e-7);
+      assert(Math.abs(m.determinant()-k*k*k)<1e-5);
+      part.getColorAt(j,c);
+      return c.r;
+    }
+    return 0;
+  }
+  // The 302 m root is 105 m from the closest camera at chase limit.
+  // The 294 m root is reachable. 322 m is buried. 359 m is too far.
+  for(const x of [294,322,359])assert(s.cards().includes(x));
+  for(const x of [0,190,192,197]){
+    s.camera.position.set(x,1,-180);
+    s.active.update(s.camera,new THREE.Vector3(Math.min(x,192),1,-180),3);
+    assert.equal(opacity(),1);
+    assert(!s.cards().includes(302));
+    s.active.reflectCards(()=>assert.equal(opacity(),1));
+  }
+  s.camera.position.set(-190,1,-180);
+  s.active.update(s.camera,s.camera.position,3);
+  assert(opacity()>0&&opacity()<1);
+  s.camera.position.set(-190,1,0);
+  s.active.update(s.camera,s.camera.position,3);
+  assert.equal(opacity(),0);
+  s.active.dispose();
+  const missing=await scene({},roots);
+  assert(missing.cards().includes(302));
+  missing.active.dispose();
+  const dense=await scene({terrainFans},Array(17).fill([302,1,0,180]));
+  assert.equal(dense.cards().filter(x=>x===302).length,17);
+  dense.active.dispose();
 });

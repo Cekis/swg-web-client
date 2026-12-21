@@ -426,6 +426,45 @@ function prepareFrame(THREE,geo,frame,bump,detail,baked){
   return true;
 }
 
+// The solid window mask selects unlit pigment in a_emismap. The bump
+// program instead adds that mask to lighting before saturation. Keep fog
+// and output conversion in the regular renderer, without color-key alpha.
+export async function exteriorWindowMesh(THREE,part,geo,map,texture,rank){
+  const f=part.exteriorWindow,bump=f?.family==='a_emismap_bump';
+  if(!f || !(bump || f.family==='a_emismap') || bump!==!!f.normal ||
+     part.cutout || part.blend || part.light || part.skin || part.lit ||
+     part.screen || part.prop || part.basis || part.normal ||
+     !map?.isTexture || map.colorSpace!==THREE.SRGBColorSpace)return;
+  let normal;
+  if(bump){
+    try{ normal=await texture(f.normal,rank,true); }catch{ return; }
+    if(!normal?.isTexture || normal.colorSpace!==THREE.NoColorSpace ||
+       normal.image?.width!==map.image?.width || normal.image?.height!==map.image?.height)return;
+  }
+  if(!prepareFrame(THREE,geo,f.frame,bump,false,false))return;
+  if(bump){
+    geo.setAttribute('tangent',geo.getAttribute('fixtureTangent'));
+    geo.deleteAttribute('fixtureTangent');
+  }
+  const material=new THREE.MeshLambertMaterial({map,normalMap:normal??null,side:THREE.DoubleSide});
+  material.name='HD exterior '+f.family;
+  material.customProgramCacheKey=()=>material.name;
+  material.onBeforeCompile=shader=>{
+    // Isolate scene irradiance, then combine with sampled paint in the
+    // authored encoded color domain. Alpha is independent of scene opacity.
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <lights_lambert_fragment>',
+        '#include <lights_lambert_fragment>\nmaterial.diffuseColor=vec3(1.);')
+      .replace('#include <opaque_fragment>',`
+        vec3 illumination=sRGBTransferOETF(vec4(clamp(outgoingLight,0.,1.),1.)).rgb;
+        vec3 pigment=sRGBTransferOETF(diffuseColor).rgb;
+        illumination=${bump?'min(vec3(1.),illumination+diffuseColor.a)':'mix(illumination,vec3(1.),diffuseColor.a)'};
+        outgoingLight=sRGBTransferEOTF(vec4(illumination*pigment,1.)).rgb;
+        #include <opaque_fragment>`);
+  };
+  return new THREE.Mesh(geo,material);
+}
+
 // Metal details and tangents occupy separate slots. Light with the prop's
 // owner, even when the player views it through a door.
 export async function portalPanelMesh(THREE,lights,part,geo,texture,rank){

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {furnish, furnitureMesh, sectionalSurface} from '../lib/sectional.js';
+import {furnish, furnitureMesh, sectionalSurface, litLampParts} from '../lib/sectional.js';
 import {screenTracks} from '../public/materials.js';
 import {createOriginalActorLighting} from '../public/original-actor.js';
 
@@ -85,4 +85,12 @@ test('emission comes from the normal alpha and specular from MAIN alpha only on 
   valid.sectional.cell=25;normal.colorSpace=THREE.SRGBColorSpace;
   assert.equal(draw(),undefined);
   mat.dispose();geo.dispose();main.dispose();normal.dispose();
+});
+
+test('lit floor lamp keeps the working atlas unless the matching UV mesh is available',()=>{
+  const own='furnished:'+lamp,rejected=()=>assert.fail('unexpected material lookup');
+  for(const source of [lamp,desk,own+'.extra',own.replace('_lit','')])
+    assert.equal(litLampParts(source,rejected,rejected,rejected,rejected),undefined);
+  for(const original of [()=>undefined,()=>Buffer.from('changed'),()=>{throw Error('drive unavailable')}])
+    assert.equal(litLampParts(own,rejected,original,rejected,rejected),undefined);
 });

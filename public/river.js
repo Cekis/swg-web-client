@@ -31,6 +31,26 @@ export function reflectCamera(eye,mirror,height,viewScale=1,clipBias=.008) {
   return true;
 }
 
+// Only rays below the eye horizon reach a horizontal water surface.
+// A level 4K camera otherwise spends half the mirror rows above that
+// horizon. Reframe those rows without changing the eye, depth or gutter.
+function focusRiver(eye,mirror,viewScale,height){
+  const p=eye.projectionMatrix.elements,m=eye.matrixWorld.elements;
+  // Off-axis and rolled lenses keep the original projection.
+  if(!(eye.isPerspectiveCamera&&m[5]>.001&&Math.abs(m[1])<1e-8&&
+       p[5]>0&&p[8]===0&&p[9]===0&&p[11]===-1))return 1;
+  const horizon=p[5]*m[9]/m[5];
+  if(!Number.isFinite(horizon)||horizon>=1)return 1;
+  // Anchor the bottom of the original lens. A 2x ceiling still leaves
+  // room for a full ripple at 1440x810 with the existing overscan.
+  const scale=Math.min(2/(1+Math.max(0,horizon)),(.5-.5*viewScale-.5/height)/(.014*viewScale));
+  const a=mirror.projectionMatrix.elements;
+  a[5]*=scale;
+  a[9]-=(scale-1)*viewScale;
+  mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
+  return scale;
+}
+
 // The walking sampler ends at the 192 m boundary. The actual terrain fans
 // continue beyond it. Project each wet face at its real water elevation,
 // including the long edges where neighbouring LODs were stitched.
@@ -130,7 +150,7 @@ const fragmentShader=/* glsl */`
   varying vec4 reflected;
   uniform mat4 viewClip;
   ${waveGLSL}
-  uniform float waveReady,rippleGain;
+  uniform float waveReady,rippleGain,mirrorFocus;
   #if RIVER_RESOLVE_RIPPLES
     uniform vec2 rippleBandwidth;
   #endif
@@ -161,7 +181,7 @@ const fragmentShader=/* glsl */`
   // intersects the bed at t = column / (-R.y - dot(grad(column),R.xz)).
   // Sample both rays before any fragment rejection so derivatives are valid.
   float riverContactCoverage(vec2 p, float column, vec3 V, float snellPath, vec3 transmitted,
-                             out float eyePath, out float travel, out float valid, out float optical) {
+                             out float eyePath, out float travel, out float valid, out float optical, out vec3 bankEdge) {
     highp vec3 dx = dFdx(vec3(p, column));
     highp vec3 dy = dFdy(vec3(p, column));
     highp vec3 plane = cross(dx,dy);
@@ -172,6 +192,10 @@ const fragmentShader=/* glsl */`
     highp float stable = smoothstep(.002,.01,det/max(scale,1.e-12));
     highp vec2 slope = -plane.xy*(sign(plane.z)/max(det,1.e-12));
     highp float rate = V.y + dot(V.xz,slope);
+    // A reflected ray meets this same soil plane only if the bank
+    // rises faster than the ray. Keep a continuous weight at grazing.
+    bankEdge=vec3(dx.z,dy.z,stable*smoothstep(0.,.035,rate-2.*V.y)*
+                            (1.-smoothstep(.07,.13,V.y)));
     highp float trust = stable*smoothstep(.015,.035,rate);
     highp float distanceInWater = max(column,0.)/max(.015,rate);
     eyePath=mix(snellPath,distanceInWater,trust);
@@ -233,7 +257,8 @@ const fragmentShader=/* glsl */`
     float down=max(.25,-ray.y);
     float path=min(18.,depth/down);
     float eyePath,travelMeters,planeTrust,optical;
-    float coverage=riverContactCoverage(p,depth,V,path,ray,eyePath,travelMeters,planeTrust,optical);
+    vec3 bankEdge;
+    float coverage=riverContactCoverage(p,depth,V,path,ray,eyePath,travelMeters,planeTrust,optical,bankEdge);
     if(depth<=0.)discard;
     // Native water's depth ramps follow the direct eye path. The bed
     // contribution below follows the refracted ray instead.
@@ -257,6 +282,19 @@ const fragmentShader=/* glsl */`
       // The remaining ray fraction is zero at the waterline and one at sky.
       vec2 line=projected*.5+.5;
       vec2 inset=.5/mirrorSize;
+      float viewScale=1.-2.*min(.1,.014+11./min(mirrorSize.x,mirrorSize.y));
+      #if RIVER_BED
+        // At a dry boundary a bilinear mirror sample can straddle the
+        // clipped half-plane. Offset only its unsupported fraction into
+        // water. The virtual camera reverses X, not framebuffer Y.
+        if(mirrorFocus>1. && sceneReady>.5 && bankEdge.z>0.){
+          vec2 grad=vec2(-bankEdge.x,bankEdge.y)*screenSize/
+                    (mirrorSize*viewScale*vec2(1.,mirrorFocus));
+          float span=max(length(grad),1.e-6);
+          float move=max(0.,.85-depth/span)*bankEdge.z;
+          line+=grad*(move/span)/mirrorSize;
+        }
+      #endif
       vec2 sampleAt=(floor(clamp(line,inset,1.-inset)*mirrorSize)+.5)/mirrorSize;
       float z=texture2D(mirrorDepth,sampleAt).r;
       vec4 receiver=inverseClip*vec4(sampleAt*2.-1.,z*2.-1.,1.);
@@ -284,8 +322,7 @@ const fragmentShader=/* glsl */`
       vec2 room=max(vec2(0.),min(line,1.-line)-inset);
       // Bound travel in the main lens before applying ripple gain.
       // The derivative already includes the mirror's overscan scale.
-      float viewScale=1.-2.*min(.1,.014+11./min(mirrorSize.x,mirrorSize.y));
-      vec2 travel=min(vec2(.014*viewScale),room);
+      vec2 travel=min(.014*viewScale*vec2(1.,mirrorFocus),room);
       float weight=rippleGain*freePath*smoothstep(.075,.45,eyePath);
       vec2 uv=line+weight*clamp(moved,-travel,travel);
       vec3 mirror=texture2D(image,uv).rgb;
@@ -391,7 +428,7 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
   const percent=Number.isFinite(ripplePercent)?Math.max(0,Math.min(100,ripplePercent)):18;
   const uniforms={
     waveField:{value:field.texture},waveReady:{value:0},rippleGain:{value:percent*.01},
-    mirrorDepth:{value:mirrorDepth},inverseClip:{value:new THREE.Matrix4()},
+    mirrorFocus:{value:1},mirrorDepth:{value:mirrorDepth},inverseClip:{value:new THREE.Matrix4()},
     image:{value:target.texture},viewClip:{value:matrix},mirrorSize:{value:new THREE.Vector2(1,1)},
     sceneColor:{value:null},screenSize:{value:new THREE.Vector2(1,1)},
     surfaceMap:{value:normal||null},pigment:{value:base||null},environmentMap:{value:null},
@@ -491,7 +528,13 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
       return;
     }
     const guard=Math.min(.1,.014+11/Math.min(width,height));
-    if(!reflectCamera(camera,camera2,surface.water,1-2*guard,.02))return;
+    const fine=resolveRipples===true&&cap===1440&&height>=640&&size.y>=2*height;
+    // In the local measured bank frame a 2 cm cut removes the first
+    // reflected terrain texel at grazing angles. Keep a positive 2 mm
+    // separation to reject the water plane itself after float rounding.
+    if(!reflectCamera(camera,camera2,surface.water,1-2*guard,fine?.002:.02))return;
+    uniforms.mirrorFocus.value=fine?
+      focusRiver(camera,camera2,1-2*guard,height):1;
     target.setSize(width,height);
     uniforms.mirrorSize.value.set(width,height);
     if(sampleRipples){

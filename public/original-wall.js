@@ -1,5 +1,5 @@
 import {cellUniformData} from './cell-lights.js';
-import {applyBasis,isRoomORM} from './materials.js';
+import {applyBasis,isRoomORM,isReducedRoomMap} from './materials.js';
 
 // Prelit architecture. Original color textures are filtered in encoded space.
 // The final transfer keeps the renderer's canvas output convention.
@@ -231,7 +231,7 @@ const paneFragment=`
 
 export function createOriginalWalls(THREE,cell,contacts=false){
   const floor=contacts && {
-    floorVisibility:{value:null}, floorRect:{value:new THREE.Vector4()}, floorY:{value:0},floorSpan:{value:0}
+    floorVisibility:{value:null}, floorRect:{value:new THREE.Vector4(0,0,0,0)}, floorY:{value:0},floorSpan:{value:0}
   };
   function setFloor(data){
     if(!floor)return;
@@ -272,10 +272,17 @@ export function createOriginalWalls(THREE,cell,contacts=false){
     return false;
   }
   function set(room){
-    if(floor && room?.triangles!==walk){
-      walk=room?.triangles;
+    const band=room?.floorBand;
+    const support=room?.triangles??band;
+    if(floor && support!==walk){
+      walk=support;
       low=Infinity;high=-Infinity;
-      if(room?.props?.length && walk)for(const tri of walk){
+      if(!room?.triangles && room?.index===cell && Array.isArray(band) &&
+         band.length===2 && band.every(Number.isFinite) && band[0]<=band[1]){
+        low=band[0]-.086;
+        high=band[1]+.086;
+      }
+      if(room?.props?.length && room.triangles)for(const tri of room.triangles){
         low=Math.min(low,tri[1]-.086,tri[4]-.086,tri[7]-.086);
         high=Math.max(high,tri[1]+.086,tri[4]+.086,tri[7]+.086);
       }
@@ -388,15 +395,17 @@ export function createOriginalWalls(THREE,cell,contacts=false){
     const raw=t=>t?.isTexture && t.colorSpace===THREE.NoColorSpace;
     let normal;
     try{normal=await texture(part.normal,rank,true);}catch{return;}
-    if(!raw(normal) || normal.image?.width!==1024 || ![512,1024].includes(normal.image.height))return;
+    const reduced=isReducedRoomMap(normal,'cellNormal'), size=reduced?512:1024;
+    if(!raw(normal) || normal.image?.width!==size || ![size/2,size].includes(normal.image.height))return;
     const result={part,normal};
-    if(valid(orm) && !keys.includes(orm) && normal.image.height===1024){
+    if(valid(orm) && !keys.includes(orm) && normal.image.height===size){
       try{
         const map=await texture(orm,rank,'cellORM');
         const packed=isRoomORM(map,THREE);
-        if(raw(map) && !map.generateMipmaps && map.mipmaps?.length===11 &&
+        if(raw(map) && reduced===isReducedRoomMap(map,'cellORM') &&
+           !map.generateMipmaps && map.mipmaps?.length===(reduced?10:11) &&
            (!map.isCompressedTexture || packed) &&
-           map.mipmaps.every((m,i)=>m.width===(1024>>i) && m.height===m.width &&
+           map.mipmaps.every((m,i)=>m.width===(size>>i) && m.height===m.width &&
              m.data?.byteLength===(packed?16*Math.ceil(m.width/4)**2:m.width*m.height*4)))result.orm=map;
       }catch{ /* Keep the normal if only the companion failed. */ }
     }

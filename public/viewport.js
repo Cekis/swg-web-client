@@ -1,9 +1,9 @@
-import {bakeFloor} from './interior-floor.js';
+import {floorQueue} from './interior-floor.js';
 import {createInteriorOcclusion} from './interior-occlusion.js';
 import {addSockets} from './console-sockets.js';
 import { createOriginalWalls } from './original-wall.js';
 import { createCellLights } from './cell-lights.js';
-import { originalFixtureMesh, portalPanelMesh, punchedPlateMesh } from './original-fixture.js';
+import { originalFixtureMesh, exteriorWindowMesh, portalPanelMesh, punchedPlateMesh } from './original-fixture.js';
 import { hdActorMaterial } from './hd-actor.js';
 import { originalFieldMesh } from './original-field.js';
 import { createOriginalActorLighting, orderBactaSheets } from './original-actor.js';
@@ -14,7 +14,7 @@ import { prepareRig, createActor } from './rig.js';
 import { bindControls, movementInput } from './controls.js';
 import { targeting } from './targeting.js';
 import { MotionTrack } from './motion.js';
-import { visualLoader, priority } from './visual-loader.js';
+import { visualLoader, priority, previewSubjects } from './visual-loader.js';
 import { sourceSize, applyBasis, bindDye, propMaterial, screenTracks, textureCache } from './materials.js';
 import { walk, roomClearance, floorAt, previewDoors, portalShell, trimPortalArm, portalArmPart } from './navigation.js';
 
@@ -175,6 +175,8 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
   const profile=preview ? previewProfile(edition,$('hd-quality')?.value,$('hd-resolution')?.valueAsNumber)
     : visualProfile(edition);
   const remastered=profile.hd;
+  const queueShadows=preview && remastered && profile.contactRays
+    ? floorQueue(THREE,profile.contactRays,signal) : null;
   const stage=$('stage'), notice=$('scene-notice'), toggle=$('camera-mode');
   const canvas=document.createElement('canvas');
   canvas.setAttribute('aria-label','3D scene. WASD moves relative to the camera. Shift walks. Move the mouse to turn. Alt toggles the cursor. Click to target, right-click for actions. Tab cycles targets. E examines. I opens inventory. Escape stops movement and releases the mouse.');
@@ -211,6 +213,8 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
   const tiltRange=value=>remastered ? clamp(value,-1.29,1.29) : clamp(value,-maxPitch,third?1:maxPitch);
   let rooms=[], walkRooms=[], objects=[], target=new THREE.Vector3(), here=new THREE.Vector3();
   const keys=new Set(), loaded=new Map(), models=new Map(), actors=new Map();
+  const subjects=preview && remastered && !outdoorPreview
+    ? previewSubjects(signal,$('coordinates'),player,actors) : undefined;
   const ring=contactShadow(true);
   scene.add(ring);
   const targets=targeting({THREE,ui,signal,canvas,camera,actors,loaded,here,ring,preview,send:action,interact,bubbles,
@@ -249,6 +253,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     if(signal.aborted || phase==='leaving')return;
     lastNotice=msg;
     notice.textContent=paused||msg;
+    subjects?.refresh(phase==='ready' && walking && !paused && !msg);
   };
   const resource=visualLoader(signal);
   const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy(),profile,
@@ -295,9 +300,10 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
             : undefined;
           const [main,detail,relief]=await Promise.all([texture(part.texture,rank,role,address),
             part.wall.detail && texture(part.wall.detail,rank,role),
-            // Room relief validates the authored normal's exact dimensions.
+            // Request the paired 512 mip only for Economy interior previews.
             part.wall.cell && walls.relief(part,profile.textureLimit
-              ? (id,order,kind)=>texture(id,order,kind===true?'cellNormal':kind)
+              ? (id,order,kind)=>texture(id,order,kind===true?'cellNormal':kind,
+                profile.textureLimit===512 && !outdoorPreview?'wallMip':false)
               : texture,rank)]);
           const wallGeo=geometry(part,true);
           const wall=walls.material(part.wall,wallGeo,main,detail,relief);
@@ -444,6 +450,10 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
         const punch=remastered && part.cutout && !part.blend && part.punchout?.alpha===128 && part.punchout;
         let map=await texture(part.texture,rank,originalActor?'encoded':false,punch?.clamp);
         const geo=geometry(part);
+        if(preview && remastered && part.exteriorWindow){
+          const windowMesh=await exteriorWindowMesh(THREE,part,geo,map,texture,rank);
+          if(windowMesh)return windowMesh;
+        }
         if(part.foliage)return treeMesh(geo,part,map,profile,context.getContextAttributes()?.antialias);
         if(originalActor && map) {
           const a=part.actor;
@@ -470,11 +480,15 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
         const Material=part.lit || mapped ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial;
         // An absent color is an identity multiplier. Authored color sets,
         // emissive markers and every dedicated material stay independent.
+        // Only the offline Full preview receives the verified exterior pass.
+        // Its layouts have no COLOR0. The transport placeholder is not paint.
+        const exterior=preview && remastered && map && part.exteriorAlpha===true &&
+          !part.lit && !part.skin && !part.light && !part.blend && !part.cutout && !mapped;
         const neutral=remastered && !part.light && !part.skin &&
-          (part.neutralFoliage===true || (preview && part.missingColor===true));
+          (exterior || part.neutralFoliage===true || (preview && part.missingColor===true));
         const material=new Material({vertexColors:!neutral,side:THREE.DoubleSide,map,
           color: part.color ?? (map ? 0xffffff : 0x877d70), alphaTest:punch ? punch.alpha/255 : part.cutout ? 0.42 : 0});
-        if(map && part.blend){
+        if(map && (part.blend || exterior)){
           material.transparent=true;
           material.forceSinglePass=true;
           material.depthWrite=false;
@@ -512,9 +526,11 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     if(!key || obj.modelKey===key)return;
     obj.modelKey=key;
     const rank=obj===player ? priority.player : obj.entity?.kind==='prop' ? priority.prop : priority.actor;
+    const complete=subjects?.start(obj);
     model(key,rank).then(body=>{
       if(signal.aborted || obj.modelKey!==key || !obj.parent){body?.release?.();return;}
       if(!body){
+        complete?.(false);
         if(obj===player)status('Character model unavailable. Check your local client archives.');
         return;
       }
@@ -522,7 +538,8 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
       obj.clear().add(body);
       obj.body=body;
       dirty=true;
-    });
+      complete?.(true);
+    },complete ? ()=>complete(false) : undefined);
   }
 
   let previewKey;
@@ -561,8 +578,10 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
       obj.entity=item;
       if(obj.motion)obj.motion.push(item,now);
       else place(obj,item);
+      if(subjects && !item.model)subjects.start(obj)(false);
       dress(obj,item.model);
     }
+    subjects?.refresh();
     targets.reconcile();
   }
 
@@ -797,11 +816,13 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
         dirty=true;
         return item;
       }));
-      const receiver=!distant && mesh && cellWalls && profile.contactRays && cellWalls.get(room.index);
+      const receiver=!distant && mesh && cellWalls && queueShadows && cellWalls.get(room.index);
       if(receiver && placements.length)Promise.all(placements).then(props=>{
         if(signal.aborted || loaded.get(room.index)!==obj)return;
-        const map=bakeFloor(THREE,room,props.filter(Boolean),profile.contactRays);
-        if(map){receiver.setFloor(map);dirty=true;}
+        queueShadows(room,props.filter(Boolean),()=>loaded.get(room.index)===obj,map=>{
+          receiver.setFloor(map);
+          dirty=true;
+        });
       });
     }
   }
@@ -961,6 +982,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
       const next=walk(walkRooms,pose,input,dt,field?undefined:clearance);
       if(next.room!==pose.room){
         walking=false;
+        subjects?.refresh(false);
         fetch('/api/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Visual-Edition':profile.edition},
           body:JSON.stringify({room:next.room}),signal}).then(async res=>{
             if(!res.ok)throw Error('Preview room unavailable');
@@ -1103,7 +1125,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     pause() { resetKeys(); targets.dismiss(); targets.interrupt(); },
     phase(value) {
       phase=value;
-      if(value!=='ready'){ resetKeys(); targets.reset(); }
+      if(value!=='ready'){ subjects?.refresh(false); resetKeys(); targets.reset(); }
       if(value==='loading'){
         ++sequence;
         if(cellWalls)for(const walls of cellWalls.values())walls.setFloor(null);

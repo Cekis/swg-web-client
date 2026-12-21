@@ -53,6 +53,7 @@ const files = new Map([
   ['/brush.js', ['brush.js', 'text/javascript']],
   ['/original-fixture.js', ['original-fixture.js','text/javascript']],
   ['/original-field.js', ['original-field.js', 'text/javascript']],
+  ['/interior-floor-worker.js', ['interior-floor-worker.js','text/javascript']],
   ['/interior-floor.js', ['interior-floor.js','text/javascript']],
   ['/interior-occlusion.js', ['interior-occlusion.js','text/javascript']],
   ['/console-sockets.js', ['console-sockets.js','text/javascript']],

@@ -54,3 +54,25 @@ test('cave extension requires a matching middle gate and does not add floors',()
   last.entry.center[0]=100;
   assert.equal(view(rooms,37).passages.length,1);
 });
+
+test('a cold untrimmed preview end gets receive heights but never distant walk triangles or navigable props',()=>{
+  const rooms=building();
+  rooms[27].links=[28];
+  rooms[29].triangles=[[0,-3,1, 0,-4,0, 1,-1,0]];
+  const target={index:29,model:'m29'};
+  rooms[27].passages=[target];
+  const end=()=>view(rooms,27).passages[0];
+  assert(!end().floorBand);
+  rooms[29].props=[{previewModel:'crate'}];
+  assert.deepEqual(end(),{...target,floorBand:[-4,-1]});
+  assert(!target.floorBand);
+  assert.deepEqual(view(rooms,27).rooms.map(r=>r.index),[27,28]);
+  assert(!view(rooms,27,'historical').passages);
+  for(const change of [{sections:[1]},{arm:{}},{model:'other'}]){
+    rooms[27].passages=[{...target,...change}];
+    assert(!end().floorBand);
+  }
+  rooms[27].passages=[target];
+  rooms[29].triangles[0][1]=NaN;
+  assert(!end().floorBand);
+});

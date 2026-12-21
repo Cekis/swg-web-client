@@ -425,3 +425,85 @@ test('HD river follows measured fans beyond the movement square, including mixed
   assert.equal(wetCells(bank,g).index.count,0);
   g.dispose();
 });
+
+test('High water mirror recovers unused sky rows with unchanged projection depth and guard',()=>{
+  const {water,camera,u,size,count}=setup({resolveRipples:true,ripplePercent:100});
+  let i=0;
+  for(const [w,h] of [[3840,2160],[2160,3840],[2560,1440],[3440,1440],[3840,3840],[1280,720]]){
+    camera.aspect=w/h;
+    size.set(w,h);
+    for(const fov of [30,64,92])for(const tilt of [-1.1,-.23,0,.14,.67]){
+      if(tilt>=fov*Math.PI/360)continue;
+      camera.fov=fov;
+      camera.updateProjectionMatrix();
+      camera.rotation.set(tilt,1.2,0,'YXZ');
+      camera.updateMatrixWorld();
+      const a=camera.projectionMatrix.clone();
+      // Keep the river plane under test inside the main culling sphere.
+      water.mesh.geometry.boundingSphere.radius=100;
+      water.update(++i,true);
+      assert.equal(u.reflectionReady.value,1);
+      assert(camera.projectionMatrix.equals(a));
+      const [mw,mh]=u.mirrorSize.value.toArray();
+      const v=1-2*Math.min(.1,.014+11/Math.min(mw,mh));
+      const old=new THREE.PerspectiveCamera();
+      assert(reflectCamera(camera,old,0,v,mh>=640?.002:.02));
+      const before=new THREE.Matrix4().multiplyMatrices(old.projectionMatrix,old.matrixWorldInverse);
+      const focus=u.mirrorFocus.value;
+      assert(focus>=1&&focus<=2);
+      if(tilt>=0&&mh>=640&&Math.min(mw,mh)<=810)assert.equal(focus,2);
+      if(mh<640)assert.equal(focus,1);
+      const after=u.viewClip.value;
+      for(const j of [0,2,3,4,6,7,8,10,11,12,14,15])assert.equal(before.elements[j],after.elements[j]);
+      for(const x of [-1,-.4,0,.7,1])for(let k=0;k<=32;k++){
+        const y=k/16-1;
+        const d=new THREE.Vector3(x,y,0).unproject(camera).sub(camera.position);
+        if(d.y>=-1e-7)continue;
+        const plane=camera.position.clone().addScaledVector(d,-camera.position.y/d.y);
+        const uv=plane.clone().applyMatrix4(after);
+        const pre=plane.clone().applyMatrix4(before);
+        assert(Math.abs((uv.y+v)-(pre.y+v)*focus)<1e-7);
+        assert(Math.abs(uv.x-pre.x)<1e-8);
+        const restored=uv.clone().applyMatrix4(u.inverseClip.value);
+        assert(plane.distanceTo(restored)<1e-6*Math.max(1,plane.length()));
+        assert(.5-.5*Math.abs(uv.y)>=.014*v*focus+.5/mh-1e-10);
+      }
+    }
+  }
+  assert.equal(count()[0],i);
+  water.dispose();
+});
+
+test('ordinary, rolled, low resolution and offset mirrors retain the original projection',()=>{
+  for(const [cap,resolve,roll,offset] of [[1440,false,0,0],[768,true,0,0],[1024,true,0,0],
+      [1440,true,.12,0],[1440,true,0,.02]]){
+    const {camera,water,u}=setup({resolution:cap,resolveRipples:resolve});
+    camera.rotation.set(0,.45,roll,'YXZ');
+    camera.projectionMatrix.elements[9]=offset;
+    water.update(1,true);
+    assert.equal(u.reflectionReady.value,1);
+    assert.equal(u.mirrorFocus.value,1);
+    water.dispose();
+  }
+});
+
+test('High measured mirror admits the immediate bank but rejects the water plane',()=>{
+  for(const [cap,res,active] of [[1440,true,true],[1440,false,false],[1024,true,false],[768,true,false]]){
+    const {camera,water,u}=setup({resolution:cap,resolveRipples:res});
+    camera.position.set(0,1.62,0);
+    camera.rotation.set(0,0,0);
+    water.mesh.geometry.boundingSphere.radius=100;
+    water.update(1,true);
+    assert.equal(u.reflectionReady.value,1);
+    for(const distance of [4,35,95,180,900]){
+      const above=y=>{
+        const clip=new THREE.Vector4(0,y,-distance,1).applyMatrix4(u.viewClip.value);
+        return clip.z+clip.w>0;
+      };
+      assert(!above(-.001)&&!above(0)&&!above(.001));
+      assert.equal(above(.003),active);
+      assert(above(.021));
+    }
+    water.dispose();
+  }
+});

@@ -224,13 +224,13 @@ function smooth(x){const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);}
 // HD MKpod crowns have no incoming mesh in the measured 100..512 m lane.
 // Stagger the entry over 32 m, then ease over 21 m. The linear middle
 // keeps peak gain (1.2/21) below the old smoothstep peak (1.5/26).
-function crownFade(d,disk,sector){
+function crownFade(d,disk,sector,outer=false){
   const t=Math.max(0,Math.min(1,(d-100-32*sector/255)/21));
   const rise=t<1/6?3.6*t*t:t>5/6?1-3.6*(1-t)*(1-t):1.2*t-.1;
   // A chase eye can still be inside the fade when the player leaves
   // the captured disk. Fade to zero at whichever boundary comes first.
   const edge=disk>476.9*476.9?Math.max(d,Math.sqrt(disk)):d;
-  return Math.min(rise,smooth((512-edge)/35.1));
+  return Math.min(outer?1:rise,smooth((512-edge)/35.1));
 }
 
 // Controls can only reduce the measured radius. Nothing beyond the captured
@@ -258,7 +258,7 @@ function depthOrder(cards,target,reach,crowns){
       if(d2<=min*min||d2>=r*r)continue;
       const d=Math.sqrt(d2);
       if(min){
-        rows[at+30]=crowns?crownFade(d,disk,sectors[i]):
+        rows[at+30]=crowns?crownFade(d,disk,sectors[i],rows[at+31]===outerStem):
           smooth(Math.min((d-100-44*sectors[i]/255)/26,(512-d)/35.1));
       }else{
         rows[at+30]=Math.min(smooth((64-d)/24),smooth((64-Math.sqrt(disk))/10),
@@ -450,11 +450,11 @@ function podFloor(g){
 // Only the authenticated HD MKpod set has matching L1 art in the local
 // tree catalogue. Keep a fixed assignment for the entire visit. Walking,
 // camera movement and the reflected pass cannot swap a crown mid-fade.
-function podAnchor({values:v},surface,placements,horizon){
+function podAnchor({values:v},surface,placements,horizon,outer=false){
   const [x,y,negZ]=v,z=-negZ;
   if(v[17]!==100||v[18]!==512||v[6]!==0||v[7]!==1||v[8]!==0||v[20]!==0||
       !(v[16]>=28.79&&v[16]<=33.61)||Math.abs(v[15]-1.2*v[16])>.001||
-      x*x+z*z>320*320||y<=0)return false;
+      (!outer&&x*x+z*z>320*320)||y<=0)return false;
   if(Math.max(Math.abs(x),Math.abs(z))>190){
     if(!horizon)return false;
     surface=horizon;
@@ -464,13 +464,28 @@ function podAnchor({values:v},surface,placements,horizon){
   // uncertain seats instead of translating the supplied X/Y/Z.
   if(!(Math.abs(surface.height(x,z)-y)<=.75)||
       placements.some(t=>(x-t.x)**2+(z-t.z)**2<16))return false;
-  const foot=y-.96*podScale(v[16]);
+  // Require measured support beyond the widest point of the L1
+  // trunk for new placements. No extrapolation from one small fan.
+  const k=podScale(v[16]),foot=y-(outer ? .95 : .96)*k,ring=outer ? .96*k : 1.2;
   for(let i=0;i<16;i++){
     const a=i*Math.PI/8;
-    const bed=surface.height(x+1.2*Math.cos(a),z+1.2*Math.sin(a));
+    const bed=surface.height(x+ring*Math.cos(a),z+ring*Math.sin(a));
     if(!(bed>Math.max(.05,foot)))return false;
   }
   return true;
+}
+
+// The HD chase boom extends at most 5 m from the 384 m walk square.
+// Some far roots can enter the 21 m billboard fade but can never reach
+// its 100 m handoff. Nothing replaces them. Use a fixed L1 in this band
+// only after the same fan and lower-ring checks as the closer mesh trees.
+// Reserve an index outside the 64 existing terrain-contact uniforms.
+const outerStem=64;
+function outerRoot({values:v,sector}){
+  if(v[17]!==100||v[0]*v[0]+v[2]*v[2]<=320*320)return false;
+  const dx=Math.max(Math.abs(v[0])-192,0),dz=Math.max(Math.abs(v[2])-192,0);
+  const nearest=Math.hypot(dx,dz)-5;
+  return nearest>100&&nearest<100+32*sector/255+21;
 }
 
 // Use the occupied height of decd_mkpod_spr (649 of 1024 texels) and
@@ -512,7 +527,7 @@ function podContacts(cards,part,host,geometry){
     [13,-.676,-.958,-.082],[80,.661,.458,.102],[83,.038,.404,.636],
     [84,.035,.510,-.423],[107,-.587,.458,.104]];
   for(const [i,x,y,z] of rings)if(!(Math.hypot(bark.getX(i)-x,bark.getY(i)-y,bark.getZ(i)-z)<.002))return;
-  const owner=new Uint8Array(p.count),roots=new Float32Array(64*4),fade=new Float32Array(64);
+  const owner=new Uint8Array(p.count),roots=new Float32Array(64*4),fade=new Float32Array(64*3);
   for(let i=0;i<cards.length;i++){
     const v=cards[i].values,x=v[0],z=v[2],k=podScale(v[16]);
     roots.set([x,v[1],z,1/k],4*i);
@@ -536,6 +551,18 @@ function podContacts(cards,part,host,geometry){
 
 function podStand(cards,parts,group,stem){
   const capacity=cards.length,rows=new Float32Array(capacity*32);
+  // Source applies yaw_l(worldX + worldZ) before the billboard turns
+  // to face the camera. Reconstruct that single-precision addition once.
+  // Use the two unused partner axes of mesh rows only. Z is reflected.
+  for(const {values:v} of cards){
+    const yaw=v[31]===outerStem||stem ? Math.fround((6328+v[0])+(6422-v[2])) : 0;
+    v[25]=Math.cos(yaw);
+    v[27]=Math.sin(yaw);
+    if(stem&&v[31]!==outerStem){
+      stem[3*v[31]+1]=v[25];
+      stem[3*v[31]+2]=v[27];
+    }
+  }
   const sort=depthOrder(cards,rows,64,true);
   const matrix=new THREE.Matrix4(),tint=new THREE.Color();
   const members=[];
@@ -570,14 +597,16 @@ function podStand(cards,parts,group,stem){
   }
   function order(eye,player){
     const count=sort(eye,player);
-    stem?.fill(0);
+    // Each owner has opacity plus the two fixed axes of the XZ rotation.
+    if(stem)for(let j=0;j<stem.length;j+=3)stem[j]=0;
     for(const mesh of members)mesh.count=0;
     for(let i=0;i<count*32;i+=32){
       const opacity=Math.floor(rows[i+30]*255)/255;
       if(!opacity)continue;
-      if(stem)stem[rows[i+31]]=opacity;
+      if(stem&&rows[i+31]!==outerStem)stem[3*rows[i+31]]=opacity;
       const k=podScale(rows[i+16]);
-      matrix.makeScale(k,k,k).setPosition(rows[i],rows[i+1],rows[i+2]);
+      const c=k*rows[i+25],s=k*rows[i+27];
+      matrix.set(c,0,-s,rows[i], 0,k,0,rows[i+1], s,0,c,rows[i+2], 0,0,0,1);
       tint.setScalar(opacity);
       submit(opacity===1?core:fade);
       submit(branches);
@@ -673,9 +702,15 @@ export async function buildRadial({field,surface,camera,group,texture,profile,si
       const horizon=podFloor(terrainFans);
       const chosen=above.filter(c=>podAnchor(c,surface,field.placements,horizon));
       if(chosen.length){
+        const stem=podContacts(chosen,parts[0],stemHost,terrainFans);
+        const outer=above.filter(c=>outerRoot(c)&&podAnchor(c,surface,field.placements,horizon,true));
+        // Refuse the entire extension on an unexpectedly dense capture.
+        if(outer.length<=16)for(const c of outer){
+          c.values[31]=outerStem;
+          chosen.push(c);
+        }
         const taken=new Set(chosen);
         canopy=above.filter(c=>c.values[17]&&!taken.has(c));
-        const stem=podContacts(chosen,parts[0],stemHost,terrainFans);
         pods=podStand(chosen,parts,group,stem);
         let n=0;
         for(const c of above)if(!c.values[17])above[n++]=c;

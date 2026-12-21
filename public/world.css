@@ -182,6 +182,30 @@ body:has(#world:not([hidden])) main { padding: 0; display: block }
   padding: 9px 15px; background: #06101fe6; color: #fff2d9; border-radius: 8px;
 }
 #scene-notice:empty { display: none }
+/* Offline HD subject progress shares the coordinates' line height.
+   Clear the radar and target panel when the telemetry row is narrow. */
+#coordinates + span[role="status"] {
+  font-size: 13px;
+  color: #ffe5af;
+}
+@media (max-width: 575px) {
+  #coordinates + span[role="status"] { font-size: 11px }
+}
+@media (min-width: 576px) and (max-width: 767px) {
+  #coordinates + span[role="status"] {
+    position: absolute;
+    top: calc(var(--edge) + 91px);
+    left: calc(var(--edge) + 277px);
+    right: calc(var(--edge) + 120px);
+    padding: 0;
+    border: 0;
+    font-size: 12px;
+  }
+}
+@media (min-width: 721px) and (max-width: 767px) and (min-height: 541px) {
+  #coordinates + span[role="status"] { left: calc(var(--edge) + 354px) }
+}
+
 #reticle {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
   width: 6px; height: 6px; border-radius: 50%; border: 1px solid #fff9d8db; box-shadow: 0 0 4px #080e14;

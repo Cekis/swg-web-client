@@ -7,6 +7,11 @@ import { decodeDDS, decodeDDSMipmaps, decodeDDSCube, foliageBC3, actorBC3, fixtu
 // dimensions. Keep that provenance private to textures made here.
 const origins=new WeakMap();
 const materialBlocks=new WeakMap();
+// Only a verified authored mip pair may select the small indoor wall path.
+const reducedRoom=new WeakMap();
+export function isReducedRoomMap(map,role){
+  return reducedRoom.get(map)===role && map?.image?.width===512;
+}
 export function isActorBC3(map){
   return materialBlocks.get(map)==='actor' && map.isCompressedTexture;
 }
@@ -17,14 +22,15 @@ export function isFixtureBC3(map){
 // masks. Never accept an actor or color map just because the layout fits.
 export function isRoomORM(map,THREE){
   return materialBlocks.get(map)==='cellORM' && map.isCompressedTexture &&
-    map.format===THREE.RGBA_S3TC_DXT5_Format && map.image?.width===1024 &&
-    map.image.height===1024 && !map.flipY && !map.premultiplyAlpha;
+    map.format===THREE.RGBA_S3TC_DXT5_Format &&
+    (map.image?.width===1024 || isReducedRoomMap(map,'cellORM')) &&
+    map.image.height===map.image.width && !map.flipY && !map.premultiplyAlpha;
 }
 export function sourceSize(map) {
   return origins.get(map)??map?.image;
 }
 
-function imageData(bytes, remastered, normal, stockCard=false, limit) {
+function imageData(bytes, remastered, normal, stockCard=false, limit, reduced=false) {
   const h=ArrayBuffer.isView(bytes)
     ? new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength) : new DataView(bytes);
   const u=i=>h.getUint32(i,true);
@@ -38,8 +44,9 @@ function imageData(bytes, remastered, normal, stockCard=false, limit) {
     const size=u(16);
     if(!remastered || ![1024,2048].includes(size) || u(12)!==size || u(28)!==1+Math.log2(size) ||
        u(4)!==124 || u(76)!==32 || !(u(80)&4) || u(84)!==0x35545844 || u(112)!==0)return;
-    const levels=decodeDDSMipmaps(bytes,size===2048?1:0);
-    return {image:levels[0],levels};
+    const skip=Math.log2(size/(reduced?512:1024));
+    const levels=decodeDDSMipmaps(bytes,skip);
+    return {image:levels[0],levels,origin:Object.freeze({width:size,height:size,skip})};
   }
   if(normal==='sectorPacked'){
     const width=u(16),height=u(12);
@@ -58,6 +65,12 @@ function imageData(bytes, remastered, normal, stockCard=false, limit) {
       u(100)!==0xff || u(104)!==0xff000000))return;
   // This additional normal sampler shares the decoded authored pyramid.
   // Keep the source size to check the paired MAIN even on a reduced tier.
+  if(reduced && normal==='cellNormal'){
+    const width=u(16),height=u(12);
+    if(width!==1024 || ![512,1024].includes(height) || u(112)!==0 || u(28)!==11)return;
+    const levels=decodeDDSMipmaps(bytes,1);
+    return {image:levels[0],levels,origin:Object.freeze({width,height,skip:1})};
+  }
   if(normal==='sectorNormal'){
     // Signed RGB, rectangular chains including the 128 x 256 wire.
     const width=u(16),height=u(12),largest=Math.max(width,height);
@@ -167,8 +180,7 @@ function roomDevice(THREE,renderer,profile){
     const formats=gl.getParameter(gl.COMPRESSED_TEXTURE_FORMATS);
     const bc1=caps.maxTextureSize>=limit && !!THREE.RGBA_S3TC_DXT1_Format &&
       ext?.COMPRESSED_RGBA_S3TC_DXT1_EXT===0x83f1 && formats?.includes(0x83f1);
-    // Unlike MAIN, the room normal and its mask stay paired at 1024 on
-    // every tier. Qualify each device format independently.
+    // Require the same capability even for the reduced pair.
     const orm=caps.maxTextureSize>=1024 && !!THREE.RGBA_S3TC_DXT5_Format &&
       ext?.COMPRESSED_RGBA_S3TC_DXT5_EXT===0x83f3 && formats?.includes(0x83f3);
     if(bc1||orm)return {gl,limit,bc1,orm};
@@ -212,7 +224,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
       return gl===room.gl && (!room.bc1 || !!now?.bc1) && (!room.orm || !!now?.orm);
     }catch{return false;}
   }
-  async function read(key,rank,normal,scope,address,sheet) {
+  async function read(key,rank,normal,scope,address,sheet,reduced=false) {
     const bytes=await resource(key,'texture',rank);
     if(closed)return null;
     let map;
@@ -220,7 +232,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     if(scope==='room' || mask){
       try{
         const blocks=!room.gl.isContextLost() &&
-          (mask ? fixtureBC3(bytes,1024) : roomBC1(bytes,room.limit));
+          (mask ? fixtureBC3(bytes,reduced?512:1024) : roomBC1(bytes,room.limit));
         // The shared reader supports other fixture shapes. Only square
         // 1024 and 2048 chains qualify as cell masks.
         if(blocks && (!mask || (blocks.origin.width===blocks.origin.height &&
@@ -247,7 +259,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     if(!map){
       const raw=normal==='stockCard'||normal==='hdCard'||normal==='hdEncoded';
       const data=imageData(bytes,remastered,raw?'encoded':normal,normal==='stockCard',
-        normal==='cellNormal'?undefined:profile.textureLimit);
+        normal==='cellNormal'?undefined:profile.textureLimit,reduced);
       if(!data)return null;
       const {image,levels}=data;
       if(sheet && (data.origin?.width??image.width)===1024 && (data.origin?.height??image.height)===1024 &&
@@ -257,6 +269,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
       if(levels)map.mipmaps=levels.map(({pixels,width,height})=>({data:pixels,width,height}));
       map.generateMipmaps=!levels;
     }
+    if(reduced)reducedRoom.set(map,normal);
     map.colorSpace=normal?THREE.NoColorSpace:THREE.SRGBColorSpace;
     map.wrapS=map.wrapT=normal==='stockCard'||normal==='hdCard'?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping;
     if(address==='clampU'||address==='clampUV')map.wrapS=THREE.ClampToEdgeWrapping;
@@ -290,8 +303,11 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     if(room?.bc1 && normal==='hdEncoded' && (role===false || address))scope='room';
     const sheet=role==='cloudSheet';
     if(sheet && (!remastered || (normal!==false && normal!=='hdEncoded')))return null;
-    const id=(sheet?'cloud:':'')+(address?address+':':'')+(scope && normal==='hdEncoded'?'hd:'+scope+':':stock||normal==='hdCard'||normal==='hdEncoded'||normal==='cellORM'||normal==='cellNormal'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
-    if(!entries.has(id))entries.set(id,read(key,rank,normal,scope,address,sheet).catch(()=>null));
+    const reduced=role==='wallMip';
+    if(reduced && (!indoorPreview || !profile.lines || profile.textureLimit!==512 ||
+        (normal!=='cellNormal' && normal!=='cellORM')))return null;
+    const id=(reduced?'reduced:':'')+(sheet?'cloud:':'')+(address?address+':':'')+(scope && normal==='hdEncoded'?'hd:'+scope+':':stock||normal==='hdCard'||normal==='hdEncoded'||normal==='cellORM'||normal==='cellNormal'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
+    if(!entries.has(id))entries.set(id,read(key,rank,normal,scope,address,sheet,reduced).catch(()=>null));
     return entries.get(id);
   }
   async function readCube(key,rank){

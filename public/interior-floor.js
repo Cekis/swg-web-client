@@ -5,7 +5,7 @@ import {cellUniformData} from './cell-lights.js';
 // solid triangles against the walkable surface once when the cell loads.
 // Flat cells need one channel. Uneven rooms also store receiver elevation.
 function footprint(room,limit){
-  if(!limit || !room?.triangles?.length || !room.props?.length)return;
+  if(!limit || !room?.triangles?.length)return;
   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
   const y=room.triangles[0]?.[1];
   if(!Number.isFinite(y))return;
@@ -136,22 +136,17 @@ function raster(field,buffer,p,a,b,c,wide){
   }
 }
 
-function stamp(field,mesh,near,wide,bend,light){
-  const geo=mesh.geometry,attr=geo?.getAttribute('position'),ids=geo?.index?.array;
-  const mat=mesh.material;
-  if(!mesh.visible || !attr || !ids || !mat || mat.transparent || mat.alphaTest>0 ||
-     !mat.depthWrite || mesh.isSkinnedMesh || mat.defines?.AK_SOCKET || mat.defines?.AK_PUNCHOUT)return;
-  const a=mesh.matrixWorld.elements;
-  const q=new Float32Array(3*attr.count),r=field.bed?null:new Float32Array(q.length);
+function stamp(field,{xyz,ids,a},near,wide,bend,light){
+  const q=new Float32Array(xyz.length),r=field.bed?null:new Float32Array(q.length);
   const cast=light && new Float32Array(q.length);
   let low=Infinity,high=-Infinity;
-  for(let i=0;i<attr.count;i++){
-    const x=attr.getX(i),y=attr.getY(i),z=attr.getZ(i);
+  for(let j=0;j<xyz.length;j+=3){
+    const x=xyz[j],y=xyz[j+1],z=xyz[j+2];
     const h=a[1]*x+a[5]*y+a[9]*z+a[13]-field.y;
     low=Math.min(h,low);high=Math.max(h,high);
     const u=(a[0]*x+a[4]*y+a[8]*z+a[12]-field.x)*field.scale-.5;
     const v=(a[2]*x+a[6]*y+a[10]*z+a[14]-field.z)*field.scale-.5;
-    const j=3*i,d=Math.max(0,h);
+    const d=Math.max(0,h);
     if(!r){q[j]=u;q[j+1]=v;q[j+2]=h;continue;}
     if(cast){
       cast[j]=u+light.u*h*field.scale;
@@ -205,24 +200,47 @@ function spread(mask,width,height,k,temporary){
   }
 }
 
-export function bakeFloor(T,room,props,quality){
-  if(!props.length)return;
+// Keep Three objects, GL handles and model caches on the UI thread.
+// Structured clone preserves sharing between placements of a mesh.
+function collect(room,props,quality){
+  if(![5,8].includes(quality) || !props.length || !room?.props?.length || !room.triangles?.length)return;
+  const meshes=[];
+  for(const obj of props){
+    obj.updateWorldMatrix(true,true);
+    obj.traverseVisible(mesh=>{
+      if(!mesh.isMesh || !mesh.visible || mesh.isSkinnedMesh)return;
+      const geo=mesh.geometry,attr=geo?.getAttribute('position'),ids=geo?.index?.array;
+      const mat=mesh.material;
+      if(!attr || !ids || !mat || mat.transparent || mat.alphaTest>0 ||
+         !mat.depthWrite || mat.defines?.AK_SOCKET || mat.defines?.AK_PUNCHOUT)return;
+      let xyz=attr.array;
+      if(attr.isInterleavedBufferAttribute || attr.normalized || attr.itemSize!==3){
+        xyz=new Float32Array(3*attr.count);
+        for(let i=0;i<attr.count;i++){
+          xyz[3*i]=attr.getX(i);xyz[3*i+1]=attr.getY(i);xyz[3*i+2]=attr.getZ(i);
+        }
+      }
+      meshes.push({xyz,ids,a:mesh.matrixWorld.elements.slice()});
+    });
+  }
+  if(!meshes.length)return;
+  return {quality,meshes,room:{lights:room.lights,triangles:room.triangles,environment:!!room.environment}};
+}
+
+export function rasterFloor({room,quality,meshes}){
   const field=footprint(room,quality===8?768:quality===5?512:0);
   if(!field)return;
   const {width,height,scale}=field;
   const bend=bent(room.lights),near=new Uint8Array(width*height),wide=new Uint8Array(near.length);
   const light=!field.bed && quality===8 && overhead(room.lights,field);
-  for(const obj of props){
-    obj.updateWorldMatrix(true,true);
-    obj.traverseVisible(child=>{if(child.isMesh)stamp(field,child,near,wide,bend,light);});
-  }
+  for(const mesh of meshes)stamp(field,mesh,near,wide,bend,light);
   if(!wide.some(Boolean) && !light?.mask?.some(Boolean))return;
   const tmp=new Uint8Array(near.length);
   for(const distance of [.045,.065])spread(near,width,height,Math.max(1,Math.round(scale*distance)),tmp);
   for(const distance of [.15,.21])spread(wide,width,height,Math.round(scale*distance),tmp);
   for(let i=0;i<near.length;i++)near[i]=Math.round(.57*near[i]+.42*wide[i]);
   if(light)shade(field,light,near,tmp);
-  let map;
+  let pixels=near;
   if(field.bed){
     const bytes=new Uint8Array(4*near.length);
     for(let i=0;i<near.length;i++){
@@ -230,11 +248,91 @@ export function bakeFloor(T,room,props,quality){
       const v=Math.min(65535,Math.round(65535*field.bed[i]/field.range));
       bytes[i*4]=near[i];bytes[i*4+1]=v>>8;bytes[i*4+2]=v&255;bytes[i*4+3]=255;
     }
-    map=new T.DataTexture(bytes,width,height,T.RGBAFormat);
-  }else map=new T.DataTexture(near,width,height,T.RedFormat);
+    pixels=bytes;
+  }
+  return {pixels,width,height,y:field.y,range:field.range||0,rect:[field.x,field.z,scale/width,scale/height]};
+}
+
+function upload(T,data){
+  if(!data)return;
+  const {pixels,width,height,y,range,rect}=data;
+  const map=new T.DataTexture(pixels,width,height,range?T.RGBAFormat:T.RedFormat);
   map.magFilter=T.LinearFilter;
   map.minFilter=T.LinearMipmapLinearFilter;
   map.generateMipmaps=true;
   map.needsUpdate=true;
-  return {map,y:field.y,range:field.range||0,rect:new T.Vector4(field.x,field.z,scale/width,scale/height)};
+  return {map,y,range,rect:new T.Vector4(...rect)};
+}
+
+export function bakeFloor(T,room,props,quality){
+  const input=collect(room,props,quality);
+  return input && upload(T,rasterFloor(input));
+}
+
+// One bounded worker per indoor viewport. Discard obsolete jobs before
+// copying meshes and check ownership again before allocating the texture.
+export function floorQueue(T,quality,signal,start=()=>new Worker(
+  new URL('./interior-floor-worker.js',import.meta.url),{type:'module'})){
+  const pending=[];
+  let active,worker,serial=0,local=false;
+  function close(){
+    clearTimeout(active?.timer);
+    pending.length=0;
+    active=undefined;
+    worker?.terminate();
+    worker=undefined;
+  }
+  signal.addEventListener('abort',close,{once:true});
+  function complete(data){
+    const job=active;
+    clearTimeout(job.timer);
+    active=undefined;
+    if(data && !signal.aborted && job.owns())job.receive(upload(T,data));
+    pump();
+  }
+  function fallback(){
+    if(local || signal.aborted)return;
+    local=true;
+    worker?.terminate();
+    worker=undefined;
+    if(active)complete(active.owns()?rasterFloor(active.input):undefined);
+  }
+  function pump(){
+    if(active || signal.aborted)return;
+    while(pending.length){
+      const job=pending.shift();
+      if(!job.owns())continue;
+      const input=collect(job.room,job.props,quality);
+      if(!input)continue;
+      const id=++serial;
+      active={input,id,owns:job.owns,receive:job.receive};
+      if(local){complete(rasterFloor(input));return;}
+      try{
+        if(!worker){
+          const instance=worker=start();
+          instance.onmessage=({data})=>{
+            if(instance===worker && data.id===active?.id)complete(data.output);
+          };
+          instance.onerror=event=>{
+            event.preventDefault();
+            if(worker===instance)fallback();
+          };
+          instance.onmessageerror=()=>{if(worker===instance)fallback();};
+        }
+        // Geometry is still being rendered. Let structured clone copy
+        // these buffers and transfer only the worker's private result.
+        // A worker can stop without an error event. A slow or lost
+        // reply must not block shadows in every subsequent room.
+        active.timer=setTimeout(()=>{if(active?.id===id)fallback();},5000);
+        worker.postMessage({id,input});
+      }catch{fallback();}
+      return;
+    }
+  }
+  return (room,props,owns,receive)=>{
+    if(signal.aborted || !props.length || !quality)return;
+    for(let i=pending.length-1;i>=0;i--)if(!pending[i].owns())pending.splice(i,1);
+    pending.push({room,props,owns,receive});
+    pump();
+  };
 }
