@@ -19,7 +19,7 @@ variable or flag, `/native` returns the gateway's normal 404 and nothing else ch
 offers it. `SWG_NATIVE_PRESENT` selects the display contract:
 
 - `canvas` (default), as in the boot harness: Module `canvas` is `#canvas`, and `mainScriptUrlOrBlob` is set.
-- `draw`, for the present bridge (Codex's display contract). The app is linked with
+- `draw`, for the present bridge (explicit draw-canvas display contract). The app is linked with
   `-sOFFSCREENCANVASES_TO_PTHREAD=#draw -sOFFSCREENCANVAS_SUPPORT=1 -sPROXY_TO_PTHREAD=1`. Module options are only
   `canvas: #draw, SWG_CANVAS: '#canvas'`. There is no `mainScriptUrlOrBlob`, because assertion builds reject it.
   `#draw` stays hidden and is never shown.

@@ -16,14 +16,14 @@ Status key: **Done**: live-tested. **Partial**: some packets or paths are missin
 | Feature | Native source | Status |
 |---|---|---|
 | Procedural terrain heights | sharedTerrain generator, ClientProceduralTerrainAppearance | Partial: heights match native (≤3 mm); far LOD, stitching and exclusion maps missing |
-| Terrain rendering (chunk fans, shader families, blend, LOD) | clientTerrain | Missing (Codex in progress: leaf chunks) |
+| Terrain rendering (chunk fans, shader families, blend, LOD) | clientTerrain | Missing (in progress: leaf chunks) |
 | Baked water map, water surfaces | ProceduralTerrainAppearanceTemplate WMAP, water tables | Partial: WMAP lots only |
 | World snapshot statics | WorldSnapshotReaderWriter, ClientWorld | Partial: parsed and served; rendering missing |
 | Client buildout areas | ClientBuildoutAreaManager, buildout tables | Missing |
 | Flora (radial, far, collidable) | ClientProceduralTerrainAppearance flora | Missing for live; offline Rori preview only |
 | Sky, sun, moons, time of day | ServerTimeMessage, ClientWorld environment | Missing for live |
 | Weather | ServerWeatherMessage | Missing |
-| Outdoor movement (UpdateTransform 113) | PlayerCreatureController | Missing (Codex in progress: Scene.setTerrain) |
+| Outdoor movement (UpdateTransform 113) | PlayerCreatureController | Missing (in progress: Scene.setTerrain) |
 | Interior cells, portals, doors | PortalProperty, CellObject | Partial: walkable cells only |
 | Client effects (object, location, transform, stop) | PlayClientEffect*, StopClientEffectObjectByLabel | Missing |
 | Music and sound | PlayMusicMessage, clientAudio | Missing |
