@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 import { LoginError } from './lib/login.js';
 import { exchange } from './lib/exchange.js';
 import { World } from './lib/world.js';
+import { attachUdpRelay } from './lib/udp-relay.js';
+import { createNativeApp } from './lib/native-app.js';
 import { GameFiles, installationFolder, listFolders } from './lib/game-files.js';
 import { previewScene } from './lib/scene.js';
 import { loadEditionSurveys,studyFor } from './lib/rori-editions.js';
@@ -35,6 +37,7 @@ const files = new Map([
   ['/examine.js', ['examine.js', 'text/javascript']],
   ['/controls.js', ['controls.js', 'text/javascript']],
   ['/radial.js', ['radial.js', 'text/javascript']],
+  ['/placement.js', ['placement.js', 'text/javascript']],
   ['/interactions.css', ['interactions.css', 'text/css']],
   ['/star-field.js', ['star-field.js', 'text/javascript']],
   ['/stock-water.js', ['stock-water.js', 'text/javascript']],
@@ -42,6 +45,9 @@ const files = new Map([
   ['/river.js', ['river.js', 'text/javascript']],
   ['/river-waves.js', ['river-waves.js', 'text/javascript']],
   ['/field.js', ['field.js', 'text/javascript']],
+  ['/terrain-blend.js', ['terrain-blend.js', 'text/javascript']],
+  ['/world-sky.js', ['world-sky.js', 'text/javascript']],
+  ['/world-landscape.js', ['world-landscape.js', 'text/javascript']],
   ['/rori-radial.js', ['rori-radial.js', 'text/javascript']],
   ['/rori-census.js', ['rori-census.js', 'text/javascript']],
   ['/horizon.js', ['horizon.js', 'text/javascript']],
@@ -118,12 +124,14 @@ function streamWorld(res, ticket, target, release, assets) {
   return { key, world };
 }
 
-export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(), { previewOnly = false, survey, fixtures } = {}) {
+export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(), { previewOnly = false, survey, fixtures, native } = {}) {
   const surveyEditions=previewOnly?['historical','hd'].filter(e=>studyFor(survey,e)):[];
   const fixtureEditions=surveyEditions.filter(e=>fixturesFor(fixtures,e,studyFor(survey,e)));
   const manual = defaults.host === '' && defaults.port === '' && defaults.gamePort == null;
   if (!manual && (!validHost(defaults.host) || !validPort(defaults.port) ||
       (defaults.gamePort != null && !validPort(defaults.gamePort)))) throw new Error('Invalid SWG login target.');
+  // The native WebAssembly client is opt-in (SWG_NATIVE_APP); offline previews never offer it.
+  const nativeRoute = native && !previewOnly ? createNativeApp({ ...native, game }) : null;
   let pending;
   let choosing = false;
   let active;
@@ -142,6 +150,7 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
     const controller = new AbortController();
     res.on('close', () => controller.abort());
     try {
+      if (nativeRoute && await nativeRoute(req, res)) return;
       if (req.method === 'GET' && files.has(req.url)) {
         const [file, type] = files.get(req.url);
         const data = await readFile(new URL('./public/' + file, import.meta.url));
@@ -273,6 +282,7 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
     }
   });
   server.requestTimeout = 15000;
+  attachUdpRelay(server);
   server.on('close', () => game.close?.());
   return server;
 }
@@ -289,7 +299,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const webPort = Number(process.env.SWG_WEB_PORT || manifest.config.webPort);
   if (!validPort(webPort)) throw new Error('Invalid SWG_WEB_PORT.');
   const game = previewOnly ? new GameFiles({file:process.env.SWG_PREVIEW_SETTINGS}) : new GameFiles();
-  const server = gateway(target,game,{previewOnly,survey,fixtures});
+  // Native WebAssembly client: --native-app <dir> or SWG_NATIVE_APP. Unset leaves /native off.
+  const flag = process.argv.indexOf('--native-app');
+  const nativeApp = flag > 0 ? process.argv[flag + 1] : process.env.SWG_NATIVE_APP;
+  const native = nativeApp ? { appDir: nativeApp, present: process.env.SWG_NATIVE_PRESENT || 'canvas' } : undefined;
+  const server = gateway(target,game,{previewOnly,survey,fixtures,native});
   server.on('error', error => {
     console.error('Cannot open the local web client on port %d (%s).', webPort, error.code);
     process.exitCode = 1;
@@ -297,6 +311,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(webPort, '127.0.0.1', () => {
     console.log('SWG Web Client   http://127.0.0.1:%d/', webPort);
     if (previewOnly) console.log('Offline preview only. Login and server connections are disabled.');
+    else if (native) console.log('Native client   http://127.0.0.1:%d/native/', webPort);
     if (target.host) console.log('LoginServer      %s:%d   (UDP)', target.host, target.port);
     if (target.gamePort) console.log('ConnectionServer %s:%d   (UDP)', target.host, target.gamePort);
     console.log('Press Ctrl+C to stop.');

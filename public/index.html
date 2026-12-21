@@ -313,6 +313,21 @@
         </div>
         <div id="interaction-actions"></div>
       </dialog>
+      <dialog id="placement" aria-labelledby="place-title" aria-describedby="place-status">
+        <div class="interaction-bar">
+          <div>
+            <div id="place-kind">Structure placement</div>
+            <h2 id="place-title">Choose a lot</h2>
+          </div>
+          <button id="place-close" aria-label="Cancel placement" title="Cancel (Esc)"><svg><use href="#close"/></svg></button>
+        </div>
+        <canvas id="place-map" width="720" height="720" aria-label="Overhead lot map. North is up. Move to choose a lot, right-click or R to rotate, click to place."></canvas>
+        <div id="place-status" role="status" aria-live="polite"></div>
+        <div class="place-actions">
+          <button id="place-rotate" title="Rotate (R or right-click)">Rotate</button>
+          <button id="place-confirm" class="gear-main" disabled>Place here</button>
+        </div>
+      </dialog>
       <div id="guide">
         <span><kbd>W A S D</kbd> Run</span><span><kbd>Shift</kbd> Walk</span><span id="look-guide"><kbd>Alt</kbd> <span>Mouse look</span><span>Show cursor</span></span><span>Right-click for menu</span>
         <span><kbd>Tab</kbd> Target</span><span><kbd>E</kbd> Examine</span>

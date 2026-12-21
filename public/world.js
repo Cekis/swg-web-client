@@ -1,6 +1,7 @@
 import { inventoryPanel } from './inventory.js';
 import { panels } from './panels.js';
 import { viewport } from './viewport.js';
+import { placementPanel } from './placement.js';
 const $ = id => document.getElementById(id);
 const phases = {
   connecting: 'Connecting…', authorizing: 'Checking permissions…', selecting: 'Selecting character…',
@@ -81,7 +82,8 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
   const windows = panels({ signal, preview, action, pause: () => view.pause() });
   const field=preview && ['rori','survey','riverbank','fixtures'].includes(scene);
   const view = viewport({ signal, preview, outdoorPreview:field, action: preview ? undefined : action, interact: windows.start, bubbles: windows.bubbles, errors });
-  const inventory=inventoryPanel({signal,preview,view,character});
+  const placement = placementPanel({ signal, action, notice: text => line({ kind:'system', from:'Structure', text }) });
+  const inventory=inventoryPanel({signal,preview,view,character,action:preview?undefined:action});
   const folded = () => $('comms').classList.contains('folded');
   const collapse = () => {
     $('comms').classList.add('folded');
@@ -118,7 +120,7 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
 
   function setPhase(event) {
     phase = event.phase;
-    if (phase !== 'ready') { windows.reset(); inventory.reset(); }
+    if (phase !== 'ready') { windows.reset(); inventory.reset(); placement.close(false); }
     view.phase(phase);
     $('phase').textContent = preview ? 'Offline preview' : phases[phase];
     $('phase').classList.toggle('online', phase === 'ready' && !preview);
@@ -153,7 +155,7 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
     $('tell-log').hidden = !tell;
     $('recipient').hidden = !tell;
     $('recipient').required = tell;
-    $('speech').placeholder = tell ? 'Write a private message…' : 'Say something nearby…';
+    $('speech').placeholder = tell ? 'Write a private message…' : 'Say something nearby, or type a /command…';
     $('send-chat').title = tell ? 'Send tell' : 'Send nearby';
     $('send-chat').setAttribute('aria-label', $('send-chat').title);
     if (name !== 'mail') {
@@ -257,6 +259,11 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
     }
     sent.delete(event.sequence);
     const error = event.result !== 0;
+    if (item.command) {
+      item.status.textContent = error ? (event.result === -1 ? 'No reply from the server.' :
+        'Not allowed (' + event.result + (event.detail ? '/' + event.detail : '') + ')') : 'Done';
+      return;
+    }
     const message = error ? chatErrors[event.result] || 'Server declined the message (' + event.result + ').'
       : event.kind === 'mail' ? 'Mail accepted by the server.' : 'Accepted';
     if (item.status) item.status.textContent = message;
@@ -283,6 +290,31 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
     if (!text || (mail && !subject)) return feedback('Enter a message' + (mail ? ' and subject.' : '.'));
     if ((kind !== 'say' && !/^[a-z][a-z'-]*$/i.test(to)) || (mail && /^(guild|citizens)$/i.test(to))) {
       return feedback(errors.recipient);
+    }
+    // A leading slash is a command line, as in the native chat box. The
+    // server validates the command, its permissions and its arguments.
+    if (kind === 'say' && text.startsWith('/') && !preview) {
+      if (/^\/logout\s*$/i.test(text)) { $('speech').value = ''; return $('leave').click(); }
+      sending = true;
+      controls();
+      try {
+        const result = await action({ kind:'command', text });
+        const entry = line({ kind:'system', from:'Command', text, self:true });
+        const status = node('small', 'Queued…');
+        entry.append(status);
+        sent.set(result.sequence, { status, command:true });
+        if (earlyResults.has(result.sequence)) {
+          delivery(earlyResults.get(result.sequence));
+          earlyResults.delete(result.sequence);
+        }
+        $('speech').value = '';
+        drafts.local = '';
+      } catch (error) {
+        if (!signal.aborted) feedback(errors[error.message] || 'The command could not be sent.');
+      } finally {
+        if (!signal.aborted) { sending = false; controls(); $('speech').focus(); }
+      }
+      return;
     }
     const data = { kind, text };
     if (kind !== 'say') data.to = to;
@@ -353,6 +385,8 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
         if (phase==='ready') inventory.receive(event);
         break;
       case 'pose': view.receive(event); break;
+      case 'placement': inventory.close(); placement.open(event); break;
+      case 'environment': view.environment?.(event); break;
       case 'objects': $('objects').textContent = event.count.toLocaleString() + ' objects'; break;
       case 'chat': line(event); break;
       case 'result': delivery(event); break;

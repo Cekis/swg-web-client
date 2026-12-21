@@ -9,6 +9,7 @@ import { originalFieldMesh } from './original-field.js';
 import { createOriginalActorLighting, orderBactaSheets } from './original-actor.js';
 import * as THREE from './three.module.js';
 import { sceneContext, visualProfile, previewProfile, previewRatio, projectView, bankViews, applyBankView, fallbackChase, nextChase, chasePoint, chaseZoom } from './visual-profile.js';
+import { worldLandscape } from './world-landscape.js';
 import { fieldZone, treeMesh } from './field.js';
 import { prepareRig, createActor } from './rig.js';
 import { bindControls, movementInput } from './controls.js';
@@ -202,6 +203,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
   let hasOriginalLights=false;
   if(shadow)scene.add(shadow);
   let field,bankStart,origin,lock,views=bankViews;
+  let landscape;
   const cameraButton=$('survey-camera');
   const home=$('survey-home'),distance=$('survey-distance');
   let coverRadius;
@@ -569,6 +571,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     node.position.set(px,py,-pz);
     const [x,y,z,w]=item.rotation||[0,0,0,1];
     node.quaternion.set(-x,-y,z,w);
+    if(Number.isFinite(item.scale)&&item.scale>0)node.scale.setScalar(item.scale);
   }
 
   function dress(obj,key) {
@@ -597,6 +600,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     const now=performance.now();
     dress(player,previewKey || playerKey);
     objects=items;
+    landscape?.sync(items);
     const seen=new Map(items.map(o=>[o.id,o.life]));
     for(const [id,obj] of actors)if(!seen.has(id) || seen.get(id)!==obj.entity.life){
       obj.body?.release?.();
@@ -687,6 +691,8 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     resize();
     const version=++sequence;
     const initial=!pose, first=initial || event.corrected;
+    const exterior=!preview && event.outdoors && event.pose.room===0;
+    if(!exterior && landscape){landscape.dispose();landscape=undefined;}
     const survey=preview && event.field?.survey;
     const horizon=survey?.layers?.horizon;
     if(preview && event.field && !remastered && !horizon)
@@ -782,7 +788,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
       }
     }
     if(!remastered) {
-      const interior=event.field?undefined:current;
+      const interior=event.field||exterior?undefined:current;
       if(interior && sectionLights)for(const room of rendered){
         if(!room.props?.some(p=>p.originalStatic))continue;
         if(!sectionLights.has(room.index))sectionLights.set(room.index,createOriginalActorLighting(THREE));
@@ -804,7 +810,13 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
         scene.fog=fog?.enabled ? new THREE.FogExp2(new THREE.Color().setRGB(...fog.color,THREE.SRGBColorSpace),fog.density) : null;
       }
     }
-    const ready=current && loadRoom(current,priority.room);
+    if(exterior && current){
+      landscape??=worldLandscape({THREE,scene,sun,hemi,ambient,action,model,texture,resource,place,priority,signal,
+        anisotropy:Math.max(1,Math.min(profile.maxAnisotropy||1,renderer.capabilities.getMaxAnisotropy())),
+        redraw(){dirty=true;nextRadar=0;},warning:status});
+      current.triangles={sample:landscape.sample};
+    }
+    const ready=current && (exterior ? landscape.step(event.pose.position) : loadRoom(current,priority.room));
     if(doors)doors.sync(event.field?[]:rooms,pose);
     nearby(event.objects,event.player);
     if (!current) {
@@ -814,7 +826,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     await ready;
     if(signal.aborted||version!==sequence)return;
     walking=preview||event.walkable;
-    status(!walking ? errors.noFloor : loaded.get(current.index)?.userData.floorOnly ?
+    status(!walking ? errors.noFloor : exterior && landscape.notice ? landscape.notice : loaded.get(current.index)?.userData.floorOnly ?
       'Showing collision geometry. Check the full SWG client folder.' :
       event.corrected ? 'Position updated by the game server.' : '');
     for(const room of rendered) {
@@ -1067,6 +1079,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     frame=requestAnimationFrame(render);
     const dt=clamp((now-last)/1000,0,0.1);last=now;
     if(paused||!pose||!renderer)return;
+    landscape?.animate(now);
     if(screens.advance(dt))dirty=true;
     if(phase==='ready'&&walking)controls(now,dt);
     if(doors && doors.step(pose,dt))dirty=true;
@@ -1158,6 +1171,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     player.body?.release?.();
     for(const obj of actors.values())obj.body?.release?.();
     if(cellLights)cellLights.dispose();
+    landscape?.dispose();
     field?.dispose();
     cameraButton.hidden=true;
     cameraButton.textContent='Free view';
@@ -1185,6 +1199,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
       if(value!=='ready'){ subjects?.refresh(false); resetKeys(); targets.reset(); }
       if(value==='loading'){
         ++sequence;
+        landscape?.dispose();landscape=undefined;
         if(cellWalls)for(const walls of cellWalls.values())walls.setFloor(null);
         for(const obj of loaded.values())scene.remove(obj);
         loaded.clear();
@@ -1197,10 +1212,14 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
       if(value==='leaving')notice.textContent='Logging out… Keep this tab open until the server confirms.';
       else status(value==='ready'?'Loading 3D view…':'Connecting to the scene…');
     },
+    environment() { void landscape?.refreshSky(); },
     receive(event) {
       if(event.type==='view')view(event).catch(()=>status('Could not load this room. Check the local client data.'));
       if(event.type==='nearby')nearby(event.objects,event.player);
-      if(event.type==='pose')setPose(event.pose,event.world);
+      if(event.type==='pose'){
+        setPose(event.pose,event.world);
+        if(landscape && pose.room===0)landscape.step(pose.position)?.catch(()=>status('Could not refresh outdoor terrain.'));
+      }
     },
   };
 }
