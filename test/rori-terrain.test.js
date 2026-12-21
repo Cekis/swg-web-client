@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 import * as THREE from 'three';
 import {surveyBank} from '../lib/horizon.js';
-import {visualProfile} from '../public/visual-profile.js';
+import {visualProfile,previewProfile} from '../public/visual-profile.js';
 
 async function load(){
   const url=new URL('../public/terrain-layers.js',import.meta.url);
@@ -145,4 +145,52 @@ test('elevated air needs a verified bank, a compatible sky ramp and a live phase
   await bind(3,null,t);
   assert.equal(disposed,0);
   t.dispose();
+});
+
+test('Outer atlas mips are bounded by survey position, slopes, UVs and preview controls',async()=>{
+  async function width(quality,variant='default'){
+    const field=fixture(),s=field.survey;
+    s.size=193;s.step=2;field.coverRadius=64;
+    const h=s.layers.horizon,b=Buffer.from(h.data,'base64');
+    b.writeInt16LE(variant==='near'?6500:7360,0);
+    if(variant==='slope')b.writeFloatLE(380,8);
+    if(variant==='local')b[7]=0;
+    h.data=b.toString('base64');
+    s.layers.materials.push([key(9),key(10),key(11)]);
+    const cells=Buffer.from(s.layers.cells,'base64');
+    cells[2]=4;s.layers.cells=cells.toString('base64');
+    if(variant==='other')delete field.coverRadius;
+    const profile={...previewProfile('hd',quality,2160)};
+    if(variant==='uncapped')delete profile.lines;
+    if(variant==='lens')profile.horizontalFov=10;
+    if(variant==='disabled')profile.outerMips=false;
+    if(variant==='larger')profile.edgeLimit=8192;
+    const terrain=new THREE.Mesh(new THREE.PlaneGeometry(384,384,192,192));
+    const original=terrain.geometry,request=new AbortController();
+    const resource=async id=>{
+      if(+id===10&&variant==='abort')request.abort();
+      if(+id===10&&variant==='short')return color.subarray(0,-10);
+      return [2,5,8,11].includes(+id)?gloss:color;
+    };
+    const result=await terrainLayers({field,profile,renderer,terrain,resource,signal:request.signal});
+    if(['abort','short'].includes(variant))assert.equal(result,undefined);
+    else assert.ok(result);
+    const u=terrain.material.uniforms;
+    if(result){
+      assert.equal(u.distantReflections.value.image.width,256);
+      assert.equal(u.pigments.value.image.width,512);
+      assert.equal(u.distantPigments.value.image.depth,2);
+      assert.equal(u.distantPigments.value.mipmaps.at(-1).width,1);
+      result.dispose();
+    }
+    assert.equal(terrain.geometry,original);
+    original.dispose();terrain.material.dispose();
+    return u?.distantPigments.value.image.width;
+  }
+  assert.equal(await width('high'),512);
+  assert.equal(await width('balanced'),256);
+  assert.equal(await width('economy'),128);
+  for(const flag of ['near','slope','local','other','uncapped','lens','disabled','larger'])
+    assert.equal(await width('economy',flag),512,flag);
+  for(const flag of ['abort','short'])assert.equal(await width('economy',flag),undefined,flag);
 });

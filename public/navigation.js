@@ -126,3 +126,65 @@ export function previewDoors(scene,load,redraw){
   }
   return {sync,step};
 }
+
+// Renderer-only occupant. No floor, local map, actor or selectable target.
+export function portalShell(THREE,scene){
+  const meshes=new Map(),planes=new THREE.Frustum(),clip=new THREE.Matrix4();
+  function clear(){
+    for(const {obj} of meshes.values())scene.remove(obj);
+    meshes.clear();
+  }
+  function attach(obj,room){
+    const old=meshes.get(room.index);
+    if(old)scene.remove(old.obj);
+    const [x,y,z]=room.center,[a,b,c]=room.extent;
+    const bounds=new THREE.Box3();
+    bounds.min.set(x-a,y-b,-z-c);
+    bounds.max.set(x+a,y+b,-z+c);
+    meshes.set(room.index,{obj,bounds});
+    scene.add(obj);
+  }
+  function update(camera){
+    if(!meshes.size)return;
+    camera.updateMatrixWorld();
+    clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    planes.setFromProjectionMatrix(clip);
+    for(const {obj,bounds} of meshes.values())obj.visible=planes.intersectsBox(bounds);
+  }
+  return {attach,update,clear,owns:obj=>Array.from(meshes.values()).some(q=>q.obj===obj)};
+}
+
+// qualifyWalls pins the cell mesh and shader sequence before assigning
+// wall.cell. Transition 5 has one small detail grate at its cave mouth.
+// The other detailed surfaces are deeper in the concrete corridor.
+export function portalArmPart(room,part,index){
+  const wall=part.wall;
+  if(!wall || wall.cell!==room.index)return false;
+  if(wall.kind==='detail')return room.index===24 && index===3 &&
+    !!(wall.uv && wall.detail && part.texture) && !part.cutout && !part.blend;
+  return wall.kind==='simple' || wall.kind==='alpha' || wall.kind==='lamp';
+}
+
+// These are separate, display-only meshes. Keep whole indexed triangles
+// crossing the entrance slab. Never truncate the cached navigable shell.
+export function trimPortalArm(THREE,geometry,room){
+  const {axis,sign}=room.arm,position=geometry.attributes.position,index=geometry.index;
+  const distances=new Float32Array(position.count);
+  for(let i=0;i<position.count;i++){
+    const v=axis===0?position.getX(i):-position.getZ(i);
+    distances[i]=(v-room.center[axis])*sign;
+  }
+  // Hall 6 flares out behind an open seam. Its last measured rock hit
+  // lies 8.44 m inside. Oblique approaches to the other entrances
+  // reach 4.52 m, beyond the straight view through the junction.
+  const limit=room.index===19?10:5;
+  const active=[];
+  for(let i=0;i<index.count;i+=3){
+    const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
+    const u=distances[a],v=distances[b],w=distances[c];
+    if(Math.max(u,v,w)>=-.01 && Math.min(u,v,w)<=limit)active.push(a,b,c);
+  }
+  if(!active.length)return false;
+  geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(active),1));
+  return true;
+}

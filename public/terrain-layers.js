@@ -469,12 +469,48 @@ function stack(maps,repeat){
   return texture;
 }
 
+// Only the view-only outer palette may drop levels. Bound magnification
+// over the entire walk square, including the chase eye and mirrored eye.
+// Gutters reduce mirror scale and its oblique plane changes only clip Z.
+// The tangent-plane screen scale at the worst corner is at most 3500
+// pixels/radian for the preview's 4K cap, 71° vertical and 71.4°/75°
+// horizontal locks. With 4 m UVs the long footprint is >= d/(4*3500*s),
+// where d is range and s the measured slope stretch. Reserve the full
+// anisotropy factor even at extreme display aspects. Keep High unchanged.
+function outerLevel(geometry,cells,near,profile){
+  const af=profile.maxAnisotropy;
+  const level=af===4?3:2;
+  const required=4*3500*af/(1024>>level);
+  const {position,uv}=geometry.attributes;
+  const index=geometry.index.array;
+  let any=false;
+  for(let at=0;at<index.length;at+=3){
+    const a=index[at],b=index[at+1],c=index[at+2],cell=Math.floor(a/9)*8;
+    if(Math.max(cells[cell],cells[cell+1],cells[cell+2],cells[cell+3])<=near)continue;
+    any=true;
+    for(let j=at;j<at+3;j++){
+      const v=index[j];
+      if(uv.getX(v)!==(6328+position.getX(v))*.25 ||
+         uv.getY(v)!==(position.getZ(v)-6422)*.25)return 1;
+    }
+    const x=position.getX(a),z=position.getZ(a),y=position.getY(a);
+    const bx=position.getX(b),bz=position.getZ(b),cx=position.getX(c),cz=position.getZ(c);
+    const dx=Math.max(0,Math.min(x,bx,cx)-192,-Math.max(x,bx,cx)-192);
+    const dz=Math.max(0,Math.min(z,bz,cz)-192,-Math.max(z,bz,cz)-192);
+    const range=Math.hypot(dx,dz)-16;
+    const u=bx-x,v=position.getY(b)-y,w=bz-z,r=cx-x,s=position.getY(c)-y,t=cz-z;
+    const ny=w*r-u*t;
+    if(!ny || !(range*Math.abs(ny)>required*Math.hypot(v*t-w*s,ny,u*s-v*r)))return 1;
+  }
+  return any?level:1;
+}
+
 // Existing near-only surveys keep the fixed 13-stack allocation. Native
 // horizon captures supply the complete palette, with distant-only entries
-// segregated into a second atlas at the original 512 mip.
+// segregated into a second atlas. Never resize a near or gloss layer.
 // Fill each level directly from the archive. No generated lower levels and
 // no cached duplicate DataTexture for every terrain map.
-async function packHD(input,resource,signal,anisotropy,bank){
+async function packHD(input,resource,signal,anisotropy,bank,outer=1){
   const {materials,masks,mipBudget:size}=input;
   const near=input.horizon?input.horizon.local:13,far=materials.length-near;
   if((size!==512&&size!==1024)||!resource||!Number.isInteger(near)||near<1||near>20||far<0||
@@ -487,9 +523,9 @@ async function packHD(input,resource,signal,anisotropy,bank){
     return chain;
   }
   const combined=levels(size,near*2),gloss=levels(size/2,Math.ceil(near/4)),coverage=levels(size,1);
-  const distant=far&&levels(512,far*2),farGloss=far&&levels(256,Math.ceil(far/4));
+  const distant=far&&levels(1024>>outer,far*2),farGloss=far&&levels(256,Math.ceil(far/4));
   async function copy(key,chain,index,channel,companion=false){
-    const skip=companion||chain===distant||chain===farGloss||size===512?1:0;
+    const skip=chain===distant?outer:(companion||chain===farGloss||size===512?1:0);
     if(signal?.aborted)throw Error('Terrain cancelled');
     const bytes=await resource(key,'texture',priority.room);
     if(signal?.aborted)throw Error('Terrain cancelled');
@@ -582,10 +618,23 @@ export async function terrainLayers({field,terrain,texture,resource,profile,sign
       }
     }
     const bank=hd&&surveyControls(field,profile,renderer);
+    let actual;
     let pigments,blend,reflections,distantPigments,distantReflections,shoreMaps;
     if(hd){
       const selected=profile.terrainSize===512&&input.mipBudget===1024?{...input,mipBudget:512}:input;
-      ({pigments,blend,reflections,distantPigments,distantReflections,shoreMaps}=await packHD(selected,resource,signal,profile.maxAnisotropy,bank));
+      let outer=1;
+      if(bank && field.coverRadius===64 && fans?.far===1536 && fans.local<materials.length &&
+         field.survey.size===193 && field.survey.step===2 && profile.horizontalFov===0 &&
+         profile.outerMips!==false && Number.isInteger(profile.lines) && profile.lines>=720 &&
+         profile.lines<=2160 && profile.edgeLimit===Math.round(profile.lines*16/9) &&
+         profile.pixelLimit===profile.edgeLimit*profile.lines &&
+         ((profile.textureLimit===512 && profile.maxAnisotropy===4) ||
+          (profile.textureLimit===1024 && profile.maxAnisotropy===8))){
+        actual=horizonGeometry(fans,bytes);
+        owned.push(actual);
+        outer=outerLevel(actual,cellBytes,fans.local,profile);
+      }
+      ({pigments,blend,reflections,distantPigments,distantReflections,shoreMaps}=await packHD(selected,resource,signal,profile.maxAnisotropy,bank,outer));
       if(shoreMaps)owned.push(shoreMaps);
       owned.push(pigments,blend,reflections);
       if(distantPigments)owned.push(distantPigments,distantReflections);
@@ -652,9 +701,11 @@ export async function terrainLayers({field,terrain,texture,resource,profile,sign
     const mat=new THREE.ShaderMaterial({name:hd?'Rori HD layers':'Rori stock layers',fog:true,toneMapped:false,
       defines,lights:!!hd,uniforms,vertexShader:vertexShader(hd,bank),fragmentShader:fragmentShader(hd,bank,elevated)});
     owned.push(mat);
-    const actual=fans?horizonGeometry(fans,bytes):null;
-    if(actual){
-      owned.push(actual);
+    if(fans){
+      if(!actual){
+        actual=horizonGeometry(fans,bytes);
+        owned.push(actual);
+      }
       terrain.geometry=actual;
     }else{
       geometry.setAttribute('poleColor',new THREE.BufferAttribute(colors,3,true));

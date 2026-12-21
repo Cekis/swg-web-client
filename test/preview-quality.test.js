@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {previewProfile,previewRatio,visualProfile,projectView} from '../public/visual-profile.js';
+import {sceneContext,previewProfile,previewRatio,visualProfile,projectView} from '../public/visual-profile.js';
 import {sourceSize,textureCache} from '../public/materials.js';
 import {originalFixtureMesh} from '../public/original-fixture.js';
 
@@ -129,5 +129,19 @@ test('each preview preset sets a display budget independently of detail and the 
       }
     }
     assert.deepEqual(previewProfile('hd',quality),initial);
+  }
+});
+
+test('only the outdoor HD preview keeps the presented image across compositor reads',()=>{
+  const classic={antialias:false,alpha:false};
+  const normal={antialias:true,alpha:false};
+  assert.deepEqual(sceneContext(stock,true),classic);
+  assert.deepEqual(sceneContext(stock,false),classic);
+  assert.deepEqual(sceneContext(hd),normal);
+  for(const p of [hd,balanced,economy,previewProfile('hd','balanced',2160)]){
+    assert.deepEqual(sceneContext(p,false),normal);
+    assert.deepEqual(sceneContext(p,true),{...normal,preserveDrawingBuffer:true});
+    assert.deepEqual(sceneContext({...p,antialias:false},true),classic);
+    assert.equal('preserveDrawingBuffer' in p,false);
   }
 });

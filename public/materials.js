@@ -36,10 +36,12 @@ function imageData(bytes, remastered, normal, stockCard=false, limit) {
   }
   if(normal==='sectorPacked'){
     const width=u(16),height=u(12);
-    if(!remastered || width!==height || ![1024,2048].includes(width) ||
+    const largest=Math.max(width,height);
+    const sized=width===height ? [512,1024,2048].includes(width) : width===1024 && height===2048;
+    if(!remastered || !sized ||
        u(4)!==124 || u(76)!==32 || !(u(80)&4) || u(84)!==0x35545844 ||
-       u(28)!==1+Math.log2(width) || u(112)!==0)return;
-    const skip=Math.max(0,Math.log2(width/(limit===512?512:1024)));
+       u(28)!==1+Math.log2(largest) || u(112)!==0)return;
+    const skip=Math.max(0,Math.log2(largest/(limit===512?512:1024)));
     const levels=decodeDDSMipmaps(bytes,skip);
     return {image:levels[0],levels,origin:Object.freeze({width,height,skip})};
   }

@@ -6,9 +6,9 @@ import { createCellLights } from './cell-lights.js';
 import { originalFixtureMesh, portalPanelMesh, punchedPlateMesh } from './original-fixture.js';
 import { hdActorMaterial } from './hd-actor.js';
 import { originalFieldMesh } from './original-field.js';
-import { createOriginalActorLighting } from './original-actor.js';
+import { createOriginalActorLighting, orderBactaSheets } from './original-actor.js';
 import * as THREE from './three.module.js';
-import { visualProfile, previewProfile, previewRatio, projectView, bankViews, applyBankView, fallbackChase, nextChase, chasePoint, chaseZoom } from './visual-profile.js';
+import { sceneContext, visualProfile, previewProfile, previewRatio, projectView, bankViews, applyBankView, fallbackChase, nextChase, chasePoint, chaseZoom } from './visual-profile.js';
 import { fieldZone, treeMesh } from './field.js';
 import { prepareRig, createActor } from './rig.js';
 import { bindControls, movementInput } from './controls.js';
@@ -16,7 +16,7 @@ import { targeting } from './targeting.js';
 import { MotionTrack } from './motion.js';
 import { visualLoader, priority } from './visual-loader.js';
 import { sourceSize, applyBasis, bindDye, propMaterial, screenTracks, textureCache } from './materials.js';
-import { walk, floorAt, previewDoors } from './navigation.js';
+import { walk, floorAt, previewDoors, portalShell, trimPortalArm, portalArmPart } from './navigation.js';
 
 const $ = id => document.getElementById(id);
 const clamp = THREE.MathUtils.clamp;
@@ -170,7 +170,7 @@ function hallPreviewPitch(event,preview,initial,hd,distance) {
   return hd ? .26+Math.atan2(h-y,run+distance) : Math.atan2(Math.max(0,h-y-.4),run);
 }
 
-export function viewport({signal,preview,action,interact,bubbles,errors}) {
+export function viewport({signal,preview,outdoorPreview=false,action,interact,bubbles,errors}) {
   const edition=document.documentElement.dataset.edition;
   const profile=preview ? previewProfile(edition,$('hd-quality')?.value,$('hd-resolution')?.valueAsNumber)
     : visualProfile(edition);
@@ -224,7 +224,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       dirty=true;
     },
   });
-  const context=canvas.getContext('webgl2',{antialias:profile.antialias,alpha:false});
+  const context=canvas.getContext('webgl2',sceneContext(profile,outdoorPreview));
   if (context) {
     renderer = new THREE.WebGLRenderer({canvas,context,antialias:profile.antialias});
     if(!profile.pixelLimit)renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
@@ -248,18 +248,20 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy(),profile,preview?renderer:undefined);
   const {texture}=textures;
   const screens=screenTracks(texture);
+  const sightline=remastered && preview && portalShell(THREE,scene);
   const doors=remastered && preview && previewDoors(scene,
     (key,room)=>model(key,priority.prop,false,room),()=>{dirty=true;});
-  async function model(key,rank=priority.prop,brush=false,cell) {
+  async function model(key,rank=priority.prop,brush=false,cell,arm) {
     if(!key)return;
     // Geometry and DDS keys remain reusable. Only the approved prop
     // materials must not carry their light references through portals.
     const local=cell && sectionLights && sectionLights.get(cell.index);
-    const id=local?'portable:'+cell.index+':'+key:textures.modelKey(key,brush);
+    const id=arm?'arm:'+arm.index+':'+key:local?'portable:'+cell.index+':'+key:textures.modelKey(key,brush);
     if(!models.has(id))models.set(id,(async()=>{
       const data=await resource(key,'model',rank);
       if(local && sectionLights.get(cell.index)!==local)return;
-      const parts=data.parts||data;
+      const sourceParts=data.parts||data;
+      const parts=arm?sourceParts.filter((p,i)=>portalArmPart(arm,p,i)):sourceParts;
       if(!parts.length)return;
       const rig=prepareRig(THREE,data);
       const meshes=await Promise.all(parts.map(async part=>{
@@ -289,8 +291,14 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
               : texture,rank)]);
           const wallGeo=geometry(part,true);
           const wall=walls.material(part.wall,wallGeo,main,detail,relief);
-          if(wall)return new THREE.Mesh(wallGeo,wall);
+          if(wall){
+            if(arm && !trimPortalArm(THREE,wallGeo,arm)){
+              wallGeo.dispose();wall.dispose();return null;
+            }
+            return new THREE.Mesh(wallGeo,wall);
+          }
           wallGeo.dispose();
+          if(arm)return null;
         }
         if(!remastered && part.foliage && part.fieldSurface){
           const raw=await texture(part.texture,rank,'encoded');
@@ -325,21 +333,28 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
           }
           stockGeo.dispose();
         }
-        if(local && part.sector && !part.punchout){
+        const punched=part.sector?.family==='a_punchout'||part.sector?.family==='a_punchout_bump';
+        if(local && part.sector && (punched
+          ? part.cutout && !part.blend && part.punchout?.alpha===128 && !part.punchout.clamp
+          : !part.punchout)){
           const s=part.sector;
           // The table scrolls along U but clamps MAIN and SPEC on V.
           const table=s.family==='a_specmap_aniso_emismap';
           const address=table?'clampV':s.clampU?(s.family==='a_emismap'?'clampUV':'clampU'):null;
           const [paint,relief,gloss,cube,layers]=await Promise.all([
             textures.propTexture(part.texture,rank,local,false,address),
-            s.normal && textures.propTexture(s.normal,rank,local,s.family?.endsWith('_cbmp')?'packed':'sector',s.normalClamp?'clampUV':null),
-            s.spec && textures.propTexture(s.spec,rank,local,false,table?'clampV':null),
-            ['a_envmask_specmap','h_color2_envmask_specmap','a_envmask_specmap_cbmp'].includes(s.family) &&
+            s.normal && textures.propTexture(s.normal,rank,local,s.family?.includes('_cbmp')?'packed':'sector',s.normalClamp?'clampUV':null),
+            s.mask ? textures.propTexture(s.mask,rank,local) :
+              s.spec && textures.propTexture(s.spec,rank,local,false,table?'clampV':null),
+            s.family==='radar' ? s.surface===2 && textures.environment(cell.environment,rank) :
+            s.family==='a_irid' ? s.irid && textures.environment(s.irid,rank) :
+            ['a_envmask_specmap','h_color2_envmask_specmap','a_envmask_specmap_cbmp','h_alpha_color2_envmask_specmap',
+             'a_alpha_envmask_spec','a_alpha_envmask_spec_collide'].includes(s.family) &&
               textures.environment(cell.environment,rank),
             s.layers && Promise.all(s.layers.map(k=>textures.propTexture(k,rank,local)))
           ]);
           if(signal.aborted || sectionLights.get(cell.index)!==local)return;
-          const geo=geometry(part);
+          const geo=geometry(part,s.family==='radar');
           if(applyBasis(THREE,geo,{basis:s.basis,cellProp:{terminal:!!s.normal}})){
             const mat=local.sector(s,paint,relief,gloss,cube,geo,layers);
             if(mat)return new THREE.Mesh(geo,mat);
@@ -463,9 +478,10 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
         }else if(part.lit)geo.computeVertexNormals();
         return new THREE.Mesh(geo,material);
       }));
-      if(meshes.some(m=>!m))return;
+      if(arm ? !meshes.some(Boolean) : meshes.some(m=>!m))return;
       const group=new THREE.Group();
-      group.add(...meshes);
+      if(local&&!rig&&!arm)orderBactaSheets(meshes);
+      group.add(...(arm?meshes.filter(Boolean):meshes));
       return {group,rig};
     })().catch(()=>null));
     const source=await models.get(id);
@@ -619,7 +635,11 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       here.copy(target);facing=yaw=pose.yaw;
       pitch=hallPreviewPitch(event,preview,initial,remastered,cameraDistance);
     }
+    if(sightline)sightline.clear();
+    const extra=sightline && !event.field && event.sightline;
     rooms=event.rooms; walkRooms=[];
+    // Keep camera collision, walkable cells, doors and radar at one hop.
+    const rendered=extra?[...rooms,extra,...(extra.sides||[])]:rooms;
     for(const room of rooms)walkRooms[room.index]=room;
     walking=false;
     $('room-name').textContent=event.area;
@@ -630,7 +650,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     }
     if(sectionLights){
       for(const [index,light] of sectionLights){
-        if(walkRooms[index])continue;
+        if(walkRooms[index] || extra?.index===index)continue;
         textures.releaseProps(light);
         // A cache promise might still be waiting on a DDS read. Never
         // let a late result populate a new visit to the same cell.
@@ -656,12 +676,12 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       // Each visible room keeps its own fog and stationary lighting when
       // the player crosses a portal. Hall 8 also has an original fallback.
       hallWalls.set(rooms.find(room=>room.index===27 && room.name==='Hall 8'));
-      for(const room of rooms){
+      for(const room of rendered){
         if(!cellWalls.has(room.index))cellWalls.set(room.index,createOriginalWalls(THREE,room.index,!!profile.contactRays));
         cellWalls.get(room.index).set(room);
       }
       panelLights.set(rooms.find(room=>room.index===28));
-      for(const room of rooms){
+      for(const room of rendered){
         if(room.index!==10 && room.index!==25 && !room.doors?.length && !room.props?.some(p=>p.localLighting))continue;
         if(!sectionLights.has(room.index))sectionLights.set(room.index,createOriginalActorLighting(THREE,true));
         sectionLights.get(room.index).set(room);
@@ -705,12 +725,14 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     status(!walking ? errors.noFloor : loaded.get(current.index)?.userData.floorOnly ?
       'Showing collision geometry. Check the full SWG client folder.' :
       event.corrected ? 'Position updated by the game server.' : '');
-    for(const room of rooms) {
+    for(const room of rendered) {
       if(signal.aborted||version!==sequence)return;
       if(room!==current)await loadRoom(room,priority.adjacent);
     }
 
     async function loadRoom(room,rank) {
+      const arm=extra && (room===extra ? extra.arm : extra.sides?.includes(room));
+      const distant=room===extra || arm;
       if(loaded.has(room.index))return;
       if(event.field && preview && room===current){
         const area=await fieldZone({field:event.field,room,scene,player,camera,renderer,hemi,ambient,sun,model,texture,signal,
@@ -733,14 +755,16 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
         dirty=true;
         return;
       }
-      const mesh=await model(room.model,rank);
+      const mesh=await model(room.model,rank,false,undefined,arm?room:undefined);
       if(signal.aborted||version!==sequence)return;
+      if(distant && !mesh)return;
       const obj=mesh||floorMesh(room);
       obj.userData.floorOnly=!mesh;
-      loaded.set(room.index,obj);scene.add(obj);
+      if(distant)sightline.attach(obj,room);
+      else {loaded.set(room.index,obj);scene.add(obj);}
       dirty=true;
       const placements=(room.props||[]).map(prop=>model(prop.model,priority.prop,false,prop.localLighting?room:undefined).then(item=>{
-        if(!item||signal.aborted||loaded.get(room.index)!==obj)return;
+        if(!item||signal.aborted||(distant?!sightline.owns(obj):loaded.get(room.index)!==obj))return;
         const a=prop.matrix;
         item.matrixAutoUpdate=false;
         item.matrix.set(a[0],a[1],-a[2],a[3], a[4],a[5],-a[6],a[7], -a[8],-a[9],a[10],-a[11], 0,0,0,1);
@@ -748,7 +772,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
         dirty=true;
         return item;
       }));
-      const receiver=mesh && cellWalls && profile.contactRays && cellWalls.get(room.index);
+      const receiver=!distant && mesh && cellWalls && profile.contactRays && cellWalls.get(room.index);
       if(receiver && placements.length)Promise.all(placements).then(props=>{
         if(signal.aborted || loaded.get(room.index)!==obj)return;
         const map=bakeFloor(THREE,room,props.filter(Boolean),profile.contactRays);
@@ -951,6 +975,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     // Survey views and first person retain their authored visibility.
     field?.update(now,remastered && third && player.visible && !lock
       ? Math.hypot(camera.position.x-here.x,camera.position.z-here.z) : 0);
+    if(sightline)sightline.update(camera);
     if(!contactActive || !contact.draw(scene,camera))renderer.render(scene,camera);
     targets.afterRender(now);
   }
@@ -970,6 +995,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     cameraButton.hidden=true;
     cameraButton.textContent='Free view';
     if(doors)doors.sync([]);
+    if(sightline)sightline.clear();
     dispose(scene);
     if(contact)contact.dispose();
     if(cellWalls)for(const walls of cellWalls.values())walls.setFloor(null);
@@ -994,6 +1020,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
         if(cellWalls)for(const walls of cellWalls.values())walls.setFloor(null);
         for(const obj of loaded.values())scene.remove(obj);
         loaded.clear();
+        if(sightline)sightline.clear();
         if(doors)doors.sync([]);
         nearby([]);
         pose=undefined;

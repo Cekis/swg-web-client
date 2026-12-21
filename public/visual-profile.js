@@ -23,6 +23,15 @@ const balanced=Object.freeze({...remaster,contactRays:5,maxAnisotropy:8,mirrorLi
 const economy=Object.freeze({...remaster,contactRays:0,maxAnisotropy:4,mirrorLimit:768,
   pixelLimit:1920*1080,edgeLimit:1920,textureLimit:512,shadowSize:1024,terrainSize:512});
 
+// The outdoor preview draws continuously into a multisampled backbuffer.
+// Keep the presented image through asynchronous compositing. Restrict the
+// extra storage to the affected path, including at reduced preview scales.
+export function sceneContext(profile,outdoorPreview) {
+  const options={antialias:profile.antialias,alpha:false};
+  if(outdoorPreview && profile.hd && profile.antialias)options.preserveDrawingBuffer=true;
+  return options;
+}
+
 export function visualProfile(edition,previewQuality) {
   if(edition!=='hd')return historical;
   return previewQuality==='economy'?economy:previewQuality==='balanced'?balanced:remaster;

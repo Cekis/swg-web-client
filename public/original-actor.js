@@ -115,7 +115,10 @@ const fragmentShader = /* glsl */`
     varying vec3 cellViewer;
     uniform samplerCube cellEnvironment;
   #endif
-  #ifdef AK_HUE_ENV
+  #ifdef AK_CELL_LANTERN
+    uniform sampler2D emissionSheet;
+  #endif
+  #if defined(AK_HUE_ENV) || defined(AK_CELL_HAIR)
     uniform sampler2D hueSheet;
   #endif
   #if AK_SPEC == 3
@@ -221,6 +224,9 @@ const fragmentShader = /* glsl */`
       float tint=clamp(paint.a-texture2D(hueSheet,tc).a,0.,1.);
       hue=mix(actorHue2,actorHue,tint);
       float opacity=clamp(paint.a+tint+gloss.a,0.,1.);
+    #elif defined(AK_CELL_HAIR)
+      float dyeMask=texture2D(hueSheet,tc).a;
+      hue=mix(actorHue,actorHue2,dyeMask);
     #elif AK_DUAL == 1
       hue=mix(actorHue,actorHue2,paint.a);
     #endif
@@ -244,7 +250,11 @@ const fragmentShader = /* glsl */`
     vec3 diffuse=clamp(fillLight+direct,0.,1.);
     #else
     // Cell parallel lights have black tangent and back colors.
-    #ifdef AK_CELL_TABLE
+    #ifdef AK_CELL_LANTERN
+    // SIME.a feeds the material's ambient term. Do not invent a
+    // postprocess bloom target for the legacy alpha channel.
+    vec3 diffuse=clamp(fillLight+vec3(texture2D(emissionSheet,tc).a)+max(dot(sourceT,n),0.)*roomDiffuse[0],0.,1.);
+    #elif defined(AK_CELL_TABLE)
     // The pinned anisotropic table adds SPEC.rgb to vertex light
     // before saturation. SPEC.a masks its independent specular lobe.
     vec3 diffuse=clamp(fillLight+texture2D(specSheet,tc).rgb+max(dot(sourceT,n),0.)*roomDiffuse[0],0.,1.);
@@ -260,8 +270,13 @@ const fragmentShader = /* glsl */`
     #else
       vec3 value=paint.rgb*hue*diffuse;
     #endif
-    #ifdef AK_CELL_SELF_LIGHT
+    #ifdef AK_CELL_FULL_EMISSION
+      value=paint.rgb;
+    #elif defined(AK_CELL_SELF_LIGHT)
       value=mix(value,paint.rgb,paint.a);
+    #endif
+    #ifdef AK_CELL_GLASS
+      float reflectionMask=texture2D(specSheet,tc).a;
     #endif
     #if defined(AK_ENV_MASK) && !defined(AK_PLAIN_SPEC)
       // The authored vertex program passes object-space vectors through.
@@ -272,6 +287,8 @@ const fragmentShader = /* glsl */`
         vec3 env=sRGBTransferOETF(textureCube(cellEnvironment,ray)).rgb;
         #ifdef AK_HUE_ENV
           value=mix(value,env,gloss.a);
+        #elif defined(AK_CELL_GLASS)
+          value=mix(value,env,reflectionMask);
         #elif defined(AK_CELL_DYE_MASK)
           value=mix(value,env,texture2D(specSheet,tc).a);
         #else
@@ -324,7 +341,19 @@ const fragmentShader = /* glsl */`
       // The diffuse pass reads MAIN.a, tests GREATER 1 and has Z-write
       // disabled. Where present, the independent additive shine pass
       // reads SPEC.a. It is not scaled by the diffuse coverage.
-      float coverage=paint.a>1./255.?paint.a:0.;
+      #ifdef AK_CELL_HAIR
+        float coverage=min(1.,paint.a+dyeMask);
+        // Two original programs: coverage-modulated shine in the
+        // first, then a dedicated unweighted additive contribution.
+        value+=reflection;
+        reflection=shine*roomKeyShine*(actorShine+vertexShine)*mask;
+      #elif defined(AK_CELL_GLASS)
+        float coverage=min(1.,paint.a+reflectionMask);
+      #elif defined(AK_CELL_GEL)
+        float coverage=paint.a;
+      #else
+        float coverage=paint.a>1./255.?paint.a:0.;
+      #endif
       #ifdef AK_CELL_LAMP
         value=paint.rgb;
       #endif
@@ -587,15 +616,140 @@ export function createOriginalActorLighting(THREE,remastered=false) {
         actorEmission:vec(),actorPower:{value:a.power}}
     });
   }
+  const radarVertex=/* glsl */`
+  uniform vec3 roomDirection[3],roomPoint[5],roomFalloff[5];
+  uniform vec3 roomKeyShine,roomShine;
+  uniform float roomFogDensity,actorPower;
+  uniform vec3 actorShine;
+  varying vec2 tc;
+  varying vec3 prelit;
+  varying float visibility;
+  #if AK_RADAR == 3
+    #ifndef USE_TANGENT
+      attribute vec4 tangent;
+    #endif
+    varying vec3 deskN,deskW;
+    varying vec4 deskT;
+  #else
+    varying vec3 gloss;
+    #if AK_RADAR == 2
+      varying vec3 reflected;
+    #endif
+  #endif
+  vec3 unit(vec3 v){return v*inversesqrt(max(1.e-12,dot(v,v)));}
+  void main(){
+    vec4 world=modelMatrix*vec4(position,1.);
+    vec3 n=unit(mat3(modelMatrix)*normal), ray=cameraPosition-world.xyz;
+    gl_Position=projectionMatrix*viewMatrix*world;
+    tc=uv;prelit=color.rgb;
+    visibility=exp(-dot(ray,ray)*roomFogDensity*roomFogDensity);
+    #if AK_RADAR == 3
+      deskN=n;deskT=vec4(mat3(modelMatrix)*tangent.xyz,tangent.w);deskW=world.xyz;
+    #else
+      // Patch 23 diffuse_specular.inc overwrites the parallel LIT with
+      // the signed normal dot. Local specular retains the MATL power.
+      vec3 delta=roomPoint[0]-world.xyz, l=unit(delta);
+      float d2=dot(delta,delta);
+      float att=1./max(dot(roomFalloff[0],vec3(1.,sqrt(d2),d2)),1.e-5);
+      float localGloss=dot(n,l)>0.?att*pow(clamp(dot(n,unit(l+unit(ray))),0.,1.),actorPower):0.;
+      gloss=clamp(actorShine*(roomKeyShine*dot(n,roomDirection[0])+roomShine*localGloss),0.,1.);
+      #if AK_RADAR == 2
+        // Legacy env_t1.inc reflects the object-space eye vector.
+        reflected=reflect(-unit(ray*mat3(modelMatrix)),unit(normal))*vec3(1.,1.,-1.);
+      #endif
+    #endif
+  }
+`;
+  const radarFragment=/* glsl */`
+  uniform vec3 roomFogTint;
+  uniform sampler2D mainSheet;
+  varying vec2 tc;
+  varying vec3 prelit;
+  varying float visibility;
+  #if AK_RADAR == 3
+    varying vec3 deskN,deskW;
+    varying vec4 deskT;
+    uniform vec3 roomDirection[3],roomPoint[5],roomFalloff[5];
+    uniform vec3 roomAmbient,roomEnergy[5],roomDiffuse[3];
+    uniform sampler2D normalSheet;
+    vec3 unit(vec3 v){return v*inversesqrt(max(1.e-12,dot(v,v)));}
+  #else
+    varying vec3 gloss;
+    #if AK_RADAR == 2
+      varying vec3 reflected;
+      uniform samplerCube cellEnvironment;
+      uniform sampler2D maskSheet;
+    #endif
+  #endif
+  void main(){
+    vec4 paint=texture2D(mainSheet,tc);
+    float alpha=1.;
+    vec3 albedo=sRGBTransferEOTF(vec4(paint.rgb,1.)).rgb;
+    vec3 light=prelit;
+    #if AK_RADAR == 3
+      // Keep the bake. Use the same bounded, differential response as
+      // the HD W2 shell, evaluating the rotated prop in world space.
+      vec3 n=unit(deskN),t=unit(deskT.xyz-n*dot(n,deskT.xyz));
+      vec3 bump=unit(mat3(t,cross(n,t)*sign(deskT.w),n)*(texture2D(normalSheet,tc).xyz*2.-1.));
+      vec3 ref=roomAmbient,lit=roomAmbient;
+      for(int i=0;i<3;i++){
+        ref+=roomDiffuse[i]*max(dot(n,roomDirection[i]),0.);
+        lit+=roomDiffuse[i]*max(dot(bump,roomDirection[i]),0.);
+      }
+      for(int i=0;i<5;i++){
+        vec3 d=roomPoint[i]-deskW;
+        float d2=dot(d,d);
+        vec3 e=roomEnergy[i]/max(dot(roomFalloff[i],vec3(1.,sqrt(d2),d2)),1.e-5);
+        ref+=e*max(dot(n,unit(d)),0.);
+        lit+=e*max(dot(bump,unit(d)),0.);
+      }
+      light*=1.+clamp((lit-ref)/max(lit+ref,vec3(1.e-4)),vec3(-.32),vec3(.32));
+    #endif
+    vec3 value=sRGBTransferOETF(vec4(albedo*light,1.)).rgb;
+    #if AK_RADAR == 2
+      // c_alpha_envmask_specmap on this mesh reads a separate MASK.
+      float mask=texture2D(maskSheet,tc).a;
+      alpha=min(1.,paint.a+mask);
+      if(alpha<=1./255.)discard;
+      vec3 env=sRGBTransferOETF(textureCube(cellEnvironment,reflected)).rgb;
+      value=mix(value,env,mask)+mask*gloss;
+    #elif AK_RADAR == 1
+      value+=gloss*paint.a;
+    #endif
+    gl_FragColor=sRGBTransferEOTF(vec4(mix(roomFogTint,clamp(value,0.,1.),visibility),alpha));
+    #include <colorspace_fragment>
+  }
+`;
   function sector(s,paint,relief,spec,cube,geo,layers){
     const raw=t=>t?.isTexture && t.colorSpace===THREE.NoColorSpace;
     const f=s?.family;
+    if(f==='radar'){
+      const pane=s.surface===2,rail=s.surface===3;
+      if(!remastered||!active||outside||layers||!geo?.index||!raw(paint)||
+         ![1,2,3].includes(s.surface)||!['normal','color','uv'].every(k=>geo.hasAttribute(k))||
+         geo.hasAttribute('tangent')!==rail||rail!==!!s.normal||rail!==!!relief||
+         (rail&&(!raw(relief)||relief===paint))||!!s.spec||pane!==!!cube||pane!==!!s.mask||pane!==!!spec||
+         (pane&&(!cube.isCubeTexture||cube.colorSpace!==THREE.SRGBColorSpace||!raw(spec)||spec===paint))||
+         (!rail&&(s.power!==(pane?40:30)||!rgb(s.shine)||!s.shine.every(x=>x===(pane?15:1)))))return;
+      return new THREE.ShaderMaterial({
+        name:'HD radar '+s.surface,defines:{AK_RADAR:s.surface},
+        vertexShader:radarVertex,fragmentShader:radarFragment,
+        vertexColors:true,side:THREE.FrontSide,toneMapped:false,transparent:pane,depthWrite:!pane,
+        uniforms:{...roomState,mainSheet:{value:paint},
+          ...(rail?{normalSheet:{value:relief}}:{actorPower:{value:s.power},actorShine:{value:new THREE.Vector3(...s.shine)}}),
+          ...(pane&&{maskSheet:{value:spec},cellEnvironment:{value:cube}})}
+      });
+    }
     if(['h_color2_specmap_bump','h_color2_envmask_specmap','a_specmap_cbmp',
-        'a_envmask_specmap_cbmp','a_detail_bump','h_color2_bump','h_color2_specmap_cbmp'].includes(f)){
-      const detail=f==='a_detail_bump',dome=f==='h_color2_envmask_specmap';
-      const dyed=f.startsWith('h_color2_'),packed=f.endsWith('_cbmp');
+        'a_envmask_specmap_cbmp','a_detail_bump','h_color2_bump','h_color2_specmap_cbmp',
+        'a_simple_cbmp','a_specmap_cbmp_aniso_emismap_bloom','h_alpha_color2_envmask_specmap',
+        'h_alpha_color2_specmap_cbmp'].includes(f)){
+      const visor=f==='h_alpha_color2_envmask_specmap',hair=f==='h_alpha_color2_specmap_cbmp';
+      const lamp=f==='a_specmap_cbmp_aniso_emismap_bloom';
+      const detail=f==='a_detail_bump',dome=visor||f==='h_color2_envmask_specmap';
+      const dyed=visor||hair||f.startsWith('h_color2_'),packed=lamp||f.endsWith('_cbmp');
       const env=dome||f==='a_envmask_specmap_cbmp';
-      const masked=env||f==='h_color2_specmap_cbmp';
+      const masked=hair||env||f==='h_color2_specmap_cbmp';
       if(!remastered || !active || outside || !geo?.index || !geo.hasAttribute('normal') ||
           !geo.hasAttribute('uv') || geo.hasAttribute('tangent')===dome ||
           !!s.normal===dome || !!relief===dome || !!s.spec!==masked || !!spec!==masked ||
@@ -603,10 +757,11 @@ export function createOriginalActorLighting(THREE,remastered=false) {
           (!detail&&(!rgb(s.shine)||!(s.power>0&&s.power<=1024))) ||
           (dyed&&(!Array.isArray(s.colors)||s.colors.length!==2||
             !s.colors.every(n=>Number.isInteger(n)&&n>=0&&n<=0xffffff))))return;
+      if(f==='a_simple_cbmp'&&layers)return;
       const maps=[paint];
       if(!dome)maps.push(relief);
       if(masked)maps.push(spec);
-      if(detail){
+      if(detail||visor||hair||lamp){
         if(!Array.isArray(layers)||layers.length!==1)return;
         maps.push(layers[0]);
       }
@@ -622,15 +777,22 @@ export function createOriginalActorLighting(THREE,remastered=false) {
       return new THREE.ShaderMaterial({
         name:'HD room '+f,side:THREE.FrontSide,toneMapped:false,
         vertexShader:detail?panelVertex:vertexShader,fragmentShader:detail?panelFragment:fragmentShader,
-        defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:detail||f==='h_color2_bump'?0:masked?3:packed?1:2,
+        defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:detail||f==='a_simple_cbmp'||f==='h_color2_bump'?0:masked?3:packed?1:2,
           AK_DUAL:dyed?1:0,AK_COMPRESSED:packed?1:0,...(detail&&{AK_CELL_DETAIL:1}),
-          ...(dome&&{AK_ENV_MASK:1,AK_CELL_DYE_MASK:1}),
+          ...(dome&&!visor&&{AK_ENV_MASK:1,AK_CELL_DYE_MASK:1}),
+          ...(visor&&{AK_ENV_MASK:1,AK_HUE_ENV:1}),
+          ...(hair&&{AK_CELL_HAIR:1,AK_CELL_BLEND:1}),
+          ...(lamp&&{AK_CELL_LANTERN:1,AK_ANISO:1}),
           ...(env&&packed&&{AK_CELL_CUBE_BUMP:1})},
+        ...((hair||visor)&&{transparent:true,depthWrite:false,blending:THREE.CustomBlending,
+          blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor}),
         uniforms:{...roomState,mainSheet:{value:paint},actorEmission:vec(),
           actorHue:{value:dyed?dye(THREE,s.colors[0]):new THREE.Vector3(1,1,1)},
           ...(dyed&&{actorHue2:{value:dye(THREE,s.colors[1])}}),
           actorShine:detail?vec():{value:new THREE.Vector3(...s.shine)},actorPower:{value:detail?1:s.power},
           ...(!dome&&{normalSheet:{value:relief}}),...(detail&&{panelDetail:{value:layers[0]}}),
+          ...(lamp&&{emissionSheet:{value:layers[0]}}),
+          ...((visor||hair)&&{hueSheet:{value:layers[0]}}),
           ...(masked&&{specSheet:{value:spec}}),...(env&&{cellEnvironment:{value:cube},hasEnvironment:{value:true}})}
       });
     }
@@ -693,12 +855,26 @@ export function createOriginalActorLighting(THREE,remastered=false) {
     if(!remastered || !active || outside || !raw(paint) || !geo?.hasAttribute('normal') ||
         !['a_simple','a_simple_bump','a_specmap_bump_emismap','a_specmap_bump','a_alpha_bump','a_alpha','a_alpha_emis_full','a_envmask_specmap',
           'a_alpha_specmap','a_alpha_specmap_aniso','a_emismap','a_specmap',
-          'a_specmap_aniso_emismap','a_specmap_bump_aniso'].includes(f))return;
+          'a_specmap_aniso_emismap','a_specmap_bump_aniso','a_emis_full',
+          'a_punchout','a_punchout_bump','a_irid','a_alpha_envmask_spec','a_alpha_envmask_spec_collide',
+          'h_alpha'].includes(f))return;
     const emitting=f==='a_specmap_bump_emismap';
+    const punch=f==='a_punchout'||f==='a_punchout_bump';
+    const glass=f==='a_alpha_envmask_spec'||f==='a_alpha_envmask_spec_collide';
+    const gel=f==='h_alpha';
+    if(punch || f==='a_emis_full' || gel || glass){
+      if(!geo.index || !geo.hasAttribute('uv') || layers || s.clampU ||
+          paint.wrapS!==THREE.RepeatWrapping || paint.wrapT!==THREE.RepeatWrapping ||
+          (f==='a_punchout_bump' ? !raw(relief)||paint===relief : relief) ||
+          (glass ? !raw(spec) || spec.wrapS!==THREE.RepeatWrapping ||
+            spec.wrapT!==THREE.RepeatWrapping : spec||cube))return;
+      if(gel && (!Number.isInteger(s.dye) || s.dye<0 || s.dye>0xffffff))return;
+    }
     const table=f==='a_specmap_aniso_emismap',self=f==='a_emismap';
     const ridge=f==='a_specmap_bump_aniso';
-    const env=f==='a_envmask_specmap',bump=emitting||ridge||f.endsWith('_bump');
-    const blend=f.startsWith('a_alpha'),separate=env||table||f==='a_specmap'||f.startsWith('a_alpha_specmap');
+    if(f==='a_irid'&&(!s.irid||spec!==paint||relief||layers||!geo.index||!geo.hasAttribute('uv')))return;
+    const env=glass||f==='a_irid'||f==='a_envmask_specmap',bump=emitting||ridge||f.endsWith('_bump');
+    const blend=gel||f.startsWith('a_alpha'),separate=env||table||f==='a_specmap'||f.startsWith('a_alpha_specmap');
     const mainGloss=emitting||ridge||f==='a_specmap_bump',shininess=separate||mainGloss;
     if(f==='a_simple' && (!rgb(s.emission)||relief||spec||cube))return;
     if(table || self || ridge || f==='a_specmap'){
@@ -724,13 +900,15 @@ export function createOriginalActorLighting(THREE,remastered=false) {
       side:THREE.FrontSide,toneMapped:false,
       defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:mainGloss?1:separate?3:0,AK_DUAL:0,AK_COMPRESSED:0,
         ...(emitting&&{AK_CELL_EMISSION_MAP:1}),
+        ...(punch&&{AK_PUNCHOUT:1}),...(f==='a_emis_full'&&{AK_CELL_FULL_EMISSION:1}),
+        ...(glass&&{AK_CELL_GLASS:1,AK_UNMASKED_SHINE:1}),...(gel&&{AK_CELL_GEL:1}),
         ...(table&&{AK_CELL_TABLE:1,AK_ANISO:1}),...(self&&{AK_CELL_SELF_LIGHT:1}),
         ...(!bump&&{AK_ENV_MASK:1}), ...(!bump&&!env&&{AK_PLAIN_SPEC:1}),
         ...(blend&&{AK_CELL_BLEND:1}), ...(f.endsWith('_aniso')&&{AK_ANISO:1}),
         ...(f==='a_alpha_emis_full'&&{AK_CELL_LAMP:1})},
       ...(blend&&{transparent:true,depthWrite:false,blending:THREE.CustomBlending,
         blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor}),
-      uniforms:{...roomState,mainSheet:{value:paint},actorHue:{value:new THREE.Vector3(1,1,1)},
+      uniforms:{...roomState,mainSheet:{value:paint},actorHue:{value:gel?dye(THREE,s.dye):new THREE.Vector3(1,1,1)},
         actorEmission:f==='a_simple'?{value:new THREE.Vector3(...s.emission)}:vec(),
         actorShine:shininess?{value:new THREE.Vector3(...s.shine)}:vec(),
         actorPower:{value:shininess?s.power:1},
@@ -793,4 +971,32 @@ export function createOriginalActorLighting(THREE,remastered=false) {
   }
   return {set,setExterior,setEnvironment,setCellEnvironment,material,environment,prop,fieldLighting,plain,wardrobeLighting,
     ...(remastered && {shellLighting,panel,sectional,portable,sector})};
+}
+
+// A sealed bacta vessel has exactly two nested transparent surfaces.
+// Three sorts separate bounding-sphere centers, so merely turning can
+// place the gel over its own glass. Give them a conservative shared
+// bound and clone gel first. Three breaks depth ties by object id.
+// Keep other transparent objects in the normal scene-wide depth sort.
+export function orderBactaSheets(meshes) {
+  if(meshes.length!==3)return false;
+  const gel=meshes.findIndex(m=>m.material?.defines?.AK_CELL_GEL===1);
+  const glass=meshes.findIndex(m=>m.material?.defines?.AK_CELL_GLASS===1);
+  if(gel<0||glass<0||gel===glass)return false;
+  const inner=meshes[gel],outer=meshes[glass];
+  const a=inner.geometry?.index?.count,b=outer.geometry?.index?.count;
+  if(!(a===87&&b===42 || a===792&&b===192))return false;
+  const paint=inner.material.uniforms?.mainSheet?.value;
+  if(!paint?.isTexture||outer.material.uniforms?.mainSheet?.value!==paint||
+      outer.material.uniforms?.specSheet?.value!==paint)return false;
+  if(![inner,outer].every(m=>m.isMesh&&m.material.transparent&&
+      !m.material.depthWrite&&m.material.defines.AK_CELL_BLEND===1))return false;
+  const inside=inner.geometry,outside=outer.geometry;
+  for(const g of [inside,outside])if(!g.boundingSphere)g.computeBoundingSphere();
+  const common=outside.boundingSphere.clone().union(inside.boundingSphere);
+  if(!(common.radius>0&&Number.isFinite(common.radius)))return false;
+  inside.boundingSphere.copy(common);
+  outside.boundingSphere.copy(common);
+  if(glass<gel){meshes[glass]=inner;meshes[gel]=outer;}
+  return true;
 }

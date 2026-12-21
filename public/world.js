@@ -79,7 +79,8 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
   $('roster').hidden = true;
   $('world').hidden = false;
   const windows = panels({ signal, preview, action, pause: () => view.pause() });
-  const view = viewport({ signal, preview, action: preview ? undefined : action, interact: windows.start, bubbles: windows.bubbles, errors });
+  const field=preview && ['rori','survey','riverbank','fixtures'].includes(scene);
+  const view = viewport({ signal, preview, outdoorPreview:field, action: preview ? undefined : action, interact: windows.start, bubbles: windows.bubbles, errors });
   const inventory=inventoryPanel({signal,preview,view,character});
   const folded = () => $('comms').classList.contains('folded');
   const collapse = () => {
@@ -416,7 +417,6 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
   window.addEventListener('pagehide', () => finish('cancelled', true), { signal });
 
   if (preview) {
-    const field=['rori','survey','riverbank','fixtures'].includes(scene);
     setPhase({ phase: 'ready', scene: field?'rori':'dungeon1', position: field?[0,0,0]:[-104, -32, -201] });
     line({ kind: 'system', from: 'Preview', text: 'Sample session. Messages stay in this tab.' });
     if(scene==='fixtures') line({kind:'system',from:'Rori',text:'Static lab placements. Cycle the camera to House to compare materials. Walk to leave a fixed view.'});
