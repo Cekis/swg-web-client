@@ -84,3 +84,46 @@ test('authored cell path offset, key isolation, empty rows and invalid paths',()
  for(const bad of ['texture/missing.dds','texture/env_../other.dds','env_cave.dds'])
    assert.equal(readInteriorFog(table(bad))('a','default',()=>assert.fail()).environment,undefined);
 });
+
+import {portalPanelMesh} from '../public/original-fixture.js';
+
+test('Power-box panels use detail on their second UV, authored MAIN gloss and the owning portal lights',async()=>{
+  const hd=createOriginalActorLighting(THREE,true),stock=createOriginalActorLighting(THREE,false);
+  const frame=Buffer.from(new Float32Array([0,0,1,1,0,0,-1,.2,.3]).buffer).toString('base64');
+  const panel={family:'a_specmap_bump_detail',bump:true,detail:true,frame,
+    normal:'b'.repeat(24),layer:'c'.repeat(24),emission:[0,0,0],shine:[.2,.3,.4],power:20};
+  const p={texture:'a'.repeat(24),panel};
+  const maps=new Map([p.texture,panel.normal,panel.layer].map(k=>[k,new THREE.Texture()]));
+  const load=k=>maps.get(k);
+  const make=(light,part=p,texture=load)=>{
+    const geo=new THREE.BufferGeometry().setIndex([0,0,0]);
+    geo.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0],3));
+    geo.setAttribute('uv',new THREE.Float32BufferAttribute([1,0],2));
+    return portalPanelMesh(THREE,light,part,geo,texture,2);
+  };
+  assert.equal(await make(hd),undefined);
+  assert(hd.set(room));assert(stock.set(room));
+  assert.equal(await make(stock),undefined);
+  const mesh=await make(hd);
+  const {defines,uniforms,fragmentShader}=mesh.material;
+  assert.equal(defines.AK_PANEL,1);
+  assert.equal(defines.AK_SPEC,1);
+  assert.equal(uniforms.panelDetail.value,maps.get(panel.layer));
+  assert.equal(uniforms.normalSheet.value,maps.get(panel.normal));
+  assert.equal(uniforms.actorPower.value,20);
+  assert.deepEqual(uniforms.roomAmbient.value.toArray(),room.lights[0].diffuse);
+  assert.equal(mesh.geometry.getAttribute('fixtureDetail').getX(0),Math.fround(.2));
+  assert.equal(mesh.geometry.getAttribute('tangent').getW(0),-1);
+  assert.match(fragmentShader,/paint\.rgb\*=texture2D\(panelDetail,panelUv\)\.rgb/);
+  assert.match(fragmentShader,/float mask=paint\.a/);
+  for(const mutate of [
+    q=>q.cutout=true,q=>q.foliage=true,q=>q.panel.emission[0]=.1,
+    q=>q.panel.family='a_specmap_bump',q=>q.panel.frame='invalid',
+    q=>q.panel.layer=q.texture,q=>q.panel.power=0,
+  ]){
+    const v=structuredClone(p);mutate(v);assert.equal(await make(hd,v),undefined);
+  }
+  for(const k of maps.keys())assert.equal(await make(hd,p,id=>id===k?null:load(id)),undefined);
+  hd.set(null);
+  assert.equal(await make(hd),undefined);
+});

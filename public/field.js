@@ -1,3 +1,4 @@
+import {pilotShadow} from './hd-shadow.js';
 import {terrainLayers} from './terrain-layers.js';
 import {dragonflyStand} from './dragonfly.js';
 import {brushStand} from './brush.js';
@@ -363,7 +364,7 @@ function treeStand({models, placements, fixtures, surface, signal, model, redraw
   return {root,update};
 }
 
-export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,sun,model,texture,signal,
+export async function fieldZone({field,room,scene,player,camera,renderer,hemi,ambient,sun,model,texture,signal,
     profile,actorLights,stockWaterMap,environment,redraw,ui,time,here,resource}){
   const remastered=profile.hd;
   if(!remastered && (!field.survey?.layers?.horizon || !Array.isArray(field.placements) ||
@@ -465,6 +466,7 @@ export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,s
     sun.shadow.normalBias=.049;
     scene.add(sun.target);
   }
+  const caster=measured ? pilotShadow(THREE,renderer,player,sun,ground.material,profile) : null;
   const phases=['noon','dusk','night','morning'];
   let state=0,changed=true;
   function apply(){
@@ -505,6 +507,7 @@ export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,s
       }
       if(changed)renderer.shadowMap.needsUpdate=true;
     }
+    caster?.update();
     sky.update?.(now);
     water.update(now,changed);
     changed=false;
@@ -514,6 +517,7 @@ export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,s
     flight?.dispose();
     brush?.dispose();
     cards?.dispose();
+    caster?.dispose();
     layers?.dispose();
     water.dispose();
     sky.dispose();

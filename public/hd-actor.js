@@ -1,4 +1,4 @@
-import {applyBasis} from './materials.js';
+import {applyBasis,sourceSize} from './materials.js';
 import {shadowVertexPars,shadowFragmentPars,receiveHDShadow} from './hd-shadow.js';
 
 const roles=new Map([
@@ -208,6 +208,34 @@ async function eyeMaterial(THREE,controller,part,geo,texture,rank){
   });
 }
 
+// Optional linear companion. Limit checks to the two demonstrated source
+// pairings and reject even a single missing or regenerated level.
+function plateChain(map,source,selected){
+  if(!map?.isDataTexture || !map.image || map.generateMipmaps!==false ||
+     sourceSize(map)?.width!==source || sourceSize(map).height!==source ||
+     map.image.width!==selected || map.image.height!==selected ||
+     !Array.isArray(map.mipmaps) || map.mipmaps.length!==1+Math.log2(selected))return false;
+  for(let i=0;i<map.mipmaps.length;i++){
+    const m=map.mipmaps[i];
+    if(m?.width!==(selected>>i) || m.height!==(selected>>i) ||
+       m.data?.byteLength!==4*m.width*m.height)return false;
+  }
+  return true;
+}
+async function plateFinish(THREE,part,main,nrm,texture,rank){
+  const a=part.actor,p=a.plate,w=main.image?.width,n=nrm?.image?.width;
+  if(!p || !a.dual || a.mask!=='normal' || !Number.isInteger(part.secondary) ||
+     ![256,1024].includes(p.size) || ![512,1024].includes(n) ||
+     w!==Math.min(n,p.size) || !plateChain(main,p.size,w) || !plateChain(nrm,1024,n) ||
+     typeof p.key!=='string' || !/^[a-f0-9]{24}$/.test(p.key) ||
+     p.key===part.texture || p.key===part.normal)return;
+  try{
+    const map=await texture(p.key,rank,'hdEncoded');
+    if(map!==main && map!==nrm && map?.colorSpace===THREE.NoColorSpace &&
+       plateChain(map,p.size,w))return map;
+  }catch{ /* Retain the authored paint when the optional resource fails. */ }
+}
+
 // Use only with a private geometry, exactly as in the original actor path.
 export async function hdActorMaterial(THREE,controller,part,geo,texture,rank){
   if(part?.actor?.shell||part?.actor?.eye)return eyeMaterial(THREE,controller,part,geo,texture,rank);
@@ -226,9 +254,15 @@ export async function hdActorMaterial(THREE,controller,part,geo,texture,rank){
   const raw=m=>m?.isTexture&&m.colorSpace===THREE.NoColorSpace;
   if(!controller.fieldLighting() || !raw(main) || (part.normal&&!raw(nrm)) ||
      !applyBasis(THREE,geo,part))return;
+  const finish=a.plate ? await plateFinish(THREE,part,main,nrm,texture,rank) : undefined;
+  if(!controller.fieldLighting())return;
   const material=a.envmask ? controller.environment(part,main,geo)
     : controller.material(part,main,nrm,geo);
   if(!material)return;
+  if(finish){
+    material.defines.AK_PLATE_ORM=1;
+    material.uniforms.plateSheet={value:finish};
+  }
   material.name='HD exterior actor '+a.family;
   return exteriorShadows(THREE,material);
 }

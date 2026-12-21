@@ -102,6 +102,9 @@ const fragmentShader = /* glsl */`
   // actor families. MAIN.a selects dye, NRML.a is the finish mask.
   #if defined(AK_HD_ACTOR) && defined(AK_EXTERIOR) && AK_DUAL == 1 && AK_SPEC == 2 && AK_COMPRESSED == 0
   #define AK_HD_PAINT 1
+  #ifdef AK_PLATE_ORM
+    uniform sampler2D plateSheet;
+  #endif
   float paintMax(vec3 c){return max(c.r,max(c.g,c.b));}
   vec3 paintUnit(vec3 v){return v*inversesqrt(max(dot(v,v),.0001));}
   float fifth(float x){float y=x*x;return y*y*x;}
@@ -124,6 +127,13 @@ const fragmentShader = /* glsl */`
     vec3 key=mix(sqrt(max(vec3(0.),hemi+bounce*bounce)),coat,finish)*(1.-.36*finish*beam);
 
     float rough=clamp(sqrt(sqrt(2./(max(1.,actorPower)+2.)))+.17*(1.-m),.32,.9);
+    #ifdef AK_PLATE_ORM
+      // MAIN.a still selects the dye. The normal alpha still gates finish.
+      // Use only the indirect visibility and perceptual roughness channels.
+      vec2 surface=texture2D(plateSheet,tc).rg;
+      float authored=clamp(surface.g,.34,.98);
+      rough=sqrt(mix(rough*rough,authored*authored,.5*m));
+    #endif
     float width=rough*rough, w=width*width;
     float d=1.+nh*nh*(w-1.);
     vec2 c=vec2(nl,nv),projected=sqrt(w+(1.-w)*c*c);
@@ -147,7 +157,15 @@ const fragmentShader = /* glsl */`
     float weight=m*clamp(nv*32.,0.,1.)*visibility;
     vec3 spent=min(key*key,max(vec3(0.),front*front-side*side)*fresnel*(weight*nl));
     vec3 other=m*vertexShine;
+    #ifdef AK_PLATE_ORM
+      // Remove only the occluded part of the indirect field. Leave the
+      // direct sun, its PCF visibility and the local fill unchanged.
+      vec3 field=max(vec3(0.),key*key-spent);
+      vec3 indirect=min(field,side*side);
+      vec3 energy=base*base*(fillLight*fillLight+field-indirect*(1.-surface.r))+reflected*reflected*surface.r
+    #else
     vec3 energy=base*base*(fillLight*fillLight+key*key-spent)+reflected*reflected
+    #endif
       +other*other+roomKeyShine*roomKeyShine*response*weight;
     vec3 rgb=sqrt(max(vec3(0.),energy));
     float peak=paintMax(rgb),over=max(0.,peak-.76);
@@ -281,6 +299,14 @@ export function exteriorActorData(field,phase=field?.sky?.phases?.noon,far=280,r
     directions:[sun,[0,Math.SQRT1_2,-Math.SQRT1_2],sun.map(x=>-x)],
     density:corrected?roriHDFog(far):.008-.003*Math.min(1,Math.max(0,(far-512)/1536))};
 }
+
+// Only the two known opaque Transition 6 subsets add UV1 detail to the
+// portal shader. MAIN alpha remains a gloss mask, not layer opacity.
+const panelVertex='attribute vec2 fixtureDetail; varying vec2 panelUv;'+
+  vertexShader.replace('tc=uv;', 'tc=uv; panelUv=fixtureDetail;');
+const panelFragment='varying vec2 panelUv; uniform sampler2D panelDetail;'+
+  fragmentShader.replace('vec4 paint=texture2D(mainSheet,tc);',
+    'vec4 paint=texture2D(mainSheet,tc); paint.rgb*=texture2D(panelDetail,panelUv).rgb;');
 
 export function createOriginalActorLighting(THREE,remastered=false) {
   const vec=()=>({value:new THREE.Vector3()});
@@ -432,6 +458,20 @@ export function createOriginalActorLighting(THREE,remastered=false) {
         actorEmission:{value:new THREE.Vector3(...a.emissive)},actorPower:{value:a.power}}
     });
   }
+  function panel(f,base,normal,detail,geo){
+    if(!remastered || !active || outside || f.family!=='a_specmap_bump_detail' ||
+       !rgb(f.shine) || !(f.power>0 && f.power<=128) ||
+       ![base,normal,detail].every(t=>t?.isTexture && t.colorSpace===THREE.NoColorSpace) ||
+       !['normal','tangent','fixtureDetail'].every(k=>geo.hasAttribute(k)))return;
+    return new THREE.ShaderMaterial({
+      name:'HD Transition 6 power panel',side:THREE.FrontSide,toneMapped:false,
+      defines:{AK_CELL_PROP:1,AK_SPEC:1,AK_DUAL:0,AK_COMPRESSED:0,AK_PANEL:1},
+      vertexShader:panelVertex,fragmentShader:panelFragment,
+      uniforms:{...roomState,mainSheet:{value:base},normalSheet:{value:normal},panelDetail:{value:detail},
+        actorHue:{value:new THREE.Vector3(1,1,1)},actorShine:{value:new THREE.Vector3(...f.shine)},
+        actorEmission:vec(),actorPower:{value:f.power}}
+    });
+  }
   function prop(part,map,detail,geo){
     const a=part?.cellProp;
     if(!active || outside || !a || part.actor || part.prop || part.light || part.blend ||
@@ -468,5 +508,5 @@ export function createOriginalActorLighting(THREE,remastered=false) {
     return remastered && active && mode===(outside?'exterior':'portal');
   }
   return {set,setExterior,setEnvironment,setCellEnvironment,material,environment,prop,fieldLighting,plain,wardrobeLighting,
-    ...(remastered && {shellLighting})};
+    ...(remastered && {shellLighting,panel})};
 }

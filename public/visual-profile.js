@@ -28,10 +28,24 @@ export function visualProfile(edition,previewQuality) {
   return previewQuality==='economy'?economy:previewQuality==='balanced'?balanced:remaster;
 }
 
+// Choose a maximum render size separately from the artwork tier. A new
+// preset restores its display budget. An override leaves materials, shadows,
+// the HUD and the camera alone. No live or Historical view uses this path.
+export function previewProfile(edition,quality,limit){
+  const base=visualProfile(edition,quality);
+  if(!base.hd)return base;
+  const preset=base===economy?1080:base===balanced?1440:2160;
+  const lines=Number.isInteger(limit)&&limit>=720&&limit<=2160&&limit%120===0?limit:preset;
+  const edge=Math.round(lines*16/9);
+  return Object.freeze({...base,lines,edgeLimit:edge,pixelLimit:edge*lines});
+}
+
 // Bound both the long edge and the total number of pixels, including on
 // portrait and ultrawide displays. The HUD and lens use full CSS dimensions.
 export function previewRatio(profile,width,height,dpr) {
-  const ratio=Number.isFinite(dpr)&&dpr>0?Math.min(1.6,dpr):1;
+  // On a 2x desktop a 1920 × 1080 CSS canvas can fill a UHD panel.
+  // Only the explicit bounded preview bypasses the original 1.6x guard.
+  const ratio=Number.isFinite(dpr)&&dpr>0?(profile?.lines?dpr:Math.min(1.6,dpr)):1;
   if(!profile?.pixelLimit||!(width>0&&height>0))return ratio;
   return Math.min(ratio,profile.edgeLimit/Math.max(width,height),
     Math.sqrt(profile.pixelLimit/(width*height)));

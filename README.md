@@ -107,7 +107,19 @@ Replace `starter` with `core` or `full` for the larger releases. Use `--to "path
 * `npm run hd -- detach` or **D** removes the selection and keeps the archives. Historical Preservation ignores the HD library. To reclaim space, detach and remove only your dedicated download folder.
 * Operators may supply `--mirror https://example.org/packs/` or `--links private.json` containing filename-to-HTTPS-URL pairs. Keep signed links private. The pinned sizes and digests are identical for all sources.
 
-**Preview quality** controls rendering independently of download size. High uses full detail. Balanced limits the 3D view to 2560 × 1440 with 1024-pixel material maps. Economy limits it to 1920 × 1080 with 512-pixel maps. These limits scale with aspect ratio. Both smaller settings keep antialiasing, water and the original camera lens. The controls apply to HD previews only.
+#### Choose a preview preset
+
+**Starter, Core and Full** choose which artwork is installed. **High, Balanced and Economy** control the graphics workload for the next HD preview. You can switch presets with any of the three packs without downloading anything.
+
+| Preset | Default 16∶9 resolution limit | Shadow map | Water reflection limit | Filtering limit |
+|---|---:|---:|---:|---:|
+| High | 3840 × 2160 | 2048 | 1440 | 16× |
+| Balanced | 2560 × 1440 | 1536 | 1024 | 8× |
+| Economy | 1920 × 1080 | 1024 | 768 | 4× |
+
+For a 4K display, choose High and maximize the browser or enter full screen. The **Resolution limit** slider adjusts the 3D view from 720p to 2160p independently of texture detail, shadows and the interface. The window size, display scale and aspect ratio determine the actual dimensions shown below it. Choosing a preset resets the slider. End the preview to make a different selection.
+
+Balanced and Economy keep antialiasing and water. They use smaller material maps where possible. With compatible WebGL 2 hardware, selected foliage stays compressed on the GPU, preserving more leaf detail. High and Balanced also cast the player's moving shadow onto the Rori riverbank. Historical Preservation and connected play ignore these preview controls.
 
 **Rori riverbank** uses a fixed sample of terrain, vegetation and lighting. The distance readout marks the 64 m near-grass survey. You can keep walking beyond it or select **Return to start**. Use the camera button for the canopy and waterline, the time button to change light, and the wheel for zoom. Press Esc to release the pointer. **Tree lab** uses generated terrain. Both are offline scenes.
 

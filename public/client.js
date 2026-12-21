@@ -1,4 +1,5 @@
 import { enterWorld } from './world.js';
+import { previewProfile, previewRatio } from './visual-profile.js';
 import { validHost, validPort } from './endpoint.js';
 
 const $ = id => document.getElementById(id);
@@ -81,12 +82,30 @@ function fileIssue({ issue, detail, ready }) {
 
 const editions = $('visual-edition');
 let fileState;
+const quality=$('hd-quality'), resolution=$('hd-resolution');
+function explainPreview(reset=false){
+  const profile=previewProfile('hd',quality.value,reset?undefined:resolution.valueAsNumber);
+  if(reset)resolution.value=profile.lines;
+  const {innerWidth:w,innerHeight:h,devicePixelRatio:dpr}=window;
+  const ratio=previewRatio(profile,w,h,dpr);
+  const pixels=Math.floor(w*ratio)+' × '+Math.floor(h*ratio);
+  const limit=profile.lines+'p'+(profile.lines===2160?' · 4K':'');
+  $('hd-limit').value=limit;
+  resolution.setAttribute('aria-valuetext',limit+' maximum');
+  $('quality-help').textContent='Next HD preview at this window size · '+pixels+
+    '. Graphics settings leave the installed artwork unchanged.';
+}
+quality.addEventListener('change',()=>explainPreview(true));
+resolution.addEventListener('input',()=>explainPreview());
+window.addEventListener('resize',()=>{ if(!$('preview-quality').hidden)explainPreview(); });
+explainPreview(true);
 
 function displayEdition(result) {
   const mode = result.edition === 'hd' ? 'hd' : 'historical';
   document.documentElement.dataset.edition = mode;
   $('rori').hidden = mode !== 'hd';
   $('preview-quality').hidden = mode !== 'hd';
+  if(mode==='hd')explainPreview();
   $('survey').hidden = !(mode === 'hd' && result.overlay?.riverbank) &&
     !(preset?.survey && preset.surveyEditions?.includes(mode));
   $('fixtures').hidden = !preset?.fixtureEditions?.includes(mode);

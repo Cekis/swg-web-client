@@ -1,4 +1,5 @@
 import {roriHDLights,surveyAir,surveyAirFragment} from './rori-sky.js';
+import {pilotFragment} from './hd-shadow.js';
 import {horizonGeometry} from './horizon.js';
 import * as THREE from './three.module.js';
 import {priority} from './visual-loader.js';
@@ -333,6 +334,7 @@ const fragmentShader=(hd,bank)=>`
   uniform float fogDensity;
   uniform vec3 sunDir;
   ${surveyAirFragment}
+  ${pilotFragment}
   uniform bool receiveShadow;
   #include <packing>
   #include <shadowmap_pars_fragment>
@@ -391,6 +393,9 @@ const fragmentShader=(hd,bank)=>`
     vec2 dx=dFdx(uv),dy=dFdy(uv);
     vec2 local=fract(world/span);local.y=1.-local.y;
     ${hd?`float shade=getShadowMask();
+    #ifdef RORI_PILOT
+      shade=min(shade,pilotVisibility(airToSurface.xyz+cameraPosition));
+    #endif
     `:''}${bank?bankBlend:`vec3 rgb=lit(ids[0],uv,dx,dy${hd?',shade':''});
     for(int k=1;k<4;k++){
       if(ids[k]==0)break;

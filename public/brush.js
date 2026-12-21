@@ -124,6 +124,12 @@ export function brushStand(THREE,{brush,model,signal,redraw,hd,forceFlora=false,
         member.frustumCulled=false;
         member.receiveShadow=part.receiveShadow;
         member.castShadow=part.castShadow&&!fade;
+        // The HD ground leaves are single-sided cards. Three's default
+        // front-to-back reversal drops their sun-facing shadow polygons.
+        // Only the depth pass needs both faces of the same cutout.
+        if(hd&&forceFlora&&member.castShadow&&!material.transparent&&
+           material.defines.FIX_PUNCH===1&&material.side===THREE.FrontSide&&
+           material.map&&material.alphaTest===.5)material.shadowSide=THREE.DoubleSide;
         member.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         root.add(member);
         members.push(member);

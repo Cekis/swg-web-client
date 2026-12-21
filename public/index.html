@@ -150,13 +150,18 @@
       </form>
       <div class="previews" id="previews" hidden>
         <div id="preview-quality" hidden>
-          <label for="hd-quality">HD preview quality</label>
+          <label for="hd-quality">Preview preset</label>
           <select id="hd-quality" aria-describedby="quality-help">
             <option value="high" selected>High · full detail</option>
-            <option value="balanced">Balanced · up to 1440p</option>
-            <option value="economy">Economy · up to 1080p</option>
+            <option value="balanced">Balanced</option>
+            <option value="economy">Economy</option>
           </select>
-          <small id="quality-help">Lower settings use smaller textures and shadows. Applies to the next preview.</small>
+          <div class="resolution-row">
+            <label for="hd-resolution">Resolution limit</label>
+            <output for="hd-resolution" id="hd-limit">2160p · 4K</output>
+          </div>
+          <input type="range" id="hd-resolution" min="720" max="2160" step="120" value="2160" aria-describedby="quality-help">
+          <small id="quality-help">Changes the next HD preview. Your installed artwork stays the same.</small>
         </div>
         <button id="explore" class="link"><svg><use href="#planet"/></svg>Explore in 3D</button>
         <button id="rori" class="link" hidden><svg><use href="#planet"/></svg>Tree lab · generated terrain</button>

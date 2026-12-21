@@ -1,11 +1,11 @@
 import { createOriginalWalls } from './original-wall.js';
 import { createCellLights } from './cell-lights.js';
-import { originalFixtureMesh } from './original-fixture.js';
+import { originalFixtureMesh, portalPanelMesh } from './original-fixture.js';
 import { hdActorMaterial } from './hd-actor.js';
 import { originalFieldMesh } from './original-field.js';
 import { createOriginalActorLighting } from './original-actor.js';
 import * as THREE from './three.module.js';
-import { visualProfile, previewRatio, projectView, bankViews, applyBankView, fallbackChase, nextChase, chasePoint, chaseZoom } from './visual-profile.js';
+import { visualProfile, previewProfile, previewRatio, projectView, bankViews, applyBankView, fallbackChase, nextChase, chasePoint, chaseZoom } from './visual-profile.js';
 import { fieldZone, treeMesh } from './field.js';
 import { prepareRig, createActor } from './rig.js';
 import { bindControls, movementInput } from './controls.js';
@@ -168,7 +168,9 @@ function hallPreviewPitch(event,preview,initial,hd,distance) {
 }
 
 export function viewport({signal,preview,action,interact,bubbles,errors}) {
-  const profile=visualProfile(document.documentElement.dataset.edition,preview?$('hd-quality')?.value:undefined);
+  const edition=document.documentElement.dataset.edition;
+  const profile=preview ? previewProfile(edition,$('hd-quality')?.value,$('hd-resolution')?.valueAsNumber)
+    : visualProfile(edition);
   const remastered=profile.hd;
   const stage=$('stage'), notice=$('scene-notice'), toggle=$('camera-mode');
   const canvas=document.createElement('canvas');
@@ -189,6 +191,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   const originalWalls=!remastered && createOriginalWalls(THREE);
   const hallWalls=remastered && preview && createOriginalWalls(THREE);
   const cellWalls=hallWalls && new Map([26,27,28].map(i=>[i,createOriginalWalls(THREE,i)]));
+  const panelLights=hallWalls && createOriginalActorLighting(THREE,true);
   const actorLights=createOriginalActorLighting(THREE,remastered);
   let hasOriginalLights=false;
   if(shadow)scene.add(shadow);
@@ -301,6 +304,12 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
             if(authored)return new THREE.Mesh(stockGeo,authored);
           }
           stockGeo.dispose();
+        }
+        if(panelLights && part.panel){
+          const panelGeo=geometry(part);
+          const panel=await portalPanelMesh(THREE,panelLights,part,panelGeo,texture,rank);
+          if(panel)return panel;
+          panelGeo.dispose();
         }
         const hallProp=remastered && preview && part.cellProp && actorLights.wardrobeLighting('portal');
         if((hasOriginalLights || hallProp) && part.basis && (part.actor?.envmask || part.cellProp)){
@@ -544,6 +553,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       // the player crosses a portal. Hall 8 also has an original fallback.
       hallWalls.set(rooms.find(room=>room.index===27 && room.name==='Hall 8'));
       for(const room of rooms)cellWalls.get(room.index)?.set(room);
+      panelLights.set(rooms.find(room=>room.index===28));
       const lit=actorLights.set(current);
       if(lit && current?.environment){
         const key=current.environment;
@@ -590,7 +600,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     async function loadRoom(room,rank) {
       if(loaded.has(room.index))return;
       if(event.field && preview && room===current){
-        const area=await fieldZone({field:event.field,room,scene,camera,renderer,hemi,ambient,sun,model,texture,signal,
+        const area=await fieldZone({field:event.field,room,scene,player,camera,renderer,hemi,ambient,sun,model,texture,signal,
           profile,here,resource,actorLights,stockWaterMap:textures.stockWaterMap,environment:textures.environment,redraw(){dirty=true;},ui,time:$('sun-time')});
         if(!area)return;
         if(signal.aborted||version!==sequence){area.dispose();dispose(area.root);return;}

@@ -426,6 +426,25 @@ function prepareFrame(THREE,geo,frame,bump,detail,baked){
   return true;
 }
 
+// Two rigid metal subsets in Transition 6. The recorded UV1 and tangent
+// occupy different slots. Light with this prop's owner, even through a door.
+export async function portalPanelMesh(THREE,lights,part,geo,texture,rank){
+  const f=part.panel;
+  if(!lights?.wardrobeLighting('portal') || f?.family!=='a_specmap_bump_detail' ||
+     f.bump!==true || f.detail!==true || f.gloss || f.hue ||
+     part.actor || part.fixture || part.wall || part.cellProp || part.foliage ||
+     part.blend || part.cutout || part.light || part.skin ||
+     !Array.isArray(f.emission) || f.emission.length!==3 || f.emission.some(x=>x!==0))return;
+  const ids=[part.texture,f.normal,f.layer];
+  if(!ids.every(id=>typeof id==='string'&&/^[0-9a-f]{24}$/.test(id)) || new Set(ids).size!==3)return;
+  const [base,normal,detail]=await Promise.all(ids.map((id,i)=>texture(id,rank,i===1?true:'hdEncoded')));
+  if(!base || !normal || !detail || !prepareFrame(THREE,geo,f.frame,true,true,false))return;
+  geo.setAttribute('tangent',geo.getAttribute('fixtureTangent'));
+  geo.deleteAttribute('fixtureTangent');
+  const material=lights.panel(f,base,normal,detail,geo);
+  if(material)return new THREE.Mesh(geo,material);
+}
+
 function completeChain(t,w,h){
   const power=n=>Number.isInteger(n)&&n>0&&n<=4096&&(n&(n-1))===0;
   if(!power(w)||!power(h)||

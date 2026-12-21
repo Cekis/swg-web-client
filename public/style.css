@@ -156,7 +156,15 @@ input::placeholder { color: #93a3b4 }
   min-width: 0; max-width: 100%; color-scheme: dark; color: var(--ivory); background: #0b1725;
   border: 1px solid #a2b9cd80; border-radius: 5px; padding: 7px; font: inherit; font-size: 13px;
 }
-#hd-quality:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
+#hd-quality:focus-visible, #hd-resolution:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
+.resolution-row {
+  grid-column: 1/-1; display: flex; align-items: baseline; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; margin-top: 5px;
+}
+#hd-limit { color: var(--gold); font-size: 13px; font-variant-numeric: tabular-nums }
+#hd-resolution {
+  grid-column: 1/-1; height: 22px; margin: 0; accent-color: var(--gold); cursor: pointer;
+}
 #quality-help { grid-column: 1/-1; color: #c5d1dd; font-size: 12px; line-height: 1.35 }
 @media (max-width: 390px) {
   #preview-quality { grid-template-columns: minmax(0,1fr) }

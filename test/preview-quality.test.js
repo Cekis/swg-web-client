@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {previewRatio,visualProfile,projectView} from '../public/visual-profile.js';
+import {previewProfile,previewRatio,visualProfile,projectView} from '../public/visual-profile.js';
 import {sourceSize,textureCache} from '../public/materials.js';
 import {originalFixtureMesh} from '../public/original-fixture.js';
 
@@ -95,5 +95,39 @@ test('Only the correct original size qualifies a reduced W4 companion or a match
     assert.equal(Boolean(uniforms[role]),ok);
     if(ok)assert.equal(uniforms[role].value.image.width,512);
     mesh.geometry.dispose();mesh.material.dispose();cache.dispose();
+  }
+});
+
+
+test('each preview preset sets a display budget independently of detail and the installed pack',()=>{
+  const dims=(plan,w,h,dpr)=>{
+    const ratio=previewRatio(plan,w,h,dpr);
+    return [Math.floor(w*ratio),Math.floor(h*ratio)];
+  };
+  for(const [quality,base,lines,width] of [
+    ['high',hd,2160,3840],['balanced',balanced,1440,2560],['economy',economy,1080,1920]
+  ]){
+    assert.equal(previewProfile('historical',quality,2160),stock);
+    const initial=previewProfile('hd',quality);
+    assert.ok(Object.isFrozen(initial));
+    assert.deepEqual(dims(initial,1920,1080,2),[width,lines]);
+    assert.deepEqual(dims(initial,3840,2160,1),[width,lines]);
+    assert.deepEqual(dims(initial,7680,4320,1),[width,lines]);
+    assert.deepEqual(dims(initial,1280,720,1),[1280,720]);
+    for(const value of [NaN,0,719,1280,2161,Infinity,'1440',null,undefined]){
+      assert.deepEqual(previewProfile('hd',quality,value),initial);
+    }
+    for(let n=720;n<=2160;n+=120){
+      const plan=previewProfile('hd',quality,n);
+      assert.equal(plan.lines,n);
+      for(const key of Object.keys(base)){
+        if(!['pixelLimit','edgeLimit'].includes(key))assert.equal(plan[key],base[key]);
+      }
+      for(const [w,h]of [[1300,1920],[2179,1024],[7680,1300],[2000,2000],[1000,5000]]){
+        const [x,y]=dims(plan,w,h,2.5);
+        assert.ok(x*y<=plan.pixelLimit && Math.max(x,y)<=plan.edgeLimit && x<=2.5*w && y<=2.5*h);
+      }
+    }
+    assert.deepEqual(previewProfile('hd',quality),initial);
   }
 });
