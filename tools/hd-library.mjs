@@ -14,7 +14,10 @@ import { libraryFile, openLibrary, riverbank, selection, stamp, verifyArchive } 
 
 const repository = 'https://github.com/Akilleez-QA/swg-web-client/releases/download/';
 const formatArchives = (count, label='archive') => count+' '+label+(count===1?'':'s');
-const gib = n => (n / 2**30).toFixed(2) + ' GiB';
+const formatSize = n => n >= 2**30 ? (n / 2**30).toFixed(2)+' GiB'
+  : n >= 2**20 ? (n / 2**20).toFixed(2)+' MiB'
+  : n >= 2**10 ? (n / 2**10).toFixed(2)+' KiB'
+  : n+' B';
 const stat = async path => lstat(path,{bigint:true}).catch(error => {
   if (error.code !== 'ENOENT') throw error;
 });
@@ -98,7 +101,7 @@ async function receive(temp, row, url, fetcher, log) {
         n += bytesWritten;
       }
       if (Date.now()-last > 10000 || pos === row.bytes) {
-        log(row.name+'  '+Math.floor(100*pos/row.bytes)+'%  '+gib(pos)+' / '+gib(row.bytes));
+        log(row.name+'  '+Math.floor(100*pos/row.bytes)+'%  '+formatSize(pos)+' / '+formatSize(row.bytes));
         last = Date.now();
       }
     }
@@ -110,6 +113,39 @@ async function receive(temp, row, url, fetcher, log) {
     await handle?.close();
     if (response?.body && !response.body.locked) await response.body.cancel().catch(()=>{});
   }
+}
+
+const noLink = code => ['EXDEV','EPERM','EACCES','ENOTSUP','EOPNOTSUPP','ENOSYS','EINVAL','UNKNOWN'].includes(code);
+
+// exFAT and some Windows/network drives cannot publish a verified partial
+// with a hard link. Use a private probe only if that affects the decision.
+async function supportsLinks(root) {
+  const source = join(root,'.swg-link-'+randomUUID());
+  const target = source+'.tmp';
+  await writeFile(source,'',{flag:'wx',mode:0o600});
+  try {
+    try { await link(source,target); }
+    catch (error) {
+      if (noLink(error.code)) return false;
+      throw error;
+    }
+    await unlink(target);
+    return true;
+  } finally { await unlink(source); }
+}
+
+// A completed partial costs no bandwidth but may still need a second slot
+// on disk. The copy is released before downloading the next archive.
+export function downloadSpace(pending,block) {
+  const blocks = n => (BigInt(n)+block-1n)/block;
+  let download = 0, growth = 0n, peak = 0n;
+  for (const {bytes,offset} of pending) {
+    download += bytes-offset;
+    growth += blocks(bytes)-blocks(offset);
+    const copying = growth+blocks(bytes);
+    if (copying>peak) peak=copying;
+  }
+  return {download, growth:growth*block, peak:peak*block};
 }
 
 async function acquire(root, row, options, seen) {
@@ -152,7 +188,7 @@ async function acquire(root, row, options, seen) {
   let copied = false;
   try { await link(temp,path); }
   catch (error) {
-    if (!['EXDEV','EPERM','EACCES','ENOTSUP','EOPNOTSUPP','ENOSYS','EINVAL','UNKNOWN'].includes(error.code)) throw error;
+    if (!noLink(error.code)) throw error;
     await copyFile(temp,path,fs.COPYFILE_EXCL);
     copied = true;
   }
@@ -209,7 +245,7 @@ export async function install({tier, root, file = libraryFile, local = false, mi
   if (!local && !await stat(root)) await mkdir(root,{recursive:true,mode:0o700});
   root = await realpath(root);
   if (!(await stat(root))?.isDirectory()) throw Error('Library folder not found.');
-  let needed = 0;
+  const pending = [];
   for (const row of rows) {
     const present = await stat(join(root,row.name));
     if (present) {
@@ -221,18 +257,26 @@ export async function install({tier, root, file = libraryFile, local = false, mi
     const partial = await stat(join(root,'.swg-hd-'+row.sha256+'.part'));
     if (partial && (!regular(partial,row.bytes) || partial.nlink !== 1n))
       throw Error('Check partial download '+join(root,'.swg-hd-'+row.sha256+'.part'));
-    needed += row.bytes - (partial ? Number(partial.size) : 0);
+    pending.push({bytes:row.bytes,offset:Number(partial?.size ?? 0)});
   }
-  log('Akilleez HD '+tier+' · '+formatArchives(rows.length)+' · '+files+' items · '+gib(bytes));
-  if (!local && needed) {
-    const space = await statfs(root,{bigint:true});
-    log('To download  '+gib(needed));
-    if (space.bavail*space.bsize < BigInt(needed)) throw Error('Not enough free space for this selection.');
+  log('Akilleez HD '+tier+' · '+formatArchives(rows.length)+' · '+files+' items · '+formatSize(bytes));
+  if (!local && pending.length) {
+    const {bavail,bsize} = await statfs(root,{bigint:true});
+    const available = bavail*bsize;
+    const {download,growth,peak} = downloadSpace(pending,bsize);
+    log('To download  '+formatSize(download)+' · Free space  '+formatSize(Number(available)));
+    if (available < growth)
+      throw Error('Not enough free space. The archives need '+formatSize(Number(growth-available))+' more on this drive.');
+    if (available < peak && !await supportsLinks(root))
+      throw Error('Not enough free space. This drive needs '+formatSize(Number(peak))+' free including temporary copies.');
   }
   const stamps = [], seen = new Set();
+  let complete=0;
   for (const row of rows) {
     log('['+(stamps.length+1)+'/'+rows.length+'] '+row.name);
     stamps.push(await acquire(root,row,{tier,catalog,fetcher,mirror,links,retry,log,local},seen));
+    complete+=row.bytes;
+    if (rows.length>1) log('Verified  '+formatSize(complete)+' / '+formatSize(bytes)+'  '+Math.floor(100*complete/bytes)+'%');
   }
   if (catalog === release) {
     // The optional numeric layout enables the offline riverbank. It contains
@@ -251,6 +295,7 @@ const help = [
   '  node tools/hd-library.mjs starter|core|full --use FOLDER',
   '  node tools/hd-library.mjs verify|status|detach',
   '  Optional download source  --mirror HTTPS_BASE or --links PRIVATE_JSON',
+  'Use the same --to folder to reuse verified Core archives in Full.',
   'The game installation stays separate. Close the gateway before changing packs.',
 ].join('\n');
 
@@ -259,7 +304,9 @@ async function menu() {
   const modes = ['starter','core','full'];
   for (const [i,tier] of modes.entries()) {
     const {bytes,rows} = selection(tier);
-    console.log('  '+(i+1)+'   '+tier.padEnd(10)+gib(bytes)+'  '+formatArchives(rows.length,'TRE'));
+    const details=['Preview scenes and selected material maps','Expanded textures and models','Core and the complete material packs'];
+    console.log('  '+(i+1)+'   '+tier.padEnd(10)+formatSize(bytes)+'  '+formatArchives(rows.length,'TRE'));
+    console.log('      '+details[i]);
   }
   console.log('  V   Verify files\n  I   Show installed library\n  D   Detach without deleting archives\n  Q   Quit');
   const prompt = createInterface({input:process.stdin,output:process.stdout});
@@ -271,12 +318,25 @@ async function menu() {
     else {
       if (!['1','2','3'].includes(key)) throw Error('Choose 1, 2 or 3.');
       args = [modes[Number(key)-1]];
-      const choice = (await prompt.question('Download (Enter) or use an existing folder (U)  ')).trim().toLowerCase();
-      if (!['','u'].includes(choice)) throw Error('Choose Enter or U.');
-      const folder = (await prompt.question(choice ? 'Folder with existing TREs  ' :
-        'Separate download folder (Enter for your profile)  ')).trim().replace(/^"(.*)"$/,'$1');
-      if (choice && !folder) throw Error('Select a folder with the downloaded archives.');
-      if (folder) args.push(choice ? '--use' : '--to', folder);
+      const file = process.env.SWG_HD_LIBRARY ?? libraryFile;
+      if (!isAbsolute(file)) throw Error('Use an absolute HD settings filename.');
+      const selected = (await readSettings(file))?.data;
+      if (selected) {
+        console.log('Current selection  '+selected.tier+' · '+selected.root);
+        console.log('Press A to download only missing files here. Other packs stay on disk.');
+      }
+      const choice = (await prompt.question('Download (Enter) or use existing files offline (U)  ')).trim().toLowerCase();
+      if (selected && choice==='a') {
+        if (!(await stat(selected.root))?.isDirectory() || await realpath(selected.root)!==selected.root)
+          throw Error('Library folder moved or disconnected. Choose a download folder instead.');
+        args.push('--to',selected.root);
+      } else {
+        if (!['','u'].includes(choice)) throw Error(selected ? 'Choose Enter, U or A.' : 'Choose Enter or U.');
+        const folder = (await prompt.question(choice ? 'Folder with existing TREs  ' :
+          'Separate download folder (Enter for your profile)  ')).trim().replace(/^"(.*)"$/,'$1');
+        if (choice && !folder) throw Error('Select a folder with the downloaded archives.');
+        if (folder) args.push(choice ? '--use' : '--to', folder);
+      }
     }
   } finally { prompt.close(); }
   return main(args);
@@ -292,12 +352,12 @@ async function main(args) {
     console.log(help);
     for (const tier of ['starter','core','full']) {
       const {rows,bytes} = selection(tier);
-      console.log('  '+tier.padEnd(10)+gib(bytes)+'  '+formatArchives(rows.length,'TRE'));
+      console.log('  '+tier.padEnd(10)+formatSize(bytes)+'  '+formatArchives(rows.length,'TRE'));
     }
     return;
   }
   const [action] = positionals;
-  if (positionals.length !== 1 || (values.to && values.use)) throw Error(help);
+  if (positionals.length !== 1 || (values.to !== undefined && values.use !== undefined)) throw Error(help);
   const file = process.env.SWG_HD_LIBRARY ?? libraryFile;
   if (!isAbsolute(file)) throw Error('Set SWG_HD_LIBRARY to an absolute settings filename or unset it.');
   let result;
@@ -317,7 +377,7 @@ async function main(args) {
     if (action === 'status') {
       const current = openLibrary(file);
       const {library,project,visuals,bytes} = current.status;
-      console.log(library+' · '+formatArchives(project)+' · '+visuals+' items · '+gib(bytes)+'\n'+data.root);
+      console.log(library+' · '+formatArchives(project)+' · '+visuals+' items · '+formatSize(bytes)+'\n'+data.root);
       try {
         verifyArchive(current.riverbankPath,riverbank);
         console.log('Rori riverbank layout verified.');

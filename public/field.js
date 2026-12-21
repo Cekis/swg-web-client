@@ -376,9 +376,9 @@ export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,s
   const maps={};
   const relief=new Set(['meadowDetail','hardDetail','soilDetail','stoneDetail']);
   // A complete HD fan survey has separate terrain and vegetation loaders.
-  // On a limited profile skip the procedural fallbacks, which are otherwise
-  // retained in the texture cache even when the preview never draws them.
-  const measured=remastered && profile.pixelLimit && field.survey?.layers?.v===2 &&
+  // Neither loader publishes a placeholder on failure. Avoid retaining
+  // unused fallback textures, while still fetching shared card roles below.
+  const measured=remastered && field.survey?.layers?.v===2 &&
     field.survey.layers.horizon && field.survey.radial?.version===2;
   await Promise.all(Object.entries(field.maps).map(async([tag,id])=>{
     if(measured && !/^(cloud|water|wave)/.test(tag))return;

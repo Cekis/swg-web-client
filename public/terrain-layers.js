@@ -469,11 +469,11 @@ async function packHD(input,resource,signal,anisotropy,bank){
     if(header.getUint32(12,true)!==source||header.getUint32(16,true)!==source||
        header.getUint32(28,true)!==chain.length+skip)throw Error('Unexpected terrain dimensions');
     if(companion&&(bytes.byteLength!==1398256||header.getUint32(84,true)!==0x35545844))throw Error('Invalid ORM payload');
-    const input=decodeDDSMipmaps(bytes);
-    if(companion&&(input.length!==11||input[0].width!==1024||input[0].height!==1024))
-      throw Error('Invalid ORM mip chain');
+    const input=decodeDDSMipmaps(bytes,skip);
+    if(input.length!==chain.length||input[0].width!==chain[0].width||input[0].height!==chain[0].height)
+      throw Error('Invalid terrain mip chain');
     for(let k=0;k<chain.length;++k){
-      const {width,data}=chain[k],rgba=input[k+skip].pixels;
+      const {width,data}=chain[k],rgba=input[k].pixels;
       if(rgba.length!==4*width*width)throw Error('Incomplete terrain mip');
       if(channel===undefined)data.set(rgba,index*rgba.length);
       else{

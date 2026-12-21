@@ -457,8 +457,14 @@ export function createOriginalActorLighting(THREE,remastered=false) {
     return {roomAmbient,roomDirection,roomDiffuse,roomFogDensity,roomFogTint,...skyState,
       ...(reflections && {roomKeyShine:roomState.roomKeyShine,...environmentState})};
   }
+  // Keep asynchronous room and phase changes live through the same
+  // uniform references as the rest of the avatar.
+  function shellLighting(){
+    if(remastered && active)return {...roomState,...(outside?environmentState:indoor)};
+  }
   function wardrobeLighting(mode){
     return remastered && active && mode===(outside?'exterior':'portal');
   }
-  return {set,setExterior,setEnvironment,setCellEnvironment,material,environment,prop,fieldLighting,plain,wardrobeLighting};
+  return {set,setExterior,setEnvironment,setCellEnvironment,material,environment,prop,fieldLighting,plain,wardrobeLighting,
+    ...(remastered && {shellLighting})};
 }

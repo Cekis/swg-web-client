@@ -75,7 +75,7 @@ Use the selector on the game folder screen, before opening a scene. Leave the wo
 Use [Releases](https://github.com/Akilleez-QA/swg-web-client/releases) for the portable Windows client and the optional HD packs. Choose the **Starter** release to try the riverbank first. GitHub's automatic source archives omit the art and Windows runtime. You still need your own installed game for every edition.
 
 1. Stop the gateway. On Windows, extract the portable client to a writable folder and open **Install HD.cmd**. Select a pack and press Enter to download. Choose a **separate folder** for the HD archives. Keep your game folder unchanged.
-2. Open **Preview Offline.cmd**, follow the local link and select your game folder. For a regular gateway you can also use **Start Web Client.cmd**. Wait for **Game files ready**.
+2. Run **Preview Offline.cmd**, follow the local link and select your game folder. For a regular gateway you can also use **Start Web Client.cmd**. Wait for **Game files ready**.
 3. Pick **Akilleez HD Remaster**, then **Rori riverbank** to visit the outdoor sample or **Explore in 3D** for the interior. No sign-in is needed. End the preview to switch editions or change quality.
 
 | Pack | TREs | Virtual files | Archive size | What it adds |
@@ -84,7 +84,7 @@ Use [Releases](https://github.com/Akilleez-QA/swg-web-client/releases) for the p
 | Core | 30 | 56,190 | 52.88 GiB | The larger texture, shader metadata and qualified geometry library |
 | Full | 40 | 74,810 | 72.44 GiB | Core and ten additional material archives |
 
-Each pack can also download the optional 1.27 MiB riverbank layout. Availability follows the published release assets. Only download one pack to begin. Starter is self-contained as an overlay and is separate from Core. Selecting Full in the same library folder as Core reuses its 30 verified archives. The client loads particular maps only where it supports their material and geometry. The packs contain visual data and do not add server content or gameplay systems.
+Each pack can also download the optional 1.27 MiB riverbank layout. Availability follows the published release assets. Only download one pack to begin. Starter is self-contained as an overlay and is separate from Core. Selecting Full in the same library folder as Core reuses its 30 verified archives. The client loads particular maps only where it supports their material and geometry. Starter includes 18 selected material maps. Core focuses on textures and models and omits those maps. Full covers both and adds the remaining material archives. All three tiers contain web artwork only. Keep them separate from native game clients.
 
 **From source** — After `npm ci --ignore-scripts`, use the following from the project directory.
 
@@ -96,12 +96,14 @@ npm run preview
 
 Replace `starter` with `core` or `full` for the larger releases. Use `--to "path/to/HD"` to choose a folder on a different drive. The default lives in `.swg-web-client` under your user profile. The small `hd-library.json` file beside the gateway stores this selection. To use separate client installations, set `SWG_HD_LIBRARY` to the same absolute settings filename for the installer and gateway.
 
+**Upgrading an existing library?** Close the gateway. Choose the new pack in **Install HD.cmd** and press A to keep using the current folder. On the command line, pass the same folder with `--to`. The installer verifies existing archives and downloads only missing ones. Core to Full adds 19.56 GiB. Starter is a separate 376 MiB sampler with selected material maps, so it cannot replace a Core archive. Changing tiers leaves earlier files in place. On drives without hard links, allow up to 2 GiB extra for temporary copies. If the download stops, rerun the same choice. Your previous selection stays active until verification succeeds.
+
 **Already downloaded the files?** Put every TRE for your selection in one directory. For the outdoor sample, put `rori-riverbank-v1.bin.gz` alongside them, still compressed. In **Install HD.cmd** choose the tier, then **U**. Alternatively, run `npm run hd -- starter --use "path/to/HD"`. This verifies existing files without downloading, extracting or copying them.
 
 **Changing or repairing the library**
 
-* Close the gateway first. Repeating the install resumes partial downloads where supported, validates each archive with SHA-256 and activates the selection only after all required files pass. Move a damaged archive aside before retrying. Retained `.bad-*` files are diagnostic copies.
-* `npm run hd -- verify` rereads every selected archive and updates the local settings. Use **V** on Windows. For a moved folder, use **U** or `--use` again. If the riverbank is missing, check the layout with **I** or `npm run hd -- status` and run the download again.
+* Close the gateway and any open client tabs first. Repeating the install resumes partial downloads where supported, validates each archive with SHA-256 and activates the selection only after all required files pass. Move a damaged archive aside before retrying. Retained `.bad-*` files are diagnostic copies.
+* `npm run hd -- verify` rereads every selected archive and updates the local settings. Use **V** on Windows. Restart the gateway and open a fresh browser tab after changing the pack. For a moved folder, use **U** or `--use` again. If the riverbank is missing, check the layout with **I** or `npm run hd -- status` and run the download again.
 * `npm run hd -- detach` or **D** removes the selection and keeps the archives. Historical Preservation ignores the HD library. To reclaim space, detach and remove only your dedicated download folder.
 * Operators may supply `--mirror https://example.org/packs/` or `--links private.json` containing filename-to-HTTPS-URL pairs. Keep signed links private. The pinned sizes and digests are identical for all sources.
 

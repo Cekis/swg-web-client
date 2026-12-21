@@ -36,8 +36,131 @@ async function wardrobeMaterial(THREE,controller,part,geo,texture,rank){
   return exteriorShadows(THREE,material);
 }
 
+// The first pass blends the black shell and reflected light over the iris.
+// The second adds unmasked shine. Use premultiplied blending so shine never
+// receives the first pass's opacity. An ordinary scene has no cell cube.
+async function cornea(THREE,controller,part,geo,texture,rank){
+  const a=part.actor;
+  if(!controller?.shellLighting || !a.hd || !a.envmask || a.family!=='a_alpha_envmask_spec' || a.power!==70 ||
+     !Array.isArray(a.specular) || a.specular.length!==3 || !a.specular.every(v=>v===2) ||
+     !part.skin || !part.lit || !part.texture || part.light || part.normal || part.cutout ||
+     part.blend || part.foliage || !geo?.hasAttribute('skinIndex') || !geo.hasAttribute('skinWeight') ||
+     geo.hasAttribute('normal') || geo.hasAttribute('tangent') || !geo.index?.count || geo.index.count%3)return;
+  const map=await texture(part.texture,rank,'hdEncoded');
+  if(!map?.isTexture || map.colorSpace!==THREE.NoColorSpace || map.image?.width!==32 ||
+     map.image.height!==32 || !applyBasis(THREE,geo,part))return;
+  const scene=controller.shellLighting();
+  return new THREE.ShaderMaterial({
+    name:'HD Mon Calamari cornea', transparent:true, depthWrite:false, side:THREE.FrontSide,
+    blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
+    lights:!scene,fog:!scene,toneMapped:false,defines:scene?{CELL_LIGHTS:1}:{},
+    uniforms:{...(scene??THREE.UniformsUtils.merge([THREE.UniformsLib.lights,THREE.UniformsLib.fog])),
+      sheet:{value:map},shine:{value:new THREE.Vector3(...a.specular)},power:{value:a.power}},
+    vertexShader: `
+      #include <skinning_pars_vertex>
+      #ifdef CELL_LIGHTS
+        uniform vec3 roomDirection[3],roomPoint[5],roomFalloff[5],roomKeyShine,roomShine;
+        uniform float roomFogDensity;
+      #else
+        #if NUM_DIR_LIGHTS > 0
+          struct DirectionalLight { vec3 direction; vec3 color; };
+          uniform DirectionalLight directionalLights[NUM_DIR_LIGHTS];
+        #endif
+        #include <fog_pars_vertex>
+      #endif
+      uniform vec3 shine;
+      uniform float power;
+      varying vec2 tc;
+      varying vec3 N,V,H,pointShine,keyShine;
+      varying float transmittance;
+      vec3 unitOrZero(vec3 d){return d*inversesqrt(max(dot(d,d),1.e-12));}
+      void main(){
+        vec3 transformed=position;
+        vec3 objectNormal=normal;
+        #include <skinbase_vertex>
+        #include <skinnormal_vertex>
+        #include <skinning_vertex>
+        #include <project_vertex>
+        tc=uv;
+        vec3 world=(modelMatrix*vec4(transformed,1.)).xyz;
+        mat3 basis=mat3(modelMatrix);
+        vec3 delta=cameraPosition-world;
+        vec3 viewer=unitOrZero(delta);
+        N=unitOrZero(objectNormal);
+        V=unitOrZero(viewer*basis);
+        pointShine=vec3(0.);
+        #ifdef CELL_LIGHTS
+          H=unitOrZero(roomDirection[0]+viewer)*basis;
+          keyShine=roomKeyShine;
+          vec3 offset=roomPoint[0]-world;
+          vec3 dir=unitOrZero(offset);
+          vec3 nw=unitOrZero(basis*N);
+          if(dot(nw,dir)>0.){
+            float d=length(offset);
+            float falloff=max(.00001,dot(roomFalloff[0],vec3(1.,d,d*d)));
+            float nh=clamp(dot(nw,unitOrZero(dir+viewer)),0.,1.);
+            pointShine=clamp(shine*roomShine*pow(nh,power)/falloff,0.,1.);
+          }
+          transmittance=exp(-dot(delta,delta)*roomFogDensity*roomFogDensity);
+        #else
+          #include <fog_vertex>
+          #if NUM_DIR_LIGHTS > 0
+            vec3 dir=unitOrZero(directionalLights[0].direction*mat3(viewMatrix));
+            H=unitOrZero(dir+viewer)*basis;
+            keyShine=directionalLights[0].color;
+          #else
+            H=keyShine=vec3(0.);
+          #endif
+          transmittance=1.;
+        #endif
+      }`,
+    fragmentShader: `
+      varying vec2 tc;
+      varying vec3 N,V,H,pointShine,keyShine;
+      varying float transmittance;
+      uniform sampler2D sheet;
+      uniform vec3 shine;
+      uniform float power;
+      #ifdef CELL_LIGHTS
+        uniform bool hasEnvironment;
+        uniform samplerCube cellEnvironment;
+        uniform vec3 roomFogTint;
+      #else
+        #include <fog_pars_fragment>
+      #endif
+      void main(){
+        float mask=texture2D(sheet,tc).a;
+        float opacity=min(1.,mask+mask);
+        vec3 n=N*inversesqrt(max(dot(N,N),1.e-10));
+        vec3 h=H*inversesqrt(max(dot(H,H),1.e-10));
+        vec3 spec=keyShine*shine*pow(clamp(dot(n,h),0.,1.),power)+pointShine;
+        #ifdef CELL_LIGHTS
+          vec3 base=vec3(0.);
+          if(hasEnvironment){
+            vec3 ray=reflect(-V,n)*vec3(1.,1.,-1.);
+            base=mask*sRGBTransferOETF(textureCube(cellEnvironment,ray)).rgb;
+          }
+          vec3 color=mix(roomFogTint,base,transmittance)*opacity + spec*transmittance;
+          gl_FragColor=sRGBTransferEOTF(vec4(clamp(color,0.,1.),opacity));
+        #else
+          gl_FragColor=vec4(spec,opacity);
+        #endif
+        #include <colorspace_fragment>
+        #if !defined(CELL_LIGHTS) && defined(USE_FOG)
+          #ifdef FOG_EXP2
+            float fog=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
+          #else
+            float fog=smoothstep(fogNear,fogFar,vFogDepth);
+          #endif
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor*opacity,fog);
+        #endif
+      }`
+  });
+}
+
 // Use only with a private geometry, exactly as in the original actor path.
 export async function hdActorMaterial(THREE,controller,part,geo,texture,rank){
+  if(part?.actor?.shell)return cornea(THREE,controller,part,geo,texture,rank);
   if(part?.actor?.wardrobe)return wardrobeMaterial(THREE,controller,part,geo,texture,rank);
   const a=part?.actor,role=roles.get(a?.family);
   if(!a?.hd || !role || !part.basis || !part.lit || part.light || part.blend ||

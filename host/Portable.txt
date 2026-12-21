@@ -19,6 +19,10 @@ Optional HD artwork
 1. Close the gateway. Run Install HD.cmd, choose 1 for Starter and press
    Enter to download. Choose a folder separate from your installed game.
    The larger Core and Full selections are available with the full release.
+   To upgrade, choose the next pack and then A to reuse the current folder.
+   Going from Core to Full adds about 19.56 GiB. Starter is a separate
+   sampler and remains on disk. Allow up to 2 GiB extra for temporary copies
+   on drives without hard links.
 2. If you have the TRE files, put rori-riverbank-v1.bin.gz beside them
    without decompressing it. Choose the matching pack, then U to reuse
    that folder without downloading. I shows status and V verifies files.

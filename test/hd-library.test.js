@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { install, remoteFor } from '../tools/hd-library.mjs';
+import { downloadSpace, install, remoteFor } from '../tools/hd-library.mjs';
 import { release } from '../lib/hd-release.js';
 import { openLibrary, selection, isOrmSheet, riverbank, verifyArchive } from '../lib/hd-library.js';
 
@@ -82,6 +82,10 @@ test('managed archives are verified locally and read on demand, without network 
   assert.equal(status.companions,1);
   assert.equal(status.project,2);
   const library=l.open();
+  assert.deepEqual(library.textureInfo(item),{archive:l.starter.name,length:12});
+  assert.deepEqual(library.textureInfo(mask),{archive:l.material.name,length:bc3().length});
+  for(const key of ['texture/absent.dds','texture/../foo.dds','shader/new.sht','toString',null])
+    assert.equal(library.textureInfo(key),undefined);
   assert.equal(library.alias('shader/new.sht'),'shader/base.sht');
   assert.equal(library.alias('toString'),undefined);
   assert.equal(library.read(item).bytes.toString(),'local pixels');
@@ -94,6 +98,7 @@ test('managed archives are verified locally and read on demand, without network 
   await appendFile(l.path,'!');
   assert.equal(library.check().issue,'invalidRemaster');
   assert.throws(()=>library.read(item));
+  assert.throws(()=>library.textureInfo(item));
   assert.throws(l.open);
 });
 
@@ -220,4 +225,123 @@ test('ORM requires supported single-surface BC3 and the whole authored mip chain
   }
   assert(!isOrmSheet(valid.subarray(0,-1)));
   assert(!isOrmSheet(Buffer.concat([valid,Buffer.alloc(1)])));
+});
+
+test('upgrade planning includes the transient copy only until each archive has been published',()=>{
+  const plan = (pairs,b=1n) => downloadSpace(pairs.map(([bytes,offset])=>({bytes,offset})),b);
+  assert.deepEqual(plan([[101,101]]),{download:0,growth:0n,peak:101n});
+  assert.deepEqual(plan([[100,30],[10,0],[30,30]]),{download:80,growth:80n,peak:170n});
+  assert.deepEqual(plan([[11,3],[7,2]],4n),{download:13,growth:12n,peak:20n});
+  assert.deepEqual(plan([]),{download:0,growth:0n,peak:0n});
+  for (const tier of ['starter','core','full']) {
+    const {rows,bytes}=selection(tier);
+    const size = plan(rows.map(({bytes})=>[bytes,0]),4096n);
+    assert.equal(size.download,bytes);
+    assert(size.growth>=BigInt(bytes));
+    assert(size.peak>size.growth && size.peak<=size.growth+2n**31n);
+  }
+});
+
+test('a disjoint Starter stays usable until Core verifies, and Full reuses Core',async t=>{
+  const l=await lab(t),core=tiny('texture/core.dds'),map=l.maps;
+  const name='akilleez_hd_core_tex_01.tre';
+  l.catalog.core=[row(name,core)];
+  const calls=[];
+  const fetcher=async url=>{
+    calls.push(url.pathname);
+    if (url.pathname.endsWith('/'+l.starter.name)) return new Response(l.body);
+    if (url.pathname.endsWith('/'+name)) return new Response(core);
+    if (url.pathname.endsWith('/'+l.material.name)) return new Response(map);
+    throw Error('Unexpected archive');
+  };
+  await l.run({fetcher});
+  const initial=await readFile(l.file);
+  await assert.rejects(l.run({tier:'core',fetcher:async()=>new Response(null,{status:404})}),/404/);
+  assert.deepEqual(initial,await readFile(l.file));
+  assert.equal(l.open().status.library,'starter');
+  await l.run({tier:'core',fetcher});
+  assert(!l.open().read(item));
+  assert.equal(l.open().status.library,'core');
+  await l.run({tier:'full',fetcher});
+  assert(l.open().hasCompanion(mask));
+  assert.equal(l.open().status.library,'full');
+  await l.run({local:true});
+  assert.equal(l.open().status.library,'starter');
+  assert.equal(calls.length,3);
+  assert(calls[0].endsWith('/try/'+l.starter.name));
+  assert(calls[1].endsWith('/test/'+name));
+  assert(calls[2].endsWith('/test/'+l.material.name));
+  assert.deepEqual(await readFile(join(l.root,name)),core);
+  assert.deepEqual(await readFile(join(l.root,l.material.name)),map);
+});
+
+test('relative redirects keep the resume offset, unsafe redirects do not leak a signed URL',async t=>{
+  const l=await lab(t),calls=[];
+  await writeFile(l.part,l.body.subarray(0,17));
+  const url='https://files.example/a?token=never-print';
+  const links={[l.starter.name]:url};
+  for(const next of ['http://cdn.example/x','https://user@cdn.example/x','https://files.example/loop?token=never-print']){
+    let n=0;
+    await assert.rejects(l.run({links,fetcher:async(u,o)=>{
+      n++;assert.equal(o.credentials,'omit');
+      return new Response(null,{status:307,headers:{location:next}});
+    }}),e=>/Could not finish/.test(e.message)&&!e.message.includes('never-print'));
+    assert.equal(n,next.includes('/loop')?18:3);
+    assert.deepEqual(await readFile(l.part),l.body.subarray(0,17));
+  }
+  await l.run({links,fetcher:async(u,o)=>{
+    calls.push([u.href,o.headers.Range,o.credentials]);
+    if (calls.length===1) return new Response(null,{status:308,headers:{location:'./other'}});
+    return new Response(l.body.subarray(17),{status:206,headers:{
+      'Content-Range':'bytes 17-'+(l.body.length-1)+'/'+l.body.length
+    }});
+  }});
+  assert.deepEqual(calls,[[url,'bytes=17-','omit'],['https://files.example/other','bytes=17-','omit']]);
+  assert(!l.events.join('').includes('never-print'));
+  assert.deepEqual(await readFile(l.path),l.body);
+});
+
+test('managed asset keys follow the verified tier, including shared models, costumes and maps',async t=>{
+  const {Assets}=await import('../lib/assets.js');
+  const l=await lab(t,tiny(item,bc3()));
+  await writeFile(l.path,l.body);
+  await writeFile(join(l.root,l.material.name),l.maps);
+  const fixtureReader=()=>{
+    // Swap the catalog only during synchronous construction. The regular
+    // installer and gateway accept no user-defined revision or archive names.
+    const saved={...release},previous=process.env.SWG_HD_LIBRARY;
+    try {
+      Object.assign(release,l.catalog);
+      process.env.SWG_HD_LIBRARY=l.file;
+      return new Assets(undefined,l.root,'hd');
+    } finally {
+      Object.assign(release,saved);
+      if(previous==null)delete process.env.SWG_HD_LIBRARY;
+      else process.env.SWG_HD_LIBRARY=previous;
+    }
+  };
+  const mesh='appearance/mesh/room.msh';
+  const template='object/creature/player/shared_twilek_female.iff';
+  const keys=a=>[a.register(item),a.register(mesh),a.register('prelit:'+mesh),
+    a.character(template),a.character(template,[],null,'portal'),
+    a.character(template,[],null,'exterior'),a.character(template,['coat'],[1,2])];
+  const historical=new Assets(undefined,l.root,'historical');
+  assert.equal(historical.register(mesh),sha(mesh).slice(0,24));
+  const prior=[keys(historical)];
+  for(const tier of ['starter','core','full']){
+    await l.run({tier,local:true});
+    const assets=fixtureReader(),ids=keys(assets);
+    assert.deepEqual(keys(fixtureReader()),ids);
+    assert.equal(new Set(ids).size,ids.length);
+    assert.deepEqual(assets.resource(ids[0]).bytes,bc3());
+    for(const old of prior.flat()){
+      assert(!ids.includes(old));
+      assert.equal(assets.sourceFor(old),undefined);
+      assert.equal(assets.resource(old),undefined);
+    }
+    prior.push(ids);
+  }
+  await l.run({tier:'starter',local:true});
+  assert.deepEqual(keys(fixtureReader()),prior[1]);
+  assert.deepEqual(keys(historical),prior[0]);
 });
