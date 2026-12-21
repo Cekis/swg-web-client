@@ -196,7 +196,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
   const originalWalls=!remastered && createOriginalWalls(THREE);
   const hallWalls=remastered && preview && createOriginalWalls(THREE);
   const cellWalls=hallWalls && new Map();
-  const sectionLights=hallWalls && new Map();
+  const sectionLights=(hallWalls || (preview && !remastered && !outdoorPreview)) && new Map();
   const panelLights=hallWalls && createOriginalActorLighting(THREE,true);
   const actorLights=createOriginalActorLighting(THREE,remastered);
   let hasOriginalLights=false;
@@ -264,11 +264,11 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
   const doors=remastered && preview && previewDoors(scene,
     (key,room)=>model(key,priority.prop,false,room),()=>{dirty=true;});
   const sightline=remastered && preview && portalShell(THREE,scene,doors);
-  async function model(key,rank=priority.prop,brush=false,cell,arm) {
+  async function model(key,rank=priority.prop,brush=false,cell,arm,originalStatic=false) {
     if(!key)return;
     // Geometry and DDS keys remain reusable. Only the approved prop
     // materials must not carry their light references through portals.
-    const local=cell && sectionLights && sectionLights.get(cell.index);
+    const local=(remastered || originalStatic) && cell && sectionLights && sectionLights.get(cell.index);
     const id=arm?'arm:'+arm.index+':'+key:local?'portable:'+cell.index+':'+key:textures.modelKey(key,brush);
     if(!models.has(id))models.set(id,(async()=>{
       const data=await resource(key,'model',rank);
@@ -405,6 +405,25 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
             }
             geo.dispose();
           }
+        }
+        if(preview && !remastered && local && part.originalProp){
+          const s=part.originalProp;
+          const [paint,detail]=await Promise.all([
+            textures.originalTexture(part.texture,rank,local,s.address),
+            s.detail?textures.originalTexture(s.detail,rank,local):null
+          ]);
+          if(signal.aborted || sectionLights.get(cell.index)!==local)return;
+          const geo=geometry(part);
+          if(applyBasis(THREE,geo,{basis:s.basis,cellProp:{terminal:false}})){
+            if(s.uv1){
+              const uv1=bytes(s.uv1);
+              if(uv1.length===geo.attributes.position.count*8)
+                geo.setAttribute('fixtureDetail',new THREE.BufferAttribute(new Float32Array(uv1.buffer),2));
+            }
+            const mat=local.originalProp(s,paint,detail,geo);
+            if(mat)return new THREE.Mesh(geo,mat);
+          }
+          geo.dispose();
         }
         if(preview && !remastered && part.originalSectional && [10,25].includes(cell?.index) &&
            part.originalSectional.cell===cell.index){
@@ -764,6 +783,11 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     }
     if(!remastered) {
       const interior=event.field?undefined:current;
+      if(interior && sectionLights)for(const room of rendered){
+        if(!room.props?.some(p=>p.originalStatic))continue;
+        if(!sectionLights.has(room.index))sectionLights.set(room.index,createOriginalActorLighting(THREE));
+        sectionLights.get(room.index).set(room);
+      }
       cellLights.set(interior);
       originalWalls.set(interior);
       if(!survey)actorLights.setEnvironment(null,null);
@@ -837,7 +861,7 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
         if(mesh && !event.field)clearance?.attach(room.index,mesh);
       }
       dirty=true;
-      const placements=(room.props||[]).map(prop=>model(prop.model,priority.prop,false,prop.localLighting?room:undefined).then(item=>{
+      const placements=(room.props||[]).map(prop=>model(prop.model,priority.prop,false,prop.localLighting?room:undefined,undefined,prop.originalStatic).then(item=>{
         if(!item||signal.aborted||(distant?!sightline.owns(obj):loaded.get(room.index)!==obj))return;
         const a=prop.matrix;
         item.matrixAutoUpdate=false;

@@ -351,10 +351,17 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     const finish=bump==='tableFinish';
     if(finish && (!indoorPreview || !profile.lines || profile.textureLimit!=null))return null;
     const role=finish?'cellORM':bump==='packed'?'sectorPacked':bump==='sector'?'sectorNormal':bump?'propNormal':'hdEncoded';
+    return sharedProp(key,rank,owner,role,address,room?.bc1 && !bump?'room':null,finish);
+  }
+  function originalTexture(key,rank,owner,address){
+    if(remastered || !owner || closed || !key || (address && address!=='clampU' && address!=='clampUV'))return null;
+    return sharedProp(key,rank,owner,'encoded',address,null);
+  }
+  function sharedProp(key,rank,owner,role,address,scope,finish=false){
     const id=(address?address+':':'')+role+':'+key;
     let entry=props.get(id);
     if(!entry){
-      const map=read(key,rank,role,room?.bc1 && !bump?'room':null,address,false,finish).catch(()=>null);
+      const map=read(key,rank,role,scope,address,false,finish).catch(()=>null);
       props.set(id,entry={map,owners:new Set()});
     }
     entry.owners.add(owner);
@@ -396,7 +403,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
   // need different MAIN sheets. Only key the prepared model by role
   // if the GPU and current preview support that distinction.
   const modelKey=(key,brush)=>limit&&brush===true?'hdBrush:'+key:key;
-  return {texture,environment,stockEnvironment,stockWaterMap,modelKey,propTexture,releaseProps,canResume,releaseDevice,dispose};
+  return {texture,environment,stockEnvironment,stockWaterMap,modelKey,propTexture,originalTexture,releaseProps,canResume,releaseDevice,dispose};
 }
 
 // A reflected basis needs matching winding. Only touch the private geometry

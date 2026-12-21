@@ -51,7 +51,7 @@ import {Assets} from '../lib/assets.js';
 import {previewScene} from '../lib/scene.js';
 
 const game=process.env.RIVERBANK_TEST_GAME;
-test('installed original Office console has two native switches, tank and canister models stay unchanged',
+test('installed original Office console has two native switches, tank and canister geometry and diffuse keys stay unchanged',
   {skip:!game},()=>{
     const portal='object/building/general/shared_npe_space_dungeon.iff';
     for(const first of [false,true]){
@@ -80,7 +80,12 @@ test('installed original Office console has two native switches, tank and canist
       ];
       for(const [i,expectedParts]of expected.entries()){
         const p=office.props[12+i];
-        assert.equal(p.model,a.object(a.building(portal,false)[25].props[12+i].template));
+        const live=a.object(a.building(portal,false)[25].props[12+i].template);
+        assert.notEqual(p.model,live);
+        const inputs=t=>[t.v,t.i,t.texture];
+        assert.deepEqual(body(p.model).map(inputs),body(live).map(inputs));
+        assert(body(p.model).every(t=>t.originalProp));
+        assert(body(live).every(t=>!t.originalProp));
         assert.deepEqual(body(p.model).map(part=>[part.v.length/32,a.sourceFor(part.texture)]),
           expectedParts.map(([count,name])=>[count,'texture/'+name+'.dds']));
       }

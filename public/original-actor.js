@@ -660,6 +660,31 @@ export function createOriginalActorLighting(THREE,remastered=false) {
   // gloss from MAIN.a and add NRML.a before diffuse saturation.
   const emissionMaskFragment=fragmentShader.replace('clamp(fillLight+max(dot(sourceT,n),0.)',
     'clamp(fillLight+vec3(data.a)+max(dot(sourceT,n),0.)');
+  // Native static props supply a normal, not prelit COLOR0. The light
+  // and fog belong to the prop's own portal even through an open door.
+  function originalProp(s,map,detail,geo){
+    if(remastered || !active || outside || !s ||
+       !['a_simple','a_spec','a_specmap','a_detail_specmap','a_punchout'].includes(s.family) ||
+       !map?.isTexture || map.colorSpace!==THREE.NoColorSpace ||
+       !geo?.hasAttribute('normal') || geo.hasAttribute('tangent') ||
+       !rgb(s.specular) || !(s.power>0 && s.power<=128))return;
+    const panel=s.family==='a_detail_specmap';
+    if(panel && (!detail?.isTexture || detail.colorSpace!==THREE.NoColorSpace ||
+       !geo.hasAttribute('fixtureDetail')))return;
+    const shine=panel || s.family==='a_spec' || s.family==='a_specmap';
+    return new THREE.ShaderMaterial({
+      name:'Original prop '+s.family,side:THREE.FrontSide,toneMapped:false,
+      vertexShader:panel?panelVertex:vertexShader,
+      fragmentShader:panel?panelFragment:s.family==='a_punchout'?
+        fragmentShader.replace('if(paint.a<128./255.)discard;', 'if(paint.a<.5)discard;'):fragmentShader,
+      defines:{AK_SKU_PROP:1,AK_ENV_MASK:1,AK_PLAIN_SPEC:1,AK_SPEC:shine?1:0,
+        AK_DUAL:0,AK_COMPRESSED:0,...(s.family==='a_spec'&&{AK_UNMASKED_SHINE:1}),
+        ...(s.family==='a_punchout'&&{AK_PUNCHOUT:1,AK_SKU_PUNCHOUT:1})},
+      uniforms:{...roomState,mainSheet:{value:map},...(panel&&{panelDetail:{value:detail}}),
+        actorHue:{value:new THREE.Vector3(1,1,1)},actorShine:{value:new THREE.Vector3(...s.specular)},
+        actorEmission:vec(),actorPower:{value:s.power}}
+    });
+  }
   function sectional(part,map,normal,geo){
     const a=remastered?part.sectional:part.originalSectional;
     if(!active || outside || !a || ![10,25].includes(a.cell) ||
@@ -1064,7 +1089,7 @@ export function createOriginalActorLighting(THREE,remastered=false) {
     return remastered && active && mode===(outside?'exterior':'portal');
   }
   return {set,setExterior,setEnvironment,setCellEnvironment,material,environment,prop,fieldLighting,plain,wardrobeLighting,
-    ...(remastered ? {shellLighting,panel,sectional,portable,sector} : {originalSectional:sectional})};
+    ...(remastered ? {shellLighting,panel,sectional,portable,sector} : {originalSectional:sectional,originalProp})};
 }
 
 // A sealed bacta vessel has exactly two nested transparent surfaces.
