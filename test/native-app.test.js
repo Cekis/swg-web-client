@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gateway } from '../server.js';
 import { parsePins, parseRange, MAX_RANGE } from '../lib/native-app.js';
-import { bindArchives, displayOptions, hasArchiveExports } from '../public/native/boot.mjs';
+import { attachUserProfile, bindArchives, displayOptions, hasArchiveExports } from '../public/native/boot.mjs';
 import { readFileSync } from 'node:fs';
 
 const sha = b => createHash('sha256').update(b).digest('hex');
@@ -124,11 +124,17 @@ test('app files are allow-listed by name and type', async t => {
 
 test('config names the allowed cfgs, the launcher arguments and the same-origin relay', async t => {
   const f = fixture(t);
-  const { get, port } = await start(t, { native: { appDir: f.app, present: 'draw' }, folder: f.game });
+  const { get, port, state } = await start(t, { native: { appDir: f.app, present: 'draw' }, folder: f.game });
   const config = await (await get('/native/config.json')).json();
+  assert.match(config.profileNamespace, /^swg-v1-historical-[0-9a-f]{12}$/);
+  assert.equal(config.profileNamespace.includes(f.root), false);
   assert.deepEqual(config, { ready: true, edition: 'historical', entry: 'SwgClient.mjs', present: 'draw',
-    cfgs: ['client.cfg', 'custom.cfg'], args: ['--', '@custom.cfg'],
+    cfgs: ['client.cfg'], args: ['--'],
+    profileNamespace: config.profileNamespace,
     udp: `ws://127.0.0.1:${port}/udp`, archives: true });
+  state.ready = false;
+  const unready = await (await get('/native/config.json')).json();
+  assert.equal(unready.profileNamespace, null);
 });
 
 test('historical edition isolates HD cfgs while hd edition includes them', async t => {
@@ -137,21 +143,28 @@ test('historical edition isolates HD cfgs while hd edition includes them', async
   writeFileSync(join(f.game, 'nextgen.cfg'), '[NextGen]\n');
   const { get, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
   const histCfg = await (await get('/native/config.json')).json();
-  assert.deepEqual(histCfg.cfgs, ['client.cfg', 'custom.cfg']);
-  assert.deepEqual(histCfg.args, ['--', '@custom.cfg']);
+  assert.deepEqual(histCfg.cfgs, ['client.cfg']);
+  assert.deepEqual(histCfg.args, ['--']);
+  assert.match(histCfg.profileNamespace, /^swg-v1-historical-[0-9a-f]{12}$/);
+  assert.equal(histCfg.profileNamespace.includes(f.root), false);
+  assert.equal((await get('/native/cfg/custom.cfg')).status, 404);
   assert.equal((await get('/native/cfg/remaster_gfx.cfg')).status, 404);
   assert.equal((await get('/native/cfg/nextgen.cfg')).status, 404);
   state.edition = 'hd';
   const hdCfg = await (await get('/native/config.json')).json();
   assert.deepEqual(hdCfg.cfgs, ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
   assert.deepEqual(hdCfg.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
+  assert.match(hdCfg.profileNamespace, /^swg-v1-hd-[0-9a-f]{12}$/);
+  assert.notEqual(hdCfg.profileNamespace, histCfg.profileNamespace);
+  assert.equal(hdCfg.profileNamespace.includes(f.root), false);
+  assert.equal((await get('/native/cfg/custom.cfg')).status, 200);
   assert.equal((await get('/native/cfg/remaster_gfx.cfg')).status, 200);
   assert.equal((await get('/native/cfg/nextgen.cfg')).status, 200);
 });
 
 test('cfgs come from the selected game folder with Range support', async t => {
   const f = fixture(t);
-  const { get, state } = await start(t, { native: { appDir: f.app }, folder: f.game });
+  const { get, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
   const whole = await get('/native/cfg/custom.cfg');
   assert.equal(whole.status, 200);
   assert.equal(await whole.text(), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
@@ -170,7 +183,7 @@ test('symlinked cfgs and archives are refused', async t => {
   symlinkSync(join(f.game, 'secret.txt'), join(f.game, 'user.cfg'));
   const { get } = await start(t, { native: { appDir: f.app }, folder: f.game });
   assert.equal((await get('/native/cfg/user.cfg')).status, 404);
-  assert.deepEqual((await (await get('/native/config.json')).json()).cfgs, ['client.cfg', 'custom.cfg']);
+  assert.deepEqual((await (await get('/native/config.json')).json()).cfgs, ['client.cfg']);
 });
 
 test('archive manifest and byte ranges match a synthetic archive', async t => {
@@ -466,4 +479,70 @@ test('HD resource selection rejects machine state, arbitrary root files and exte
     writeFileSync(join(f.app, 'loose.json'), JSON.stringify([{ name, bytes, sha256: sha(data) }]));
     assert.equal((await archive('manifest')).status, 409, name);
   }
+});
+
+test('attachUserProfile mounts SWGUSERFS at /swg with namespace and inputs when available', async () => {
+  let attached = null;
+  let flushed = 0;
+  let fsCalled = false;
+  const inputs = { 'client.cfg': new Uint8Array([1, 2]), 'nextgen.cfg': new Uint8Array([3, 4]) };
+  const Module = {
+    SWGUSERFS: {
+      attach: async opts => { attached = opts; },
+      flush: () => { flushed++; },
+    },
+    FS: {
+      mkdir: () => { fsCalled = true; },
+      mount: () => { fsCalled = true; },
+      syncfs: () => { fsCalled = true; },
+    },
+  };
+  const profile = await attachUserProfile(Module, { profileNamespace: 'swg-v1-hd-abcdef012345' }, inputs);
+  assert.equal(profile.mode, 'userfs');
+  assert.deepEqual(attached, { mountpoint: '/swg', namespace: 'swg-v1-hd-abcdef012345', inputs });
+  assert.equal('nextgen.cfg' in attached.inputs, true);
+  assert.equal(fsCalled, false);
+  profile.flush();
+  assert.equal(flushed, 1);
+
+  const noFlushProfile = await attachUserProfile({ SWGUSERFS: { attach: async () => {} } }, { profileNamespace: 'swg-v1-hd-000000000000' }, inputs);
+  assert.equal(noFlushProfile.mode, 'userfs');
+  assert.doesNotThrow(() => noFlushProfile.flush());
+});
+
+test('attachUserProfile falls back to IDBFS at /profile when SWGUSERFS or namespace is absent', async () => {
+  const calls = [];
+  const IDBFS = { kind: 'idbfs' };
+  const Module = {
+    IDBFS,
+    FS: {
+      mkdir: dir => calls.push(['mkdir', dir]),
+      mount: (fs, opts, dir) => calls.push(['mount', fs, opts, dir]),
+      syncfs: (populate, cb) => { calls.push(['syncfs', populate]); cb(null); },
+    },
+  };
+  const profile = await attachUserProfile(Module, { profileNamespace: 'swg-v1-historical-abcdef012345' }, {});
+  assert.equal(profile.mode, 'idbfs');
+  assert.deepEqual(calls, [
+    ['mkdir', '/profile'],
+    ['mount', IDBFS, {}, '/profile'],
+    ['syncfs', true],
+  ]);
+  profile.flush();
+  assert.deepEqual(calls.at(-1), ['syncfs', false]);
+
+  calls.length = 0;
+  let userfsAttached = false;
+  const fallbackNoNamespace = await attachUserProfile(
+    { ...Module, SWGUSERFS: { attach: async () => { userfsAttached = true; } } },
+    { profileNamespace: null },
+    {}
+  );
+  assert.equal(userfsAttached, false);
+  assert.equal(fallbackNoNamespace.mode, 'idbfs');
+  assert.deepEqual(calls, [
+    ['mkdir', '/profile'],
+    ['mount', IDBFS, {}, '/profile'],
+    ['syncfs', true],
+  ]);
 });

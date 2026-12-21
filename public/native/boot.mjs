@@ -102,6 +102,22 @@ export function displayOptions(config, input, draw) {
   return { canvas: input, SWG_CANVAS: '#canvas', mainScriptUrlOrBlob: BASE + config.entry };
 }
 
+/**
+ * Attach the per-edition persistent user profile filesystem.
+ * Uses SWGUSERFS at /swg when available with a namespace; falls back to IDBFS at /profile.
+ */
+export async function attachUserProfile(Module, config, inputs) {
+  if (Module.SWGUSERFS && typeof Module.SWGUSERFS.attach === 'function' && config?.profileNamespace) {
+    await Module.SWGUSERFS.attach({ mountpoint: '/swg', namespace: config.profileNamespace, inputs });
+    return { mode: 'userfs', flush: () => Module.SWGUSERFS.flush?.() };
+  }
+  const FS = Module.FS;
+  FS.mkdir('/profile');
+  FS.mount(Module.IDBFS, {}, '/profile');
+  await new Promise((ok, bad) => FS.syncfs(true, e => e ? bad(e) : ok()));
+  return { mode: 'idbfs', flush: () => Module.FS.syncfs(false, () => {}) };
+}
+
 export async function boot(doc = document) {
   const status = doc.getElementById('status');
   const say = (text, error = false) => { status.textContent = text; status.classList.toggle('error', error); };
@@ -120,8 +136,8 @@ export async function boot(doc = document) {
   input.focus();
   say('Starting the native client…');
   const { default: SwgClient } = await import(BASE + config.entry);
-  let profile;
-  const save = () => profile?.FS.syncfs(false, () => {});
+  let userProfile;
+  const save = () => userProfile?.flush();
   const Module = await SwgClient({
     ...displayOptions(config, input, draw),
     SWG_KEYBOARD_LAYOUT: '00000409',
@@ -135,15 +151,15 @@ export async function boot(doc = document) {
   });
   const FS = Module.FS;
   FS.mkdir('/swg');
+  const inputs = {};
   for (const name of config.cfgs) {
     const r = await fetch(BASE + 'cfg/' + name, { mode: 'same-origin', credentials: 'omit', cache: 'no-store' });
     if (!r.ok) throw Error('Cannot read ' + name + ' (' + r.status + ').');
-    FS.writeFile('/swg/' + name, new Uint8Array(await r.arrayBuffer()));
+    const data = new Uint8Array(await r.arrayBuffer());
+    inputs[name] = data;
+    FS.writeFile('/swg/' + name, data);
   }
-  FS.mkdir('/profile');
-  FS.mount(Module.IDBFS, {}, '/profile');
-  await new Promise((ok, bad) => FS.syncfs(true, e => e ? bad(e) : ok()));
-  profile = Module;
+  userProfile = await attachUserProfile(Module, config, inputs);
   globalThis.addEventListener?.('pagehide', save);
   if (catalog && hasArchiveExports(Module)) bindArchives(Module, catalog);
   else console.warn('native client: this build has no archive exports; TRE archives are not bound');
