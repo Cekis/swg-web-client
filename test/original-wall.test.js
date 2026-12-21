@@ -180,3 +180,38 @@ test('HD plain cell detail needs both UVs, its opaque pass and a verified owner'
   assert.match(fragment(10),/sRGBTransferOETF\(vec4\(albedo\*prelit/);
   for(const id of [undefined,33])assert.match(fragment(id),/prelit\*pixel.rgb/);
 });
+
+test('HD shell reads authored alpha and full emission separately from mask lighting',async()=>{
+  const T=await import(process.env.THREE_MODULE||'three');
+  const view=createOriginalWalls(T,42);
+  function read(alpha,{owner=true,ref=1,writes=+!alpha,slot=0,material=1,flags=0x110d}={}){
+    const data=Buffer.alloc(30);
+    data.set([0,1,0,0,1,writes,3,+alpha,0,4,5,+alpha]);data[16]=4;data[17]=alpha?7:15;
+    const effect=form('EFCT',form('0001',item('DATA',[2,1]),form('PASS',form(alpha?'0009':'0008',
+      item('DATA',data),form('PVSH',item('0000',alpha?'vertex_program/tfcl.vsh\0':'vertex_program/tf.vsh\0')),
+      form('PPSH',form('0001',item('DATA',[1],alpha?'pixel_program/a_alpha.psh\0':'pixel_program/t_only.psh\0'),
+        form('PTXM',item('0002',[0],'NIAM'))))))));
+    const mat=Buffer.alloc(68);
+    for(const i of [0,1,2,3,4,5,6,7,...(alpha?[]:[9,10,11])])mat.writeFloatLE(material,i*4);
+    const shader=form('SSHT',form('0000',item('MATL',mat),
+      form('TXM ',form('0001',item('DATA','NIAM'),item('NAME',alpha?'texture/newbie_tank.dds\0':'texture/bunk_mine_lamp_bulb_a.dds\0'))),
+      form('TCSS',item('0000','NIAM',[slot])),form('ARVS',item('0000','NIAM',[ref])),
+      item('NAME',alpha?'effect/c_alpha.eft\0':'effect/c_emis_full.eft\0')));
+    return bakedSubset(shader,Buffer.alloc(108),3,flags,()=>effect,()=>null,true,false,owner);
+  }
+  for(const alpha of [true,false]){
+    for(const bad of [{owner:false},{writes:+alpha},{slot:1},{flags:0x520d},alpha?{ref:128}:{material:0}])
+      assert.equal(read(alpha,bad),undefined);
+    const {wall}=read(alpha);
+    assert.equal(wall.kind,alpha?'alpha':'bulb');
+    const g=new T.BufferGeometry();
+    for(const a of ['position','color','uv'])g.setAttribute(a,new T.BufferAttribute(new Float32Array(9),3));
+    g.setIndex([0,1,2]);
+    const m=view.material({...wall,baked:true,cell:42},g,new T.Texture());
+    assert(m && m.transparent===alpha && m.depthTest && m.depthWrite!==alpha);
+    assert.equal(m.defines[alpha?'CUT':'FULL_EMISSION'],1);
+    if(alpha)assert.equal(m.uniforms.wallThreshold.value,1/255);
+    else assert.equal(view.material({...wall,baked:true,cell:35},g,new T.Texture()),undefined);
+    assert.deepEqual([...g.index.array],[0,2,1]);
+  }
+});

@@ -381,8 +381,15 @@ export async function fieldZone({field,room,scene,player,camera,renderer,hemi,am
   // unused fallback textures, while still fetching shared card roles below.
   const measured=remastered && field.survey?.layers?.v===2 &&
     field.survey.layers.horizon && field.survey.radial?.version===2;
+  const sheets=['cloudBottom','cloudTop','cloudBottomDetail','cloudTopDetail'];
+  const tiled=measured && profile.cloudRelief && profile.cloudSeams!==false &&
+    field.sky?.family==='mainswamp' && sheets.every(tag=>field.maps[tag]);
   await Promise.all(Object.entries(field.maps).map(async([tag,id])=>{
     if(measured && !/^(cloud|water|wave)/.test(tag))return;
+    if(tiled && sheets.includes(tag)){
+      maps[tag]=await texture(id,priority.room,tag.endsWith('Detail')?'hdEncoded':false,'cloudSheet');
+      return;
+    }
     if(!remastered&&field.survey?.layers&&tag.startsWith('cloud')){
       maps[tag]=await texture(id,priority.room,'encoded');
       return;
@@ -449,6 +456,7 @@ export async function fieldZone({field,room,scene,player,camera,renderer,hemi,am
   const water=profile.planarReflection
     ? river({scene,camera,renderer,surface,sun,maps,lights:field.survey?.layers?.lights,
         resolution:profile.mirrorLimit,ripplePercent:profile.mirrorRipplePercent,
+        resolveRipples:measured && profile.resolveRipples!==false,
         transmission:profile.waterTransmission,reflectCards:cards?.reflectCards})
     : stockWater({scene,sun,geometry:wetCells(surface),maps,lights:field.survey?.layers?.lights});
   root.add(ground,plants,water.mesh,trees.root);

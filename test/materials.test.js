@@ -128,3 +128,60 @@ test('main-first and legacy dye paths compile separately, cutouts never consume 
   }
   map.dispose();
 });
+
+test('HD cloud tiles preserve transfer, channel sums, interiors, mip levels and the original sampler',async()=>{
+  const n=1024;
+  const file=Buffer.alloc(128+4*(4*n*n-1)/3);
+  bgra().copy(file,0,0,128);
+  for(const [at,k] of [[12,n],[16,n],[20,n*4],[28,11]])file.writeUInt32LE(k,at);
+  for(let w=n,pos=128;w;w>>=1){
+    for(let y=0;y<w;y++)for(let x=0;x<w;x++,pos+=4){
+      file[pos]=x===0?25:103;
+      file[pos+1]=x===w-1?12:243;
+      file[pos+2]=y===0?231:18;
+      file[pos+3]=y===w-1?255:0;
+    }
+  }
+  const source=Buffer.from(file);
+  for(const normal of [false,'hdEncoded']){
+    const cache=textureCache(THREE,async()=>file,true,8);
+    const ordinary=await cache.texture('sky',1,normal);
+    const stitched=await cache.texture('sky',1,normal,'cloudSheet');
+    assert.notEqual(stitched,ordinary);
+    assert.equal(await cache.texture('sky',2,normal,'cloudSheet'),stitched);
+    assert.equal(await cache.texture('sky',2,normal),ordinary);
+    assert.equal(stitched.colorSpace,normal?THREE.NoColorSpace:THREE.SRGBColorSpace);
+    assert.equal(stitched.image.data,stitched.mipmaps[0].data);
+    assert.equal(stitched.wrapS,THREE.RepeatWrapping);
+    assert.equal(stitched.wrapT,THREE.RepeatWrapping);
+    assert.equal(stitched.mipmaps.length,11);
+    for(const [i,{data,width:w}] of stitched.mipmaps.entries()){
+      const old=ordinary.mipmaps[i].data;
+      if(w<64){assert.deepEqual(data,old);continue;}
+      const delta=[0,0,0,0];
+      for(let j=0;j<data.length;j++)delta[j%4]+=data[j]-old[j];
+      assert.deepEqual(delta,[0,0,0,0]);
+      for(let y=0;y<w;y++){
+        for(let c=0;c<4;c++){
+          assert.ok(Math.abs(data[y*w*4+c]-data[(y*w+w-1)*4+c])<=1);
+          assert.ok(Math.abs(data[y*4+c]-data[(y+w*w-w)*4+c])<=1);
+        }
+        if(y>=w/64&&y<w-w/64){
+          const a=4*(y*w+w/64),b=4*(y*w+w-w/64);
+          assert.deepEqual(data.subarray(a,b),old.subarray(a,b));
+        }
+      }
+    }
+    cache.dispose();
+  }
+  assert.deepEqual(file,source);
+  const tiny=textureCache(THREE,async()=>bgra(),true,4);
+  assert.deepEqual((await tiny.texture('a',0,false,'cloudSheet')).mipmaps,
+                   (await tiny.texture('a',0,false)).mipmaps);
+  assert.equal(tiny.texture('a',0,true,'cloudSheet'),null);
+  tiny.dispose();
+  const hist=textureCache(THREE,async()=>bgra(),false,4);
+  assert.equal(hist.texture('a',0,false,'cloudSheet'),null);
+  assert.equal(hist.texture('a',0,'encoded','cloudSheet'),null);
+  hist.dispose();
+});

@@ -5,6 +5,14 @@ import {cellUniformData} from './cell-lights.js';
 
 const vertexShader = /* glsl */`
   #include <skinning_pars_vertex>
+  #ifdef AK_PROBE_BORE
+    attribute vec3 socketSeat;
+    varying vec3 seat;
+  #endif
+  #ifdef AK_CELL_CUBE_BUMP
+    varying mat3 cellBasis;
+    varying vec3 cellViewer;
+  #endif
   #ifdef AK_ENV_MASK
     varying vec3 envNormal,envView;
   #elif !defined(USE_TANGENT)
@@ -34,6 +42,9 @@ const vertexShader = /* glsl */`
     vec4 world=modelMatrix*vec4(transformed,1.);
     gl_Position=projectionMatrix*viewMatrix*world;
     tc=uv;
+    #ifdef AK_PROBE_BORE
+      seat=socketSeat;
+    #endif
     vec3 normalW=unitOrZero(mat3(modelMatrix)*objectNormal);
     #ifdef AK_HD_ACTOR
       vec3 transformedNormal=normalMatrix*objectNormal;
@@ -49,6 +60,10 @@ const vertexShader = /* glsl */`
     vec3 ray=cameraPosition-world.xyz;
     transmittance=exp(-dot(ray,ray)*roomFogDensity*roomFogDensity);
     vec3 viewer=unitOrZero(ray);
+    #ifdef AK_CELL_CUBE_BUMP
+      cellBasis=basis;
+      cellViewer=viewer;
+    #endif
     #ifdef AK_ENV_MASK
       envNormal=unitOrZero(objectNormal);
       envView=unitOrZero(viewer*basis);
@@ -81,6 +96,9 @@ const fragmentShader = /* glsl */`
   varying vec3 fillLight, vertexShine, sourceT, halfT;
   varying float transmittance;
   uniform vec3 roomDiffuse[3], roomKeyShine, roomFogTint;
+  #ifdef AK_PROBE_BORE
+    varying vec3 seat;
+  #endif
   uniform vec3 actorHue,actorHue2,actorShine;
   #ifdef AK_EXTERIOR
     uniform vec3 skyTangent,skyBack;
@@ -91,6 +109,11 @@ const fragmentShader = /* glsl */`
     varying vec3 envNormal,envView;
     uniform samplerCube cellEnvironment;
     uniform bool hasEnvironment;
+  #endif
+  #ifdef AK_CELL_CUBE_BUMP
+    varying mat3 cellBasis;
+    varying vec3 cellViewer;
+    uniform samplerCube cellEnvironment;
   #endif
   #ifdef AK_HUE_ENV
     uniform sampler2D hueSheet;
@@ -174,6 +197,10 @@ const fragmentShader = /* glsl */`
   #endif
   void main(){
     vec4 paint=texture2D(mainSheet,tc);
+    #ifdef AK_PROBE_BORE
+      // Cut beneath the lip, which overlaps the opening by 0.3 texels.
+      if(seat.z>.999 && dot(seat.xy,seat.xy)<3.4*3.4)discard;
+    #endif
     #ifdef AK_PUNCHOUT
       if(paint.a<128./255.)discard;
     #endif
@@ -217,7 +244,13 @@ const fragmentShader = /* glsl */`
     vec3 diffuse=clamp(fillLight+direct,0.,1.);
     #else
     // Cell parallel lights have black tangent and back colors.
+    #ifdef AK_CELL_TABLE
+    // The pinned anisotropic table adds SPEC.rgb to vertex light
+    // before saturation. SPEC.a masks its independent specular lobe.
+    vec3 diffuse=clamp(fillLight+texture2D(specSheet,tc).rgb+max(dot(sourceT,n),0.)*roomDiffuse[0],0.,1.);
+    #else
     vec3 diffuse=clamp(fillLight+max(dot(sourceT,n),0.)*roomDiffuse[0],0.,1.);
+    #endif
     #endif
     #ifdef AK_CELL_LINEAR
       // Use the same irradiance convention as the opaque HD shell.
@@ -226,6 +259,9 @@ const fragmentShader = /* glsl */`
       vec3 value=sRGBTransferOETF(vec4(albedo*diffuse,1.)).rgb;
     #else
       vec3 value=paint.rgb*hue*diffuse;
+    #endif
+    #ifdef AK_CELL_SELF_LIGHT
+      value=mix(value,paint.rgb,paint.a);
     #endif
     #if defined(AK_ENV_MASK) && !defined(AK_PLAIN_SPEC)
       // The authored vertex program passes object-space vectors through.
@@ -236,14 +272,25 @@ const fragmentShader = /* glsl */`
         vec3 env=sRGBTransferOETF(textureCube(cellEnvironment,ray)).rgb;
         #ifdef AK_HUE_ENV
           value=mix(value,env,gloss.a);
+        #elif defined(AK_CELL_DYE_MASK)
+          value=mix(value,env,texture2D(specSheet,tc).a);
         #else
           value=mix(value,env,paint.a);
         #endif
       }
     #endif
+    #ifdef AK_CELL_CUBE_BUMP
+      // The compressed environment pass interpolates its tangent-to-world
+      // basis. Undo the scene's Z reflection at the world cube lookup.
+      vec3 ray=reflect(-normalize(cellViewer),cellBasis*n)*vec3(1.,1.,-1.);
+      vec3 env=sRGBTransferOETF(textureCube(cellEnvironment,ray)).rgb;
+      value=mix(value,env,paint.a);
+    #endif
     #if AK_SPEC != 0
       #ifdef AK_HUE_ENV
         float mask=gloss.r;
+      #elif defined(AK_CELL_DYE_MASK)
+        float mask=texture2D(specSheet,tc).r;
       #elif defined(AK_UNMASKED_SHINE)
         float mask=1.;
       #elif AK_SPEC == 1
@@ -521,8 +568,10 @@ export function createOriginalActorLighting(THREE,remastered=false) {
         actorEmission:vec(),actorPower:{value:f.power}}
     });
   }
-  // The sectional console's native a_specmap_bump_emismap pass reads
-  // gloss from MAIN.a and adds NRML.a before diffuse saturation.
+  // The sectional console and static a_specmap_bump_emismap pass read
+  // gloss from MAIN.a and add NRML.a before diffuse saturation.
+  const emissionMaskFragment=fragmentShader.replace('clamp(fillLight+max(dot(sourceT,n),0.)',
+    'clamp(fillLight+vec3(data.a)+max(dot(sourceT,n),0.)');
   function sectional(part,map,normal,geo){
     const a=part.sectional;
     if(!remastered || !active || outside || !a || ![10,25].includes(a.cell) ||
@@ -531,8 +580,7 @@ export function createOriginalActorLighting(THREE,remastered=false) {
        !geo.hasAttribute('normal') || !geo.hasAttribute('tangent'))return;
     return new THREE.ShaderMaterial({
       name:'HD sectional console',vertexShader,side:THREE.FrontSide,toneMapped:false,
-      fragmentShader:fragmentShader.replace('clamp(fillLight+max(dot(sourceT,n),0.)',
-        'clamp(fillLight+vec3(data.a)+max(dot(sourceT,n),0.)'),
+      fragmentShader:emissionMaskFragment,
       defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:1,AK_DUAL:0,AK_COMPRESSED:0,AK_SECTIONAL:1},
       uniforms:{...roomState,mainSheet:{value:map},normalSheet:{value:normal},
         actorHue:{value:new THREE.Vector3(1,1,1)},actorShine:{value:new THREE.Vector3(...a.specular)},
@@ -542,6 +590,50 @@ export function createOriginalActorLighting(THREE,remastered=false) {
   function sector(s,paint,relief,spec,cube,geo,layers){
     const raw=t=>t?.isTexture && t.colorSpace===THREE.NoColorSpace;
     const f=s?.family;
+    if(['h_color2_specmap_bump','h_color2_envmask_specmap','a_specmap_cbmp',
+        'a_envmask_specmap_cbmp','a_detail_bump','h_color2_bump','h_color2_specmap_cbmp'].includes(f)){
+      const detail=f==='a_detail_bump',dome=f==='h_color2_envmask_specmap';
+      const dyed=f.startsWith('h_color2_'),packed=f.endsWith('_cbmp');
+      const env=dome||f==='a_envmask_specmap_cbmp';
+      const masked=env||f==='h_color2_specmap_cbmp';
+      if(!remastered || !active || outside || !geo?.index || !geo.hasAttribute('normal') ||
+          !geo.hasAttribute('uv') || geo.hasAttribute('tangent')===dome ||
+          !!s.normal===dome || !!relief===dome || !!s.spec!==masked || !!spec!==masked ||
+          !!cube!==env || (env&&(!cube.isCubeTexture||cube.colorSpace!==THREE.SRGBColorSpace)) ||
+          (!detail&&(!rgb(s.shine)||!(s.power>0&&s.power<=1024))) ||
+          (dyed&&(!Array.isArray(s.colors)||s.colors.length!==2||
+            !s.colors.every(n=>Number.isInteger(n)&&n>=0&&n<=0xffffff))))return;
+      const maps=[paint];
+      if(!dome)maps.push(relief);
+      if(masked)maps.push(spec);
+      if(detail){
+        if(!Array.isArray(layers)||layers.length!==1)return;
+        maps.push(layers[0]);
+      }
+      if(!maps.every(raw)||new Set(maps).size!==maps.length)return;
+      if(detail){
+        const n=geo.attributes.position?.count;
+        if(!(n>0) || typeof s.uv!=='string' || s.uv.length!==4*Math.ceil(8*n/3))return;
+        let uv;
+        try{uv=new Float32Array(Uint8Array.from(atob(s.uv),c=>c.charCodeAt(0)).buffer);}catch{return;}
+        if(uv.length!==2*n || !uv.every(Number.isFinite))return;
+        geo.setAttribute('fixtureDetail',new THREE.BufferAttribute(uv,2));
+      }
+      return new THREE.ShaderMaterial({
+        name:'HD room '+f,side:THREE.FrontSide,toneMapped:false,
+        vertexShader:detail?panelVertex:vertexShader,fragmentShader:detail?panelFragment:fragmentShader,
+        defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:detail||f==='h_color2_bump'?0:masked?3:packed?1:2,
+          AK_DUAL:dyed?1:0,AK_COMPRESSED:packed?1:0,...(detail&&{AK_CELL_DETAIL:1}),
+          ...(dome&&{AK_ENV_MASK:1,AK_CELL_DYE_MASK:1}),
+          ...(env&&packed&&{AK_CELL_CUBE_BUMP:1})},
+        uniforms:{...roomState,mainSheet:{value:paint},actorEmission:vec(),
+          actorHue:{value:dyed?dye(THREE,s.colors[0]):new THREE.Vector3(1,1,1)},
+          ...(dyed&&{actorHue2:{value:dye(THREE,s.colors[1])}}),
+          actorShine:detail?vec():{value:new THREE.Vector3(...s.shine)},actorPower:{value:detail?1:s.power},
+          ...(!dome&&{normalSheet:{value:relief}}),...(detail&&{panelDetail:{value:layers[0]}}),
+          ...(masked&&{specSheet:{value:spec}}),...(env&&{cellEnvironment:{value:cube},hasEnvironment:{value:true}})}
+      });
+    }
     if(f==='a_2blend_dirt_bump'){
       if(!remastered || !active || outside || !s.normal || s.spec || spec || cube ||
          !geo?.index || !geo.hasAttribute('normal') || !geo.hasAttribute('tangent') ||
@@ -599,19 +691,40 @@ export function createOriginalActorLighting(THREE,remastered=false) {
       });
     }
     if(!remastered || !active || outside || !raw(paint) || !geo?.hasAttribute('normal') ||
-        !['a_simple','a_simple_bump','a_specmap_bump','a_alpha_bump','a_alpha','a_alpha_emis_full','a_envmask_specmap',
-          'a_alpha_specmap','a_alpha_specmap_aniso'].includes(f))return;
-    const env=f==='a_envmask_specmap',bump=f.endsWith('_bump');
-    const blend=f.startsWith('a_alpha'),separate=env||f.startsWith('a_alpha_specmap');
-    const mainGloss=f==='a_specmap_bump',shininess=separate||mainGloss;
+        !['a_simple','a_simple_bump','a_specmap_bump_emismap','a_specmap_bump','a_alpha_bump','a_alpha','a_alpha_emis_full','a_envmask_specmap',
+          'a_alpha_specmap','a_alpha_specmap_aniso','a_emismap','a_specmap',
+          'a_specmap_aniso_emismap','a_specmap_bump_aniso'].includes(f))return;
+    const emitting=f==='a_specmap_bump_emismap';
+    const table=f==='a_specmap_aniso_emismap',self=f==='a_emismap';
+    const ridge=f==='a_specmap_bump_aniso';
+    const env=f==='a_envmask_specmap',bump=emitting||ridge||f.endsWith('_bump');
+    const blend=f.startsWith('a_alpha'),separate=env||table||f==='a_specmap'||f.startsWith('a_alpha_specmap');
+    const mainGloss=emitting||ridge||f==='a_specmap_bump',shininess=separate||mainGloss;
     if(f==='a_simple' && (!rgb(s.emission)||relief||spec||cube))return;
+    if(table || self || ridge || f==='a_specmap'){
+      const repeat=THREE.RepeatWrapping,clamp=THREE.ClampToEdgeWrapping;
+      const wrap=(tex,u,v)=>raw(tex)&&tex.wrapS===u&&tex.wrapT===v;
+      if(!geo.index || !geo.hasAttribute('uv') || cube || layers ||
+         (self&&spec) || (!ridge&&relief) || (!!s.clampU&&!self))return;
+      if(!wrap(paint,s.clampU?clamp:repeat,table||s.clampU?clamp:repeat))return;
+      if(table && (paint===spec || !wrap(spec,repeat,clamp)))return;
+      if(ridge && !wrap(relief,repeat,repeat))return;
+      if(f==='a_specmap' && !wrap(spec,repeat,repeat))return;
+    }
     if(mainGloss && (spec||cube||paint===relief))return;
+    if(emitting){
+      const wrap=s.normalClamp?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping;
+      if(layers || !geo.index || !geo.hasAttribute('uv') || relief?.wrapS!==wrap || relief.wrapT!==wrap)return;
+    }
     if(geo.hasAttribute('tangent')!==bump || bump!==!!s.normal || separate!==!!s.spec ||
        (bump&&!raw(relief)) || (env&&(!cube?.isCubeTexture||cube.colorSpace!==THREE.SRGBColorSpace)) ||
        (separate&&!raw(spec)) || (shininess&&(!rgb(s.shine)||!(s.power>0&&s.power<=1024))))return;
     return new THREE.ShaderMaterial({
-      name:'HD room '+f,vertexShader,fragmentShader,side:THREE.FrontSide,toneMapped:false,
+      name:'HD room '+f,vertexShader,fragmentShader:emitting?emissionMaskFragment:fragmentShader,
+      side:THREE.FrontSide,toneMapped:false,
       defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:mainGloss?1:separate?3:0,AK_DUAL:0,AK_COMPRESSED:0,
+        ...(emitting&&{AK_CELL_EMISSION_MAP:1}),
+        ...(table&&{AK_CELL_TABLE:1,AK_ANISO:1}),...(self&&{AK_CELL_SELF_LIGHT:1}),
         ...(!bump&&{AK_ENV_MASK:1}), ...(!bump&&!env&&{AK_PLAIN_SPEC:1}),
         ...(blend&&{AK_CELL_BLEND:1}), ...(f.endsWith('_aniso')&&{AK_ANISO:1}),
         ...(f==='a_alpha_emis_full'&&{AK_CELL_LAMP:1})},

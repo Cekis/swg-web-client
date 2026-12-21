@@ -16,6 +16,28 @@ const profile=[
   [3.12,2.33,rubber,.04],[3.02,.58,[.018,.015,.014],0],[0,.56]
 ];
 
+// The original mounting plate shares a few stretched atlas texels between
+// the rim and its side. Follow its outer bevel down to the backing panel.
+// All parts use one index buffer and one material per console.
+const graphite=[.158,.163,.166], brushed=[.58,.58,.55], edge=[.325,.34,.34];
+const housing=[
+  // Allow for the corners of the low-poly cylinder on the curved version
+  // and for the inscribed 24-segment surface on the smaller presets.
+  [23.80,-6.85,rubber,.08],[23.68,-6.02,iron,.24],[23.42,-5.53,edge,.29],
+  [23.25,-5.24,iron,.12],[23.16,-4.90,graphite,.19],[22.53,-.50,iron,.27],
+  [22.27,.25,edge,.39],[21.83,.60,iron,.18],[21.45,.64,graphite,.27],
+  [20.93,.60,rubber,.11],[20.69,.58,graphite,.19],[13.60,.50,iron,.12],[13.02,.44]
+];
+const fitting=[
+  [3.53,.42,rubber,.08],[3.48,.72,iron,.22],[3.20,.90,edge,.27],
+  [3.08,.96,brushed,.36],[2.89,1.31,lip,.42],[2.60,1.43,steel,.28],
+  [1.04,1.43,iron,.2],[.88,1.02,rubber,.08],[0,1.01]
+];
+const locator=[
+  [1.85,.41,rubber,.08],[1.84,.90,iron,.21],[1.58,1.14,lip,.36],
+  [1.30,1.25,[.74,.77,.70],.18],[0,1.26]
+];
+
 export function socketMounts(THREE,geo,cell){
   const {position,uv}=geo.attributes;
   const shape=mounts.get(position?.count);
@@ -48,6 +70,36 @@ export function socketMounts(THREE,geo,cell){
     centers.push({center,X,Y,Z});
   }
   return centers.length===shape[1]?centers:[];
+}
+
+// Each atlas island occurs elsewhere on the console. Mask only the
+// coplanar face at each verified seat, in the mount's local coordinates.
+// Backing plates are over 40 mm behind the face. The blind socket stops
+// approximately 23 mm behind it. A zero third component keeps every
+// unmatched triangle intact, even if it reuses the very same texels.
+function markSeats(T,body,mounts){
+  if(body.material?.defines?.AK_SECTIONAL!==1)return false;
+  const geo=body.geometry,p=geo.getAttribute('position');
+  const local=new T.BufferAttribute(new Float32Array(3*p.count),3);
+  const d=new T.Vector3();
+  for(const {center,X,Y,Z} of mounts){
+    const xx=X.lengthSq(),xy=X.dot(Y),yy=Y.lengthSq();
+    const scale=1/(xx*yy-xy*xy);
+    let count=0;
+    for(let i=0;i<p.count;i++){
+      d.fromBufferAttribute(p,i).sub(center);
+      if(d.lengthSq()>.134**2 || Math.abs(d.dot(Z))>.0025)continue;
+      if(local.getZ(i))return false;
+      const u=d.dot(X),v=d.dot(Y);
+      local.setXYZ(i,(u*yy-v*xy)*scale,(v*xx-u*xy)*scale,1);
+      count++;
+    }
+    if(count<3)return false;
+  }
+  geo.setAttribute('socketSeat',local);
+  body.material.defines.AK_PROBE_BORE=1;
+  body.material.needsUpdate=true;
+  return true;
 }
 
 const vertexShader=`
@@ -108,29 +160,47 @@ export function addSockets(THREE,body,cell,segments=48){
   if(segments!==24 && segments!==48)return;
   const mounts=socketMounts(THREE,body.geometry,cell);
   if(!mounts.length)return;
+  const bored=markSeats(THREE,body,mounts);
+  const crossSection=bored?[...profile.slice(0,-3),
+    [3.12,2.33,iron,.21],[2.89,-3.20,[.02,.017,.016],.02],[0,-3.24]]:profile;
   const positions=[],normals=[],uv=[],finish=[],ids=[];
   for(const {center,X,Y,Z} of mounts){
-    const step=Y.length(),x=X.clone().normalize(),y=Y.clone().normalize();
-    for(let j=1;j<profile.length;j++){
-      const [r,h,color,gloss]=profile[j-1],[r2,h2]=profile[j];
-      const start=positions.length/3;
-      for(let i=0;i<=segments;i++){
-        const a=2*Math.PI*i/segments,c=Math.cos(a),s=Math.sin(a);
-        const radial=x.clone().multiplyScalar(c).addScaledVector(y,s);
-        const n=radial.clone().multiplyScalar(h2-h).addScaledVector(Z,r-r2).normalize();
-        for(const [radius,height] of [[r,h],[r2,h2]]){
-          const p=center.clone().addScaledVector(X,c*radius).addScaledVector(Y,s*radius).addScaledVector(Z,step*height);
-          positions.push(p.x,p.y,p.z);
-          normals.push(n.x,n.y,n.z);
-          finish.push(...color,gloss);
-          uv.push(c*radius,s*radius);
-        }
-        if(i){
-          const p=start+(i-1)*2;
-          ids.push(p,p+2,p+1);
-          if(r2!==0)ids.push(p+2,p+3,p+1);
+    const step=Y.length();
+    // Reciprocal basis for the narrower, curved D console. Its physical
+    // width per U texel differs from the height per V texel.
+    const area=Z.dot(X.clone().cross(Y));
+    const nx=Y.clone().cross(Z).multiplyScalar(step/area);
+    const ny=Z.clone().cross(X).multiplyScalar(step/area);
+    function revolve(rows,sides,u=0,v=0){
+      for(let j=1;j<rows.length;j++){
+        const [r,h,color,gloss]=rows[j-1],[r2,h2]=rows[j];
+        const start=positions.length/3;
+        for(let i=0;i<=sides;i++){
+          const a=2*Math.PI*i/sides,c=Math.cos(a),s=Math.sin(a);
+          const n=nx.clone().multiplyScalar(c*(h2-h)).addScaledVector(ny,s*(h2-h))
+            .addScaledVector(Z,r-r2).normalize();
+          for(const [radius,height] of [[r,h],[r2,h2]]){
+            const x=u+c*radius,y=v+s*radius;
+            const p=center.clone().addScaledVector(X,x).addScaledVector(Y,y).addScaledVector(Z,step*height);
+            positions.push(p.x,p.y,p.z);
+            normals.push(n.x,n.y,n.z);
+            finish.push(...color,gloss);
+            uv.push(x,y);
+          }
+          if(i){
+            const p=start+(i-1)*2;
+            ids.push(p,p+2,p+1);
+            if(r2!==0)ids.push(p+2,p+3,p+1);
+          }
         }
       }
+    }
+    revolve(crossSection,segments);
+    if(bored){
+      revolve(housing,segments);
+      revolve(fitting,segments/2,-16.93,.58);
+      revolve(fitting,segments/2,16.93,-.58);
+      revolve(locator,segments/2,-15.28,-5.86);
     }
   }
   const geo=new THREE.BufferGeometry();

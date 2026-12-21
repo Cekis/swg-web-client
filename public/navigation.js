@@ -55,3 +55,74 @@ export function walk(rooms, pose, input, seconds) {
   }
   return { ...result, yaw, speed: result !== pose ? speed : 0, blocked: result === pose };
 }
+
+// Noncolliding local preview visuals. The authored collision trigger uses
+// radius 32 and DoorObject keeps a hit until 1.5x radius. The browser
+// tracks the local pilot only. Never modify floors or the navigation graph.
+export function previewDoors(scene,load,redraw){
+  const pairs=new Map();
+  function place(pair){
+    const {matrix:m,leaves,t}=pair;
+    const slide=-.9*(1-Math.cos(t*Math.PI))*.5;
+    for(let i=0;i<2;i++){
+      const sign=i?-1:1,leaf=leaves[i];
+      // Reverse local X and Z for the second panel, then convert SWG Z.
+      leaf.matrixAutoUpdate=false;
+      leaf.matrix.set(
+        sign*m[0],m[1],-sign*m[2],m[3]+sign*slide*m[0],
+        sign*m[4],m[5],-sign*m[6],m[7]+sign*slide*m[4],
+        -sign*m[8],-m[9],sign*m[10],-m[11]-sign*slide*m[8],0,0,0,1);
+      leaf.matrixWorldNeedsUpdate=true;
+      leaf.visible=pair.clear!==i;
+    }
+  }
+  function step(pose,dt){
+    if(!pairs.size||!pose)return false;
+    let changed=false;
+    for(const p of pairs.values()){
+      const m=p.matrix,x=pose.position[0]-m[3],y=pose.position[1]-m[7],z=pose.position[2]-m[11];
+      const close=pose.room===p.owner||pose.room===p.other;
+      const distance=x*x+y*y+z*z;
+      if(close && distance<=32*32)p.open=true;
+      if(distance>48*48)p.open=false;
+      const u=m[0]*x+m[8]*z,v=m[2]*x+m[10]*z;
+      // Fast spawns and corrected poses inside a doorway start clear.
+      // Existing floor navigation permits an edge path slightly wider
+      // than the authored opening. Suppress just that leaf while crossed.
+      const through=close&&Math.abs(v)<1 && Math.abs(u)<1.25;
+      const clear=through&&Math.abs(u)>.67 ? (u<0?0:1) : -1;
+      const t=through?1:Math.max(0,Math.min(1,p.t+(p.open?dt:-dt)/.15));
+      if(p.t===t&&p.clear===clear)continue;
+      p.t=t;p.clear=clear;
+      if(p.leaves)place(p);
+      changed=true;
+    }
+    return changed;
+  }
+  function sync(rooms,pose){
+    const next=new Map();
+    for(const r of rooms.slice().sort((a,b)=>a.index-b.index))for(const d of r.doors||[]){
+      const old=pairs.get(d.id);
+      if(!next.has(d.id)||old?.owner===r.index)next.set(d.id,{...d,room:r});
+    }
+    for(const [id,p] of pairs)if(next.get(id)?.room.index!==p.owner){
+      if(p.leaves)for(const leaf of p.leaves)scene.remove(leaf);
+      pairs.delete(id);
+    }
+    for(const [id,d] of next){
+      if(pairs.has(id))continue;
+      const pair={owner:d.room.index,other:d.other,matrix:d.matrix,t:0,open:false,clear:-1};
+      pairs.set(id,pair);
+      load(d.model,d.room).then(item=>{
+        if(pairs.get(id)!==pair || item?.children?.length!==1 ||
+           !item.children[0].material?.defines?.AK_CELL_DETAIL)return;
+        pair.leaves=[item,item.clone()];
+        place(pair);
+        for(const leaf of pair.leaves)scene.add(leaf);
+        redraw();
+      }).catch(()=>{ /* Failed assets must leave the walkable route open. */ });
+    }
+    step(pose,.15);
+  }
+  return {sync,step};
+}

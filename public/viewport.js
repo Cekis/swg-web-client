@@ -16,7 +16,7 @@ import { targeting } from './targeting.js';
 import { MotionTrack } from './motion.js';
 import { visualLoader, priority } from './visual-loader.js';
 import { sourceSize, applyBasis, bindDye, propMaterial, screenTracks, textureCache } from './materials.js';
-import { walk, floorAt } from './navigation.js';
+import { walk, floorAt, previewDoors } from './navigation.js';
 
 const $ = id => document.getElementById(id);
 const clamp = THREE.MathUtils.clamp;
@@ -248,6 +248,8 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy(),profile,preview?renderer:undefined);
   const {texture}=textures;
   const screens=screenTracks(texture);
+  const doors=remastered && preview && previewDoors(scene,
+    (key,room)=>model(key,priority.prop,false,room),()=>{dirty=true;});
   async function model(key,rank=priority.prop,brush=false,cell) {
     if(!key)return;
     // Geometry and DDS keys remain reusable. Only the approved prop
@@ -325,11 +327,15 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
         }
         if(local && part.sector && !part.punchout){
           const s=part.sector;
+          // The table scrolls along U but clamps MAIN and SPEC on V.
+          const table=s.family==='a_specmap_aniso_emismap';
+          const address=table?'clampV':s.clampU?(s.family==='a_emismap'?'clampUV':'clampU'):null;
           const [paint,relief,gloss,cube,layers]=await Promise.all([
-            textures.propTexture(part.texture,rank,local,false,s.clampU?'clampU':null),
-            s.normal && textures.propTexture(s.normal,rank,local,'sector'),
-            s.spec && textures.propTexture(s.spec,rank,local),
-            s.family==='a_envmask_specmap' && textures.environment(cell.environment,rank),
+            textures.propTexture(part.texture,rank,local,false,address),
+            s.normal && textures.propTexture(s.normal,rank,local,s.family?.endsWith('_cbmp')?'packed':'sector',s.normalClamp?'clampUV':null),
+            s.spec && textures.propTexture(s.spec,rank,local,false,table?'clampV':null),
+            ['a_envmask_specmap','h_color2_envmask_specmap','a_envmask_specmap_cbmp'].includes(s.family) &&
+              textures.environment(cell.environment,rank),
             s.layers && Promise.all(s.layers.map(k=>textures.propTexture(k,rank,local)))
           ]);
           if(signal.aborted || sectionLights.get(cell.index)!==local)return;
@@ -656,7 +662,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       }
       panelLights.set(rooms.find(room=>room.index===28));
       for(const room of rooms){
-        if(room.index!==10 && room.index!==25 && !room.props?.some(p=>p.localLighting))continue;
+        if(room.index!==10 && room.index!==25 && !room.doors?.length && !room.props?.some(p=>p.localLighting))continue;
         if(!sectionLights.has(room.index))sectionLights.set(room.index,createOriginalActorLighting(THREE,true));
         sectionLights.get(room.index).set(room);
       }
@@ -687,6 +693,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       }
     }
     const ready=current && loadRoom(current,priority.room);
+    if(doors)doors.sync(event.field?[]:rooms,pose);
     nearby(event.objects,event.player);
     if (!current) {
       status('No walkable room for this location. Showing nearby objects.');
@@ -880,6 +887,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     if(!pose||!renderer)return;
     if(screens.advance(dt))dirty=true;
     if(phase==='ready'&&walking)controls(now,dt);
+    if(doors && doors.step(pose,dt))dirty=true;
     if(!field&&!third&&!targets.active&&!objects.some(item=>item.kind!=='prop')&&!dirty&&!keys.size&&!pose.speed&&stride<0.001&&here.distanceToSquared(target)<0.000001)return;
     dirty=false;
     here.lerp(target,preview || !held ? 1 : 1-Math.exp(-dt*15));
@@ -961,6 +969,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     field?.dispose();
     cameraButton.hidden=true;
     cameraButton.textContent='Free view';
+    if(doors)doors.sync([]);
     dispose(scene);
     if(contact)contact.dispose();
     if(cellWalls)for(const walls of cellWalls.values())walls.setFloor(null);
@@ -985,6 +994,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
         if(cellWalls)for(const walls of cellWalls.values())walls.setFloor(null);
         for(const obj of loaded.values())scene.remove(obj);
         loaded.clear();
+        if(doors)doors.sync([]);
         nearby([]);
         pose=undefined;
       }

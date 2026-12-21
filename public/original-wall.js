@@ -43,6 +43,9 @@ const fragmentShader=`
     #ifdef DETA
       value*=texture2D(detailTexture,tcDetail).rgb;
     #endif
+    #ifdef FULL_EMISSION
+      value=pixel.rgb;
+    #endif
     #ifdef EMISSION
       value=mix(value,pixel.rgb,pixel.a);
     #endif
@@ -250,6 +253,9 @@ export function createOriginalWalls(THREE,cell,contacts=false){
       geo.setAttribute('secondaryUV',new THREE.BufferAttribute(values,2));
       uniforms.detailTexture={value:detail};
       defines.DETA=1;
+    }else if(wall.kind==='bulb'){
+      if(!wall.baked || !cell || wall.cell!==cell)return;
+      defines.FULL_EMISSION=1;
     }else if(wall.kind==='lamp')defines.EMISSION=1;
     else if(blend){
       if(!Number.isInteger(wall.threshold) || wall.threshold<0 || wall.threshold>255)return;
@@ -281,7 +287,7 @@ export function createOriginalWalls(THREE,cell,contacts=false){
     }
     // C-only rooms have a real bake but no normal map. Keep their
     // diffuse transfer consistent with HD relief, without inventing TBN.
-    const baked=wall.baked && cell && wall.cell===cell && !blend && !defines.EMISSION;
+    const baked=wall.baked && cell && wall.cell===cell && !defines.FULL_EMISSION && !defines.EMISSION;
     return new THREE.ShaderMaterial({name:(baked?'HD prelit ':'Original prelit ')+wall.kind,
       defines,uniforms,vertexShader,fragmentShader:baked?bakedFragment:fragmentShader,
       vertexColors:true,side:THREE.FrontSide,transparent:blend,depthWrite:!blend,toneMapped:false});

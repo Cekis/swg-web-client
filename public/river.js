@@ -94,6 +94,9 @@ const fragmentShader=/* glsl */`
   uniform mat4 viewClip;
   ${waveGLSL}
   uniform float waveReady,rippleGain;
+  #if RIVER_RESOLVE_RIPPLES
+    uniform vec2 rippleBandwidth;
+  #endif
   uniform sampler2D image,surfaceMap,pigment,sceneColor;
   uniform highp sampler2D mirrorDepth;
   uniform mat4 inverseClip,projectionMatrix;
@@ -226,6 +229,18 @@ const fragmentShader=/* glsl */`
       float freePath=z>=.999999?1.:clamp(1.-delta.y*receiver.w/max(span,1.e-6),0.,1.);
       // Differential of reflect(-V,N) at the horizontal normal. The factor
       // of two cancels the clip-to-UV factor of one half on both axes.
+      #if RIVER_RESOLVE_RIPPLES
+        // Limit only the reflected ray's displacement across a mirror texel.
+        // Preserve the original transfer at contact, shading and refraction.
+        if(waveReady>.5){
+          // The displacement weight incorporates freePath below. Using
+          // it once here leaves path/(1+K*path) monotone at steep angles.
+          vec2 cycles=rippleBandwidth*footprint;
+          vec2 passBand=1./(1.+cycles*cycles*freePath);
+          mirrorSlope=(reflectedBroad*passBand.x+waves*(.087+.046*relief)*passBand.y)*
+                      fade*clamp(.40+V.y*2.45,0.,1.);
+        }
+      #endif
       vec3 slopeRay=vec3(V.y*mirrorSlope.x,dot(V.xz,mirrorSlope),V.y*mirrorSlope.y);
       vec4 tilt=viewClip*vec4(slopeRay*basis,0.);
       vec2 moved=(tilt.xy-projected*tilt.w)*(distanceToEye/reflected.w);
@@ -312,7 +327,7 @@ const fragmentShader=/* glsl */`
     #include <colorspace_fragment>
   }`;
 
-export function river({scene,camera,renderer,surface,maps={},lights,sun,resolution=1440,transmission=true,ripplePercent=18,mirrorAgeMs=33,reflectCards}){
+export function river({scene,camera,renderer,surface,maps={},lights,sun,resolution=1440,transmission=true,ripplePercent=18,mirrorAgeMs=33,resolveRipples=false,reflectCards}){
   const geometry=wetCells(surface);
   const normal=maps.wave,base=maps.waterBase;
   const useBed=!!(transmission&&base&&lights&&renderer.copyFramebufferToTexture);
@@ -348,8 +363,10 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
     tintOffset:{value:new THREE.Vector2()},microOffset:{value:new THREE.Vector2()},normalOffset:{value:new THREE.Vector4()},
     ripplePhase:{value:new THREE.Vector2()},swellPhase:{value:new THREE.Vector2()}
   };
+  const sampleRipples=resolveRipples===true && percent>0;
+  if(sampleRipples)uniforms.rippleBandwidth={value:new THREE.Vector2()};
   const material=new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,toneMapped:false,
-    defines:{RIVER_DISPLAY_MIRROR:display?1:0,RIVER_NORMALS:normal?1:0,RIVER_PIGMENT:base?1:0,RIVER_BED:useBed?1:0},
+    defines:{RIVER_RESOLVE_RIPPLES:sampleRipples?1:0,RIVER_DISPLAY_MIRROR:display?1:0,RIVER_NORMALS:normal?1:0,RIVER_PIGMENT:base?1:0,RIVER_BED:useBed?1:0},
     vertexShader,fragmentShader});
   const mesh=new THREE.Mesh(geometry,material);
   // Keep the exact successful source pose. A hit never advances its timestamp.
@@ -440,6 +457,15 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
     if(!reflectCamera(camera,camera2,surface.water,1-2*guard,.02))return;
     target.setSize(width,height);
     uniforms.mirrorSize.value.set(width,height);
+    if(sampleRipples){
+      // Main pixels per mirror texel after the projection gutter. The
+      // 20 m wave tile tops out at 45 cycles. Use its 256-sample Nyquist
+      // rate for finer normals. Two box footprints give pi²/3 in the
+      // low-frequency squared response, continued with a positive rolloff.
+      const span=Math.max(size.x/width,size.y/height)/(1-2*guard);
+      const k=span*Math.PI/(20*Math.sqrt(3));
+      uniforms.rippleBandwidth.value.set(45*k,128*k);
+    }
     matrix.multiplyMatrices(camera2.projectionMatrix,camera2.matrixWorldInverse);
     uniforms.inverseClip.value.copy(matrix).invert();
     const original=renderer.getRenderTarget(),wasVisible=mesh.visible;

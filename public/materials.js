@@ -34,6 +34,15 @@ function imageData(bytes, remastered, normal, stockCard=false, limit) {
     const levels=decodeDDSMipmaps(bytes,size===2048?1:0);
     return {image:levels[0],levels};
   }
+  if(normal==='sectorPacked'){
+    const width=u(16),height=u(12);
+    if(!remastered || width!==height || ![1024,2048].includes(width) ||
+       u(4)!==124 || u(76)!==32 || !(u(80)&4) || u(84)!==0x35545844 ||
+       u(28)!==1+Math.log2(width) || u(112)!==0)return;
+    const skip=Math.max(0,Math.log2(width/(limit===512?512:1024)));
+    const levels=decodeDDSMipmaps(bytes,skip);
+    return {image:levels[0],levels,origin:Object.freeze({width,height,skip})};
+  }
   const actorPacked=!remastered && normal==='actorCompressed';
   if(actorPacked && (u(80)!==4 || u(84)!==0x35545844))return;
   if(normal && normal!=='encoded' && !actorPacked && !relief && (u(80)!==65 || u(88)!==32 || u(92)!==0xff0000 || u(96)!==0xff00 ||
@@ -88,6 +97,36 @@ function imageData(bytes, remastered, normal, stockCard=false, limit) {
   return {image:decodeDDS(bytes)};
 }
 
+// The HD mainswamp sheets retain a discontinuity across both repeating
+// borders. Redistribute the endpoint difference between opposite texels
+// with a smooth falloff. Paired integer offsets conserve each channel
+// exactly, including alpha. Never touch archive bytes or shared samplers.
+function tileCloud(levels){
+  for(const {pixels,width:n} of levels){
+    if(n<64)break;
+    const edge=n/64;
+    for(const stride of [4,n*4]){
+      const step=stride===4?n*4:4;
+      for(let start=0;start<n*step;start+=step){
+        for(let c=0;c<4;c++){
+          const a=start+c,b=a+(n-1)*stride;
+          const half=(pixels[b]-pixels[a])*.5;
+          if(Math.abs(half)<1)continue;
+          for(let j=0;j<edge;j++){
+            const t=j/edge;
+            const shift=Math.round(half*(1-t*t*(3-2*t)));
+            if(!shift)break;
+            const l=a+j*stride,r=b-j*stride;
+            const move=Math.max(-pixels[l],pixels[r]-255,Math.min(shift,255-pixels[l],pixels[r]));
+            pixels[l]+=move;
+            pixels[r]-=move;
+          }
+        }
+      }
+    }
+  }
+}
+
 // One raw BC3 texel costs a quarter of decoded RGBA. Spend the savings
 // on one more authored level for foliage in the two limited HD previews.
 // Use the decoded route if the WebGL2 device cannot upload the raw format.
@@ -112,7 +151,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
   const profile=remastered&&selected?.hd?selected:visualProfile(remastered?'hd':'historical');
   let closed=false;
   const limit=foliageLimit(THREE,previewRenderer,profile);
-  async function read(key,rank,normal,scope,address) {
+  async function read(key,rank,normal,scope,address,sheet) {
     const bytes=await resource(key,'texture',rank);
     if(closed)return null;
     let map;
@@ -134,6 +173,8 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
         normal==='cellNormal'?undefined:profile.textureLimit);
       if(!data)return null;
       const {image,levels}=data;
+      if(sheet && (data.origin?.width??image.width)===1024 && (data.origin?.height??image.height)===1024 &&
+          levels?.length===1+Math.log2(image.width))tileCloud(levels);
       map=new THREE.DataTexture(image.pixels,image.width,image.height,THREE.RGBAFormat);
       if(data.origin)origins.set(map,data.origin);
       if(levels)map.mipmaps=levels.map(({pixels,width,height})=>({data:pixels,width,height}));
@@ -167,8 +208,10 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     // that another wall, armor piece or inventory item is already using.
     const address=role==='clampU'||role==='clampV'||role==='clampUV'?role:null;
     if(address && (!remastered || (normal!==false && normal!=='hdEncoded')))return null;
-    const id=(address?address+':':'')+(scope && normal==='hdEncoded'?'hd:'+scope+':':stock||normal==='hdCard'||normal==='hdEncoded'||normal==='cellORM'||normal==='cellNormal'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
-    if(!entries.has(id))entries.set(id,read(key,rank,normal,scope,address).catch(()=>null));
+    const sheet=role==='cloudSheet';
+    if(sheet && (!remastered || (normal!==false && normal!=='hdEncoded')))return null;
+    const id=(sheet?'cloud:':'')+(address?address+':':'')+(scope && normal==='hdEncoded'?'hd:'+scope+':':stock||normal==='hdCard'||normal==='hdEncoded'||normal==='cellORM'||normal==='cellNormal'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
+    if(!entries.has(id))entries.set(id,read(key,rank,normal,scope,address,sheet).catch(()=>null));
     return entries.get(id);
   }
   async function readCube(key,rank){
@@ -204,11 +247,13 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
   function propTexture(key,rank,owner,bump=false,address=null){
     if(!remastered || !owner || closed || !key)return null;
     // Per-material clamp modes must never mutate another sampler.
-    if(address && (address!=='clampU'||bump))return null;
-    const id=(address?address+':':'')+(bump==='sector'?'sector:':bump?'normal:':'paint:')+key;
+    if(address && !(['clampU','clampV','clampUV'].includes(address) && !bump) &&
+       !(address==='clampUV' && bump==='sector'))return null;
+    const role=bump==='packed'?'sectorPacked':bump==='sector'?'sectorNormal':bump?'propNormal':'hdEncoded';
+    const id=(address?address+':':'')+role+':'+key;
     let entry=props.get(id);
     if(!entry){
-      const map=read(key,rank,bump==='sector'?'sectorNormal':bump?'propNormal':'hdEncoded',null,address).catch(()=>null);
+      const map=read(key,rank,role,null,address).catch(()=>null);
       props.set(id,entry={map,owners:new Set()});
     }
     entry.owners.add(owner);

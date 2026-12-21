@@ -209,3 +209,40 @@ test('room diffuse subsets require the original normal and the exact mask semant
   h.set(null);assert.equal(run(relief,normal),undefined);
   base.dispose();m.dispose();normal.dispose();paint.dispose();geo.dispose();
 });
+
+test('opaque static emission reads NRML alpha with the right wrap, preserving MAIN gloss and MATL',()=>{
+  const geo=new T.BufferGeometry();geo.setIndex([0,1,2]);
+  for(const [k,n]of [['position',3],['normal',3],['tangent',4],['uv',2]])
+    geo.setAttribute(k,new T.BufferAttribute(new Float32Array(3*n),n));
+  const hd=createOriginalActorLighting(T,true);
+  assert.equal(createOriginalActorLighting(T,false).sector,undefined);
+  const normal=new T.Texture(),paint=new T.Texture();
+  const config={family:'a_specmap_bump_emismap',normal:'n',power:50,shine:[.75214,.75214,.75214]};
+  const take=(s=config,map=normal,extra)=>hd.sector(s,paint,map,null,null,geo,extra);
+  assert.equal(take(),undefined);
+  assert(hd.set(room));
+  for(const normalClamp of [false,true]){
+    const s={...config,normalClamp};
+    normal.wrapS=normal.wrapT=normalClamp?T.RepeatWrapping:T.ClampToEdgeWrapping;
+    assert.equal(take(s),undefined);
+    normal.wrapS=normal.wrapT=normalClamp?T.ClampToEdgeWrapping:T.RepeatWrapping;
+    const m=take(s);
+    assert(m.depthWrite && !m.transparent && m.side===T.FrontSide);
+    assert.equal(m.defines.AK_SPEC,1);
+    assert.equal(m.defines.AK_CELL_EMISSION_MAP,1);
+    assert.equal(m.uniforms.normalSheet.value,normal);
+    assert.equal(m.uniforms.mainSheet.value,paint);
+    assert.equal(m.uniforms.actorPower.value,50);
+    assert.deepEqual(m.uniforms.actorShine.value.toArray(),config.shine);
+    assert.match(m.fragmentShader,/fillLight\+vec3\(data\.a\)\+max/);
+    assert.match(m.fragmentShader,/float mask=paint\.a/);
+    assert.equal(take(s,null),undefined);
+    assert.equal(take(s,paint),undefined);
+    assert.equal(take(s,normal,[]),undefined);
+    assert.equal(take({...s,power:NaN}),undefined);
+    const ordinary=take({...s,family:'a_specmap_bump'});
+    assert(!ordinary.defines.AK_CELL_EMISSION_MAP);
+    assert(!ordinary.fragmentShader.includes('fillLight+vec3(data.a)'));
+    m.dispose();ordinary.dispose();
+  }
+});

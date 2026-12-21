@@ -18,7 +18,7 @@ async function load(){
 }
 const {river,riverPhases,wetCells,reflectCamera}=await load();
 const field={size:3,step:1,half:1,water:0,at:()=>-1};
-function setup({bed=true,resolution=1440,ripplePercent,mirrorAgeMs,reflectCards}={}){
+function setup({bed=true,resolution=1440,ripplePercent,mirrorAgeMs,resolveRipples,reflectCards}={}){
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(56,16/9,.05,1100);
   camera.position.set(.1,1.4,1.5);
   camera.lookAt(0,0,0);
@@ -59,7 +59,7 @@ function setup({bed=true,resolution=1440,ripplePercent,mirrorAgeMs,reflectCards}
       waterDay:new THREE.CubeTexture(),waterNight:new THREE.CubeTexture()};
   for(const t of Object.values(maps))t.addEventListener('dispose',()=>++disposals);
   const lights={64:Array.from({length:7},()=>[.86,.76,.71])};
-  const water=river({scene,camera,renderer,maps,lights,surface:field,resolution,ripplePercent,mirrorAgeMs,transmission:bed,reflectCards});
+  const water=river({scene,camera,renderer,maps,lights,surface:field,resolution,ripplePercent,mirrorAgeMs,resolveRipples,transmission:bed,reflectCards});
   const u=water.mesh.material.uniforms;
   const before=()=>water.mesh.onBeforeRender(renderer,scene,camera);
   return {water,u,maps,before,scene,renderer,camera,size,
@@ -346,5 +346,46 @@ test('Card filtering wraps only a fresh planar render and unwinds on renderer fa
   assert.equal(water.mesh.visible,true);
   assert.equal(renderer.getRenderTarget(),null);
   assert.equal(u.reflectionReady.value,0);
+  water.dispose();
+});
+
+test('Only active HD displacement resolves its two bands at the guarded mirror size',()=>{
+  for(const opts of [{},{resolveRipples:false},{resolveRipples:1},{resolveRipples:true,ripplePercent:0}]){
+    const {water,u}=setup(opts);
+    water.update(0,true);
+    assert.equal(water.mesh.material.defines.RIVER_RESOLVE_RIPPLES,0);
+    assert.equal(u.rippleBandwidth,undefined);
+    assert.equal(u.reflectionReady.value,1);
+    water.dispose();
+  }
+  const {water,u,size,count,fields}=setup({resolveRipples:true,mirrorAgeMs:90});
+  assert.equal(water.mesh.material.defines.RIVER_RESOLVE_RIPPLES,1);
+  assert.equal(u.rippleGain.value,.18);
+  let now=0;
+  for(const [w,h] of [[3840,2160],[4096,2304],[1920,1080],[1080,1920],[1281,721]]){
+    size.set(w,h);
+    water.update(++now,false);
+    const [x,y]=u.mirrorSize.value.toArray();
+    const span=Math.max(w/x,h/y)/(1-2*Math.min(.1,.014+11/Math.min(x,y)));
+    const controls=u.rippleBandwidth.value.toArray();
+    for(const [i,f] of [45,128].entries())
+      assert.ok(Math.abs(controls[i]-f*span*Math.PI/Math.sqrt(3)/20)<1e-10);
+    for(const frequency of controls)for(const footprint of [0,.001,.025,.1,.3,1.]){
+      const square=(frequency*footprint)**2;
+      let previous=0;
+      for(let j=0;j<=128;j++){
+        const f=j/128,displacement=f/(1+square*f);
+        assert.ok(displacement>=previous && displacement<=f);
+        previous=displacement;
+      }
+    }
+    assert.match(water.mesh.material.fragmentShader,/cycles\*cycles\*freePath/);
+    const mirrorCount=count()[0];
+    water.update(++now,false);
+    assert.equal(count()[0],mirrorCount);
+    assert.equal(fields(),now);
+    assert.deepEqual(controls,u.rippleBandwidth.value.toArray());
+    assert.equal(u.reflectionReady.value,1);
+  }
   water.dispose();
 });
