@@ -279,10 +279,16 @@ function batch(cards,maps,uniforms,under,hd,reach){
   mesh.frustumCulled=false;
   const visible=[];
   const updateHd=hd?depthOrder(cards,data.array,reach):null;
+  let farCount=0;
   function order(eye,player){
     if(updateHd){
       const count=updateHd(eye,player);
       geometry.instanceCount=count;mesh.visible=count>0;
+      // Measured HD lanes never overlap. The sort puts trees (>100 m)
+      // ahead of every near root and its sibling (<64 m).
+      const shape=geometry.getAttribute('shape');
+      farCount=0;
+      while(farCount<count&&shape.getZ(farCount)>0)++farCount;
       if(count){
         data.clearUpdateRanges();
         data.addUpdateRange(0,stride*count);
@@ -310,7 +316,7 @@ function batch(cards,maps,uniforms,under,hd,reach){
       data.needsUpdate=true;
     }
   }
-  return {mesh,order,dispose(){mesh.removeFromParent();geometry.dispose();material.dispose();}};
+  return {mesh,order,get farCount(){return farCount;},dispose(){mesh.removeFromParent();geometry.dispose();material.dispose();}};
 }
 
 // Some HD roots were positioned on the 8 m parent before the 4 m
@@ -412,7 +418,26 @@ export async function buildRadial({field,surface,camera,group,texture,profile,si
     batches.forEach(b=>b.dispose());
     batches.length=0;
   }
+  // Restrict only these two batches while drawing a fresh reflection.
+  // Keep the main pass and submerged color resolve at the full count.
+  function reflectCards(draw){
+    const saved=[];
+    try{
+      for(const batch of batches){
+        const g=batch.mesh.geometry;
+        if(g.instanceCount<=batch.farCount)continue;
+        saved.push(g,g.instanceCount);
+        g.instanceCount=batch.farCount;
+      }
+      return draw();
+    }finally{
+      for(let i=0;i<saved.length;i+=2)saved[i].instanceCount=saved[i+1];
+    }
+  }
   setLight(field.sky?.phases?.noon);
   update();
+  const [near,far]=survey.layers;
+  if(hd&&near.min===0&&near.max===64&&far.min===100&&far.max===512)
+    return {setLight,update,dispose,reflectCards};
   return {setLight,update,dispose};
 }

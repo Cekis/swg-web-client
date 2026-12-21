@@ -1,4 +1,6 @@
 import {test} from 'node:test';
+import {registerHooks} from 'node:module';
+import * as THREE from 'three';
 import assert from 'node:assert/strict';
 import {writeFile,rm,mkdtemp} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -74,4 +76,69 @@ test('Ofen optional radial files are both absent or sealed as a pair',async t=>{
   await assert.rejects(loadRadial(dir,survey),/unfinished/);
   await rm(bin+'.partial');await rm(status);
   await assert.rejects(loadRadial(dir,survey),/orphan/);
+});
+
+// Mirror test with independent near roots and far trees on both sides of
+// the waterline. A short root emits two siblings in the HD sort.
+async function radialScene({hd=true,farCards=true,farMin=100}={}){
+  const url=new URL('../public/rori-radial.js',import.meta.url).href;
+  const hook=registerHooks({resolve(specifier,ctx,next){
+    if(ctx.parentURL===url&&specifier==='./three.module.js')
+      return {url:import.meta.resolve('three'),shortCircuit:true};
+    return next(specifier,ctx);
+  }});
+  let buildRadial;
+  try{({buildRadial}=await import(url));}finally{hook.deregister();}
+  const layers=[{min:0,max:hd?64:32,count:2,angle:75},{min:farMin,max:512,count:2,angle:75}];
+  const sets=[10,200].map((x,index)=>{
+    const rows=[-.2,.2].map(y=>[x,y,0,0,1,0,0,1,0,1,0,0,1,1,1,2,2,0,0,1]);
+    const points=Buffer.from(new Float32Array(rows.flat()).buffer).toString('base64');
+    return {texture:'set'+index,index,ref:1,count:2,points,rows};
+  });
+  const field={survey:{radial:{version:hd?2:1,layers,sets},layers:{lights:{}}},sky:{phases:{}}};
+  const group=new THREE.Group(),camera=new THREE.PerspectiveCamera();
+  const cards=await buildRadial({field,group,camera,profile:{hd},farCards,signal:new AbortController().signal,
+    texture:async()=>new THREE.Texture()});
+  const counts=()=>group.children.map(m=>m.geometry.instanceCount);
+  return {cards,group,camera,counts};
+}
+
+test('HD reflection retains the sorted tree prefix without changing the main or submerged batches',async()=>{
+  const {cards,group,camera,counts}=await radialScene();
+  const buffers=group.children.map(m=>m.geometry.getAttribute('shape').data);
+  const bytes=buffers.map(b=>b.array.slice()),versions=buffers.map(b=>b.version);
+  assert.deepEqual(counts(),[3,3]);
+  assert.throws(()=>cards.reflectCards(()=>{
+    assert.deepEqual(counts(),[1,1]);
+    for(const mesh of group.children){
+      assert.equal(mesh.geometry.getAttribute('shape').getZ(0),100);
+      assert.equal(mesh.geometry.getAttribute('anchor').getX(0),200);
+    }
+    throw Error('interrupted');
+  }),/interrupted/);
+  assert.deepEqual(counts(),[3,3]);
+  assert.deepEqual(buffers.map(b=>b.version),versions);
+  assert.deepEqual(buffers.map(b=>b.array),bytes);
+  camera.position.x=150;
+  cards.update(camera);
+  assert.deepEqual(cards.reflectCards(counts),[0,0]);
+  camera.position.x=0;
+  cards.update(camera);
+  assert.deepEqual(cards.reflectCards(counts),[1,1]);
+  assert.deepEqual(counts(),[3,3]);
+  cards.dispose();
+  assert.deepEqual(cards.reflectCards(counts),[]);
+});
+
+test('Only measured HD ranges permit tree-only reflections, including a near-only batch',async()=>{
+  for(const options of [{hd:false},{farMin:50}]){
+    const {cards}=await radialScene(options);
+    assert.equal(cards.reflectCards,undefined);
+    cards.dispose();
+  }
+  const {cards,counts}=await radialScene({farCards:false});
+  assert.deepEqual(counts(),[2,2]);
+  assert.deepEqual(cards.reflectCards(counts),[0,0]);
+  assert.deepEqual(counts(),[2,2]);
+  cards.dispose();
 });

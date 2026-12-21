@@ -309,7 +309,7 @@ const fragmentShader=/* glsl */`
     #include <colorspace_fragment>
   }`;
 
-export function river({scene,camera,renderer,surface,maps={},lights,sun,resolution=1440,transmission=true,ripplePercent=18,mirrorAgeMs=33}){
+export function river({scene,camera,renderer,surface,maps={},lights,sun,resolution=1440,transmission=true,ripplePercent=18,mirrorAgeMs=33,reflectCards}){
   const geometry=wetCells(surface);
   const normal=maps.wave,base=maps.waterBase;
   const useBed=!!(transmission&&base&&lights&&renderer.copyFramebufferToTexture);
@@ -318,6 +318,7 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
   mirrorDepth.minFilter=mirrorDepth.magFilter=THREE.NearestFilter;
   const target=new THREE.WebGLRenderTarget(1,1,{depthBuffer:true,depthTexture:mirrorDepth});
   const camera2=new THREE.PerspectiveCamera(),size=new THREE.Vector2();
+  const drawReflection=()=>renderer.render(scene,camera2);
   const matrix=new THREE.Matrix4(),clip=new THREE.Matrix4(),frustum=new THREE.Frustum();
   const field=makeRiverWaves(renderer,THREE);
   const percent=Number.isFinite(ripplePercent)?Math.max(0,Math.min(100,ripplePercent)):18;
@@ -437,7 +438,8 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
     mesh.visible=false;
     try{
       renderer.setRenderTarget(target);
-      renderer.render(scene,camera2);
+      if(reflectCards)reflectCards(drawReflection);
+      else drawReflection();
     }finally{
       mesh.visible=wasVisible;
       renderer.setRenderTarget(original);

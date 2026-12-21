@@ -18,7 +18,7 @@ async function load(){
 }
 const {river,riverPhases,wetCells,reflectCamera}=await load();
 const field={size:3,step:1,half:1,water:0,at:()=>-1};
-function setup({bed=true,resolution=1440,ripplePercent,mirrorAgeMs}={}){
+function setup({bed=true,resolution=1440,ripplePercent,mirrorAgeMs,reflectCards}={}){
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(56,16/9,.05,1100);
   camera.position.set(.1,1.4,1.5);
   camera.lookAt(0,0,0);
@@ -59,7 +59,7 @@ function setup({bed=true,resolution=1440,ripplePercent,mirrorAgeMs}={}){
       waterDay:new THREE.CubeTexture(),waterNight:new THREE.CubeTexture()};
   for(const t of Object.values(maps))t.addEventListener('dispose',()=>++disposals);
   const lights={64:Array.from({length:7},()=>[.86,.76,.71])};
-  const water=river({scene,camera,renderer,maps,lights,surface:field,resolution,ripplePercent,mirrorAgeMs,transmission:bed});
+  const water=river({scene,camera,renderer,maps,lights,surface:field,resolution,ripplePercent,mirrorAgeMs,transmission:bed,reflectCards});
   const u=water.mesh.material.uniforms;
   const before=()=>water.mesh.onBeforeRender(renderer,scene,camera);
   return {water,u,maps,before,scene,renderer,camera,size,
@@ -321,5 +321,30 @@ test('Invalid time, unavailable water and interrupted updates invalidate retaine
   assert.equal(u.reflectionReady.value,0);
   renderer.render=draw;
   water.update(5,false);assert.equal(count()[0],4);
+  water.dispose();
+});
+
+test('Card filtering wraps only a fresh planar render and unwinds on renderer failure',()=>{
+  let calls=0,inside=false;
+  const {water,renderer,u,count,fail}=setup({reflectCards(draw){
+    ++calls;inside=true;
+    try{return draw();}finally{inside=false;}
+  }});
+  const render=renderer.render;
+  renderer.render=(scene,camera)=>{
+    assert.equal(inside,renderer.getRenderTarget().texture.name!=='Rori swell field');
+    render(scene,camera);
+  };
+  water.update(0,true);
+  water.update(10,false);
+  assert.equal(calls,1);
+  assert.equal(count()[0],1);
+  fail();
+  assert.throws(()=>water.update(20,true),/mirror interruption/);
+  assert.equal(calls,2);
+  assert.equal(inside,false);
+  assert.equal(water.mesh.visible,true);
+  assert.equal(renderer.getRenderTarget(),null);
+  assert.equal(u.reflectionReady.value,0);
   water.dispose();
 });

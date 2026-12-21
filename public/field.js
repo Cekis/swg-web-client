@@ -421,7 +421,7 @@ export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,s
     sky.dispose();
   }
   try{
-    layers=await terrainLayers({field,terrain:ground,texture,profile,signal,resource});
+    layers=await terrainLayers({field,terrain:ground,texture,profile,signal,resource,renderer});
     if(signal.aborted){unloadIncomplete();return;}
     if(field.survey?.layers && !layers)throw Error('Original terrain layer data unavailable');
     cards=await buildRadial({field,surface,camera,group:root,texture,profile,signal});
@@ -441,7 +441,7 @@ export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,s
   const water=profile.planarReflection
     ? river({scene,camera,renderer,surface,sun,maps,lights:field.survey?.layers?.lights,
         resolution:profile.mirrorLimit,ripplePercent:profile.mirrorRipplePercent,
-        transmission:profile.waterTransmission})
+        transmission:profile.waterTransmission,reflectCards:cards?.reflectCards})
     : stockWater({scene,sun,geometry:wetCells(surface),maps,lights:field.survey?.layers?.lights});
   root.add(ground,plants,water.mesh,trees.root);
   if(profile.directionalShadows){
