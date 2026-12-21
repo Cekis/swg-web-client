@@ -127,8 +127,26 @@ test('config names the allowed cfgs, the launcher arguments and the same-origin 
   const { get, port } = await start(t, { native: { appDir: f.app, present: 'draw' }, folder: f.game });
   const config = await (await get('/native/config.json')).json();
   assert.deepEqual(config, { ready: true, edition: 'historical', entry: 'SwgClient.mjs', present: 'draw',
-    cfgs: ['client.cfg', 'custom.cfg'], args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+    cfgs: ['client.cfg', 'custom.cfg'], args: ['--', '@custom.cfg'],
     udp: `ws://127.0.0.1:${port}/udp`, archives: true });
+});
+
+test('historical edition isolates HD cfgs while hd edition includes them', async t => {
+  const f = fixture(t);
+  writeFileSync(join(f.game, 'remaster_gfx.cfg'), '[ClientGraphics]\n');
+  writeFileSync(join(f.game, 'nextgen.cfg'), '[NextGen]\n');
+  const { get, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
+  const histCfg = await (await get('/native/config.json')).json();
+  assert.deepEqual(histCfg.cfgs, ['client.cfg', 'custom.cfg']);
+  assert.deepEqual(histCfg.args, ['--', '@custom.cfg']);
+  assert.equal((await get('/native/cfg/remaster_gfx.cfg')).status, 404);
+  assert.equal((await get('/native/cfg/nextgen.cfg')).status, 404);
+  state.edition = 'hd';
+  const hdCfg = await (await get('/native/config.json')).json();
+  assert.deepEqual(hdCfg.cfgs, ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
+  assert.deepEqual(hdCfg.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
+  assert.equal((await get('/native/cfg/remaster_gfx.cfg')).status, 200);
+  assert.equal((await get('/native/cfg/nextgen.cfg')).status, 200);
 });
 
 test('cfgs come from the selected game folder with Range support', async t => {
@@ -265,6 +283,38 @@ test('boot binds a sealed catalog exactly once before main', () => {
   assert.throws(() => bindArchives(m, catalog), /catalog/);
   const fresh = { ...m, _swg_archive_count: () => 0 };
   assert.throws(() => bindArchives(fresh, { ...catalog, files: [{ name: '../x.tre', id: 'a'.repeat(32), bytes: 64, priority: null }] }), /record/);
+});
+
+test('bindArchives supports Memory64 BigInt pointers', () => {
+  const heap = new Uint8Array(65536 + 512), added = [];
+  let freed;
+  const read = p => { let s = ''; for (let i = Number(p); heap[i]; i++) s += String.fromCharCode(heap[i]); return s; };
+  const m = {
+    HEAPU8: heap,
+    _malloc: () => 65536n,
+    _free: p => { freed = p; },
+    _swg_archive_count: () => added.length,
+    _swg_archive_add: (n, i, b) => {
+      assert.equal(typeof n, 'bigint');
+      assert.equal(typeof i, 'bigint');
+      added.push([read(n), read(i), b]);
+      return 1;
+    },
+    _swg_archive_seal: () => added.length,
+  };
+  const catalog = {
+    version: 1, edition: 'historical',
+    files: [
+      { name: 'sku0_client.toc', id: 'a'.repeat(32), bytes: 100, priority: 0 },
+      { name: 'data_test_00.tre', id: 'b'.repeat(32), bytes: 64, priority: null },
+    ],
+  };
+  assert.deepEqual(bindArchives(m, catalog), [{ name: 'sku0_client.toc', priority: 0 }]);
+  assert.deepEqual(added, [
+    ['sku0_client.toc', 'a'.repeat(32), 100],
+    ['data_test_00.tre', 'b'.repeat(32), 64],
+  ]);
+  assert.equal(freed, 65536n);
 });
 
 test('present=draw follows the offscreen display contract; canvas keeps the harness options', () => {

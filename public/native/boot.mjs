@@ -70,11 +70,14 @@ export function bindArchives(m, catalog) {
   const nameBytes = loose.length ? 260 : 96;
   const encoder = new TextEncoder(), p = m._malloc(nameBytes + 36);
   if (!p) throw Error('cannot stage native archive catalog');
+  const is64 = typeof p === 'bigint';
+  const base = Number(p);
+  const idPtr = is64 ? p + BigInt(nameBytes) : p + nameBytes;
   try {
     for (const { name, id, bytes } of [...catalog.files, ...loose]) {
-      m.HEAPU8.set(encoder.encode(name + '\0'), p);
-      m.HEAPU8.set(encoder.encode(id + '\0'), p + nameBytes);
-      if (m._swg_archive_add(p, p + nameBytes, bytes) !== 1) throw Error('cannot register archive');
+      m.HEAPU8.set(encoder.encode(name + '\0'), base);
+      m.HEAPU8.set(encoder.encode(id + '\0'), base + nameBytes);
+      if (m._swg_archive_add(p, idPtr, bytes) !== 1) throw Error('cannot register archive');
     }
     if (m._swg_archive_seal() !== paths.size) throw Error('cannot seal archive catalog');
   } finally { m._free(p); }
