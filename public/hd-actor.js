@@ -262,6 +262,8 @@ export async function hdActorMaterial(THREE,controller,part,geo,texture,rank){
   if(!material)return;
   if(finish){
     material.defines.AK_PLATE_ORM=1;
+    if(a.plate.dyeFloor===128 && a.plate.size===256)
+      material.defines.AK_PLATE_MID_DYE=1;
     material.uniforms.plateSheet={value:finish};
   }
   material.name='HD exterior actor '+a.family;

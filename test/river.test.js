@@ -507,3 +507,34 @@ test('High measured mirror admits the immediate bank but rejects the water plane
     water.dispose();
   }
 });
+
+test('Long reflected waves reuse the live spectrum only on the qualified mirror',()=>{
+  for(const settings of [{},{resolution:768},{resolution:1024},{resolveRipples:false},
+                        {ripplePercent:0},{ripplePercent:100}]){
+    const {water,u,fields,count,camera}=setup({resolveRipples:true,...settings});
+    const active=!Object.keys(settings).length;
+    assert.equal(water.mesh.material.defines.RIVER_LONG_SWELL,Number(active));
+    camera.lookAt(0,1.4,-10);
+    water.update(20,false);
+    assert.equal(u.waveReady.value,1);
+    assert.equal(u.reflectionReady.value,1);
+    if(active){
+      assert(u.mirrorFocus.value>1);
+      const data=u.swellDrive.value;
+      assert.equal(data.length,8);
+      assert.equal(data.buffer.byteLength,18*2*4);
+      assert(Math.abs(data[0]-.17)<1e-6);
+      const gain=data[1],phase=data[0];
+      water.update(36,false);
+      assert.equal(fields(),2);
+      assert.equal(count()[0],1);
+      assert.equal(data,u.swellDrive.value);
+      assert(Math.abs(data[0]-phase+2.6246885412*.016)<1e-6);
+      assert.equal(data[1],gain);
+      water.update(NaN,false);
+      assert.equal(u.waveReady.value,0);
+      assert.equal(u.reflectionReady.value,0);
+    }else assert.equal(u.swellDrive,undefined);
+    water.dispose();
+  }
+});

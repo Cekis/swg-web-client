@@ -218,7 +218,8 @@ const fragmentShader=/* glsl */`
     float distanceToEye=max(.0001,length(delta));
     vec3 V=delta/distanceToEye;
     vec2 p=world.xz*vec2(1.,-1.);
-    float footprint=max(length(dFdx(p)),length(dFdy(p)));
+    vec2 dpX=dFdx(p),dpY=dFdy(p);
+    float footprint=max(length(dpX),length(dpY));
     float fade=clamp(1.-.68*footprint,0.,1.);
     vec2 waves=vec2(0.),smallWaves=vec2(0.);
     float relief=0.;
@@ -314,6 +315,16 @@ const fragmentShader=/* glsl */`
           vec2 passBand=1./(1.+cycles*cycles*freePath);
           mirrorSlope=(reflectedBroad*passBand.x+waves*(.087+.046*relief)*passBand.y)*
                       fade*clamp(.40+V.y*2.45,0.,1.);
+          #if RIVER_LONG_SWELL
+            // Leave close detail and the unresolved horizon alone. Compute
+            // derivatives before discard. Keep contact and travel caps below.
+            if(mirrorFocus>1. && footprint>.03 && footprint<1./.68){
+              float weight=smoothstep(.03,.125,footprint)*(1.-smoothstep(.6,1./.68,footprint));
+              vec2 recovered=resolvedSwell(p,dpX,dpY,mirrorFocus,rippleBandwidth.x,
+                                           freePath,fade*passBand.x);
+              mirrorSlope+=recovered*(.30*weight*clamp(.40+V.y*2.45,0.,1.));
+            }
+          #endif
         }
       #endif
       vec3 slopeRay=vec3(V.y*mirrorSlope.x,dot(V.xz,mirrorSlope),V.y*mirrorSlope.y);
@@ -438,9 +449,11 @@ export function river({scene,camera,renderer,surface,maps={},lights,sun,resoluti
     ripplePhase:{value:new THREE.Vector2()},swellPhase:{value:new THREE.Vector2()}
   };
   const sampleRipples=resolveRipples===true && percent>0;
+  const longSwell=sampleRipples && cap===1440 && percent<=18;
+  if(longSwell)uniforms.swellDrive={value:field.swellDrive};
   if(sampleRipples)uniforms.rippleBandwidth={value:new THREE.Vector2()};
   const material=new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,toneMapped:false,
-    defines:{RIVER_RESOLVE_RIPPLES:sampleRipples?1:0,RIVER_DISPLAY_MIRROR:display?1:0,RIVER_NORMALS:normal?1:0,RIVER_PIGMENT:base?1:0,RIVER_BED:useBed?1:0},
+    defines:{RIVER_LONG_SWELL:longSwell?1:0,RIVER_RESOLVE_RIPPLES:sampleRipples?1:0,RIVER_DISPLAY_MIRROR:display?1:0,RIVER_NORMALS:normal?1:0,RIVER_PIGMENT:base?1:0,RIVER_BED:useBed?1:0},
     vertexShader,fragmentShader});
   const mesh=new THREE.Mesh(geometry,material);
   // Keep the exact successful source pose. A hit never advances its timestamp.

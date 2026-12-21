@@ -21,9 +21,16 @@ function footprint(room,limit){
   if(x1-x0<.4 || z1-z0<.4)return;
   const padding=.75;
   const spanX=x1-x0+padding*2,spanZ=z1-z0+padding*2;
-  const scale=Math.min(limit/Math.max(spanX,spanZ),limit/16);
-  if(scale<(limit===768?10:12))return;
+  let scale=Math.min(limit/Math.max(spanX,spanZ),limit/16);
   const range=hi-lo;
+  // Long elevated rooms can exceed one side of the square while using
+  // fewer texels overall. Keep the same minimum density and work budget.
+  if(limit===768 && scale<10 && range>.025){
+    const w=Math.ceil(spanX*10),h=Math.ceil(spanZ*10);
+    if(w>1024 || h>1024 || w*h>limit*limit)return;
+    scale=10;
+  }
+  if(scale<(limit===768?10:12))return;
   if(range>.025){
     // Only full-quality room data can activate the elevation map.
     if(limit<768 || !room.environment || !cellUniformData(room.lights) || range>18)return;

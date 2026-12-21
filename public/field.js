@@ -480,6 +480,7 @@ export async function fieldZone({field,room,scene,player,camera,renderer,hemi,am
     scene.add(sun.target);
   }
   const caster=measured ? pilotShadow(THREE,renderer,player,sun,ground.material,profile) : null;
+  if(measured)cards?.receiveBankShadow?.(ground.material);
   const phases=['noon','dusk','night','morning'];
   let state=0,changed=true;
   function apply(){
@@ -505,11 +506,11 @@ export async function fieldZone({field,room,scene,player,camera,renderer,hemi,am
     if (event.detail) renderer.domElement.focus({preventScroll:true});
   });
   const keyShift=new THREE.Vector3();
-  function update(now,follow=0,firstPerson=false){
+  function update(now,follow=0,firstPerson=false,bankPreset=false){
     cards?.update(camera,here,now*.001);
     changed=trees.update(camera,now)||changed;
     flight?.update(camera,here,now);
-    if(brush)changed=brush.update(camera,here,follow,firstPerson)||changed;
+    if(brush)changed=brush.update(camera,here,follow,firstPerson,bankPreset)||changed;
     const eye=camera.position;
     if(profile.directionalShadows){
       if(Math.hypot(sun.target.position.x-eye.x,sun.target.position.z-eye.z)>14){

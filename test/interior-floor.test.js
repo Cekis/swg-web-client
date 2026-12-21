@@ -384,3 +384,32 @@ test('one worker timeout belongs to one submission and dies with its viewport',t
   gl.complete();
   assert.equal(calls,1);
 });
+
+test('long irregular rooms keep contact density inside the square texel budget',()=>{
+  const {room,mesh}=litFixture();
+  room.environment='indoor';
+  const long=(x,z,top=3)=>{
+    const rect=deck(-x/2,x/2,0,0).map(tri=>tri.map((v,i)=>i%3===2?v*z/6:v));
+    room.triangles=[...rect,...deck(-1,1,top,top)];
+    return bakeFloor(T,room,[mesh],8);
+  };
+  for(const [x,z]of [[42,86.3],[89.45,48.6]]){
+    mesh.position.set(8,.5,0);
+    const map=long(x,z);
+    const {width,height}=map.map.image;
+    assert.ok(width<=1024 && height<=1024 && width*height<=768**2);
+    assert.equal(width,Math.ceil((x+1.5)*10));
+    assert.equal(height,Math.ceil((z+1.5)*10));
+    assert.ok(level(map,8,0).shadow>200);
+    assert.equal(level(map,0,0).mask,0);
+    assert.equal(bakeFloor(T,room,[mesh],5),undefined);
+    assert.equal(bakeFloor(T,{...room,environment:false},[mesh],8),undefined);
+    assert.equal(long(x,z,20),undefined);
+  }
+  assert.equal(long(102,4),undefined);
+  assert.equal(long(90,70),undefined);
+  assert.equal(long(90,12,0),undefined);
+  const exact=long(100.9,56.1);
+  assert.equal(exact.map.image.width*exact.map.image.height,768**2);
+  assert.equal(long(100.9,56.101),undefined);
+});

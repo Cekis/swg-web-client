@@ -375,6 +375,13 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
           if(applyBasis(THREE,geo,{basis:s.basis,cellProp:{terminal:!!s.normal}})){
             const mat=local.sector(s,paint,relief,gloss,cube,geo,layers);
             if(mat)return new THREE.Mesh(geo,mat);
+            // A failed optional W2 sampler must keep the same local
+            // diffuse response, including the original vertex normals.
+            if(s.droid && s.family==='a_simple_bump' && !relief){
+              geo.deleteAttribute('tangent');
+              const plain=local.sector({...s,family:'a_simple',normal:null},paint,null,null,null,geo);
+              if(plain)return new THREE.Mesh(geo,plain);
+            }
           }
           geo.dispose();
         }
@@ -1082,9 +1089,12 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
     }
     if(now>nextRadar){radar(rooms,pose,yaw,objects,targets.selected?.entity);nextRadar=now+65;}
     // Use the actual horizontal follow distance after camera collision.
-    // Only free first person can lower cattails touching the eye.
-    field?.update(now,remastered && third && player.visible && !lock
-      ? Math.hypot(camera.position.x-here.x,camera.position.z-here.z) : 0, Boolean(remastered && preview && !third && !lock));
+    // Built-in riverbank views share solid cattail clearance only.
+    // Never change coverage in an operator-specified comparison pose.
+    const bankPreset=Boolean(lock && views===bankViews);
+    field?.update(now,remastered && third && player.visible && (!lock || bankPreset)
+      ? Math.hypot(camera.position.x-here.x,camera.position.z-here.z) : 0,
+      Boolean(remastered && preview && !third && !lock),bankPreset);
     if(sightline)sightline.update(camera);
     if(!contactActive || !contact || !contact.draw(scene,camera))renderer.render(scene,camera);
     targets.afterRender(now);

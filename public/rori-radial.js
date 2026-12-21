@@ -5,9 +5,53 @@ import {roriHDLights,surveyAir,surveyAirFragment} from './rori-sky.js';
 import {priority} from './visual-loader.js';
 import {radialCountsMatch,decodeCards} from './rori-census.js';
 
+import {shadowVertexPars,shadowVertex,shadowFragmentPars,receiveHDShadow,pilotFragment} from './hd-shadow.js';
+
+// The directional map already belongs to the terrain. Compare its packed
+// depths before interpolating. Four taps bound the work on overlapping
+// translucent leaves. No card writes to the map or the main depth buffer.
+const coverShadows=/* glsl */`
+#ifdef RORI_COVER
+  varying vec3 coverBeam;
+  ${shadowFragmentPars}
+  ${pilotFragment}
+  float coverVisibility(){
+    float light=1.;
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS == 1 && defined(SHADOWMAP_TYPE_PCF)
+      DirectionalLightShadow lamp=directionalLightShadows[0];
+      vec4 q=vDirectionalShadowCoord[0];
+      vec3 p=q.xyz/q.w;
+      p.z+=lamp.shadowBias;
+      if(receiveShadow && all(greaterThan(p,vec3(0.))) && all(lessThan(p,vec3(1.)))){
+        vec2 size=lamp.shadowMapSize;
+        vec2 f=fract(p.xy*size-.5);
+        vec2 a=p.xy-f/size,b=a+1./size;
+        float left=texture2DCompare(directionalShadowMap[0],a,p.z);
+        float right=texture2DCompare(directionalShadowMap[0],vec2(b.x,a.y),p.z);
+        float top=texture2DCompare(directionalShadowMap[0],vec2(a.x,b.y),p.z);
+        float last=texture2DCompare(directionalShadowMap[0],b,p.z);
+        light=mix(1.,mix(mix(left,right,f.x),mix(top,last,f.x),f.y),lamp.shadowIntensity);
+      }
+    #endif
+    #ifdef RORI_PILOT
+      light=min(light,pilotVisibility(airToSurface.xyz+cameraPosition));
+    #endif
+    return light;
+  }
+#endif
+`;
+
+const cardHalf=`#ifdef RORI_PAIR
+  flat varying float coverHalf;
+#endif
+`;
 const vertexShader=(hd,waterline)=>`
 #include <fog_pars_vertex>${hd?'\nvarying vec4 airToSurface;':''}
-attribute vec3 anchor;
+${waterline?`#ifdef RORI_COVER
+  varying vec3 coverBeam;
+  ${shadowVertexPars}
+#endif
+`:''}attribute vec3 anchor;
 attribute vec3 soil;
 attribute vec3 upright;
 attribute vec3 across;
@@ -30,7 +74,7 @@ uniform float fogDensity;
 #endif
 varying vec2 cardUV;
 varying vec4 diffuse;
-varying ${waterline?'vec3':'vec2'} sampleInfo;
+${waterline?cardHalf:''}varying ${waterline?'vec3':'vec2'} sampleInfo;
 #if HD_RADIAL
 // partner is fixed in terrain space, and stem.xy carry the two seeded
 // strengths. CPU fills stem.zw for the current camera direction.
@@ -78,12 +122,26 @@ void main(){
   vec3 cardNormal=soil, pigment=tint;
   #if HD_RADIAL
   bool child=stem.w>0.;
-  float t=abs(stem.w);
+  float t=abs(stem.w);${waterline?`
+  #ifdef RORI_PAIR
+    t=min(t,1.);
+  #endif`:''}
   float scale=child?stem.y:1.;
   vec3 origin=anchor-upright*(shape.y*.03*t);
   vec3 rise=upright*shape.y;
   rise.x+=wind.y*sin(wind.z*(wind.w+wind.x+6.28318530718*seconds));
-  vec3 first=planted(right,t),second=planted(partner,t)*stem.y;
+  vec3 first=planted(right,t),second=planted(partner,t)*stem.y;${waterline?`
+  #ifdef RORI_PAIR
+    // The blades share a centre line, including the exact wind shear.
+    // The camera and the front half of the child are on the same side
+    // of the primary. Re-evaluate for the reflected eye as well.
+    coverHalf=0.;
+    if(stem.w>1.){
+      vec3 plane=cross(first,rise);
+      float side=dot(plane,cameraPosition-origin)*dot(plane,second);
+      coverHalf=((side>=0.)==(stem.w==3.))?1.:-1.;
+    }
+  #endif`:''}
   vec3 p=origin+(child?second:first)*(2.*position.x)+rise*(position.y*scale);
   alpha=stem.z*(child?t:1.);
   if(depth<shape.x*.5+1.16*shape.y+abs(wind.y)+.55){
@@ -115,7 +173,17 @@ void main(){
     +min(facing,0.)*(tangentLight-backLight);
   float fill=max(0.,dot(cardNormal,vec3(0.,.70710678,-.70710678)));
   diffuse=vec4(clamp(pigment*(ambientLight+hemi+upperLight*fill+lowerLight*max(-facing,0.)),0.,1.),alpha);
-  visibility=1.;
+  ${waterline?`#ifdef RORI_COVER
+    // Only remove the front key above the signed sky ramp. Preserve fill,
+    // baked stem occlusion and the original clamped vertex response.
+    vec3 beam=max(facing,0.)*max(keyLight-tangentLight,vec3(0.));
+    vec3 indirect=clamp(pigment*(ambientLight+(hemi-beam)+upperLight*fill+lowerLight*max(-facing,0.)),0.,1.);
+    coverBeam=max(diffuse.rgb-indirect,vec3(0.));
+    vec3 transformedNormal=normalMatrix*soil;
+    vec4 worldPosition=modelMatrix*vec4(p,1.);
+    ${shadowVertex}
+  #endif
+  `:''}visibility=1.;
   #ifdef FOG_EXP2
     visibility=exp(-dot(mvPosition.xyz,mvPosition.xyz)*fogDensity*fogDensity);
   #endif
@@ -147,19 +215,27 @@ varying float visibility;
 #endif
 varying vec2 cardUV;
 varying vec4 diffuse;
-varying ${lane?'vec3':'vec2'} sampleInfo;
+${lane?cardHalf:''}varying ${lane?'vec3':'vec2'} sampleInfo;${lane?coverShadows:''}
 ${declarations.join('\n')}
 vec4 sampleCard(){
   vec2 dx=dFdx(cardUV),dy=dFdy(cardUV);
-  ${lookups.join('\n  ')}
+  ${lane?`#ifdef RORI_PAIR
+    // Derivatives must be taken before discarding the opposite half.
+    if(coverHalf!=0. && (cardUV.x>=.5)!=(coverHalf>0.))discard;
+  #endif
+  `:''}${lookups.join('\n  ')}
   return vec4(0.0);
 }
 void main(){
-  gl_FragColor=sampleCard()*diffuse;
+${lane?`  vec4 paint=sampleCard();
+  gl_FragColor=paint*diffuse;`:'  gl_FragColor=sampleCard()*diffuse;'}
   if(gl_FragColor.a<=sampleInfo.y)discard;${lane?`
   // Clip only after the UV derivatives. Root Y alone misclassifies reeds
   // crossing the water. Both passes use the same animated world position.
-  if(sampleInfo.z==0. && airToSurface.y+cameraPosition.y${lane<0?'>=':'<'}0.)discard;`:''}
+  if(sampleInfo.z==0. && airToSurface.y+cameraPosition.y${lane<0?'>=':'<'}0.)discard;
+  #ifdef RORI_COVER
+    if(sampleInfo.z==0.)gl_FragColor.rgb-=paint.rgb*coverBeam*(1.-coverVisibility());
+  #endif`:''}
   #if STOCK_RADIAL
   gl_FragColor.rgb=mix(skyFog,gl_FragColor.rgb,visibility);${hd?`
   #ifdef FOG_EXP2
@@ -238,7 +314,7 @@ function crownFade(d,disk,sector,outer=false){
 // Sort nonnegative squared distances using two 11-bit passes. Refine ties
 // using the exact depth. Storage for the active list and sibling cards is
 // reserved just once. A rotation in place requires no new buffer upload.
-function depthOrder(cards,target,reach,crowns){
+function depthOrder(cards,target,reach,crowns,pairs=false){
   const size=cards.length;
   const depths=new Float64Array(size),keys=new Float32Array(size),bits=new Uint32Array(keys.buffer);
   const first=new Uint32Array(2048),last=new Uint32Array(2048);
@@ -248,7 +324,7 @@ function depthOrder(cards,target,reach,crowns){
   cards.length=0;
   return (eye,player)=>{
     first.fill(0);last.fill(0);
-    let n=0;
+    let n=0,children=0;
     for(let i=0;i<size;i++){
       const at=i*32,x=rows[at],y=rows[at+1],z=rows[at+2];
       const disk=(x-player.x)**2+(z-player.z)**2;
@@ -266,6 +342,7 @@ function depthOrder(cards,target,reach,crowns){
         rows[at+31]=-smooth((44*44-d2)/(.58*44*44));
       }
       if(!rows[at+30])continue;
+      if(rows[at+31]<0)++children;
       depths[i]=d2;keys[i]=d2;ids[n++]=i;
       first[(bits[i]>>>10)&2047]++;
       last[bits[i]>>>21]++;
@@ -289,13 +366,22 @@ function depthOrder(cards,target,reach,crowns){
       while(j>0&&depth>depths[order[j-1]]){order[j]=order[j-1];j--;}
       order[j]=id;
     }
-    let offset=0;
+    // Reuse space reserved for culled cards, at most 1024 extra rows.
+    // Keep the ordinary pair wherever the secondary is fading. Values
+    // 2 and 3 mean full-strength far and near halves respectively.
+    let offset=0,spare=pairs?Math.min(1024,target.length/32-n-children):0;
     for(let i=0;i<n;i++){
       const at=order[i]*32;
+      const split=spare>0 && rows[at+31]===-1 && depths[order[i]]<64;
+      if(split){
+        for(let j=0;j<31;j++)target[offset++]=rows[at+j];
+        target[offset++]=2;
+        --spare;
+      }
       for(let j=0;j<32;j++)target[offset++]=rows[at+j];
       if(rows[at+31]<0){
         for(let j=0;j<31;j++)target[offset++]=rows[at+j];
-        target[offset++]=-rows[at+31];
+        target[offset++]=split?3:-rows[at+31];
       }
     }
     return offset/32;
@@ -320,7 +406,7 @@ function waterSides(row){
   return (low<.0001?1:0)|(high>=-.0001?2:0);
 }
 
-function batch(cards,maps,uniforms,under,hd,reach,waterline,crowns){
+function batch(cards,maps,uniforms,under,hd,reach,waterline,crowns,pairs){
   const geometry=new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute([-.5,0,0,-.5,1,0,.5,1,0,.5,0,0],3));
   geometry.setAttribute('uv',new THREE.Float32BufferAttribute([0,1,0,0,1,0,1,1],2));
@@ -343,7 +429,8 @@ function batch(cards,maps,uniforms,under,hd,reach,waterline,crowns){
   mesh.renderOrder=under?-1:1;
   mesh.frustumCulled=false;
   const visible=[];
-  const updateHd=hd?depthOrder(cards,data.array,reach,crowns):null;
+  if(pairs)material.defines.RORI_PAIR=1;
+  const updateHd=hd?depthOrder(cards,data.array,reach,crowns,pairs):null;
   let farCount=0;
   function order(eye,player){
     if(updateHd){
@@ -719,7 +806,9 @@ export async function buildRadial({field,surface,camera,group,texture,profile,si
     }
     for(const list of canopy?[canopy,under,above]:[under,above]){
       if(!list.length)continue;
-      const entry=batch(list,maps.slice(base,base+8),uniforms,list===under,hd,nearReach,waterline,crowns);
+      const pairs=waterline && list!==canopy && field.coverRadius===64 &&
+        profile.directionalShadows===true && field.survey.origin?.join(',')==='6328,75,6422';
+      const entry=batch(list,maps.slice(base,base+8),uniforms,list===under,hd,nearReach,waterline,crowns,pairs);
       if(list===canopy)entry.mesh.renderOrder=-6;
       batches.push(entry);
       group.add(entry.mesh);
@@ -782,7 +871,27 @@ export async function buildRadial({field,surface,camera,group,texture,profile,si
   }
   setLight(field.sky?.phases?.noon);
   update();
+  // At construction only, borrow the terrain's existing light targets.
+  // The pilot mask changes on movement. Keep uniform references, never
+  // copy a frame's texture or matrix into the cards.
+  function receiveBankShadow(ground){
+    if(closed || !waterline || !profile.directionalShadows ||
+       ground?.name!=='Rori HD layers' || !ground.defines?.OFEN_FANS ||
+       field.survey.origin?.join(',')!=='6328,75,6422')return;
+    const {pilotDepth,pilotView,pilotCenter}=ground.uniforms;
+    for(const {mesh} of batches){
+      const m=mesh.material;
+      if(mesh.renderOrder===-6 || m.defines.RORI_COVER)continue;
+      receiveHDShadow(THREE,m);
+      mesh.receiveShadow=true;
+      m.defines.RORI_COVER=1;
+      if(ground.defines.RORI_PILOT && pilotDepth && pilotView && pilotCenter){
+        Object.assign(m.uniforms,{pilotDepth,pilotView,pilotCenter});
+        m.defines.RORI_PILOT=1;
+      }
+    }
+  }
   if(bank)
-    return {setLight,update,dispose,reflectCards};
+    return {setLight,update,dispose,reflectCards,receiveBankShadow};
   return {setLight,update,dispose};
 }

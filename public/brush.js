@@ -47,7 +47,7 @@ function brushMaterial(THREE,source,fade){
   return result;
 }
 
-// Only free first person. Keep the opaque reed planted and size its whole
+// Keep the opaque reed planted and size its whole
 // clump from the closest original triangle, never from a previous frame.
 // The enclosing near-plane sphere keeps turning in place from pumping it.
 // Work in local metres, using the survey's rigid axes and uniform scale.
@@ -131,16 +131,23 @@ export function brushStand(THREE,{brush,model,signal,redraw,hd,forceFlora=false,
     const id=key+(fade?'-edge':'-core');
     if(!batches.has(id)){
       const members=[];
+      let reed=false;
       for(const part of sources.get(key).children){
         const material=brushMaterial(THREE,part,fade);
         // Never illuminate an unsupported subset with a default light or
         // turn its texture into a billboard for the historical pass.
         if(!material)continue;
+        // Eligible only for the archive-identified, opaque single-sheet
+        // cattails. Shared, alpha-tested or mixed batches cannot opt in.
+        reed=Boolean(reeds?.get(key) && sources.get(key).children.length===1 &&
+          !material.transparent && !material.alphaTest && !material.defines.FIX_PUNCH &&
+          part.geometry.attributes.position?.itemSize===3 &&
+          part.geometry.index?.count>0 && part.geometry.index.count%3===0);
         const member=new THREE.InstancedMesh(part.geometry,material,capacity.get(key));
         // Keep opaque brush in the depth pass. A per-sample fade affects
         // only the main multisampled surface. Neither mirrored water nor
         // the depth-only shadow renderer should look through the plant.
-        if(hd && forceFlora && lensCoverage && !material.transparent){
+        if(hd && forceFlora && lensCoverage && !material.transparent && !(marsh && reed)){
           const amount={value:0};
           material.defines.FIX_BRUSH_LENS=1;
           material.uniforms={...material.uniforms,brushClearance:amount};
@@ -174,29 +181,33 @@ export function brushStand(THREE,{brush,model,signal,redraw,hd,forceFlora=false,
         root.add(member);
         members.push(member);
       }
-      const first=members[0];
-      const reed=reeds?.get(key) && sources.get(key).children.length===1 &&
-        first && !first.material.transparent && !first.material.alphaTest &&
-        !first.material.defines.FIX_PUNCH && first.geometry.attributes.position?.itemSize===3 &&
-        first.geometry.index?.count>0 && first.geometry.index.count%3===0;
       batches.set(id,{members,rows:[],reed});
     }
     return batches.get(id);
   }
-  const tint=new THREE.Color();
+  const tint=new THREE.Color(),probe=new THREE.Vector3();
+  let lastInset=0;
   const lastEye=new THREE.Vector3(NaN,NaN,NaN),lastHere=lastEye.clone();
   const ready=entry=>sources.has(entry.model);
-  function update(camera,here,follow=0,firstPerson=false) {
+  function update(camera,here,follow=0,firstPerson=false,bankPreset=false) {
     if(closed||signal.aborted)return false;
     lensCamera=camera;
-    clearance=Number.isFinite(follow) && follow>0 && camera.isPerspectiveCamera ? Math.min(follow,3.4) : 0;
+    const boom=Number.isFinite(follow) && follow>0 && camera.isPerspectiveCamera ? Math.min(follow,3.4) : 0;
+    clearance=bankPreset?0:boom;
     const eye=camera.position;
-    let radius=0;
+    // Centre a sphere a third of the way toward the pilot. Its diameter
+    // covers the eye and fades before the pilot using the lens ramp's
+    // outer fraction. Bound it by the player camera's 5 m zoom limit.
+    // Depth, reflections and shadows all see the same rooted scale.
+    let radius=boom && reeds && marsh && !firstPerson ? .66*Math.min(5,follow) : 0;
+    const inset=radius ? .33 : 0;
     if(reeds&&firstPerson===true&&follow===0&&camera.isPerspectiveCamera&&camera.near>0&&camera.near<=.25){
       const p=camera.projectionMatrix.elements;
       if(p[0]>0&&p[5]>0)radius=camera.near*Math.min(2,Math.hypot(1,1/p[0],1/p[5]));
     }
-    if(!dirty&&radius===lastRadius&&eye.equals(lastEye)&&here.equals(lastHere))return false;
+    if(!dirty&&radius===lastRadius&&inset===lastInset&&eye.equals(lastEye)&&here.equals(lastHere))return false;
+    if(radius)probe.copy(eye).lerp(here,inset);
+    lastInset=inset;
     lastRadius=radius;lastEye.copy(eye);lastHere.copy(here);dirty=false;
     for(const list of batches.values())list.rows.length=0;
     // The reference object drives the moving XZ disk. Only the raw
@@ -226,7 +237,7 @@ export function brushStand(THREE,{brush,model,signal,redraw,hd,forceFlora=false,
         member.visible=rows.length>0;
         if(!member.visible)continue;
         for(let i=0;i<rows.length;i++){
-          member.setMatrixAt(i,reed&&radius ? passage(member.geometry,rows[i],eye,radius) : rows[i].matrix);
+          member.setMatrixAt(i,reed&&radius ? passage(member.geometry,rows[i],probe,radius) : rows[i].matrix);
           member.setColorAt(i,tint.setScalar(rows[i].alpha));
         }
         member.instanceMatrix.needsUpdate=true;

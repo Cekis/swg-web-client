@@ -24,8 +24,33 @@ const modes = [
 
 // UV = gameXZ / 20. Keep the survey anchor modulo the physical tile.
 // Both lookup and generation start with increasing +Z at increasing V.
+const lowColumn=index=>'vec4('+modes.slice(0,4).map(row=>row[index].toFixed(9)).join(',')+')';
 export const waveGLSL = /* glsl */`
   uniform highp sampler2D waveField;
+  #if RIVER_LONG_SWELL
+    // The longest four slopes are still resolved where the 45-cycle
+    // harmonic has fallen outside the mirror's band. Recover only their
+    // missing linear component using the same phases as the rendered field.
+    uniform vec2 swellDrive[4];
+    vec2 resolvedSwell(vec2 p, vec2 dx, vec2 dy, float focus, float bandwidth,
+                       float freePath, float carried){
+      const vec4 x=${lowColumn(0)}*.05;
+      const vec4 z=${lowColumn(1)}*.05;
+      vec4 a=dx.x*x+dx.y*z, b=dy.x*x+dy.y*z;
+      vec4 cycles=a*a+b*b;
+      // Project onto the two axes of one mirror texel. Keep a separate
+      // main-pixel rolloff and reject wavelengths shorter than 2.5 pixels.
+      float span=bandwidth*(20./45.);
+      vec4 spread=(a*a+b*b/(focus*focus))*(span*span);
+      vec4 pass=(1.-smoothstep(.03,.16,cycles))/(1.+12.*cycles+spread*freePath);
+      vec4 phase=vec4(swellDrive[0].x,swellDrive[1].x,swellDrive[2].x,swellDrive[3].x);
+      vec4 gain=vec4(swellDrive[0].y,swellDrive[1].y,swellDrive[2].y,swellDrive[3].y);
+      vec2 origin=p+vec2(8.,2.);
+      vec4 wave=cos(6.28318530718*(origin.x*x+origin.y*z)+phase)*gain;
+      vec4 missing=max(pass-carried,0.)*wave;
+      return -vec2(dot(missing,${lowColumn(7)}),dot(missing,${lowColumn(8)}));
+    }
+  #endif
   vec4 spectralAt(vec2 localXZ) {
     return textureLod(waveField,localXZ*.05+vec2(.4,.1),0.)-.5;
   }
@@ -163,5 +188,5 @@ export function makeRiverWaves(renderer,THREE){
     closed=true;
     output.dispose();geometry.dispose();material.dispose();
   }
-  return {texture:target.texture,update,dispose};
+  return {texture:target.texture,swellDrive:data.subarray(0,8),update,dispose};
 }

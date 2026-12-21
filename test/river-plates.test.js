@@ -61,9 +61,9 @@ test('plate visibility and roughness are optional raw channels, with intact pain
     survey:{layers:{v:2,lights:{1:Array.from({length:7},()=>[.3,.3,.3])}}}};
   assert(c.setExterior(field));
   const normal=map(1024);
-  async function build(companion,size=256){
+  async function build(companion,size=256,dyeFloor){
     const p=plate(),main=map(size);
-    p.actor.plate={key,size};
+    p.actor.plate={key,size,dyeFloor};
     const m=await hdActorMaterial(THREE,c,p,triangle(),async(k,r,role)=>{
       if(k==='paint')return main;
       if(k==='relief')return normal;
@@ -75,11 +75,15 @@ test('plate visibility and roughness are optional raw channels, with intact pain
     assert.equal(m.uniforms.normalSheet.value,normal);
     assert.equal(m.uniforms.mainSheet.value,main);
     assert.equal(!!m.defines.AK_PLATE_ORM,!!m.uniforms.plateSheet);
+    assert.equal(!!m.defines.AK_PLATE_MID_DYE,!!m.defines.AK_PLATE_ORM && size===256 && dyeFloor===128);
     return m.uniforms.plateSheet?.value;
   }
   for(const n of [256,1024]){
     const good=map(n);
     assert.equal(await build(()=>good,n),good);
+    assert.equal(await build(()=>good,n,128),good);
+    assert.equal(await build(()=>good,n,127),good);
+    assert(!await build(()=>null,n,128));
   }
   const corrupt=map(256);
   corrupt.mipmaps.pop();

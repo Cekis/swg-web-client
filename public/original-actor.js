@@ -244,7 +244,14 @@ const fragmentShader = /* glsl */`
       float dyeMask=texture2D(hueSheet,tc).a;
       hue=mix(actorHue,actorHue2,dyeMask);
     #elif AK_DUAL == 1
-      hue=mix(actorHue,actorHue2,paint.a);
+      #if defined(AK_HD_PAINT) && defined(AK_PLATE_ORM) && defined(AK_PLATE_MID_DYE)
+        // Decode only the dye weight. The visor shares MAIN and uses its
+        // unmodified alpha for reflection. NRML.a still controls gloss.
+        float secondDye=clamp((paint.a*255.-128.)/127.,0.,1.);
+        hue=mix(actorHue,actorHue2,secondDye);
+      #else
+        hue=mix(actorHue,actorHue2,paint.a);
+      #endif
     #endif
     #ifdef AK_HD_PAINT
       vec3 value=exteriorPaint(paint.rgb*hue,data,getShadowMask());
@@ -936,6 +943,8 @@ export function createOriginalActorLighting(THREE,remastered=false) {
        (separate&&!raw(spec)) || (shininess&&(!rgb(s.shine)||!(s.power>0&&s.power<=1024))))return;
     return new THREE.ShaderMaterial({
       name:'HD room '+f,vertexShader,fragmentShader:emitting?emissionMaskFragment:fragmentShader,
+      ...(f==='a_alpha'&&s.tube&&{userData:{tube:s.tube}}),
+      ...(s.jar && (f==='a_alpha_bump' || f==='a_alpha_envmask_spec') && {userData:{jar:s.jar}}),
       side:THREE.FrontSide,toneMapped:false,
       defines:{AK_CELL_PROP:1,AK_CELL_LINEAR:1,AK_SPEC:mainGloss?1:separate?3:0,AK_DUAL:0,AK_COMPRESSED:0,
         ...(emitting&&{AK_CELL_EMISSION_MAP:1}),
@@ -1018,16 +1027,40 @@ export function createOriginalActorLighting(THREE,remastered=false) {
 // bound and clone gel first. Three breaks depth ties by object id.
 // Keep other transparent objects in the normal scene-wide depth sort.
 export function orderBactaSheets(meshes) {
-  if(meshes.length!==3)return false;
-  const gel=meshes.findIndex(m=>m.material?.defines?.AK_CELL_GEL===1);
-  const glass=meshes.findIndex(m=>m.material?.defines?.AK_CELL_GLASS===1);
+  const jar=meshes.length===4;
+  if(!jar && meshes.length!==3)return false;
+  let gel=meshes.findIndex(m=>m.material?.defines?.AK_CELL_GEL===1);
+  let glass=meshes.findIndex(m=>m.material?.defines?.AK_CELL_GLASS===1);
+  const tall=!jar&&gel<0&&glass<0;
+  if(jar){
+    // The specimen's glass and contents also have unequal heights.
+    gel=meshes.findIndex(m=>m.material?.userData?.jar==='inner');
+    if(glass<0 || meshes[glass].material.userData?.jar!=='outer')return false;
+  }else if(tall){
+    gel=meshes.findIndex(m=>m.material?.userData?.tube==='liquid');
+    glass=meshes.findIndex(m=>m.material?.userData?.tube==='window');
+  }
   if(gel<0||glass<0||gel===glass)return false;
   const inner=meshes[gel],outer=meshes[glass];
   const a=inner.geometry?.index?.count,b=outer.geometry?.index?.count;
-  if(!(a===87&&b===42 || a===792&&b===192))return false;
   const paint=inner.material.uniforms?.mainSheet?.value;
-  if(!paint?.isTexture||outer.material.uniforms?.mainSheet?.value!==paint||
-      outer.material.uniforms?.specSheet?.value!==paint)return false;
+  if(!paint?.isTexture)return false;
+  if(jar){
+    const shell=outer.material.uniforms?.mainSheet?.value;
+    if(a!==1344 || b!==5184 || inner.geometry.attributes.position?.count!==420 ||
+       outer.geometry.attributes.position?.count!==1620 ||
+       inner.material.name!=='HD room a_alpha_bump' || outer.material.name!=='HD room a_alpha_envmask_spec' ||
+       !shell?.isTexture || shell===paint || outer.material.uniforms.specSheet?.value!==shell ||
+       !inner.material.uniforms.normalSheet?.value?.isTexture ||
+       meshes.filter(m=>m.material?.transparent).length!==2)return false;
+  }else if(tall){
+    const other=outer.material.uniforms?.mainSheet?.value;
+    if(a!==72 || b!==72 || inner.geometry.attributes.position?.count!==36 ||
+       outer.geometry.attributes.position?.count!==26 || !other?.isTexture || other===paint ||
+       ![inner,outer].every(m=>m.material.name==='HD room a_alpha'))return false;
+  }else if(!(a===87&&b===42 || a===792&&b===192) ||
+           outer.material.uniforms?.mainSheet?.value!==paint ||
+           outer.material.uniforms?.specSheet?.value!==paint)return false;
   if(![inner,outer].every(m=>m.isMesh&&m.material.transparent&&
       !m.material.depthWrite&&m.material.defines.AK_CELL_BLEND===1))return false;
   const inside=inner.geometry,outside=outer.geometry;
