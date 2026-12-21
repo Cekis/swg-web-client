@@ -6,8 +6,33 @@ import {decodeDDSMipmaps} from './dds.js';
 
 // Native blend1..3 stores mask rotations per tile. Keep the existing mesh
 // and collision triangles. Only feed the historical shader its missing poles.
-const vertexShader=hd=>`
-  attribute vec3 poleColor,poleNormal;
+// The additional shader uses explicit gradients and the exact measured fan
+// UVs. Keep non-survey worlds, mirrored lighting and previous profiles isolated.
+export function surveyControls(field,profile,renderer){
+  const grid=field?.survey,input=grid?.layers,bank=input?.bank;
+  if(!bank||input.v!==2||profile?.edition!=='hd'||!profile.hd||!profile.terrainRelief||
+     grid.water!==0||!Array.isArray(grid.origin)||grid.origin.join(',')!=='6328,75,6422'||field.sky?.planet!=='rori'||
+     field.sky.family!=='mainswamp'||field.sky.weather!==0||
+     ![1,2,3,4].includes(bank.mode))return;
+  const near=input.horizon?.local;
+  if(!Number.isInteger(near)||near<3||near>20||!Array.isArray(bank.ids)||bank.ids.length!==3||
+     new Set(bank.ids).size!==3||
+     !bank.ids.every(i=>Number.isInteger(i)&&i>0&&i<=near&&input.materials[i-1]?.length===3&&input.materials[i-1].every(Boolean)))return;
+  const hw=renderer?.capabilities;
+  if(!hw?.isWebGL2||hw.precision!=='highp'||!(hw.maxTextures>=12&&hw.maxVaryings>=14&&
+     hw.maxTextureSize>=1024&&Number.isFinite(hw.getMaxAnisotropy?.())&&hw.getMaxAnisotropy()>=4&&
+     Number.isFinite(profile.maxAnisotropy)&&profile.maxAnisotropy>=4))return;
+  const af=Math.min(hw.getMaxAnisotropy(),profile.maxAnisotropy,16);
+  const valid=Array.isArray(bank.orm)&&bank.orm.length===3&&new Set(bank.orm).size===3&&
+    bank.orm.every(key=>typeof key==='string'&&/^[a-f0-9]{24}$/.test(key))&&
+    ![...input.materials.flat(),...input.masks].some(key=>bank.orm.includes(key));
+  return {ids:bank.ids,mode:bank.mode,af,orm:valid?bank.orm:null};
+}
+
+const vertexShader=(hd,bank)=>`
+  ${bank?`varying vec4 bankPole;
+  varying vec3 bankLocal;
+  `:''}attribute vec3 poleColor,poleNormal;
   varying vec3 bankLight,bankColor,bankDirection,bankEye,bankHalf;
   varying vec2 bankXZ;
   #ifdef OFEN_FANS
@@ -30,7 +55,24 @@ const vertexShader=hd=>`
     vec3 eye=normalize(cameraPosition-position);
     bankEye=basis*eye;
     bankDirection=basis*sunDir;
-    bankHalf=basis*(sunDir+eye);
+    bankHalf=basis*(sunDir+eye);${bank?`
+    // Mirror rendering uses the virtual eye below the measured water level.
+    // Keep its transform and the distant field on the existing basis.
+    vec3 swgNormal=n*vec3(1.,1.,-1.);
+    bankPole=vec4(swgNormal,length(cameraPosition-position));
+    int pole=gl_VertexID%9;
+    const vec2 coords[9]=vec2[9](vec2(.5),vec2(0,.5),vec2(0,0),vec2(.5,0),
+      vec2(1,0),vec2(1,.5),vec2(1,1),vec2(.5,1),vec2(0,1));
+    bankLocal=vec3(coords[pole],position.y);
+    if(cameraPosition.y>0. && bankPole.w<64.){
+      vec3 j=cross(swgNormal,vec3(1,0,0));
+      vec3 i=cross(j,swgNormal);
+      mat3 nativeBasis=transpose(mat3(i,j,swgNormal))*mat3(1.,0.,0.,0.,1.,0.,0.,0.,-1.);
+      float blend=1.-smoothstep(48.,64.,bankPole.w);
+      bankEye=mix(bankEye,nativeBasis*eye,blend);
+      bankDirection=mix(bankDirection,normalize(nativeBasis*sunDir),blend);
+      bankHalf=mix(bankHalf,nativeBasis*(sunDir+eye),blend);
+    }`:''}
     #ifdef OFEN_FANS
       bankIndex=gl_VertexID/9;
       nativeUV=uv;
@@ -49,7 +91,226 @@ const vertexShader=hd=>`
     `:''}bankVisibility=exp(-dot(mvPosition.xyz,mvPosition.xyz)*fogDensity*fogDensity);
   }`;
 
-const fragmentShader=hd=>`
+const bankSurface=/* glsl */`
+  // Native fans carry one continuous world UV set plus one ALP set per
+  // additional layer. Derive the latter at the vertices to avoid wrapping
+  // a boundary sample to the opposite edge of its mask.
+  varying vec4 bankPole;
+  varying vec3 bankLocal;
+  uniform ivec3 shoreIds;
+  uniform vec4 shoreControls;
+  #ifdef RORI_ORM
+    uniform highp sampler2DArray shoreMaps;
+  #endif
+
+  vec2 tileOffset(vec2 p){
+    vec2 h=fract(p.x*vec2(.17137,.83779)+p.y*vec2(.53983,.27917));
+    return fract((h+.371)*(13.79+dot(h,vec2(7.33,11.03))));
+  }
+  struct Ground {
+    vec2 a,b,c,dx,dy,grain,broad,bx,by,sideX,sideZ,axis;
+    vec3 taps,T,B;
+    float transition,support,nearMix,farMix,unresolved,preserve,range,flight;
+  };
+  Ground groundAt(vec2 uv,vec2 dx,vec2 dy){
+    Ground f;
+    f.dx=dx;f.dy=dy;
+    vec2 q=.89*vec2(uv.x-.577350269*uv.y,1.154700538*uv.y);
+    vec2 k=floor(q),h=q-k;
+    float d=1.-h.x-h.y;
+    vec3 w=vec3(abs(d),d>=0.?h:1.-h.yx);
+    f.taps=w*w;
+    f.a=uv+tileOffset(d>=0.?k:k+1.);
+    f.b=uv+tileOffset(k+vec2(1,0));
+    f.c=uv+tileOffset(k+vec2(0,1));
+    w=f.taps/dot(f.taps,vec3(1));
+    vec2 phase=w.x*(f.a-uv)+w.y*(f.b-uv)+w.z*(f.c-uv)-.5;
+    f.transition=1.55*phase.x;
+    f.grain=.32*vec2(uv.y,-uv.x)+.04*phase;
+    mat2 macro=mat2(.17,-.08,.08,.17);
+    f.broad=macro*uv;f.bx=macro*dx;f.by=macro*dy;
+
+    vec3 n=normalize(bankPole.xyz);
+    float elevation=.25*(bankLocal.z+75.);
+    f.sideX=vec2(elevation,uv.y);f.sideZ=vec2(uv.x,elevation);
+    f.B=vec3(0,n.z,-n.y)*inversesqrt(max(.015625,n.y*n.y+n.z*n.z));
+    f.T=cross(f.B,n);
+    vec2 s=n.xz*n.xz;
+    float slope=smoothstep(.16,.76,s.x+s.y);
+    f.axis=slope*s*s/max(.0001,dot(s,s));
+    float xx=dot(dx,dx),yy=dot(dy,dy),xy=dot(dx,dy);
+    float major=.5*(xx+yy+sqrt((xx-yy)*(xx-yy)+4.*xy*xy));
+    float area=dx.x*dy.y-dx.y*dy.x;
+    float width2=max(major*shoreControls.z,area*area/max(major,1e-14));
+    f.unresolved=clamp((65536.*width2-1.)/15.,0.,1.);
+    f.flight=smoothstep(28.,310.,bankPole.w);
+    f.preserve=1.-.5*f.flight;
+    f.range=clamp(.08*bankPole.w,0.,1.);
+    f.nearMix=clamp(1.-bankPole.w/64.,0.,1.)*(1.-slope)*(1.-f.unresolved);
+    f.farMix=(.25+.32*f.flight)*(1.-slope)+.24*f.range*f.nearMix;
+    f.support=clamp(50.*bankLocal.z,0.,1.);
+    return f;
+  }
+
+  float groundMask(float a,float phase){
+    a=clamp(a+a*(1.-a)*phase,0.,1.);
+    return mix(a,a*a*(3.-2.*a),.42);
+  }
+  vec2 turnGrain(vec2 v){return vec2(v.y,-v.x);}
+  vec4 groundMap(float slice,vec2 uv,vec2 dx,vec2 dy){
+    return textureGrad(pigments,vec3(uv,slice),dx,dy);
+  }
+  float glossAt(int slot,vec2 uv,vec2 dx,vec2 dy){
+    return textureGrad(reflections,vec3(uv,float(slot>>2)),dx,dy)[slot&3];
+  }
+
+  // Keep the same geometric footprint for the stochastic samples, material
+  // masks and the optional ORM. Only the Dath substrate gets the bank film
+  // and the close detail sample. Upper layers retain their own normal maps.
+  vec3 groundLayer(Ground f,int slot,int substrate,float shadow,vec2 heightGrad){
+    float base=float(2*slot),relief=base+1.;
+    float fineScale=substrate<0?0.:shoreControls.y*f.support*f.nearMix;
+    float farMix=f.farMix*(1.-.70*fineScale);
+    vec3 h=vec3(groundMap(relief,f.a,f.dx,f.dy).a,groundMap(relief,f.b,f.dx,f.dy).a,
+                groundMap(relief,f.c,f.dx,f.dy).a);
+    vec3 w=f.taps*(.68+h*.64);w/=dot(w,vec3(1));
+    vec2 cx=8.*f.dx,cy=8.*f.dy;
+    vec3 delta=h-vec3(groundMap(relief,f.a,cx,cy).a,groundMap(relief,f.b,cx,cy).a,
+                      groundMap(relief,f.c,cx,cy).a);
+    float top=1.-f.axis.x-f.axis.y;
+    float recess=clamp(-dot(delta,w)*3.,0.,1.)*top*(1.-farMix);
+    float tangentScale=inversesqrt(max(.015625,dot(bankPole.yz,bankPole.yz)/dot(bankPole.xyz,bankPole.xyz)));
+    vec3 unitFrame=vec3(tangentScale,tangentScale,1.);
+    vec3 eye=normalize(bankEye*unitFrame),key=normalize(bankDirection*unitFrame);
+    vec2 parallax=.02*eye.xy;
+    vec2 a=f.a+delta.x*parallax,b=f.b+delta.y*parallax,c=f.c+delta.z*parallax;
+    float footprint=1.65-.24*(1.-f.range)+.25*f.nearMix;
+    vec2 dx=f.dx*footprint,dy=f.dy*footprint;
+    vec3 albedo=w.x*groundMap(base,a,dx,dy).rgb+w.y*groundMap(base,b,dx,dy).rgb+w.z*groundMap(base,c,dx,dy).rgb;
+    vec3 normal=w.x*groundMap(relief,a,f.dx,f.dy).rgb+w.y*groundMap(relief,b,f.dx,f.dy).rgb+w.z*groundMap(relief,c,f.dx,f.dy).rgb;
+    vec3 broadN=groundMap(relief,f.broad,f.bx,f.by).rgb*2.-1.;
+    broadN.xy=.904819*broadN.xy+vec2(-.425797,.425797)*broadN.yx;
+    float bias=exp2(.60+.64*f.nearMix);
+    vec2 bx=f.bx*bias,by=f.by*bias;
+    vec3 broad=groundMap(base,f.broad,bx,by).rgb;
+    vec2 gx=turnGrain(f.dx),gy=turnGrain(f.dy);
+    vec2 grain=groundMap(relief,f.grain,.32*gx,.32*gy).xy;
+    vec3 fine=groundMap(base,f.grain,.8*gx,.8*gy).rgb;
+    if(fineScale>0.){
+      vec2 closeUV=2.75*vec2(f.sideX.y,-f.sideZ.x);
+      vec2 ex=gx*(2.75*exp2(.35)),ey=gy*(2.75*exp2(.35));
+      fine=mix(fine,groundMap(base,closeUV,ex,ey).rgb,.90*fineScale);
+      grain=mix(grain,groundMap(relief,closeUV,ex,ey).xy,.90*fineScale);
+    }
+    vec3 center=textureLod(pigments,vec3(.5,.5,base),16.).rgb;
+    vec3 luma=vec3(.2126,.7152,.0722);
+    float contrast=dot(fine-broad,luma);
+    vec3 mean=center*(1.-min(.08,1.55*contrast*contrast)*f.nearMix*f.preserve);
+    float amount=(.24+.16*f.range)*f.nearMix;
+    albedo=clamp(mix(albedo,broad,farMix)+amount*clamp(fine-mean,-.25,.25),0.,1.);
+    float spec=w.x*glossAt(slot,a,dx,dy)+w.y*glossAt(slot,b,dx,dy)+w.z*glossAt(slot,c,dx,dy);
+    spec=mix(spec,glossAt(slot,f.broad,bx,by),farMix);
+    vec3 gradient=vec3(0);float sideVariance=0.,sideN=0.;
+    if(top<1.){
+      vec2 ux=vec2(heightGrad.x,f.dx.y),uy=vec2(heightGrad.y,f.dy.y);
+      vec2 vx=vec2(f.dx.x,heightGrad.x),vy=vec2(f.dy.x,heightGrad.y);
+      vec3 sx=2.*groundMap(relief,f.sideX,ux,uy).xyz-1.,sz=2.*groundMap(relief,f.sideZ,vx,vy).xyz-1.;
+      sideVariance=dot(f.axis,clamp(.995-vec2(dot(sx,sx),dot(sz,sz)),0.,1.));
+      sideN=dot(f.axis,vec2(sx.z,sz.z));
+      gradient=vec3(0,sx.x,-sx.y)*f.axis.x+vec3(sz.xy,0)*f.axis.y;
+      ux*=exp2(.72);uy*=exp2(.72);vx*=exp2(.72);vy*=exp2(.72);
+      albedo=top*albedo+f.axis.x*groundMap(base,f.sideX,ux,uy).rgb+f.axis.y*groundMap(base,f.sideZ,vx,vy).rgb;
+      spec=top*spec+f.axis.x*glossAt(slot,f.sideX,ux,uy)+f.axis.y*glossAt(slot,f.sideZ,vx,vy);
+    }
+    float energy=(dot(w,w)*(1.-farMix)*(1.-farMix)+farMix*farMix+amount*amount)*top*top+dot(f.axis,f.axis);
+    float boost=.8*f.preserve*(min(1.55,inversesqrt(max(.25,energy)))-1.);
+    vec3 residual=albedo-mean;
+    float y=dot(residual,luma);
+    albedo+=clamp(boost*((.24+.24*f.nearMix)*y-.52*(residual-y)),-.6*albedo,.6*(1.-albedo));
+    if(f.flight>0.){
+      vec2 uv=f.broad.yx*.25+vec2(.02,-.02)*f.sideX.x;
+      vec2 mx=f.bx.yx*.25+vec2(.02,-.02)*heightGrad.x,my=f.by.yx*.25+vec2(.02,-.02)*heightGrad.y;
+      vec2 m=groundMap(relief,uv,mx,my).xy*2.-1.;
+      gradient+=.32*f.flight*vec3(.904819*m.y-.425797*m.x,.425797*(m.x-m.y),-.904819*m.x-.425797*m.y);
+      albedo=clamp(albedo+.42*f.flight*clamp(groundMap(base,uv,mx,my).rgb-center,-.25,.25),0.,1.);
+    }
+    vec3 raw=mix(2.*normal-1.,broadN,farMix);
+    float variance=max(clamp(1.-dot(raw,raw),0.,1.),.04*f.unresolved)*top+sideVariance;
+    float shallow=clamp(1.-4.*dot(raw.xy,raw.xy),0.,1.);
+    raw.xy*=1.+.28*shallow*shallow*(1.-f.unresolved);
+    vec2 upper=(raw.xy-.24*f.nearMix*turnGrain(2.*grain-1.))*top;
+    gradient.xz+=vec2(upper.x,-upper.y);
+    normal=normalize(vec3(dot(gradient,f.T),dot(gradient,f.B),max(.28,raw.z*top+sideN)));
+    float nl=dot(normal,key);
+    float sun=shadow*clamp(mix(key.z,nl,.72),0.,1.)*clamp(1.+5.*key.z,0.,1.);
+    vec3 sky=mix(tangentRamp*tangentRamp,backRamp*backRamp,clamp(-key.z,0.,1.));
+    vec3 direct=mix(sky,keyRamp*keyRamp,sun);
+    vec3 tint=bankColor*(1.-.32*recess*(1.-clamp(nl,0.,1.)));
+    vec3 ambient=bankLight*(1.-.25*recess);
+    float power=16.;
+    vec3 specColor=specRamp;
+    #ifdef RORI_ORM
+    if(substrate>=0){
+      float slotId=float(substrate);
+      vec3 orm=w.x*textureGrad(shoreMaps,vec3(a,slotId),dx,dy).rgb
+              +w.y*textureGrad(shoreMaps,vec3(b,slotId),dx,dy).rgb
+              +w.z*textureGrad(shoreMaps,vec3(c,slotId),dx,dy).rgb;
+      // AO and albedo are correlated here. Only add unmatched indirect
+      // occlusion. Keep the authored gloss mask as the specular amplitude.
+      ambient*=1.-.22*max(0.,1.-orm.r-recess);
+      float rough=clamp(orm.g,.28,.85);
+      power=clamp(2./(rough*rough*rough*rough)-2.,4.,64.);
+      specColor*=mix(vec3(1.),albedo,min(orm.b,.10));
+    }
+    #endif
+    vec3 color=albedo*sqrt(ambient*ambient+direct*tint*tint);
+    if(substrate>=0){
+      float film=f.support*shoreControls.x*clamp(1.-2.85714286*bankLocal.z,0.,1.)*min(1.,2.*f.nearMix);
+      float g=1.-clamp(dot(normal,eye),0.,1.);
+      color+=film*(.82+.18*recess)*(ambient*(.04+.32*g*g*g*g)-color*vec3(.32,.29,.26));
+    }
+    float filtered=power/(1.+.33*power*variance);
+    float nh=clamp(dot(normal,normalize(bankHalf*unitFrame)),0.,1.);
+    color+=specColor*spec*sun*(filtered+2.)/(power+2.)*(1.-.55*recess)*pow(nh,filtered);
+    float peak=max(color.r,max(color.g,color.b)),over=max(0.,peak-.76);
+    return color*((peak-over+over/(1.+over/.24))/max(.00001,peak));
+  }
+`;
+
+const bankBlend=/* glsl */`
+    // Derivatives precede all nonuniform branches. Limit the high sample
+    // count to the close atlas and cross-fade back to distant rendering.
+    vec2 heightGrad=.25*vec2(dFdx(bankLocal.z),dFdy(bankLocal.z));
+    float fade=cameraPosition.y>0. && all(lessThanEqual(ids,ivec4(shoreControls.w)))?
+      1.-smoothstep(48.,64.,bankPole.w):0.;
+    vec3 rgb=vec3(0.);
+    if(fade>0.){
+      Ground f=groundAt(uv,dx,dy);
+      int substrate=ids.x==shoreIds.x?0:(ids.x==shoreIds.y?1:(ids.x==shoreIds.z?2:-1));
+      if(ids.w!=0)substrate=-1;
+      rgb=groundLayer(f,ids.x-1,substrate,shade,heightGrad);
+      for(int k=1;k<4;k++){
+        if(ids[k]==0)break;
+        int r=turns[k]>>2;
+        vec2 tc=rotateUV(bankLocal.xy-.5,r)+.5;
+        float a=textureGrad(masks,vec3(tc,0.),rotateUV(dx,r)*(4./span),rotateUV(dy,r)*(4./span))[(turns[k]&3)-1];
+        a=groundMask(a,f.transition);
+        if(a>0.)rgb=mix(rgb,groundLayer(f,ids[k]-1,-1,shade,heightGrad),a);
+      }
+    }
+    if(fade<1.){
+      vec3 original=lit(ids.x,uv,dx,dy,shade);
+      for(int k=1;k<4;k++){
+        if(ids[k]==0)break;
+        int r=turns[k]>>2;
+        vec2 tc=rotateUV(local-.5,r)+.5;
+        float a=textureGrad(masks,vec3(tc,0.),rotateUV(dx,r)*(4./span),rotateUV(dy,r)*(4./span))[(turns[k]&3)-1];
+        original=mix(original,lit(ids[k],uv,dx,dy,shade),a);
+      }
+      rgb=mix(original,rgb,fade);
+    }`;
+
+const fragmentShader=(hd,bank)=>`
   uniform highp sampler2DArray pigments,masks;
   uniform sampler2D cells;
   #ifdef OFEN_NEAR
@@ -84,7 +345,7 @@ const fragmentShader=hd=>`
     if(r==3)return vec2(tc.y,-tc.x);
     return tc;
   }
-  vec3 lit(int id,vec2 uv,vec2 dx,vec2 dy${hd?',float shadow':''}){
+  ${bank?bankSurface:''}vec3 lit(int id,vec2 uv,vec2 dx,vec2 dy${hd?',float shadow':''}){
     bool detail=id<128;
     int item=(id&127)-1;
     bool distant=false;
@@ -130,7 +391,7 @@ const fragmentShader=hd=>`
     vec2 dx=dFdx(uv),dy=dFdy(uv);
     vec2 local=fract(world/span);local.y=1.-local.y;
     ${hd?`float shade=getShadowMask();
-    `:''}vec3 rgb=lit(ids[0],uv,dx,dy${hd?',shade':''});
+    `:''}${bank?bankBlend:`vec3 rgb=lit(ids[0],uv,dx,dy${hd?',shade':''});
     for(int k=1;k<4;k++){
       if(ids[k]==0)break;
       int r=turns[k]>>2;
@@ -138,7 +399,7 @@ const fragmentShader=hd=>`
       vec3 key=vec3(tc,${hd?'0.':'float((turns[k]&3)-1)'});
       float a=textureGrad(masks,key,rotateUV(dx,r)*(4./span),rotateUV(dy,r)*(4./span))${hd?'[(turns[k]&3)-1]':'.a'};
       rgb=mix(rgb,lit(ids[k],uv,dx,dy${hd?',shade':''}),a);
-    }
+    }`}
     // Native fog is evaluated per vertex over the radial eye distance.
     // Blend the ramp and terrain in their common stored color space. The
     // render target can be either the main canvas or the reflection buffer.
@@ -183,7 +444,7 @@ function stack(maps,repeat){
 // segregated into a second atlas at the original 512 mip.
 // Fill each level directly from the archive. No generated lower levels and
 // no cached duplicate DataTexture for every terrain map.
-async function packHD(input,resource,signal,anisotropy){
+async function packHD(input,resource,signal,anisotropy,bank){
   const {materials,masks,mipBudget:size}=input;
   const near=input.horizon?input.horizon.local:13,far=materials.length-near;
   if((size!==512&&size!==1024)||!resource||!Number.isInteger(near)||near<1||near>20||far<0||
@@ -197,8 +458,8 @@ async function packHD(input,resource,signal,anisotropy){
   }
   const combined=levels(size,near*2),gloss=levels(size/2,Math.ceil(near/4)),coverage=levels(size,1);
   const distant=far&&levels(512,far*2),farGloss=far&&levels(256,Math.ceil(far/4));
-  async function copy(key,chain,index,channel){
-    const skip=chain===distant||chain===farGloss||size===512?1:0;
+  async function copy(key,chain,index,channel,companion=false){
+    const skip=companion||chain===distant||chain===farGloss||size===512?1:0;
     if(signal?.aborted)throw Error('Terrain cancelled');
     const bytes=await resource(key,'texture',priority.room);
     if(signal?.aborted)throw Error('Terrain cancelled');
@@ -207,7 +468,10 @@ async function packHD(input,resource,signal,anisotropy){
     const source=chain[0].width<<skip;
     if(header.getUint32(12,true)!==source||header.getUint32(16,true)!==source||
        header.getUint32(28,true)!==chain.length+skip)throw Error('Unexpected terrain dimensions');
+    if(companion&&(bytes.byteLength!==1398256||header.getUint32(84,true)!==0x35545844))throw Error('Invalid ORM payload');
     const input=decodeDDSMipmaps(bytes);
+    if(companion&&(input.length!==11||input[0].width!==1024||input[0].height!==1024))
+      throw Error('Invalid ORM mip chain');
     for(let k=0;k<chain.length;++k){
       const {width,data}=chain[k],rgba=input[k+skip].pixels;
       if(rgba.length!==4*width*width)throw Error('Incomplete terrain mip');
@@ -237,16 +501,30 @@ async function packHD(input,resource,signal,anisotropy){
     map.needsUpdate=true;
     return map;
   }
+  // Each companion is a complete 1024-square DDS. Retain the authored
+  // 512..1 levels (4 MiB for the whole set), in linear data space.
+  let auxiliary;
+  if(bank?.orm){
+    const chain=levels(512,3);
+    try{
+      for(let i=0;i<3;i++)await copy(bank.orm[i],chain,i,undefined,true);
+      auxiliary=chain;
+    }catch(error){
+      if(signal?.aborted)throw error;
+      // No partially filled map may contribute to material response.
+    }
+  }
   const textures={pigments:atlas(combined,near*2,true),blend:atlas(coverage,1,false),
     reflections:atlas(gloss,Math.ceil(near/4),true)};
   if(far){
     textures.distantPigments=atlas(distant,far*2,true);
     textures.distantReflections=atlas(farGloss,Math.ceil(far/4),true);
   }
+  if(auxiliary)textures.shoreMaps=atlas(auxiliary,3,true);
   return textures;
 }
 
-export async function terrainLayers({field,terrain,texture,resource,profile,signal}){
+export async function terrainLayers({field,terrain,texture,resource,profile,signal,renderer}){
   const input=field?.survey?.layers;
   if(!input||signal?.aborted)return;
   const hd=input.v===2&&profile?.edition==='hd'&&profile.hd;
@@ -273,9 +551,12 @@ export async function terrainLayers({field,terrain,texture,resource,profile,sign
         if(!materials[id-1][1])cellBytes[j]|=128;
       }
     }
-    let pigments,blend,reflections,distantPigments,distantReflections;
+    const bank=hd&&surveyControls(field,profile,renderer);
+    let pigments,blend,reflections,distantPigments,distantReflections,shoreMaps;
     if(hd){
-      ({pigments,blend,reflections,distantPigments,distantReflections}=await packHD(input,resource,signal,profile.maxAnisotropy));
+      const selected=profile.terrainSize===512&&input.mipBudget===1024?{...input,mipBudget:512}:input;
+      ({pigments,blend,reflections,distantPigments,distantReflections,shoreMaps}=await packHD(selected,resource,signal,profile.maxAnisotropy,bank));
+      if(shoreMaps)owned.push(shoreMaps);
       owned.push(pigments,blend,reflections);
       if(distantPigments)owned.push(distantPigments,distantReflections);
       if(signal?.aborted){release();return;}
@@ -318,8 +599,17 @@ export async function terrainLayers({field,terrain,texture,resource,profile,sign
       defines.OFEN_NEAR=fans.local;
       Object.assign(uniforms,{distantPigments:{value:distantPigments},distantReflections:{value:distantReflections}});
     }
+    if(bank){
+      const {ids,af,mode}=bank;
+      uniforms.shoreIds={value:new THREE.Vector3(...ids)};
+      uniforms.shoreControls={value:new THREE.Vector4(mode&1,(mode>>1)&1,1/(af*af),fans.local)};
+      if(shoreMaps){
+        defines.RORI_ORM=1;
+        uniforms.shoreMaps={value:shoreMaps};
+      }
+    }
     const mat=new THREE.ShaderMaterial({name:hd?'Rori HD layers':'Rori stock layers',fog:true,toneMapped:false,
-      defines,lights:!!hd,uniforms,vertexShader:vertexShader(hd),fragmentShader:fragmentShader(hd)});
+      defines,lights:!!hd,uniforms,vertexShader:vertexShader(hd,bank),fragmentShader:fragmentShader(hd,bank)});
     owned.push(mat);
     const actual=fans?horizonGeometry(fans,bytes):null;
     if(actual){

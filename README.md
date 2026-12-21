@@ -58,7 +58,7 @@ You can enter the settings each time you start the client. To reuse them, run `n
 | Optional local deployment | Set `SWG_DEPLOYMENT` to the folder containing the generated server configuration before launch. |
 | Browser link already in use | Set `SWG_WEB_PORT` before launch and follow the link printed by the gateway. |
 
-Git ignores the two local settings files. Keep them private and leave them out of shared packages.
+Git ignores the local server, game folder and HD library settings. Keep them private and leave them out of shared packages.
 
 To build a Windows package, install the source dependencies on Windows x64 and run [PackageClient.ps1](host/PackageClient.ps1) with a new output filename. By default, the package contains no server settings. Only include a preset when preparing a private package for a specific group.
 
@@ -67,10 +67,49 @@ To build a Windows package, install the source dependencies on Windows x64 and r
 Use the selector on the game folder screen, before opening a scene. Leave the world to switch editions. The gateway validates the new reader before replacing the current one. Restart the gateway after changing installed archives.
 
 * **Historical Preservation** is the default. It reads the original SKU catalogs. It ignores loose artwork, project overlays and HD-only rendering settings. Stock water, clouds, vegetation and actor materials can still be detailed. Use a clean installation with all four original catalogs for a stock comparison. The reader cannot authenticate a custom repack under an original filename.
-* **Akilleez HD Remaster** uses the remaster archives in your own game folder. Missing art can resolve to the originals. Explicit project entries in `custom.cfg` take precedence over auto-discovery. A mounted archive does not guarantee that a model or renderer uses a particular map.
+* **Akilleez HD Remaster** uses the selected HD library. Originals fill the gaps. Without a managed library, the reader can also use an existing project installation. Explicit project entries in `custom.cfg` take precedence over auto-discovery in that case.
 * The browser renders its own WebGL scene. The desktop client's native renderer, saved preset, drivers and post-processing do not transfer in a TRE. Keep the menu and scene tests separate from the results of a connected game.
 
-### Local Rori comparison
+### Install Akilleez HD
+
+Use [Releases](https://github.com/Akilleez-QA/swg-web-client/releases) for the portable Windows client and the optional HD packs. Choose the **Starter** release to try the riverbank first. GitHub's automatic source archives omit the art and Windows runtime. You still need your own installed game for every edition.
+
+1. Stop the gateway. On Windows, extract the portable client to a writable folder and open **Install HD.cmd**. Select a pack and press Enter to download. Choose a **separate folder** for the HD archives. Keep your game folder unchanged.
+2. Open **Preview Offline.cmd**, follow the local link and select your game folder. For a regular gateway you can also use **Start Web Client.cmd**. Wait for **Game files ready**.
+3. Pick **Akilleez HD Remaster**, then **Rori riverbank** to visit the outdoor sample or **Explore in 3D** for the interior. No sign-in is needed. End the preview to switch editions or change quality.
+
+| Pack | TREs | Virtual files | Archive size | What it adds |
+| --- | ---: | ---: | ---: | --- |
+| Starter | 1 | 378 | 376.17 MiB | A small selection of remastered surfaces, models and materials for the previews |
+| Core | 30 | 56,190 | 52.88 GiB | The larger texture, shader metadata and qualified geometry library |
+| Full | 40 | 74,810 | 72.44 GiB | Core and ten additional material archives |
+
+Each pack can also download the optional 1.27 MiB riverbank layout. Availability follows the published release assets. Only download one pack to begin. Starter is self-contained as an overlay and is separate from Core. Selecting Full in the same library folder as Core reuses its 30 verified archives. The client loads particular maps only where it supports their material and geometry. The packs contain visual data and do not add server content or gameplay systems.
+
+**From source** — After `npm ci --ignore-scripts`, use the following from the project directory.
+
+```sh
+npm run hd -- starter
+npm run hd -- status
+npm run preview
+```
+
+Replace `starter` with `core` or `full` for the larger releases. Use `--to "path/to/HD"` to choose a folder on a different drive. The default lives in `.swg-web-client` under your user profile. The small `hd-library.json` file beside the gateway stores this selection. To use separate client installations, set `SWG_HD_LIBRARY` to the same absolute settings filename for the installer and gateway.
+
+**Already downloaded the files?** Put every TRE for your selection in one directory. For the outdoor sample, put `rori-riverbank-v1.bin.gz` alongside them, still compressed. In **Install HD.cmd** choose the tier, then **U**. Alternatively, run `npm run hd -- starter --use "path/to/HD"`. This verifies existing files without downloading, extracting or copying them.
+
+**Changing or repairing the library**
+
+* Close the gateway first. Repeating the install resumes partial downloads where supported, validates each archive with SHA-256 and activates the selection only after all required files pass. Move a damaged archive aside before retrying. Retained `.bad-*` files are diagnostic copies.
+* `npm run hd -- verify` rereads every selected archive and updates the local settings. Use **V** on Windows. For a moved folder, use **U** or `--use` again. If the riverbank is missing, check the layout with **I** or `npm run hd -- status` and run the download again.
+* `npm run hd -- detach` or **D** removes the selection and keeps the archives. Historical Preservation ignores the HD library. To reclaim space, detach and remove only your dedicated download folder.
+* Operators may supply `--mirror https://example.org/packs/` or `--links private.json` containing filename-to-HTTPS-URL pairs. Keep signed links private. The pinned sizes and digests are identical for all sources.
+
+**Preview quality** controls rendering independently of download size. High uses full detail. Balanced limits the 3D view to 2560 × 1440 with 1024-pixel material maps. Economy limits it to 1920 × 1080 with 512-pixel maps. These limits scale with aspect ratio. Both smaller settings keep antialiasing, water and the original camera lens. The controls apply to HD previews only.
+
+**Rori riverbank** uses a fixed sample of terrain, vegetation and lighting. The distance readout marks the 64 m near-grass survey. You can keep walking beyond it or select **Return to start**. Use the camera button for the canopy and waterline, the time button to change light, and the wheel for zoom. Press Esc to release the pointer. **Tree lab** uses generated terrain. Both are offline scenes.
+
+### Operator comparisons with recorded Rori studies
 
 For a local preview with no game-server connection, run the gateway in preview mode. These variables are optional for the normal indoor preview. Use an absolute game folder and a dedicated settings file outside the installation. Point the two lab folders at complete approved runs. Each contains the camera receipts, a study folder and the matching logs. All paths are local to the gateway.
 

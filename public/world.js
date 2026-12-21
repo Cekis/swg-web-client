@@ -416,11 +416,11 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
   window.addEventListener('pagehide', () => finish('cancelled', true), { signal });
 
   if (preview) {
-    const field=scene==='rori'||scene==='survey'||scene==='fixtures';
+    const field=['rori','survey','riverbank','fixtures'].includes(scene);
     setPhase({ phase: 'ready', scene: field?'rori':'dungeon1', position: field?[0,0,0]:[-104, -32, -201] });
     line({ kind: 'system', from: 'Preview', text: 'Sample session. Messages stay in this tab.' });
     if(scene==='fixtures') line({kind:'system',from:'Rori',text:'Static lab placements. Cycle the camera to House to compare materials. Walk to leave a fixed view.'});
-    else if (scene==='survey') line({kind:'system',from:'Rori',text:'Surveyed riverbank. Use W to walk and V for first person. Select the time above to change the light.'});
+    else if (scene==='survey'||scene==='riverbank') line({kind:'system',from:'Rori',text:'Surveyed riverbank. Use W to walk and V for first person. Select the time above to change the light.'});
     else if (field) line({kind:'system',from:'Rori',text:'Walk up the trail with W. Press V for first person. Select the time above to change the light.'});
     else line({ kind: 'say', from: 'Nera Sol', text: 'The next shuttle leaves from the east platform.' });
     letters.set(1, { id: 1, from: 'Nera Sol', time: Date.now() / 1000, subject: 'Shuttle schedule',

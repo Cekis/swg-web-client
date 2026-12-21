@@ -1,6 +1,7 @@
 // Authored surfaces from operator-registered meshes. Keep stock programs
 // independent from optional remaster-only shadow reception and samplers.
 import {shadowVertexPars,shadowVertex,shadowFragmentPars,receiveHDShadow} from './hd-shadow.js';
+import {sourceSize} from './materials.js';
 const roles={
   c_simple:['HD','BAKED','VERTEX_RAMP'],w2_c_simple_bump:['HD','BAKED','BUMP'],
   a_spec:['HD','SHINE','UNMASKED'],
@@ -19,9 +20,9 @@ const roles={
   h_color2_envmask_specmap:['ENV','HUE','SHINE','MASK','RED_GLOSS']
 };
 
-const vertexShader=(hd,rock)=>/* glsl */`
+const vertexShader=(hd,rock,opaque)=>/* glsl */`
   ${hd?shadowVertexPars:''}
-  ${rock?'varying vec3 rockView;\n  ':''}uniform vec3 roomAmbient,roomDirection[3],roomDiffuse[3],emission;
+  ${rock?'varying vec3 rockView;\n  ':opaque?'varying vec3 opaqueView;\n  ':''}uniform vec3 roomAmbient,roomDirection[3],roomDiffuse[3],emission;
   uniform float roomFogDensity;
   #ifdef FIX_BAKED
     attribute vec3 fixtureAmbient;
@@ -88,7 +89,7 @@ const vertexShader=(hd,rock)=>/* glsl */`
     #ifdef FIX_BUMP
       vec3 t=fixtureTangent.xyz;
       mat3 frame=mat3(t,cross(normal,t)*fixtureTangent.w,normal);
-      key=source*frame;${rock?'\n      rockView=view*frame;':''}
+      key=source*frame;${rock?'\n      rockView=view*frame;':opaque?'\n      opaqueView=view*frame;':''}
       h=h*frame;
       #ifdef FIX_LIT_WINDOW
         // The PP1.1 variant biases the direction for bounded interpolators.
@@ -196,9 +197,72 @@ const rockLight=/* glsl */`
     value=sRGBTransferOETF(vec4(clamp(result,0.,1.),1.)).rgb;
 `;
 
-const fragmentShader=(hd,tree,rock)=>/* glsl */`
+// Matched opaque dielectrics. R is indirect accessibility, G is perceptual
+// roughness. Do not promote the producer's blue floor to a metal signal, or
+// use A as opacity. The existing four rock programs stay separate.
+const opaqueLight=/* glsl */`
+    vec2 rg=texture2D(opaqueORM,tc).rg;
+    vec3 N=unit(n),V=unit(opaqueView),L=unit(key),H=unit(V+L);
+    float nl=clamp(dot(N,L),0.,1.),nv=clamp(dot(N,V),0.,1.);
+    float nh=clamp(dot(N,H),0.,1.),vh=clamp(dot(V,H),0.,1.);
+    // Isolate the beam from the unshadowed field in each original light
+    // model. Ambient and local lights remain outside the cavity mask.
+    vec3 local=ambientFill*ambientFill;
+    #ifdef FIX_CANOPY
+      float cosine=clamp(dot(N,L),-1.,1.);
+      vec3 horizon=skyTangent*skyTangent;
+      vec3 sky=.65*skyTangent+.35*skyBack;
+      vec3 bounce=sky*(.48+.22*(1.-abs(cosine)));
+      vec3 hemi=mix(horizon,roomDiffuse[0]*roomDiffuse[0],nl)
+        +(skyBack*skyBack-horizon)*max(-cosine,0.);
+      vec3 beam=max(vec3(0.),roomDiffuse[0]*roomDiffuse[0]-horizon)*nl;
+      vec3 field=max(vec3(0.),hemi-beam);
+      vec3 indirect=(field+bounce*bounce)*rg.x;
+      vec3 visible=beam*sunVisibility;
+    #else
+      vec3 fill=clamp(ambientFill+skyTangent+min(0.,facing)*(skyTangent-skyBack),0.,1.);
+      vec3 lit=clamp(ambientFill+direct,0.,1.);
+      vec3 floorEnergy=min(fill*fill,lit*lit);
+      local=min(local,floorEnergy);
+      vec3 field=floorEnergy-local;
+      vec3 indirect=field*rg.x;
+      vec3 visible=max(vec3(0.),lit*lit-floorEnergy);
+    #endif
+    // Normalize diffuse response to the old mid-roughness control.
+    float variance=.25*rg.y*rg.y;
+    float diffuse=(1.-.5*variance/(variance+.33))/(1.-.5*.0625/(.0625+.33));
+    // GGX dielectric with correlated visibility. Suppress back-lit tangent
+    // frames and broaden highlights on sub-pixel normal variation.
+    vec2 wide=texture2D(normalSheet,tc,1.).xy*2.-1.;
+    vec2 delta=n.xy-wide;
+    float variation=min(1.,6.*dot(delta,delta));
+    float r=clamp(rg.y,.34,.98);
+    float a2=min(1.,r*r*r*r+.125*variation);
+    float d=1.+(a2-1.)*nh*nh;
+    vec2 lambda=sqrt(a2+(1.-a2)*vec2(nl*nl,nv*nv));
+    float smith=.5/max(dot(vec2(nl,nv),lambda.yx),.0001);
+    float fresnel=.04+.96*pow(1.-vh,5.);
+    float eye=clamp(V.z*12.,0.,1.)*clamp(nv*12.,0.,1.);
+    float support=eye*clamp(L.z*8.,0.,1.)*clamp(nl*8.,0.,1.);
+    vec3 glint=visible*(min(.22,fresnel*(a2/(d*d))*smith)*support);
+    vec3 beamDiffuse=visible*(diffuse*(1.-fresnel*support));
+    // A uniform ambient field has no direction-dependent reflection.
+    vec3 tangent2=skyTangent*skyTangent;
+    vec3 contrast=clamp((tangent2-skyBack*skyBack)/max(tangent2,vec3(.00001)),0.,1.);
+    float reflected=clamp(2.*nv*dot(N,L)-dot(L,V),0.,1.);
+    float skyF=.04+(max(.04,1.-r)-.04)*pow(1.-nv,5.);
+    vec3 returned=min(field*rg.x,tangent2)*(eye*skyF*(1.-a2))*(.25+.75*reflected*contrast);
+    value=sqrt(max(vec3(0.),pigment*pigment*(local+indirect-returned+beamDiffuse)+returned+glint));
+    #ifdef FIX_CANOPY
+      float peak=max(value.r,max(value.g,value.b));
+      float over=max(0.,peak-.76);
+      value*=(peak-over+over/(1.+over/.24))/max(.00001,peak);
+    #endif
+`;
+
+const fragmentShader=(hd,tree,rock,opaque)=>/* glsl */`
   ${hd?shadowFragmentPars:''}
-  uniform sampler2D mainSheet;${rock?'\n  uniform sampler2D rockORM;\n  varying vec3 rockView;':''}
+  uniform sampler2D mainSheet;${rock?'\n  uniform sampler2D rockORM;\n  varying vec3 rockView;':opaque?'\n  uniform sampler2D opaqueORM;\n  varying vec3 opaqueView;':''}
   uniform vec3 roomDiffuse[3],roomFogTint,skyTangent,skyBack;
   varying vec2 tc;
   varying float transmission;
@@ -291,7 +355,7 @@ const fragmentShader=(hd,tree,rock)=>/* glsl */`
       direct+=vec3(mainColor.a);
     #endif
     vec3 value=pigment*clamp(ambientFill+direct,0.,1.);
-    ${rock?rockLight:tree?treeLight:''}
+    ${rock?rockLight:opaque?opaqueLight:tree?treeLight:''}
     #ifdef FIX_FULL
       value=pigment;
     #elif defined(FIX_EMIS)
@@ -362,6 +426,24 @@ function prepareFrame(THREE,geo,frame,bump,detail,baked){
   return true;
 }
 
+function matchedChain(t,base,nrm){
+  // Equal selected mip sizes alone cannot prove source compatibility.
+  const source=sourceSize(base);
+  if(!source || [nrm,t].some(map=>sourceSize(map)?.width!==source.width||
+      sourceSize(map)?.height!==source.height))return false;
+  const w=base.image?.width,h=base.image?.height;
+  const power=n=>Number.isInteger(n)&&n>0&&n<=4096&&(n&(n-1))===0;
+  if(!power(w)||!power(h)||w!==nrm.image?.width||h!==nrm.image?.height||
+     w!==t.image?.width||h!==t.image?.height||t.generateMipmaps!==false||
+     !Array.isArray(t.mipmaps)||t.mipmaps.length!==1+Math.log2(Math.max(w,h)))return false;
+  for(let i=0;i<t.mipmaps.length;i++){
+    const m=t.mipmaps[i];
+    if(m?.width!==Math.max(1,w>>i)||m.height!==Math.max(1,h>>i)||
+       m.data?.byteLength!==m.width*m.height*4)return false;
+  }
+  return true;
+}
+
 export async function originalFixtureMesh(THREE,controller,part,geo,texture,rank,hd=false){
   const tree=hd===true && part?.foliage===true && !part.fixture && !!part.canopy;
   const f=tree?part.canopy:part?.fixture;
@@ -394,19 +476,32 @@ export async function originalFixtureMesh(THREE,controller,part,geo,texture,rank
     // leaves the already validated opaque material intact.
     try{
       const t=await texture(f.rockORM,rank,'hdEncoded');
-      if(raw(t)&&!t.generateMipmaps&&t.mipmaps?.length===12&&
-         t.mipmaps.every((m,i)=>m.width===(2048>>i)&&m.height===(2048>>i)&&
+      const source=sourceSize(t),skip=source?.skip??0;
+      if(raw(t)&&!t.generateMipmaps&&source?.width===2048&&source.height===2048&&
+         t.mipmaps?.length===12-skip&&
+         t.mipmaps.every((m,i)=>m.width===(2048>>(i+skip))&&m.height===(2048>>(i+skip))&&
                                     m.data?.byteLength===m.width*m.height*4))
         rock=t;
     }catch{ /* Keep normal and diffuse. */ }
+  }
+  let opaque;
+  if(hd===true&&!f.rockORM&&!part.blend&&!part.cutout&&!part.light&&
+     (!tree||f.kind===4)&&(f.family==='a_simple_bump'||f.family==='a_detail_bump')&&
+     f.emission.every(n=>n===0)&&!f.hue&&typeof f.opaqueORM==='string'&&
+     /^[0-9a-f]{24}$/.test(f.opaqueORM)&&![part.texture,f.normal,f.layer].includes(f.opaqueORM)&&
+     base.image?.width===nrm.image?.width&&base.image?.height===nrm.image?.height){
+    try{
+      const t=await texture(f.opaqueORM,rank,'hdEncoded');
+      if(raw(t)&&matchedChain(t,base,nrm))opaque=t;
+    }catch{ /* Retain the base program if transport or decoding fails. */ }
   }
   const vector=arr=>({value:new THREE.Vector3(...arr)});
   const color=x=>vector([(x>>>16&255)/255,(x>>>8&255)/255,(x&255)/255]);
   const transparent=has('ALPHA')||has('GLASS');
   const material=new THREE.ShaderMaterial({
-    name:(hd?'Remaster':'Historical')+' fixture '+f.family,vertexShader:vertexShader(hd,rock),fragmentShader:fragmentShader(hd,tree,rock),
-    defines:{...Object.fromEntries(flags.map(name=>['FIX_'+name,1])),...(tree&&{FIX_CANOPY:f.kind}),...(rock&&{FIX_ROCK_ORM:1})},
-    uniforms:{...lights,...(rock&&{rockORM:{value:rock}}),mainSheet:{value:base},emission:vector(f.emission),
+    name:(hd?'Remaster':'Historical')+' fixture '+f.family,vertexShader:vertexShader(hd,rock,opaque),fragmentShader:fragmentShader(hd,tree,rock,opaque),
+    defines:{...Object.fromEntries(flags.map(name=>['FIX_'+name,1])),...(tree&&{FIX_CANOPY:f.kind}),...(rock&&{FIX_ROCK_ORM:1}),...(opaque&&{FIX_OPAQUE_ORM:1})},
+    uniforms:{...lights,...(rock&&{rockORM:{value:rock}}),...(opaque&&{opaqueORM:{value:opaque}}),mainSheet:{value:base},emission:vector(f.emission),
       ...(nrm&&{normalSheet:{value:nrm}}),...(detail&&{layerSheet:{value:detail}}),
       ...(mask&&{maskSheet:{value:mask}}),...(has('SHINE')&&{shine:vector(f.shine),power:{value:f.power}}),
       ...(has('HUE')&&{hueA:color(f.hue[0]),hueB:color(f.hue[1])})},

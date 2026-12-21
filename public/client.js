@@ -58,8 +58,8 @@ let selectingFolder = false;
 
 function fileIssue({ issue, detail, ready }) {
   const messages = {
-    invalidRemaster: 'The remaster could not load. Check the replacement files and try again.',
-    noRemaster: 'No remaster files found. Install the Akilleez HD archives in this game folder and select HD again.',
+    invalidRemaster: 'The remaster could not load. Recheck it with the HD installer or select Historical Preservation.',
+    noRemaster: 'No HD library found. Run Install HD.cmd or npm run hd -- starter, then restart the gateway.',
     invalid: 'Paste the full path to your game installation.',
     drives: 'Could not list drives. Paste the installation path from File Explorer.',
     folder: 'That folder is unavailable. Reconnect the drive or choose another installation.',
@@ -84,12 +84,15 @@ function displayEdition(result) {
   const mode = result.edition === 'hd' ? 'hd' : 'historical';
   document.documentElement.dataset.edition = mode;
   $('rori').hidden = mode !== 'hd';
-  $('survey').hidden = !preset?.survey || !preset.surveyEditions?.includes(mode);
+  $('preview-quality').hidden = mode !== 'hd';
+  $('survey').hidden = !(mode === 'hd' && result.overlay?.riverbank) &&
+    !(preset?.survey && preset.surveyEditions?.includes(mode));
   $('fixtures').hidden = !preset?.fixtureEditions?.includes(mode);
   editions.hidden = !result.ready;
   for (const button of editions.querySelectorAll('input')) button.checked = button.value === mode;
   const overlay = result.overlay;
-  const description = overlay?.project ? overlay.project + ' Akilleez archives'
+  const description = overlay?.library ? 'HD '+overlay.library+' · '+overlay.visuals.toLocaleString()+' items in '+overlay.project+(overlay.project===1?' archive':' archives')
+    : overlay?.project ? overlay.project + ' Akilleez archives'
     : overlay?.visuals ? overlay.visuals.toLocaleString() + ' replacement assets' : 'Local artwork';
   $('edition-note').textContent = mode === 'hd' && overlay
     ? description +
@@ -169,7 +172,7 @@ async function setupFiles(action) {
   }
   if (filesReady && location.hash === '#preview') $('explore').click();
   else if (filesReady && location.hash === '#rori') $('rori').click();
-  else if (filesReady && preset?.survey && location.hash === '#survey') $('survey').click();
+  else if (filesReady && !$('survey').hidden && location.hash === '#survey') $('survey').click();
   else if (action !== 'status') {
     setupFocus();
   }
@@ -249,7 +252,7 @@ async function openFolder(folder, verify = false) {
       folderDialog.close();
       if (location.hash === '#preview') $('explore').click();
       if (location.hash === '#rori') $('rori').click();
-      if (preset?.survey && location.hash === '#survey') $('survey').click();
+      if (!$('survey').hidden && location.hash === '#survey') $('survey').click();
       else setupFocus();
       return;
     }
@@ -555,13 +558,17 @@ window.addEventListener('pagehide', reset);
 $('preview').onclick = () => { if (filesReady && !selectingFolder) showRoster(sample, true); };
 $('explore').onclick = () => explore();
 $('rori').onclick = () => explore('rori');
-$('survey').onclick = () => { if (!$('survey').hidden && preset?.survey) explore('survey'); };
+$('survey').onclick = () => {
+  if ($('survey').hidden) return;
+  if (preset?.surveyEditions?.includes(document.documentElement.dataset.edition)) explore('survey');
+  else if (fileState?.overlay?.riverbank) explore('riverbank');
+};
 $('fixtures').onclick = () => { if(!$('fixtures').hidden) explore('fixtures'); };
 function explore(scene) {
   if(scene==='fixtures' && !preset?.fixtureEditions?.includes(document.documentElement.dataset.edition))return;
   if (!filesReady || selectingFolder) return;
   // A URL fragment can programmatically click a hidden button.
-  if (scene==='rori' && document.documentElement.dataset.edition!=='hd') return;
+  if ((scene==='rori' || scene==='riverbank') && document.documentElement.dataset.edition!=='hd') return;
   login.hidden = true;
   const character = scene ? { ...sample.characters[0], name: 'Ofen', species: 'Human' } : sample.characters[0];
   enterWorld({ character, galaxy: sample.galaxies[0], preview: true, scene,

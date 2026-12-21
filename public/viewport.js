@@ -5,7 +5,7 @@ import { hdActorMaterial } from './hd-actor.js';
 import { originalFieldMesh } from './original-field.js';
 import { createOriginalActorLighting } from './original-actor.js';
 import * as THREE from './three.module.js';
-import { visualProfile, projectView, bankViews, applyBankView, fallbackChase, nextChase, chasePoint, chaseZoom } from './visual-profile.js';
+import { visualProfile, previewRatio, projectView, bankViews, applyBankView, fallbackChase, nextChase, chasePoint, chaseZoom } from './visual-profile.js';
 import { fieldZone, treeMesh } from './field.js';
 import { prepareRig, createActor } from './rig.js';
 import { bindControls, movementInput } from './controls.js';
@@ -168,7 +168,7 @@ function hallPreviewPitch(event,preview,initial,hd,distance) {
 }
 
 export function viewport({signal,preview,action,interact,bubbles,errors}) {
-  const profile=visualProfile(document.documentElement.dataset.edition);
+  const profile=visualProfile(document.documentElement.dataset.edition,preview?$('hd-quality')?.value:undefined);
   const remastered=profile.hd;
   const stage=$('stage'), notice=$('scene-notice'), toggle=$('camera-mode');
   const canvas=document.createElement('canvas');
@@ -188,11 +188,14 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   const cellLights=!remastered && createCellLights(THREE,scene);
   const originalWalls=!remastered && createOriginalWalls(THREE);
   const hallWalls=remastered && preview && createOriginalWalls(THREE);
+  const cellWalls=hallWalls && new Map([26,27,28].map(i=>[i,createOriginalWalls(THREE,i)]));
   const actorLights=createOriginalActorLighting(THREE,remastered);
   let hasOriginalLights=false;
   if(shadow)scene.add(shadow);
   let field,bankStart,origin,lock,views=bankViews;
   const cameraButton=$('survey-camera');
+  const home=$('survey-home'),distance=$('survey-distance');
+  let coverRadius;
   let renderer, phase, walking, pose, frame, yaw=0, facing=0, pitch=0, third=true, animation=0, stride=0;
   let last=performance.now(), nextRadar=0, sequence=0, lastMove=0, lastInput='', lastYaw, held=false, pending=false, inputId=0;
   let lens=fallbackChase, chase=lens.start, cameraDistance=remastered?3.1:lens.stops[chase], dirty=true;
@@ -217,13 +220,15 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   const context=canvas.getContext('webgl2',{antialias:profile.antialias,alpha:false});
   if (context) {
     renderer = new THREE.WebGLRenderer({canvas,context,antialias:profile.antialias});
-    renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
+    if(!profile.pixelLimit)renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
   }
   function resize() {
     dirty=true;
     const {clientWidth:w,clientHeight:h}=stage;
     projectView(camera,w/Math.max(1,h),profile,lock);
-    renderer?.setSize(w,h,false);
+    if(profile.pixelLimit){
+      if(w>0&&h>0)renderer?.setDrawingBufferSize(w,h,previewRatio(profile,w,h,devicePixelRatio));
+    }else renderer?.setSize(w,h,false);
   }
   resize();
   const observer = new ResizeObserver(resize);
@@ -231,7 +236,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   ui(window,'resize',resize);
   const status = msg => { if (!signal.aborted && phase!=='leaving') notice.textContent=msg; };
   const resource=visualLoader(signal);
-  const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy());
+  const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy(),profile);
   const {texture}=textures;
   const screens=screenTracks(texture);
   async function model(key,rank=priority.prop) {
@@ -248,13 +253,18 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
           if(surface)return surface;
           fixtureGeo.dispose();
         }
-        const walls=part.wall?.hall8 ? hallWalls : originalWalls;
+        const walls=part.wall?.cell ? cellWalls && cellWalls.get(part.wall.cell)
+          : part.wall?.hall8 ? hallWalls : originalWalls;
         if(walls && part.wall){
-          const role=part.wall.hall8?'hdEncoded':'encoded';
-          const [main,detail]=await Promise.all([texture(part.texture,rank,role),
-            part.wall.detail && texture(part.wall.detail,rank,role)]);
+          const role=remastered?'hdEncoded':'encoded';
+          const [main,detail,relief]=await Promise.all([texture(part.texture,rank,role),
+            part.wall.detail && texture(part.wall.detail,rank,role),
+            // Room relief validates the authored normal's exact dimensions.
+            part.wall.cell && walls.relief(part,profile.textureLimit
+              ? (id,order,kind)=>texture(id,order,kind===true?'cellNormal':kind)
+              : texture,rank)]);
           const wallGeo=geometry(part,true);
-          const wall=walls.material(part.wall,wallGeo,main,detail);
+          const wall=walls.material(part.wall,wallGeo,main,detail,relief);
           if(wall)return new THREE.Mesh(wallGeo,wall);
           wallGeo.dispose();
         }
@@ -461,12 +471,24 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     }
   }
 
+  function showDistance(){
+    if(!coverRadius || !bankStart)return;
+    const [x,,z]=bankStart.position;
+    const meters=Math.hypot(pose.position[0]-x,pose.position[2]-z);
+    const label=meters>=coverRadius ? 'Beyond surveyed grass' :
+      'Grass survey '+Math.floor(meters)+' / '+coverRadius+' m';
+    if(distance.textContent===label)return;
+    distance.textContent=label;
+    home.toggleAttribute('data-edge',meters>=coverRadius-10);
+  }
+
   function setPose(value,world) {
     dirty=true;
     pose=held ? value : {...value,speed:0};
     target.copy(point(pose.position));
     const position=world || (origin ? pose.position.map((v,i)=>v+origin[i]) : pose.position);
     $('coordinates').textContent=position.map(n=>n.toFixed(1)).join(' / ');
+    showDistance();
   }
   async function view(event) {
     resize();
@@ -483,6 +505,8 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       camera.near=near;
       camera.updateProjectionMatrix();
     }
+    coverRadius=undefined;
+    home.hidden=true;
     origin=survey?.origin;
     player.scale.setScalar(survey && event.pilotScale>0 ? event.pilotScale : 1);
     setPose(event.pose,event.world);
@@ -515,9 +539,10 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     const current=rooms.find(room=>room.index===pose.room);
     if(remastered && survey)actorLights.setExterior(event.field,undefined,camera.far);
     if(remastered && preview && !event.field){
-      // Hall 8 is also visible through its two neighbors. Keep its baked
-      // mesh on its own fog settings while the player crosses a portal.
+      // Each visible room keeps its own fog and stationary lighting when
+      // the player crosses a portal. Hall 8 also has an original fallback.
       hallWalls.set(rooms.find(room=>room.index===27 && room.name==='Hall 8'));
+      for(const room of rooms)cellWalls.get(room.index)?.set(room);
       const lit=actorLights.set(current);
       if(lit && current?.environment){
         const key=current.environment;
@@ -573,6 +598,12 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
           bankStart=event.pose;
           views=event.field.fixtures?.views ?? bankViews;
           cameraButton.hidden=false;
+          const radius=event.field.coverRadius;
+          if(remastered && Number.isFinite(radius) && radius>0 && radius===survey.radial?.layers?.[0]?.max){
+            coverRadius=radius;
+            showDistance();
+            home.hidden=false;
+          }
         }
         loaded.set(room.index,area.root);scene.add(area.root);
         dirty=true;
@@ -601,6 +632,17 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     cameraButton.textContent='Free view';
     resize();
   }
+  ui(home,'click',()=>{
+    if(!preview || !coverRadius || !bankStart || !field || phase!=='ready' || signal.aborted)return;
+    resetKeys();
+    targets.dismiss();
+    freeView();
+    setPose(bankStart);
+    here.copy(target);
+    facing=yaw=bankStart.yaw;
+    pitch=.14;
+    canvas.focus({preventScroll:true});
+  });
   ui(cameraButton,'click',()=>{
     if(!bankStart||!field)return;
     const next=views[views.indexOf(lock)+1];
@@ -785,6 +827,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     obj?.traverse(shape=>{shape.geometry?.dispose();shape.material?.dispose();});
   }
   signal.addEventListener('abort',()=>{
+    home.hidden=true;
     resetKeys();
     observer.disconnect();
     cancelAnimationFrame(frame);

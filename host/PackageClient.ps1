@@ -33,6 +33,7 @@ $files = [ordered]@{
 foreach ($name in @(
     'server.js','package.json','README.md','check.js','WebClient.ps1','ChooseGameFolder.ps1','Start Web Client.cmd',
     'Stop Web Client.cmd','Set Game Folder.cmd','Check Server.cmd','tools/seal-rock-trees.mjs',
+    'Install HD.cmd','Preview Offline.cmd','tools/hd-library.mjs',
     'node_modules/three/LICENSE','node_modules/three/build/three.core.js','node_modules/three/build/three.module.js'
 )) {
     $files[$name] = Join-Path $root $name

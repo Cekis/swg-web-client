@@ -14,6 +14,7 @@ import { previewScene } from './lib/scene.js';
 import { loadEditionSurveys,studyFor } from './lib/rori-editions.js';
 import { compileFixtures, fixturesFor, loadFixtures } from './lib/rori-fixtures.js';
 import { roriScene } from './lib/rori.js';
+import { roriExhibit } from './lib/rori-exhibit.js';
 
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -201,6 +202,7 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
         if (choosing || (pending && pending !== '/api/check')) return json(409, { error: 'busy' });
         const assets=await sceneAssets();
         if (Object.keys(data).length === 1) {
+          if (data.scene === 'riverbank') return json(200, roriExhibit(assets,assets.riverbank));
           if (data.scene === 'rori' && assets.edition === 'hd') return json(200, roriScene(assets));
           if ((data.scene === 'survey'||data.scene === 'fixtures') && previewOnly) {
             const capture=studyFor(survey,assets.edition);
@@ -260,7 +262,7 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
       }
     } catch (error) {
       const code = error instanceof LoginError ? error.code : 'internal';
-      const status = { gameFiles: 409, invalid: 400, invalidServer: 400, invalidMessage: 400, recipient: 400, letter: 400, notReady: 409,
+      const status = { gameFiles: 409, noScene: 400, invalid: 400, invalidServer: 400, invalidMessage: 400, recipient: 400, letter: 400, notReady: 409,
         target: 409, invalidResponse: 400, range: 409, expired: 409, cooldown: 409, direction: 400, clock: 409, noFloor: 409, busy: 409, character: 403, rejected: 401,
         offline: 504, incomplete: 504, internal: 500 }[code] ?? 502;
       if (!res.destroyed) json(status, { error: code });

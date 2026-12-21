@@ -149,6 +149,15 @@
         </fieldset>
       </form>
       <div class="previews" id="previews" hidden>
+        <div id="preview-quality" hidden>
+          <label for="hd-quality">HD preview quality</label>
+          <select id="hd-quality" aria-describedby="quality-help">
+            <option value="high" selected>High · full detail</option>
+            <option value="balanced">Balanced · up to 1440p</option>
+            <option value="economy">Economy · up to 1080p</option>
+          </select>
+          <small id="quality-help">Lower settings use smaller textures and shadows. Applies to the next preview.</small>
+        </div>
         <button id="explore" class="link"><svg><use href="#planet"/></svg>Explore in 3D</button>
         <button id="rori" class="link" hidden><svg><use href="#planet"/></svg>Tree lab · generated terrain</button>
         <button id="survey" class="link" hidden><svg><use href="#planet"/></svg>Rori riverbank</button>
@@ -194,6 +203,10 @@
         <span id="room-name"></span>
         <span id="coordinates" title="Scene entry coordinates in X, Y, Z order"></span>
         <span id="objects" title="Objects streamed to this character"></span>
+        <button type="button" id="survey-home" class="glass" hidden
+          title="Distance from the riverbank start. You can walk beyond the sampled grass.">
+          <small id="survey-distance"></small> Return to start
+        </button>
       </div>
       <canvas id="radar" width="288" height="288" aria-label="Nearby floor plan"></canvas>
       <div id="target-tools">

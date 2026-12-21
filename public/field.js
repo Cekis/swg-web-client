@@ -94,7 +94,7 @@ function surveyedMaterial(material,maps,hd){
 function landscape(surface,maps,hd){
   const surveyed=!!(surface.family&&maps.meadow&&maps.hard&&maps.soil&&maps.stone);
   const geometry=groundGeometry(surface,surveyed);
-  const material=new THREE.MeshLambertMaterial({map:maps.meadow,color:maps.meadow?0xffffff:0x817960});
+  const material=new THREE.MeshLambertMaterial({map:maps.meadow??null,color:maps.meadow?0xffffff:0x817960});
   if(surveyed){
     surveyedMaterial(material,maps,hd);
     const terrain=new THREE.Mesh(geometry,material);
@@ -375,12 +375,18 @@ export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,s
   room.triangles={sample:surface.sample};
   const maps={};
   const relief=new Set(['meadowDetail','hardDetail','soilDetail','stoneDetail']);
+  // A complete HD fan survey has separate terrain and vegetation loaders.
+  // On a limited profile skip the procedural fallbacks, which are otherwise
+  // retained in the texture cache even when the preview never draws them.
+  const measured=remastered && profile.pixelLimit && field.survey?.layers?.v===2 &&
+    field.survey.layers.horizon && field.survey.radial?.version===2;
   await Promise.all(Object.entries(field.maps).map(async([tag,id])=>{
+    if(measured && !/^(cloud|water|wave)/.test(tag))return;
     if(!remastered&&field.survey?.layers&&tag.startsWith('cloud')){
       maps[tag]=await texture(id,priority.room,'encoded');
       return;
     }
-    if(remastered&&field.survey?.layers&&(tag==='cloudBottomDetail'||tag==='cloudTopDetail')){
+    if(remastered&&(field.survey?.layers||!field.survey)&&(tag==='cloudBottomDetail'||tag==='cloudTopDetail')){
       // These two sheets carry signed RGB in DXT5 or BGRA8. Preserve the
       // authored samples and mip levels, independently of mesh normal rules.
       maps[tag]=await texture(id,priority.room,'hdEncoded');
@@ -394,7 +400,8 @@ export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,s
       maps[tag]=await stockWaterMap(tag,id,priority.room);
       return;
     }
-    const role=surface.family&&profile.terrainRelief&&relief.has(tag)?'terrain':tag.endsWith('Detail')||tag==='wave';
+    const terrainDetail=surface.family || (remastered&&!field.survey&&tag==='meadowDetail');
+    const role=terrainDetail&&profile.terrainRelief&&relief.has(tag)?'terrain':tag.endsWith('Detail')||tag==='wave';
     maps[tag]=await texture(id,priority.room,role);
   }));
   if(signal.aborted)return;
@@ -450,7 +457,8 @@ export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,s
     renderer.shadowMap.autoUpdate=false;
     renderer.shadowMap.needsUpdate=true;
     sun.castShadow=true;
-    sun.shadow.mapSize.set(2048,2048);
+    const shadowSize=profile.shadowSize??2048;
+    sun.shadow.mapSize.set(shadowSize,shadowSize);
     Object.assign(sun.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:.4,far:250});
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.bias=-.00022;
@@ -476,7 +484,11 @@ export async function fieldZone({field,room,scene,camera,renderer,hemi,ambient,s
     redraw();
   }
   apply();
-  ui(time,'click',()=>{state=(state+1)%phases.length;apply();});
+  ui(time,'click',event=>{
+    state=(state+1)%phases.length;
+    apply();
+    if (event.detail) renderer.domElement.focus({preventScroll:true});
+  });
   const keyShift=new THREE.Vector3();
   function update(now,follow=0){
     cards?.update(camera,here,now*.001);

@@ -14,5 +14,22 @@ SWG Web Client for Windows x64
    Use Leave world and wait for logout before closing the tab.
    Run Stop Web Client.cmd when finished.
 
-See README.md for setup, troubleshooting and local configuration.
-Keep the gateway private. This prototype cannot verify player identity.
+Optional HD artwork
+
+1. Close the gateway. Run Install HD.cmd, choose 1 for Starter and press
+   Enter to download. Choose a folder separate from your installed game.
+   The larger Core and Full selections are available with the full release.
+2. If you have the TRE files, put rori-riverbank-v1.bin.gz beside them
+   without decompressing it. Choose the matching pack, then U to reuse
+   that folder without downloading. I shows status and V verifies files.
+3. Run Preview Offline.cmd and open the link it prints. Choose your game
+   folder, Akilleez HD Remaster and Rori riverbank. No sign-in is required.
+   Try Balanced or Economy if the preview runs slowly. Press Esc to free
+   the mouse. End the preview before switching back to Historical.
+4. Press Ctrl+C in the command window to stop the offline gateway.
+   If Start Web Client.cmd is unavailable, Preview Offline.cmd can run
+   directly with the bundled Node runtime. It needs no PowerShell scripts.
+
+The installer checks the archives and saves a local selection. Run it
+again to resume a transfer or D to detach and keep the downloaded files.
+Read README.md for details. Keep this prototype on your own computer.

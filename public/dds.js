@@ -41,7 +41,7 @@ export function decodeDDS(bytes) {
   return decodeLevel(info, info.width, info.height, 128, info.pitch);
 }
 
-export function decodeDDSMipmaps(bytes) {
+export function decodeDDSMipmaps(bytes,firstMip=0) {
   const info = header(bytes);
   let {width, height, mipCount, pitch, bpp} = info;
   if (mipCount > 1 + Math.floor(Math.log2(Math.max(width, height)))) throw Error('Invalid mip count');
@@ -57,7 +57,8 @@ export function decodeDDSMipmaps(bytes) {
     if (bpp) pitch = bpp * width;
   }
   if (offset !== info.data.byteLength) throw Error('Unexpected DDS mip chain size');
-  return levels.map(args => decodeLevel(info, ...args));
+  if(!Number.isInteger(firstMip) || firstMip<0 || firstMip>=levels.length)throw Error('Invalid starting mip');
+  return levels.slice(firstMip).map(args => decodeLevel(info, ...args));
 }
 
 // DDS stores all levels of +X, -X, +Y, -Y, +Z, -Z consecutively.

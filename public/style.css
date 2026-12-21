@@ -147,6 +147,21 @@ input::placeholder { color: #93a3b4 }
 @keyframes reading-files { to { transform: rotate(360deg) } }
 .previews { display: flex; margin-top: 14px; gap: 8px 18px; justify-content: space-evenly; flex-wrap: wrap }
 .previews svg { color: var(--gold) }
+#preview-quality {
+  flex: 1 0 100%; min-width: 0; display: grid; align-items: center;
+  grid-template-columns: auto minmax(0,1fr); gap: 5px 12px;
+}
+#preview-quality label { margin: 0; text-transform: none; letter-spacing: normal; font-size: 13px }
+#hd-quality {
+  min-width: 0; max-width: 100%; color-scheme: dark; color: var(--ivory); background: #0b1725;
+  border: 1px solid #a2b9cd80; border-radius: 5px; padding: 7px; font: inherit; font-size: 13px;
+}
+#hd-quality:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
+#quality-help { grid-column: 1/-1; color: #c5d1dd; font-size: 12px; line-height: 1.35 }
+@media (max-width: 390px) {
+  #preview-quality { grid-template-columns: minmax(0,1fr) }
+  #hd-quality { width: 100%; font-size: 16px }
+}
 .previews .link { font-size: 14px; gap: 7px }
 #notice { font-size: 14px; color: #ffceb6; background: #472824bd; border-left: 2px solid #f2936a; padding: 12px 16px; margin-bottom: 20px }
 footer { padding-top: 0; padding-bottom: clamp(18px, 3.2vh, 38px) }

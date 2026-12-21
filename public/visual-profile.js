@@ -16,8 +16,25 @@ const remaster = Object.freeze({
   terrainRelief: true, directionalShadows: true, horizontalFov: 0
 });
 
-export function visualProfile(edition) {
-  return edition === 'hd' ? remaster : historical;
+// Capture a preview choice once, before materials start loading. Values
+// constrain only the HD preview. Never change an active session's edition.
+const balanced=Object.freeze({...remaster,maxAnisotropy:8,mirrorLimit:1024,
+  pixelLimit:2560*1440,edgeLimit:2560,textureLimit:1024,shadowSize:1536});
+const economy=Object.freeze({...remaster,maxAnisotropy:4,mirrorLimit:768,
+  pixelLimit:1920*1080,edgeLimit:1920,textureLimit:512,shadowSize:1024,terrainSize:512});
+
+export function visualProfile(edition,previewQuality) {
+  if(edition!=='hd')return historical;
+  return previewQuality==='economy'?economy:previewQuality==='balanced'?balanced:remaster;
+}
+
+// Bound both the long edge and the total number of pixels, including on
+// portrait and ultrawide displays. The HUD and lens use full CSS dimensions.
+export function previewRatio(profile,width,height,dpr) {
+  const ratio=Number.isFinite(dpr)&&dpr>0?Math.min(1.6,dpr):1;
+  if(!profile?.pixelLimit||!(width>0&&height>0))return ratio;
+  return Math.min(ratio,profile.edgeLimit/Math.max(width,height),
+    Math.sqrt(profile.pixelLimit/(width*height)));
 }
 
 // Legacy Camera uses fovY = fovX * height / width. Match its projection

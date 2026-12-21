@@ -141,7 +141,7 @@
 }
 @media (max-width: 360px) {
   .channels svg { display: none }
-  .telemetry span:last-child { display: none }
+  .telemetry #objects { display: none }
 }
 
 /* Keep the viewport fixed when chat or the on-screen keyboard opens. */
@@ -166,6 +166,15 @@ body:has(#world:not([hidden])) main { padding: 0; display: block }
 .game-tools .glass:hover { background: #293846 }
 #world .telemetry { margin: 12px var(--edge); text-shadow: 0 1px 3px black; color: white; font-size: 14px }
 #room-name { color: #ffe5af; font-weight: 600 }
+.telemetry:has(#survey-home:not([hidden])) #objects { display: none }
+#survey-home { padding: 0 11px; height: 36px; font-size: 13px; background: #091521e6 }
+#survey-home:hover { background: #293846 }
+#survey-distance { padding-right: 9px; color: #c1cdd7; font-size: 12px }
+#survey-home[data-edge] #survey-distance { color: #ffe5af }
+@media (max-width: 400px) {
+  #survey-home { height: auto; min-height: 36px; padding: 5px 8px }
+  #survey-distance { display: block; padding: 0 }
+}
 #phase { white-space: nowrap }
 #scene-notice {
   position: absolute; top: 22%; left: 50%; transform: translateX(-50%); font-size: 14px; text-align: center;

@@ -3,7 +3,14 @@ import { decodeDDS, decodeDDSMipmaps, decodeDDSCube } from './dds.js';
 
 // The verified HD mesh normal maps use all three RGB components in BGRA8 storage.
 // Mask atlases, compressed normals and scalar heights need different decoding.
-function imageData(bytes, remastered, normal, stockCard=false) {
+// A reduced authored chain must still be checked against its source
+// dimensions. Keep that provenance private to textures made here.
+const origins=new WeakMap();
+export function sourceSize(map) {
+  return origins.get(map)??map?.image;
+}
+
+function imageData(bytes, remastered, normal, stockCard=false, limit) {
   const h=ArrayBuffer.isView(bytes)
     ? new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength) : new DataView(bytes);
   const u=i=>h.getUint32(i,true);
@@ -11,6 +18,15 @@ function imageData(bytes, remastered, normal, stockCard=false) {
   // Never infer this layout from compression alone for other material roles.
   const relief=normal==='terrain'&&remastered&&u(16)===1024&&u(12)===1024&&
     u(28)===11&&u(80)===4&&(u(84)===0x33545844||u(84)===0x35545844);
+  // The tour's companions are square BC3. Retain the original 1K-to-1
+  // chain, matching the HD normal resolution. Validate all levels first.
+  if(normal==='cellORM'){
+    const size=u(16);
+    if(!remastered || ![1024,2048].includes(size) || u(12)!==size || u(28)!==1+Math.log2(size) ||
+       u(4)!==124 || u(76)!==32 || !(u(80)&4) || u(84)!==0x35545844 || u(112)!==0)return;
+    const levels=decodeDDSMipmaps(bytes,size===2048?1:0);
+    return {image:levels[0],levels};
+  }
   const actorPacked=!remastered && normal==='actorCompressed';
   if(actorPacked && (u(80)!==4 || u(84)!==0x35545844))return;
   if(normal && normal!=='encoded' && !actorPacked && !relief && (u(80)!==65 || u(88)!==32 || u(92)!==0xff0000 || u(96)!==0xff00 ||
@@ -28,8 +44,15 @@ function imageData(bytes, remastered, normal, stockCard=false) {
   // decoding intermediate levels if they would be discarded on upload.
   if(u(28)===1+Math.floor(Math.log2(Math.max(u(12),u(16))))){
     try {
-      const levels=decodeDDSMipmaps(bytes);
-      return {image:levels[0],levels};
+      const width=u(16),height=u(12);
+      let skip=0;
+      if(remastered && (limit===512||limit===1024) &&
+          !(width&(width-1)) && !(height&(height-1))){
+        while((Math.max(width,height)>>skip)>limit)skip++;
+      }
+      const levels=decodeDDSMipmaps(bytes,skip);
+      const origin=skip?Object.freeze({width,height,skip}):undefined;
+      return {image:levels[0],levels,origin};
     } catch { /* Recover a valid top level if lower pitches are ambiguous. */ }
   }
   return {image:decodeDDS(bytes)};
@@ -37,17 +60,19 @@ function imageData(bytes, remastered, normal, stockCard=false) {
 
 // Each viewport owns its cache. Mesh instances share textures until release.
 // Identical asset IDs can occur in roles with incompatible transfer functions.
-export function textureCache(THREE, resource, remastered, anisotropy) {
+export function textureCache(THREE, resource, remastered, anisotropy, selected) {
   const entries=new Map();
-  const profile=visualProfile(remastered?'hd':'historical');
+  const profile=remastered&&selected?.hd?selected:visualProfile(remastered?'hd':'historical');
   let closed=false;
   async function read(key,rank,normal) {
     const bytes=await resource(key,'texture',rank);
     if(closed)return null;
-    const data=imageData(bytes,remastered,normal==='stockCard'||normal==='hdCard'||normal==='hdEncoded'?'encoded':normal,normal==='stockCard');
+    const data=imageData(bytes,remastered,normal==='stockCard'||normal==='hdCard'||normal==='hdEncoded'?'encoded':normal,normal==='stockCard',
+      normal==='cellNormal'?undefined:profile.textureLimit);
     if(!data)return null;
     const {image,levels}=data;
     const map=new THREE.DataTexture(image.pixels,image.width,image.height,THREE.RGBAFormat);
+    if(data.origin)origins.set(map,data.origin);
     map.colorSpace=normal?THREE.NoColorSpace:THREE.SRGBColorSpace;
     map.wrapS=map.wrapT=normal==='stockCard'||normal==='hdCard'?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping;
     if(levels)map.mipmaps=levels.map(({pixels,width,height})=>({data:pixels,width,height}));
@@ -64,7 +89,7 @@ export function textureCache(THREE, resource, remastered, anisotropy) {
     // actor data stays separate from both color samples and HD normals.
     const stock=normal==='actorCompressed'||normal==='actor'||normal==='encoded'||normal==='stockCard';
     if(normal && stock===remastered)return null;
-    const id=(stock||normal==='hdCard'||normal==='hdEncoded'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
+    const id=(stock||normal==='hdCard'||normal==='hdEncoded'||normal==='cellORM'||normal==='cellNormal'?normal+':':normal==='terrain'?'terrain:':normal?'normal:':'color:')+key;
     if(!entries.has(id))entries.set(id,read(key,rank,normal).catch(()=>null));
     return entries.get(id);
   }

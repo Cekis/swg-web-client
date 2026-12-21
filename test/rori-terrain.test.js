@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import * as THREE from 'three';
+import {surveyBank} from '../lib/horizon.js';
+import {visualProfile} from '../public/visual-profile.js';
+
+async function load(){
+  const url=new URL('../public/terrain-layers.js',import.meta.url);
+  const parents=[url.href,new URL('horizon.js',url).href];
+  const hook=registerHooks({
+    resolve(specifier,context,next){
+      if(parents.includes(context.parentURL)&&specifier==='./three.module.js')
+        return {url:import.meta.resolve('three'),shortCircuit:true};
+      return next(specifier,context);
+    }
+  });
+  try{return await import(url.href);}finally{hook.deregister();}
+}
+const {surveyControls,terrainLayers}=await load();
+const names=['_a1','_a2',''].map(alt=>['','_n','_spec'].map(s=>'texture/dirt_dath_redhilltran'+alt+s+'.dds'));
+const hd=visualProfile('hd');
+const renderer={capabilities:{isWebGL2:true,precision:'highp',maxTextures:16,maxVaryings:16,
+  maxTextureSize:2048,getMaxAnisotropy:()=>16}};
+const key=i=>String(i).padStart(24,'0');
+const mkBank=()=>({ids:[3,1,2],mode:3,orm:[key(31),key(32),key(33)]});
+
+test('Only HD world-space fans with all three exact Dath roles admit the bank controls',()=>{
+  const visits=[],lookup=[];
+  const assets={edition:'hd',sourceFor:t=>t,hasCompanion:t=>{lookup.push(t);return true;},
+    register:t=>{visits.push(t);return key(visits.length+30);}};
+  for(const mode of ['0','5','03','1x','-1','',3])assert.equal(surveyBank(assets,names,3,mode),undefined);
+  assert.equal(surveyBank({...assets,edition:'historical'},names,3,'3'),undefined);
+  assert.equal(surveyBank(assets,names,2,'3'),undefined);
+  for(let k=0;k<3;k++){
+    const invalid=structuredClone(names);invalid[k][k]=invalid[k][(k+1)%3];
+    assert.equal(surveyBank(assets,invalid,3,'3'),undefined);
+  }
+  assert.deepEqual(lookup,[]);
+  const missing={...assets,hasCompanion:t=>!t.includes('_a2_')};
+  for(const mode of ['1','2','3','4'])assert.deepEqual(surveyBank(missing,names,3,mode),{mode:+mode,ids:[3,1,2]});
+  assert.deepEqual(visits,[]);
+  assert.deepEqual(surveyBank(assets,names,3,'3'),mkBank());
+  assert.deepEqual(visits,['','_a1','_a2'].map(a=>'texture/pbr/orm/dirt_dath_redhilltran'+a+'_orm.dds'));
+});
+
+function fixture(){
+  const b=Buffer.alloc(116);b.writeInt16LE(6328);b.writeInt16LE(6420,2);b.writeUInt16LE(4,4);
+  b[6]=255;b[7]=1;
+  for(let i=0;i<9;i++){
+    b.writeFloatLE(75+i*.03,8+i*12);b.writeUInt32LE(0xffffff,12+i*12);
+    b.writeUInt32LE((512<<20)+(1023<<10)+512,16+i*12);
+  }
+  const cells=Buffer.alloc(2048);cells.set([3,1,2,0,2,5,11,0]);
+  const layers={v:2,bank:mkBank(),mipBudget:512,cells:cells.toString('base64'),
+    masks:[key(21),key(22),key(23)],materials:names.map((_,j)=>[0,1,2].map(k=>key(3*j+k))),
+    lights:{64:Array.from({length:7},()=>[.5,.5,.5])},
+    horizon:{v:1,count:1,local:3,indices:24,bytes:b.length,far:1536,data:b.toString('base64')}};
+  return {survey:{layers,water:0,origin:[6328,75,6422]},
+    sky:{planet:'rori',family:'mainswamp',weather:0,phases:{noon:{raw:.35,x:64,keyDirection:[0,1,0],fog:[.2,.3,.4]}}}};
+}
+
+test('Terrain declines a mismatched profile, site, palette, or device, and rejects aliased ORM slots',()=>{
+  const f=fixture(),pick=(world=f,profile=hd,hw=renderer)=>surveyControls(world,profile,hw);
+  assert.deepEqual(pick(),{...mkBank(),af:16});
+  for(const k of ['isWebGL2','precision','maxTextures','maxVaryings','maxTextureSize','getMaxAnisotropy'])
+    assert.equal(pick(f,hd,{capabilities:{...renderer.capabilities,[k]:undefined}}),undefined);
+  assert.equal(pick(f,visualProfile('historical')),undefined);
+  for(const change of [w=>w.sky.weather=1,w=>w.sky.planet='naboo',w=>w.survey.water=1,
+    w=>w.survey.origin[0]++,w=>w.survey.layers.v=1,w=>w.survey.layers.bank.mode=0,
+    w=>w.survey.layers.bank.ids[1]=3,w=>w.survey.layers.bank.ids[0]=4]){
+    const w=fixture();change(w);assert.equal(pick(w),undefined);
+  }
+  f.survey.layers.bank.orm[2]=key(8);assert.equal(pick().orm,null);
+});
+
+// Minimal complete square DXT5 chains. Real assets are never required by CI.
+function dds(w){
+  let size=128;
+  for(let k=w;k;k>>=1)size+=16*Math.max(1,k/4)**2;
+  const b=Buffer.alloc(size);b.write('DDS ');b.writeUInt32LE(w,12);b.writeUInt32LE(w,16);
+  b.writeUInt32LE(Math.log2(w)+1,28);b.write('DXT5',84);return b;
+}
+const color=dds(1024),gloss=dds(512);
+async function bind(mode,failure){
+  const field=fixture(),initial=new THREE.PlaneGeometry(384,384,192,192);
+  const terrain=new THREE.Mesh(initial),prior=terrain.material;
+  const request=new AbortController(),seen=[];
+  const bank=field.survey.layers.bank;bank.mode=mode;
+  const resource=async id=>{
+    if(bank.orm.includes(id)){
+      seen.push(id);
+      if(id===bank.orm[1]){
+        if(failure==='cancel')request.abort();
+        if(failure==='broken')return color.subarray(1);
+        if(failure==='missing')throw Error('missing texture');
+      }
+    }
+    return [2,5,8].includes(+id)?gloss:color;
+  };
+  const ctl=await terrainLayers({field,terrain,renderer,profile:hd,resource,signal:request.signal});
+  if(failure==='cancel')assert.equal(ctl,undefined);
+  else{
+    assert.ok(ctl);
+    const material=terrain.material,u=material.uniforms;
+    assert.equal(terrain.geometry.index.count,24);
+    assert.equal(!!u.shoreMaps,!!mode&&!failure);
+    if(mode){
+      assert.deepEqual(u.shoreControls.value.toArray(),[mode&1,(mode>>1)&1,1/256,3]);
+      assert.deepEqual(u.shoreIds.value.toArray(),[3,1,2]);
+      assert.match(material.fragmentShader,/groundMask\(a,f.transition\)/);
+      assert.equal(seen.length,failure?2:3);
+    }else{
+      assert.doesNotMatch(material.fragmentShader,/groundLayer/);
+      assert.deepEqual(seen,[]);
+    }
+    const owned=[material,terrain.geometry,...Object.values(u).map(x=>x.value).filter(t=>t?.isTexture)];
+    if(u.shoreMaps)assert.equal(u.shoreMaps.value.mipmaps.length,10);
+    let releases=0;
+    for(const obj of owned)obj.addEventListener('dispose',()=>releases++);
+    ctl.dispose();ctl.dispose();
+    assert.equal(releases,owned.length);
+  }
+  assert.equal(terrain.geometry,initial);assert.equal(terrain.material,prior);
+  prior.dispose();initial.dispose();
+}
+test('Matched one-fan transactions preserve the mesh on abort and release every acquired map once',async()=>{
+  for(const mode of [0,1,2,3,4])await bind(mode);
+  for(const failure of ['cancel','broken','missing'])await bind(3,failure);
+});
