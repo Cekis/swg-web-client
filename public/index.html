@@ -80,7 +80,7 @@
         </svg>
       </h1>
       <form id="credentials" method="post" action="/api/login">
-        <div class="server-fields" id="server-fields">
+        <div class="server-fields">
           <div>
             <label for="login-host">Server IP</label>
             <div class="field"><svg><use href="#signal"/></svg>
@@ -100,7 +100,7 @@
             <svg aria-hidden="true"><use href="#verified-icon"/></svg>
             <div>
               <h2 id="files-label">Checking game files…</h2>
-              <p id="folder-path" tabindex="0" hidden></p>
+              <p id="folder-path" hidden></p>
             </div>
           </div>
           <p id="folder-help" hidden>Choose the SWG installation on this PC containing <strong>sku0_client.toc</strong> and the <strong>.tre</strong> archives. Your game files stay on this PC.</p>
@@ -110,22 +110,6 @@
           </button>
           <button type="button" id="recheck-folder" class="link" hidden>Check again</button>
         </section>
-        <fieldset id="visual-edition" aria-describedby="edition-note" hidden>
-          <legend>Visual mode</legend>
-          <div class="edition-options">
-            <label>
-              <input type="radio" name="visual-edition" value="historical" checked>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 7 8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4m-8 4v10M8 5l8 4v4"/></svg>
-              <span>Historical <strong>Preservation</strong></span>
-            </label>
-            <label>
-              <input type="radio" name="visual-edition" value="hd">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
-              <span>Akilleez <strong>HD Remaster</strong></span>
-            </label>
-          </div>
-          <p id="edition-note" role="status"></p>
-        </fieldset>
         <fieldset id="sign-in-fields" disabled hidden>
           <div class="login-fields">
             <div>
@@ -149,24 +133,7 @@
         </fieldset>
       </form>
       <div class="previews" id="previews" hidden>
-        <div id="preview-quality" hidden>
-          <label for="hd-quality">Preview preset</label>
-          <select id="hd-quality" aria-describedby="quality-help">
-            <option value="high" selected>High · full detail</option>
-            <option value="balanced">Balanced</option>
-            <option value="economy">Economy</option>
-          </select>
-          <div class="resolution-row">
-            <label for="hd-resolution">Resolution limit</label>
-            <output for="hd-resolution" id="hd-limit">2160p · 4K</output>
-          </div>
-          <input type="range" id="hd-resolution" min="720" max="2160" step="120" value="2160" aria-describedby="quality-help">
-          <small id="quality-help">Changes the next HD preview. Your installed artwork stays the same.</small>
-        </div>
         <button id="explore" class="link"><svg><use href="#planet"/></svg>Explore in 3D</button>
-        <button id="rori" class="link" hidden><svg><use href="#planet"/></svg>Tree lab · generated terrain</button>
-        <button id="survey" class="link" hidden><svg><use href="#planet"/></svg>Rori riverbank</button>
-        <button id="fixtures" class="link" hidden><svg><use href="#planet"/></svg>Rori material lab</button>
         <button id="preview" class="link"><svg><use href="#roster-icon"/></svg>Sample roster</button>
       </div>
     </section>
@@ -196,8 +163,6 @@
         </div>
         <div class="game-tools">
           <button id="pack-open" class="glass" aria-label="Inventory" aria-haspopup="dialog" aria-keyshortcuts="I" title="Inventory (I)" disabled><svg><use href="#bag-icon"/></svg><span>Inventory</span></button>
-          <button id="survey-camera" class="glass" hidden title="Cycle recorded camera positions. Move to return.">Free view</button>
-          <button id="sun-time" class="glass" hidden title="Cycle the light on Rori">Noon</button>
           <button id="camera-mode" class="glass" title="Switch camera (V)">First person</button>
           <button id="leave" class="glass">Cancel</button>
         </div>
@@ -208,10 +173,6 @@
         <span id="room-name"></span>
         <span id="coordinates" title="Scene entry coordinates in X, Y, Z order"></span>
         <span id="objects" title="Objects streamed to this character"></span>
-        <button type="button" id="survey-home" class="glass" hidden
-          title="Distance from the riverbank start. You can walk beyond the sampled grass.">
-          <small id="survey-distance"></small> Return to start
-        </button>
       </div>
       <canvas id="radar" width="288" height="288" aria-label="Nearby floor plan"></canvas>
       <div id="target-tools">
@@ -312,21 +273,6 @@
           <div id="interaction-status" role="status"></div>
         </div>
         <div id="interaction-actions"></div>
-      </dialog>
-      <dialog id="placement" aria-labelledby="place-title" aria-describedby="place-status">
-        <div class="interaction-bar">
-          <div>
-            <div id="place-kind">Structure placement</div>
-            <h2 id="place-title">Choose a lot</h2>
-          </div>
-          <button id="place-close" aria-label="Cancel placement" title="Cancel (Esc)"><svg><use href="#close"/></svg></button>
-        </div>
-        <canvas id="place-map" width="720" height="720" aria-label="Overhead lot map. North is up. Move to choose a lot, right-click or R to rotate, click to place."></canvas>
-        <div id="place-status" role="status" aria-live="polite"></div>
-        <div class="place-actions">
-          <button id="place-rotate" title="Rotate (R or right-click)">Rotate</button>
-          <button id="place-confirm" class="gear-main" disabled>Place here</button>
-        </div>
       </dialog>
       <div id="guide">
         <span><kbd>W A S D</kbd> Run</span><span><kbd>Shift</kbd> Walk</span><span id="look-guide"><kbd>Alt</kbd> <span>Mouse look</span><span>Show cursor</span></span><span>Right-click for menu</span>

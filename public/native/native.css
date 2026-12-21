@@ -1,8 +1,0 @@
-html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 14px system-ui, sans-serif; }
-/* #stage sets the DOM box of #canvas, the HWND: the only visible, focusable element,
-   receiving input and display. Nothing is layered over it. #draw is never shown. */
-#stage { position: relative; width: 100vw; height: calc(100vh - 2em); }
-#canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
-#draw, #draw[hidden] { display: none; }
-#status { margin: 0; height: 2em; line-height: 2em; padding: 0 .5em; white-space: nowrap; overflow: hidden; }
-#status.error { color: #f88; }

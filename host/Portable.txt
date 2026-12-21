@@ -14,33 +14,5 @@ SWG Web Client for Windows x64
    Use Leave world and wait for logout before closing the tab.
    Run Stop Web Client.cmd when finished.
 
-Optional HD artwork
-
-The web client needs your game installation. No base game files are included.
-
-1. Close the gateway. Run Install HD.cmd and choose one artwork pack.
-   1   Starter   376 MiB     A small sample for the previews
-   2   Core       52.88 GiB  Expanded textures and models
-   3   Full       72.44 GiB  Core and the complete material archive set
-
-   For a new download, press Enter and choose a folder separate from your
-   game installation. Allow 75 GiB free for Full. Run the installer again
-   with the same folder to resume. For an existing library, choose the new
-   pack and press A to reuse the current folder. Upgrading Core to Full
-   downloads another 19.56 GiB. Starter is separate and stays on disk.
-2. If you have the TRE files, put rori-riverbank-v1.bin.gz beside them
-   without decompressing it. Choose the matching pack, then U to reuse
-   that folder without downloading. I shows status and V verifies files.
-3. Run Preview Offline.cmd and open the link it prints. Choose your game
-   folder, Akilleez HD Remaster and Rori riverbank. No sign-in is required.
-   Choose High for 4K, Balanced for 1440p or Economy for 1080p. Adjust the
-   resolution limit to suit your display. Presets work with any pack.
-   Press Esc to free the mouse. End the preview before changing quality
-   or switching back to Historical Preservation.
-4. Press Ctrl+C in the command window to stop the offline gateway.
-   If Start Web Client.cmd is unavailable, Preview Offline.cmd can run
-   directly with the bundled Node runtime. It needs no PowerShell scripts.
-
-The installer checks the archives and saves a local selection. Run it
-again to resume a transfer or D to detach and keep the downloaded files.
-Read README.md for details. Keep this prototype on your own computer.
+See README.md for setup, troubleshooting and local configuration.
+Keep the gateway private. This prototype cannot verify player identity.

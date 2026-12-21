@@ -25,16 +25,6 @@ export function wornModel(state) {
   return state.outfits?.[top?.key ?? 'none'];
 }
 
-// A complete offline kit replaces the fixed preview boots and trousers.
-// Its linked pieces are inspectable on the doll and travel as one bag item.
-export function withOutfitLayers(state) {
-  if(!state.outfitLayers)return state;
-  const top=state.items.find(i=>i.changeable && i.parent==='worn');
-  const layers=top?.key==='mando'?state.outfitLayers.mando:state.outfitLayers.basic;
-  return {...state,items:[...state.items.filter(i=>!i.linkedLayer),
-    ...layers.map(i=>({...i,linkedLayer:true}))]};
-}
-
 export function destinations(state,item) {
   if (!item || item.parent==='worn') return [];
   const bags=[{key:'bag',name:'Inventory'},...state.items.filter(row=>row.container)];
@@ -82,5 +72,5 @@ export function changePack(state,action) {
     const volume=contents(changed,bag.key).reduce((n,i)=>n+i.volume,0);
     if (volume>bag.capacity) return fail(bag.name+' is full. Nothing changed.');
   }
-  return {state:withOutfitLayers(changed),message,selected};
+  return {state:changed,message,selected};
 }

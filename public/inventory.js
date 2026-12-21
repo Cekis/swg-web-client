@@ -29,7 +29,7 @@ function locationLabel(item) {
   return item.slots?.map(s=>labels[s]||s.replaceAll('_',' ')).join(', ');
 }
 
-export function inventoryPanel({signal,preview,view,character,action}) {
+export function inventoryPanel({signal,preview,view,character}) {
   const dialog=$('inventory'),open=$('pack-open'),list=$('pack-items'),details=$('pack-details');
   const search=$('pack-find'),sort=$('pack-sort'),trail=$('pack-trail'),feedback=$('pack-feedback');
   const restore=$('pack-restore');
@@ -38,7 +38,7 @@ export function inventoryPanel({signal,preview,view,character,action}) {
   let state,modelKey,parent='bag',selected;
   const on=(node,type,fn)=>node.addEventListener(type,fn,{signal});
   const note=msg=>{ feedback.textContent=msg || (preview?'Changes last for this preview.':
-    state?.partial?'Some items could not be displayed.':'Showing items received from the server. Select an item, then Actions.'); };
+    state?.partial?'Some items could not be displayed.':'Showing items received from the server. Live inventory is read only.'); };
 
   function profile() {
     const {level,posture,active,pools,cash,bank}=state.status;
@@ -112,10 +112,7 @@ export function inventoryPanel({signal,preview,view,character,action}) {
     const actions=el('div',null,'gear-actions');
     details.append(actions);
     if (row.container) actions.append(button('Open container',()=>navigate(row.key),'gear-main'));
-    if (!preview) {
-      if (action) actions.append(button('Actions',()=>serverMenu(row,actions),'gear-main'));
-      return;
-    }
+    if (!preview) return;
     const revision=state.revision;
     const act=(kind,extra)=>change(row,revision,kind,extra);
     if (row.changeable) actions.append(button(worn?'Unequip':'Equip',()=>act(worn?'unequip':'equip'),'gear-main'));
@@ -143,32 +140,6 @@ export function inventoryPanel({signal,preview,view,character,action}) {
     if (row.stack && contents(state,parent).some(i=>i.key!==row.key && i.stack===row.stack)) {
       actions.append(button('Combine stacks',()=>act('combine')));
     }
-  }
-
-  // The server builds a carried item's radial menu, as for the native client.
-  // Each enabled entry is sent back by its index; scripts decide what happens.
-  async function serverMenu(row,actions) {
-    actions.replaceChildren(el('p','Asking the server…','pack-message'));
-    let reply;
-    try { reply=await action({kind:'itemMenu',key:row.key}); }
-    catch { reply=undefined; }
-    if (signal.aborted || selected!==row.key) return;
-    const back=button('Back',()=>inspect(row));
-    if (reply?.status!=='live') { actions.replaceChildren(el('p','No menu from the server. Try again.','pack-message'),back); return; }
-    const choices=reply.entries.filter(e=>e.action==='select' || e.reason && e.reason!=='Not available in this version');
-    if (!choices.length) { actions.replaceChildren(el('p','The server offers no actions for this item.','pack-message'),back); return; }
-    actions.replaceChildren(...choices.map(e=>{
-      const b=button(e.label,async()=>{
-        for (const x of actions.querySelectorAll('button')) x.disabled=true;
-        try {
-          await action({kind:'itemSelect',key:row.key,menu:reply.menu,item:e.item});
-          note(e.label+' sent. Watch chat for the server’s reply.');
-          close();
-        } catch { note('The selection expired. Open the menu again.'); inspect(row); }
-      },'gear-main');
-      if (e.reason) { b.disabled=true; b.title=e.reason; }
-      return b;
-    }),back);
   }
 
   function select(key) {
@@ -230,7 +201,7 @@ export function inventoryPanel({signal,preview,view,character,action}) {
     if (dialog.open) {close();return;}
     if (!state || $('interaction').open) return;
     view.pause();
-    $('pack-mode').textContent=preview?'Offline preview':'Live';
+    $('pack-mode').textContent=preview?'Offline preview':'Read only';
     dialog.showModal();
     profile();
     render();

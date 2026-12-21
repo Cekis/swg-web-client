@@ -1,7 +1,6 @@
 import { inventoryPanel } from './inventory.js';
 import { panels } from './panels.js';
 import { viewport } from './viewport.js';
-import { placementPanel } from './placement.js';
 const $ = id => document.getElementById(id);
 const phases = {
   connecting: 'Connecting…', authorizing: 'Checking permissions…', selecting: 'Selecting character…',
@@ -55,16 +54,12 @@ const node = (tag, text, className) => {
 async function post(path, data, signal, key) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers['X-World-Session'] = key;
-  // The gateway can also be used in a second tab. Recheck before entering
-  // so a stale setup screen never opens an unselected visual edition.
-  if (path === 'enter' || path === 'preview')
-    headers['X-Visual-Edition'] = document.documentElement.dataset.edition ?? 'historical';
   const response = await fetch('/api/' + path, { method: 'POST', headers, body: JSON.stringify(data), signal });
   if (!response.ok) throw new Error((await response.json()).error);
   return response;
 }
 
-export async function enterWorld({ character, galaxy, preview, scene, username, target, onReturn }) {
+export async function enterWorld({ character, galaxy, preview, username, target, onReturn }) {
   const controller = new AbortController();
   const { signal } = controller;
   const listen = (id, event, fn) => $(id).addEventListener(event, fn, { signal });
@@ -80,10 +75,8 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
   $('roster').hidden = true;
   $('world').hidden = false;
   const windows = panels({ signal, preview, action, pause: () => view.pause() });
-  const field=preview && ['rori','survey','riverbank','fixtures'].includes(scene);
-  const view = viewport({ signal, preview, outdoorPreview:field, action: preview ? undefined : action, interact: windows.start, bubbles: windows.bubbles, errors });
-  const placement = placementPanel({ signal, action, notice: text => line({ kind:'system', from:'Structure', text }) });
-  const inventory=inventoryPanel({signal,preview,view,character,action:preview?undefined:action});
+  const view = viewport({ signal, preview, action: preview ? undefined : action, interact: windows.start, bubbles: windows.bubbles, errors });
+  const inventory=inventoryPanel({signal,preview,view,character});
   const folded = () => $('comms').classList.contains('folded');
   const collapse = () => {
     $('comms').classList.add('folded');
@@ -120,7 +113,7 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
 
   function setPhase(event) {
     phase = event.phase;
-    if (phase !== 'ready') { windows.reset(); inventory.reset(); placement.close(false); }
+    if (phase !== 'ready') { windows.reset(); inventory.reset(); }
     view.phase(phase);
     $('phase').textContent = preview ? 'Offline preview' : phases[phase];
     $('phase').classList.toggle('online', phase === 'ready' && !preview);
@@ -155,7 +148,7 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
     $('tell-log').hidden = !tell;
     $('recipient').hidden = !tell;
     $('recipient').required = tell;
-    $('speech').placeholder = tell ? 'Write a private message…' : 'Say something nearby, or type a /command…';
+    $('speech').placeholder = tell ? 'Write a private message…' : 'Say something nearby…';
     $('send-chat').title = tell ? 'Send tell' : 'Send nearby';
     $('send-chat').setAttribute('aria-label', $('send-chat').title);
     if (name !== 'mail') {
@@ -259,11 +252,6 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
     }
     sent.delete(event.sequence);
     const error = event.result !== 0;
-    if (item.command) {
-      item.status.textContent = error ? (event.result === -1 ? 'No reply from the server.' :
-        'Not allowed (' + event.result + (event.detail ? '/' + event.detail : '') + ')') : 'Done';
-      return;
-    }
     const message = error ? chatErrors[event.result] || 'Server declined the message (' + event.result + ').'
       : event.kind === 'mail' ? 'Mail accepted by the server.' : 'Accepted';
     if (item.status) item.status.textContent = message;
@@ -290,31 +278,6 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
     if (!text || (mail && !subject)) return feedback('Enter a message' + (mail ? ' and subject.' : '.'));
     if ((kind !== 'say' && !/^[a-z][a-z'-]*$/i.test(to)) || (mail && /^(guild|citizens)$/i.test(to))) {
       return feedback(errors.recipient);
-    }
-    // A leading slash is a command line, as in the native chat box. The
-    // server validates the command, its permissions and its arguments.
-    if (kind === 'say' && text.startsWith('/') && !preview) {
-      if (/^\/logout\s*$/i.test(text)) { $('speech').value = ''; return $('leave').click(); }
-      sending = true;
-      controls();
-      try {
-        const result = await action({ kind:'command', text });
-        const entry = line({ kind:'system', from:'Command', text, self:true });
-        const status = node('small', 'Queued…');
-        entry.append(status);
-        sent.set(result.sequence, { status, command:true });
-        if (earlyResults.has(result.sequence)) {
-          delivery(earlyResults.get(result.sequence));
-          earlyResults.delete(result.sequence);
-        }
-        $('speech').value = '';
-        drafts.local = '';
-      } catch (error) {
-        if (!signal.aborted) feedback(errors[error.message] || 'The command could not be sent.');
-      } finally {
-        if (!signal.aborted) { sending = false; controls(); $('speech').focus(); }
-      }
-      return;
     }
     const data = { kind, text };
     if (kind !== 'say') data.to = to;
@@ -385,8 +348,6 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
         if (phase==='ready') inventory.receive(event);
         break;
       case 'pose': view.receive(event); break;
-      case 'placement': inventory.close(); placement.open(event); break;
-      case 'environment': view.environment?.(event); break;
       case 'objects': $('objects').textContent = event.count.toLocaleString() + ' objects'; break;
       case 'chat': line(event); break;
       case 'result': delivery(event); break;
@@ -402,9 +363,7 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
 
   $('comms').classList.add('folded');
   $('read-notice').hidden = preview;
-  const hd = document.documentElement.dataset.edition === 'hd';
-  $('galaxy').textContent = hd ? 'Akilleez HD  /  ' + galaxy.name
-    : preview ? 'Offline preview  /  ' + galaxy.name : galaxy.name;
+  $('galaxy').textContent = preview ? 'Offline preview  /  ' + galaxy.name : galaxy.name;
   $('player').textContent = character.name;
   $('player').focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -451,21 +410,18 @@ export async function enterWorld({ character, galaxy, preview, scene, username, 
   window.addEventListener('pagehide', () => finish('cancelled', true), { signal });
 
   if (preview) {
-    setPhase({ phase: 'ready', scene: field?'rori':'dungeon1', position: field?[0,0,0]:[-104, -32, -201] });
+    setPhase({ phase: 'ready', scene: 'dungeon1', position: [-104, -32, -201] });
     line({ kind: 'system', from: 'Preview', text: 'Sample session. Messages stay in this tab.' });
-    if(scene==='fixtures') line({kind:'system',from:'Rori',text:'Static lab placements. Cycle the camera to House to compare materials. Walk to leave a fixed view.'});
-    else if (scene==='survey'||scene==='riverbank') line({kind:'system',from:'Rori',text:'Surveyed riverbank. Use W to walk and V for first person. Select the time above to change the light.'});
-    else if (field) line({kind:'system',from:'Rori',text:'Walk up the trail with W. Press V for first person. Select the time above to change the light.'});
-    else line({ kind: 'say', from: 'Nera Sol', text: 'The next shuttle leaves from the east platform.' });
+    line({ kind: 'say', from: 'Nera Sol', text: 'The next shuttle leaves from the east platform.' });
     letters.set(1, { id: 1, from: 'Nera Sol', time: Date.now() / 1000, subject: 'Shuttle schedule',
       unread: true, text: 'Meet me by the terminal before departure.' });
     updateInbox();
     try {
-      const data = await (await post('preview', field ? {scene} : {}, signal)).json();
+      const data = await (await post('preview', {}, signal)).json();
       if (!signal.aborted) { view.receive(data); inventory.receive(data); }
     } catch (error) {
       if (error.message === 'gameFiles') return finish('gameFiles');
-      if (!signal.aborted) $('scene-notice').textContent = field ? 'Rori needs the complete ground terrain and tree assets. Check the selected game folder.' : 'Preview room unavailable. Check the local client data folder.';
+      if (!signal.aborted) $('scene-notice').textContent = 'Preview room unavailable. Check the local client data folder.';
     }
     return;
   }

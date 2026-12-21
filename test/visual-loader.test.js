@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as tick } from 'node:timers/promises';
-import { visualLoader, priority, previewSubjects } from '../public/visual-loader.js';
+import { visualLoader, priority } from '../public/visual-loader.js';
 
 test('a crowded scene leaves capacity for commands and prioritizes the room and player through body transfer', async () => {
   const starts = [], blocked = [];
@@ -56,70 +56,3 @@ test('ending a session cancels active and queued downloads and prevents late req
   assert.ok(results.every(r => r.status === 'rejected' && r.reason === session.signal.reason));
   assert.equal(requests, 3);
 });
-
-test('indoor model status counts shared assets per character and clears when the room changes', () => {
-  const { player, actors, stages, badge, controller } = monitor();
-  const a = {}, b = {}, terminal = {}, chest = {};
-  actors.set('patrol', a).set('watch', b).set('station', terminal).set('chest', chest);
-  const suit = stages.start(player), one = stages.start(a), two = stages.start(b);
-  const station = stages.start(terminal), box = stages.start(chest);
-  assert.equal(badge.textContent, '');
-  suit(true);
-  stages.refresh(true);
-  assert.equal(badge.textContent, 'Loading 4 nearby models…');
-  one(true); two(true);
-  assert.equal(badge.textContent, 'Loading 2 nearby models…');
-  box(false);
-  assert.equal(badge.textContent, 'Loading 1 nearby model… · 1 model unavailable');
-  station(true);
-  assert.equal(badge.textContent, '1 model unavailable');
-  actors.clear();
-  stages.refresh();
-  assert.equal(badge.textContent, '');
-  controller.abort();
-  assert.equal(badge.removed, true);
-});
-
-test('a late model cannot clear a replacement, a context warning or a new room', () => {
-  const { player, actors, stages, badge, controller } = monitor();
-  stages.refresh(true);
-  const stale = stages.start(player);
-  const current = stages.start(player);
-  stale(false);
-  assert.equal(badge.textContent, 'Loading 1 nearby model…');
-  const obj = {};
-  actors.set(1, obj);
-  const old = stages.start(obj);
-  stages.refresh(false);
-  current(true);
-  assert.equal(badge.textContent, '');
-  stages.refresh(true);
-  assert.equal(badge.textContent, 'Loading 1 nearby model…');
-  const next = {};
-  actors.set(1, next);
-  const done = stages.start(next);
-  old(false);
-  assert.equal(badge.textContent, 'Loading 1 nearby model…');
-  done(true);
-  assert.equal(badge.textContent, '');
-  const late = stages.start(next);
-  stages.refresh(false);
-  controller.abort();
-  stages.refresh(true);
-  late(false);
-  assert.equal(badge.textContent, '');
-  assert.equal(badge.removed, true);
-});
-
-function monitor() {
-  const player = {}, actors = new Map(), controller = new AbortController();
-  const badge = {
-    textContent: '', remove() { this.removed = true; },
-    setAttribute(k,v) { assert.deepEqual([k,v], ['role','status']); },
-  };
-  const anchor = {
-    ownerDocument: { createElement(type) { assert.equal(type, 'span'); return badge; } },
-    after(node) { assert.equal(node, badge); },
-  };
-  return { player, actors, badge, controller, stages: previewSubjects(controller.signal, anchor, player, actors) };
-}

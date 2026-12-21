@@ -72,8 +72,7 @@ test('only eligible server entries enable interactions and range, flags and role
   const request=menuRequest('1','7',6,true);
   assert.equal(request.readUInt32LE(42),2);
   assert.equal(request.readUInt16LE(48),26);
-  for(const type of [0,-1,1.5,65536,'21'])assert.throws(()=>notifyMenu('7',type),{code:'invalidMessage'});
-  assert.equal(notifyMenu('7',123).readUInt16LE(14),123);
+  assert.throws(()=>notifyMenu('7',123),{code:'invalidMessage'});
 });
 
 function encounter() {

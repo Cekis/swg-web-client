@@ -72,30 +72,6 @@ test('local TOC index rejects paths outside the installation and keeps exact ass
   assert.deepEqual(entries.get('appearance/mesh/a.msh'),{archive:'demo.tre',method:2,offset:45678,length:128,packed:56});
 });
 
-test('SPS version selects index width before range checks and compact transport',()=>{
-  const vertex=cat(f(2),f(1),f(-3),Buffer.alloc(12),Buffer.of(15,25,35,255),f(.75),f(.5));
-  const mesh=(version,contents)=>form('MESH',form('0004',form('SPS ',form('0001',form('0001',
-    chunk('NAME','shader/lily.sht\0'),form(version,
-      chunk('INFO',u32(7),Buffer.of(1,0)),
-      form('VTXA',chunk('INFO',u32(0x110d),u32(4)),chunk('DATA',vertex,vertex,vertex,vertex)),
-      chunk('INDX',u32(6),contents)))))));
-  const decode=(version,data)=>meshParts(mesh(version,data),()=> 'texture');
-  const indices=[0,1,2,0,2,3];
-  const old=cat(...indices.map(u32)), compact=Buffer.from(indices.flatMap(n=>[n,0]));
-  const legacy=decode('0000',old);
-  assert.equal(legacy.length,1);
-  assert.deepEqual(Buffer.from(legacy[0].i,'base64'),compact);
-  assert.deepEqual(legacy,decode('0001',compact));
-  for(const n of [4,65536,65537,0xffffffff]){
-    const invalid=Buffer.from(old);
-    invalid.writeUInt32LE(n,20);
-    assert.deepEqual(decode('0000',invalid),[]);
-  }
-  for(const data of [compact,old.subarray(0,12),old.subarray(0,23),cat(old,u32(0))])
-    assert.deepEqual(decode('0000',data),[]);
-  assert.deepEqual(decode('0001',old),[]);
-});
-
 test('mesh converter preserves UV coordinates and rejects out of range indices',()=>{
   const vertex=cat(f(2),f(1),f(-3),Buffer.alloc(12),Buffer.of(15,25,35,255),f(0.75),f(0.5));
   const archive=i=>form('MESH',form('SPS ',chunk('NAME','shader/test.sht\0'),
@@ -204,23 +180,4 @@ test('negative server resync sequences are acknowledged for the controlled actor
   assert.equal(sent.length,0);
   cb.receive(message(actor.id));
   assert.deepEqual(sent,[teleportAck(actor.id,-3)]);
-});
-
-test('room props distinguish missing COLOR0 from an authored identical color',()=>{
-  const part=(color,preview)=>{
-    const vertex=cat(f(2),f(1),f(-3),f(0),f(1),f(0),
-      color?u32(0xffbbbbbb):Buffer.alloc(0),f(.75),f(.5));
-    const mesh=form('MESH',form('SPS ',chunk('NAME','shader/plate.sht\0'),
-      form('0001',form('VTXA',chunk('INFO',u32(color?0x110d:0x1105),u32(3)),
-        chunk('DATA',vertex,vertex,vertex)),chunk('INDX',u32(3),Buffer.of(0,0,1,0,2,0)))));
-    const find=()=> 'metal';
-    if(preview)find.roomProp=true;
-    return meshParts(mesh,find)[0];
-  };
-  const synthetic=part(false,true),authored=part(true,true),original=part(false,false);
-  assert.equal(synthetic.missingColor,true);
-  assert.equal(authored.missingColor,undefined);
-  assert.equal(original.missingColor,undefined);
-  assert.equal(authored.v,synthetic.v);
-  assert.deepEqual(original,authored);
 });

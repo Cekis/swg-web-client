@@ -124,20 +124,3 @@
   #npc-line { font-size:14px }
   #npc-replies button { font-size:14px; min-height:35px; padding-block:5px }
 }
-
-/* Structure placement: overhead lot map */
-#placement { border:1px solid #ffffff24; border-radius:14px; background:#0f141bf2; color:#e8edf3; padding:0;
-  width:min(760px, 96vw); max-height:96vh; }
-#placement[open] { display:flex; flex-direction:column }
-#placement::backdrop { background:#040c175c }
-#placement .interaction-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px 8px }
-#place-kind { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:#e8c37a }
-#place-title { margin:2px 0 0; font-size:19px }
-#place-close { background:none; border:0; color:inherit; width:32px; height:32px; cursor:pointer }
-#place-close svg { width:18px; height:18px }
-#place-map { display:block; width:min(720px, 92vw, 70vh); aspect-ratio:1; margin:0 auto; border-radius:8px; cursor:crosshair }
-#place-status { min-height:1.4em; padding:8px 18px 0; font-size:14px; color:#c9d3de }
-.place-actions { display:flex; justify-content:flex-end; gap:10px; padding:10px 18px 16px }
-.place-actions button { border-radius:8px; border:1px solid #ffffff30; background:#ffffff12; color:inherit; padding:8px 14px; cursor:pointer }
-.place-actions button.gear-main { background:#e8c37a; color:#1a1408; border-color:transparent; font-weight:600 }
-.place-actions button:disabled { opacity:.45; cursor:default }

@@ -48,7 +48,6 @@ export function createActor(THREE, meshes, {boneData,actions}) {
     }
     const mesh=new THREE.SkinnedMesh(geometry,material);
     mesh.bind(skeleton,new THREE.Matrix4());
-    if(material?.userData?.hdActor)mesh.receiveShadow=true;
     // The animated head and limbs can extend past the rest-pose bounds.
     mesh.frustumCulled=false;
     root.add(mesh);

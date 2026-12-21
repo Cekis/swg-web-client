@@ -3,10 +3,6 @@ runtime/
 server-address.json
 game-folders.json
 game-folders.json.*.tmp
-hd-library.json
-hd-library.json.*.tmp
-*.tre
-.swg-hd-*.part*
 AGENTS.md
 ARTWORK.md
 .local/

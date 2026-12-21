@@ -1,42 +1,9 @@
 import * as THREE from './three.module.js';
 
-// The stage and the portrait use different WebGL renderers. Three writes
-// renderer-owned light and shadow arrays into lit ShaderMaterial uniforms.
-// Keep the native phase, texture and cell uniforms live, but isolate those
-// arrays. Do not clone the underlying DDS textures or stage render targets.
-function portraitMaterials(body) {
-  const owned=new Map();
-  function local(material) {
-    if(!material?.isShaderMaterial || !material.lights)return material;
-    if(!owned.has(material)){
-      // ShaderMaterial.copy normally clones every uniform, including textures.
-      const descriptor=Object.create(material,{uniforms:{value:{}}});
-      const copy=new THREE.ShaderMaterial().copy(descriptor);
-      copy.uniforms={...material.uniforms,...THREE.UniformsUtils.clone(THREE.UniformsLib.lights)};
-      owned.set(material,copy);
-    }
-    return owned.get(material);
-  }
-  body.traverse(node=>{
-    if(node.isMesh)node.material=Array.isArray(node.material) ? node.material.map(local) : local(node.material);
-  });
-  return ()=>{
-    for(const material of owned.values()) material.dispose();
-    owned.clear();
-  };
-}
-
+// Reuse the room's geometry, materials and texture cache. The dressing room
+// gets its own pose and camera, so rotating it cannot turn the actual player.
 export function portrait({signal,model,host,status,left,right}) {
   let canvas,renderer,actor,visible=false,key,serial=0,frame,last=0,angle=Math.PI-0.27,drag;
-  let releaseMaterials;
-  function removeActor() {
-    if(!actor)return;
-    scene.remove(actor);
-    releaseMaterials();
-    releaseMaterials=undefined;
-    actor.release?.();
-    actor=undefined;
-  }
   const scene=new THREE.Scene();
   const camera=new THREE.OrthographicCamera(-1,1,1,-1,0.1,20);
   const keyLight=new THREE.DirectionalLight(0xffebd3,2.15);
@@ -106,8 +73,7 @@ export function portrait({signal,model,host,status,left,right}) {
       key=undefined;
       return;
     }
-    removeActor();
-    releaseMaterials=portraitMaterials(body);
+    if (actor) {scene.remove(actor);actor.release?.();}
     actor=body;
     scene.add(body);
     const bounds=new THREE.Box3().setFromObject(body);
@@ -128,7 +94,7 @@ export function portrait({signal,model,host,status,left,right}) {
     hide();
     ++serial;
     key=undefined;
-    removeActor();
+    if (actor) {scene.remove(actor);actor.release?.();actor=undefined;}
     renderer?.clear();
     status.textContent='';
   }
