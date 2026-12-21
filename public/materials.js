@@ -346,11 +346,15 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected, 
     // Per-material clamp modes must never mutate another sampler.
     if(address && !(['clampU','clampV','clampUV'].includes(address) && !bump) &&
        !(address==='clampUV' && bump==='sector'))return null;
-    const role=bump==='packed'?'sectorPacked':bump==='sector'?'sectorNormal':bump?'propNormal':'hdEncoded';
+    // The table mask uses the authored 512-to-1 tail of a 2K BC3
+    // sheet. Keep the same room ownership, recovery and raw fallback.
+    const finish=bump==='tableFinish';
+    if(finish && (!indoorPreview || !profile.lines || profile.textureLimit!=null))return null;
+    const role=finish?'cellORM':bump==='packed'?'sectorPacked':bump==='sector'?'sectorNormal':bump?'propNormal':'hdEncoded';
     const id=(address?address+':':'')+role+':'+key;
     let entry=props.get(id);
     if(!entry){
-      const map=read(key,rank,role,room?.bc1 && !bump?'room':null,address).catch(()=>null);
+      const map=read(key,rank,role,room?.bc1 && !bump?'room':null,address,false,finish).catch(()=>null);
       props.set(id,entry={map,owners:new Set()});
     }
     entry.owners.add(owner);
@@ -485,11 +489,11 @@ export function screenTracks(texture) {
   const tracks=new Map();
   let closed=false;
   // Some switchers drive a raw shader uniform, not a color-managed map.
-  function add(material,{keys,seconds},rank,sheet){
+  function add(material,{keys,seconds},rank,sheet,role='hdEncoded'){
     if(closed || tracks.has(material))return;
     const track={index:0,time:0,seconds,sheet,frames:[sheet ? sheet.value : material.map]};
     tracks.set(material,track);
-    Promise.all(keys.map(key=>sheet ? texture(key,rank,'hdEncoded') : texture(key,rank))).then(frames=>{
+    Promise.all(keys.map(key=>sheet ? texture(key,rank,role) : texture(key,rank))).then(frames=>{
       if(!closed && frames.every(Boolean))track.frames=frames;
     }).catch(()=>{}); // Keep the authored first frame on incomplete transfers.
   }

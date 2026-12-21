@@ -198,7 +198,11 @@ test('room diffuse subsets require the original normal and the exact mask semant
   normal.colorSpace=T.NoColorSpace;
   const m=run(relief,normal);
   assert.equal(m.defines.AK_SPEC,1);
-  assert.equal(m.defines.AK_CELL_LINEAR,1);
+  assert.equal(m.defines.AK_AUTHORED_PROP,1);
+  assert.equal(m.defines.AK_CELL_LINEAR,undefined);
+  assert.equal(base.defines.AK_CELL_LINEAR,1);
+  assert.equal(base.defines.AK_AUTHORED_PROP,undefined);
+  assert.match(m.fragmentShader,/value=paint.rgb\*hue\*diffuse;/);
   assert.equal(m.uniforms.mainSheet.value,paint);
   assert.equal(m.uniforms.normalSheet.value,normal);
   assert.equal(m.uniforms.specSheet,undefined);

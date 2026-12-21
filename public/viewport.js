@@ -386,21 +386,44 @@ export function viewport({signal,preview,outdoorPreview=false,action,interact,bu
           geo.dispose();
         }
         if(local && part.portable){
-          const {basis,bump,normal,size}=part.portable;
-          const [pigment,detail,cube]=await Promise.all([
+          const {basis,bump,normal,size,tableFinish}=part.portable;
+          const mask=bump && size===2048 && typeof tableFinish==='string' && tableFinish &&
+            tableFinish!==part.texture && tableFinish!==normal;
+          const [pigment,detail,cube,finish]=await Promise.all([
             textures.propTexture(part.texture,rank,local),bump?textures.propTexture(normal,rank,local,true):null,
-            bump?null:textures.environment(cell.environment,rank)
+            bump?null:textures.environment(cell.environment,rank),
+            mask?textures.propTexture(tableFinish,rank,local,'tableFinish'):null
           ]);
           if(signal.aborted || sectionLights.get(cell.index)!==local)return;
           const aligned=t=>sourceSize(t)?.width===size && sourceSize(t)?.height===size;
           if(aligned(pigment) && (bump?aligned(detail):cube)){
             const geo=geometry(part);
             if(applyBasis(THREE,geo,{basis,cellProp:{terminal:bump}})){
-              const mat=local.portable(pigment,detail,cube,geo);
+              const sheet=aligned(finish) && sourceSize(finish).skip===2 ? finish : null;
+              const mat=local.portable(pigment,detail,cube,geo,false,sheet);
               if(mat)return new THREE.Mesh(geo,mat);
             }
             geo.dispose();
           }
+        }
+        if(preview && !remastered && part.originalSectional && [10,25].includes(cell?.index) &&
+           part.originalSectional.cell===cell.index){
+          // A fixed cell light set keeps the console lit in the open
+          // doorway even while the player's own lights follow the room.
+          const local=createOriginalActorLighting(THREE);
+          const [pigment,normal]=await Promise.all([
+            texture(part.texture,rank,'encoded'),texture(part.normal,rank,'actor')
+          ]);
+          if(signal.aborted)return;
+          const geo=geometry(part);
+          if(local.set(cell) && applyBasis(THREE,geo,part)){
+            const mat=local.originalSectional(part,pigment,normal,geo);
+            if(mat){
+              screens.add(mat,part.originalSectional,rank,mat.uniforms.mainSheet,'encoded');
+              return new THREE.Mesh(geo,mat);
+            }
+          }
+          geo.dispose();
         }
         if(sectionLights && part.sectional){
           const local=sectionLights.get(part.sectional.cell);

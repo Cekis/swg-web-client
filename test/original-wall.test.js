@@ -203,9 +203,10 @@ test('HD plain cell detail needs both UVs, its opaque pass and a verified owner'
     assert.deepEqual([...g.getAttribute('secondaryUV').array],[1,-1,2,-2,3,-3]);
     assert.equal(m.defines.DETA,1);
     assert(!m.uniforms.reliefMap && !m.uniforms.cellORM);
+    assert.equal(!!m.defines.AK_AUTHORED_BAKE,id===10);
     return m.fragmentShader;
   }
-  assert.match(fragment(10),/sRGBTransferOETF\(vec4\(albedo\*prelit/);
+  assert.match(fragment(10),/#ifdef AK_AUTHORED_BAKE\s+vec3 value=prelit\*pixel.rgb;/);
   for(const id of [undefined,33])assert.match(fragment(id),/prelit\*pixel.rgb/);
 });
 

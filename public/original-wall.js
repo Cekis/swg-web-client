@@ -72,12 +72,16 @@ const cellVertex=vertexShader.replace('void main(){',`
     pointLocal=position;
     surfaceN=normal;
     surfaceT=tangent;`);
-// Evaluate the HD albedo and baked incident light in linear space. The
-// detail and relief passes retain their authored contrast. Stock and
-// unsupported families still use the unmodified fragment program above.
+// COLOR0 encodes the multiplier used by the original opaque pixel
+// programs. Preserve its native working space under detail and relief.
+// Keep the separate HD alpha path and original programs unchanged.
 const bakedFragment=fragmentShader.replace('vec3 value=prelit*pixel.rgb;',`
-    vec3 albedo=sRGBTransferEOTF(vec4(pixel.rgb,1.)).rgb;
-    vec3 value=sRGBTransferOETF(vec4(albedo*prelit,1.)).rgb;
+    #ifdef AK_AUTHORED_BAKE
+      vec3 value=prelit*pixel.rgb;
+    #else
+      vec3 albedo=sRGBTransferEOTF(vec4(pixel.rgb,1.)).rgb;
+      vec3 value=sRGBTransferOETF(vec4(albedo*prelit,1.)).rgb;
+    #endif
   `);
 const floorCode=`
   #ifdef CELL_FLOOR
@@ -324,6 +328,7 @@ export function createOriginalWalls(THREE,cell,contacts=false){
     // winding once on the private geometry, before it is shared by instances.
     if(relief && lights && wall.cell===cell && !blend && !defines.EMISSION &&
        applyBasis(THREE,geo,relief.part)){
+      if(wall.kind==='simple' || wall.kind==='detail')defines.AK_AUTHORED_BAKE=1;
       // applyBasis also restored winding. Do not invert the mesh twice.
       Object.assign(uniforms,lights,{reliefMap:{value:relief.normal}});
       if(receives(geo,false)){
@@ -346,6 +351,7 @@ export function createOriginalWalls(THREE,cell,contacts=false){
     // C-only rooms have a real bake but no normal map. Keep their
     // diffuse transfer consistent with HD relief, without inventing TBN.
     const baked=wall.baked && cell && wall.cell===cell && !defines.FULL_EMISSION && !defines.EMISSION;
+    if(baked && (wall.kind==='simple' || wall.kind==='detail'))defines.AK_AUTHORED_BAKE=1;
     const grade=baked && !blend && !defines.CUT && receives(geo,true);
     if(grade){
       Object.assign(uniforms,floor);
