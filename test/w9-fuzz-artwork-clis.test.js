@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import {
+import fs, {
   chmodSync,
   existsSync,
   linkSync,
@@ -16,6 +16,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -316,6 +317,67 @@ test('fuzz export-native-artwork: concurrent stale-lock recovery stays consisten
     assert.deepEqual(readdirSync(f.to).sort(), ['active.json', 'blobs']);
   }
 });
+
+async function loadStoreInternals(t) {
+  const dir = makeTmp(t, 'w9-fuzz-mod-store-');
+  const src = readFileSync(LIB('native-artwork-store.js'), 'utf8')
+    .replace("'./native-artwork.js'", JSON.stringify(pathToFileURL(LIB('native-artwork.js')).href)) +
+    '\nexport { acquireLock };\n';
+  const modPath = join(dir, 'store-internals.mjs');
+  writeFileSync(modPath, src, 'utf8');
+  return import(pathToFileURL(modPath).href);
+}
+
+// Pause one process before each of its file calls in turn and let a second one run
+// to the end there. At most one of them may hold the lock afterwards.
+for (const [name, load] of [['export-native-artwork', loadExportInternals], ['native-artwork-store', loadStoreInternals]]) {
+  test(`${name}: two processes recovering one stale lock never both hold it`, async t => {
+    const { acquireLock } = await load(t);
+    const root = makeTmp(t, 'w9-stale-race-');
+    const lockName = 'race.lock';
+    const calls = ['closeSync', 'fstatSync', 'fsyncSync', 'lstatSync', 'mkdirSync', 'opendirSync', 'openSync',
+      'readSync', 'renameSync', 'rmdirSync', 'unlinkSync', 'writeFileSync'];
+    const originals = Object.fromEntries(calls.map(call => [call, fs[call]]));
+    t.mock.method(console, 'warn', () => {});
+    const take = parent => {
+      try { return acquireLock(parent, lockName, 'locked'); }
+      catch { return null; }
+    };
+    let pauses = 0, recovered = 0;
+    for (let stop = 1; ; stop++) {
+      const parent = join(root, String(stop)), lock = join(parent, lockName);
+      mkdirSync(lock, { recursive: true });
+      writeFileSync(join(lock, 'owner.json'), JSON.stringify({ pid: 0x7fffffff, startedAt: 1, token: 'old' }));
+      let count = 0, paused = false, second = null, first;
+      for (const call of calls) {
+        fs[call] = (...args) => {
+          if (!paused && ++count === stop) {
+            paused = true;
+            second = take(parent);
+          }
+          return originals[call](...args);
+        };
+      }
+      syncBuiltinESMExports();
+      try { first = take(parent); }
+      finally {
+        Object.assign(fs, originals);
+        syncBuiltinESMExports();
+      }
+      if (!paused) break;
+      pauses++;
+      assert.ok(!(first && second), `call ${stop}: both processes hold the lock`);
+      const holder = first ?? second;
+      if (holder) {
+        recovered++;
+        assert.equal(lstatSync(lock, { bigint: true, throwIfNoEntry: false })?.ino, holder.lockInfo.ino,
+          `call ${stop}: the lock of the process that holds it was moved away`);
+      }
+    }
+    assert.ok(pauses > 15, `only ${pauses} pauses`);
+    assert.equal(recovered, pauses, 'one of the two must get the lock');
+  });
+}
 
 test('fuzz export-native-artwork: releaseLock rejects owner-token, mode, nlink, and inode mismatches', async t => {
   const rng = makeRng(0xbeef0202);

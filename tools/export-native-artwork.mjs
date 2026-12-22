@@ -172,6 +172,26 @@ function removeStaleTombstone(tombstone, expected = null) {
   catch (e) { if (e?.code !== 'ENOENT') throw e; }
 }
 
+// A rename goes by name, so a slow process could move away the lock that a faster
+// one has just taken. Only the holder of this claim may move this one stale lock.
+function claimStaleLock(parent, lockName, info, staleAgeMs) {
+  const id = digest([info.dev, info.ino, info.mtimeNs, info.ctimeNs].join(':'));
+  const uuid = [id.slice(0, 8), id.slice(8, 12), id.slice(12, 16), id.slice(16, 20), id.slice(20, 32)].join('-');
+  const claim = join(parent, lockName + '.stale-' + uuid);
+  try {
+    mkdirSync(claim, { mode: 0o700 });
+    return claim;
+  } catch (e) {
+    if (e?.code !== 'EEXIST') return null;
+  }
+  // A crash can leave a claim behind. Clear an old one for the next attempt.
+  const left = stat(claim);
+  if (left && Date.now() - Number(left.mtimeNs / 1_000_000n) >= staleAgeMs) {
+    try { rmdirSync(claim); } catch {}
+  }
+  return null;
+}
+
 function tryRecoverStaleLock(parent, lock, lockName, staleAgeMs = STALE_LOCK_AGE_MS) {
   const info = stat(lock);
   if (!info || !info.isDirectory() || info.isSymbolicLink()) return false;
@@ -220,11 +240,18 @@ function tryRecoverStaleLock(parent, lock, lockName, staleAgeMs = STALE_LOCK_AGE
     stale = true;
     reason = `expired empty lock (${Math.round(ageMs / 1000)}s)`;
   }
-  if (!stale || !same(info, stat(lock))) return false;
-  if (entries.length === 1 && !same(ownerInfo, stat(join(lock, 'owner.json')))) return false;
+  if (!stale) return false;
+  const claim = claimStaleLock(parent, lockName, info, staleAgeMs);
+  if (!claim) return false;
   const tombstone = join(parent, lockName + '.stale-' + randomUUID());
-  try { renameSync(lock, tombstone); }
-  catch (e) { if (e?.code === 'ENOENT') return true; return false; }
+  try {
+    if (!same(info, stat(lock))) return false;
+    if (entries.length === 1 && !same(ownerInfo, stat(join(lock, 'owner.json')))) return false;
+    try { renameSync(lock, tombstone); }
+    catch (e) { if (e?.code === 'ENOENT') return true; return false; }
+  } finally {
+    try { rmdirSync(claim); } catch {}
+  }
   const leaveTombstone = detail => {
     console.warn(`[export-artwork] leaving ${lockName} tombstone (${detail})`);
     return false;
@@ -376,7 +403,11 @@ function verifyTarget(target, store, lockName) {
   });
   for (const name of staleTombstones) {
     try { removeStaleTombstone(join(target, name)); }
-    catch { throw Error('Use a dedicated artwork directory'); }
+    catch {
+      // Another process may have finished its own cleanup meanwhile.
+      if (!stat(join(target, name))) continue;
+      throw Error('Use a dedicated artwork directory');
+    }
     console.warn(`[export-artwork] removed leftover stale ${lockName} tombstone`);
   }
   const active = join(target, 'active.json');
