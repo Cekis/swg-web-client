@@ -163,17 +163,6 @@ test('F5-597 deployment: rejects bad dirs, duplicate LoginServer sections, overr
   }
 });
 
-test('F5-597 rock-orm and rock-trees: guard invalid env, Symbol inputs, NUL paths, and FIFOs', t => {
-  const dir = makeTmp(t, 'f5-597-rock-');
-
-  const images = new Map();
-
-  if (hasMkfifo) {
-    const fifoSeal = join(dir, 'seal.json');
-    makeFifo(fifoSeal);
-  }
-});
-
 test('F5-597 game-peer and exchange: validate target, handlers, and timeoutMs without socket leaks', async () => {
   assert.throws(() => new GamePeer(null, { open() {}, receive() {}, fail() {} }), { code: 'galaxy' });
   assert.throws(() => new GamePeer({ host: '127.0.0.1', gamePort: 44463 }, null), { code: 'invalidMessage' });

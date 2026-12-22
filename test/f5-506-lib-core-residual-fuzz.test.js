@@ -110,39 +110,6 @@ function makeCkat({ fps = 30, frames = 10, truncatedInfo = false, badXfin = fals
   ));
 }
 
-function makeSubdivMesh(level, warp = false) {
-  const pts = [[0, 0], [2, 0], [0, 2]];
-  let tris = [[0, 1, 2]];
-  for (let i = 0; i < level; i++) {
-    const edges = new Map();
-    const midpoint = (a, b) => {
-      const key = Math.min(a, b) * 100 + Math.max(a, b);
-      if (!edges.has(key)) edges.set(key, pts.push(pts[a].map((x, j) => (x + pts[b][j]) / 2)) - 1);
-      return edges.get(key);
-    };
-    tris = tris.flatMap(([a, b, c]) => {
-      const x = midpoint(a, b), y = midpoint(b, c), z = midpoint(c, a);
-      return [[a, x, z], [x, b, y], [z, y, c], [x, y, z]];
-    });
-  }
-  const stride = 48;
-  const vertices = Buffer.alloc(stride * pts.length);
-  for (const [i, [x, y]] of pts.entries()) {
-    const v = [x, warp ? y + (i % 2) * 0.2 : y, warp ? 0.12 : 0, 0, 0, 1, x, y, 1, 0, 0, 1];
-    v.forEach((n, j) => vertices.writeFloatLE(n, i * stride + j * 4));
-  }
-  const ids = tris.flat();
-  const indx = Buffer.alloc(4 + ids.length * 2);
-  indx.writeUInt32LE(ids.length, 0);
-  ids.forEach((id, j) => indx.writeUInt16LE(id, 4 + j * 2));
-  const hdr = cat(u32le(0xd205), u32le(pts.length));
-  return form('MESH', form('0005', form('SPS ', form('0001',
-    chunk('INFO', Buffer.of(9, 0, 0, 0, 1, 0)),
-    form('VTXA', form('0003', chunk('INFO', hdr), chunk('DATA', vertices))),
-    chunk('INDX', indx),
-  ))));
-}
-
 // ---------------------------------------------------------------------------
 // 1. lib/characters.js
 // ---------------------------------------------------------------------------
@@ -271,32 +238,6 @@ test('original-fixture: guards Symbol, prototype flags, null state, and fake buf
   assert.equal(originalPunchout(offsetView(Buffer.from('FORM\0\0\0\x04SSHT')), () => undefined, true), undefined);
   assert.equal(exteriorAlpha('appearance/mun_nboo_bank_s01.apt', 'texture/thed_ivy_a4.dds', 0x1105, fakeBuf, () => undefined, true), false);
 
-});
-
-// ---------------------------------------------------------------------------
-// 4. lib/portal-surfaces.js
-// ---------------------------------------------------------------------------
-test('portal-surfaces: handles null/non-object rooms, fake buffers, and Uint8Array views', () => {
-
-  const lf = Buffer.alloc(72);
-  lf.writeFloatLE(1, 20); // normal = (0,0,1)
-  lf.writeFloatLE(1, 56); // tangent = (1,0,0,1)
-  lf.writeFloatLE(1, 68);
-
-});
-
-// ---------------------------------------------------------------------------
-// 5. lib/subdivision.js
-// ---------------------------------------------------------------------------
-test('subdivision: accepts plain Uint8Array views, rejects fake buffers and truncated VTXA/INDX', () => {
-  const base = makeSubdivMesh(0, false);
-  const hd = makeSubdivMesh(1, true);
-
-  const shortVtxa = form('MESH', form('0005', form('SPS ', form('0001',
-    chunk('INFO', Buffer.of(9, 0, 0, 0, 1, 0)),
-    form('VTXA', form('0003', chunk('INFO', Buffer.of(1, 2)), chunk('DATA', Buffer.alloc(0)))),
-    chunk('INDX', Buffer.of(1)),
-  ))));
 });
 
 // ---------------------------------------------------------------------------

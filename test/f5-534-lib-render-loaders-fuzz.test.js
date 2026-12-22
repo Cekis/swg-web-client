@@ -453,31 +453,6 @@ test('tree-model handles offset/cross-realm Uint8Array views and rejects short c
   );
 });
 
-// 7. sectional.js
-test('sectional guards null/circular rooms, Symbol templates, short chunks and impostors', () => {
-  const circ = {};
-  circ.self = circ;
-});
-
-// 10. original-field.js
-test('original-field guards impostors, truncated headers, short chunks and NaN/Inf normals', () => {
-  const shortMat = Buffer.alloc(68);
-  const shader = form('SSHT', form('0000',
-    chunk('NAME', cstr('effect/a_simple.eft')),
-    form('TXM ', chunk('DATA', 'NI'), chunk('NAME', cstr('texture/bark.dds'))),
-    form('MATS', chunk('TAG ', 'NI'), chunk('MATL', shortMat)),
-    form('TCSS', chunk('0000', 'NIAM', [0])),
-  ));
-  const verts = Buffer.alloc(32);
-  verts.writeFloatLE(1, 16); // unit normal +Y
-  const badForm = Buffer.from(shader);
-  badForm.write('XXXX', 0, 4, 'latin1');
-  for (const badFloat of [NaN, Infinity, -Infinity]) {
-    const nanVerts = Buffer.alloc(32);
-    nanVerts.writeFloatLE(badFloat, 12);
-  }
-});
-
 // Deterministic randomized fuzzing across all 10 modules (no uncaught throws / hangs)
 test('deterministic fuzz sweep across all 10 loaders never throws unexpectedly or hangs', () => {
   let state = 0x534F555A;

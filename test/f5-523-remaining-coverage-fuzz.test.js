@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
-  mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -19,39 +17,12 @@ import {  priority, visualLoader } from '../public/visual-loader.js';
 import { stageReleaseArtwork } from '../tools/stage-release-artwork.mjs';
 
 const nativeArtworkCli = fileURLToPath(new URL('../tools/native-artwork.mjs', import.meta.url));
-const rockStem = 'w4_rock_endr_mossyrock_lg_l0';
 
 function makeTempDir(t, prefix = 'f5-523-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-
-// ---------------------------------------------------------------------------
-// 2. lib/rock-orm.js
-// ---------------------------------------------------------------------------
-test('lib/rock-orm: guards selectRockSource and addRockSheet against null, cycles, BigInt, symlinks & FIFOs', t => {
-  const dir = makeTempDir(t, 'f5-523-orm-');
-
-  const images = new Map();
-  const src = 'tree:appearance/mesh/rock_endr_mossyrock_lg_l0.msh';
-  const noop = () => { throw Error('should not read'); };
-
-  // Non-array / null parts, circular ref, BigInt, missing sourceFor.
-  const circular = { fixture: { family: 'a_simple_bump' } };
-  circular.self = circular;
-  const withBigInt = { fixture: { family: 'a_simple_bump' }, count: 1n };
-  assert.equal(images.size, 0);
-
-  // Symlinked / FIFO loose sheet check (via direct source helper & FIFO timeout).
-  const ormDir = join(dir, 'texture', 'pbr', 'orm');
-  mkdirSync(ormDir, { recursive: true });
-  const ormFile = join(ormDir, rockStem + '_d_orm.dds');
-  const realFile = join(dir, 'real.dds');
-  writeFileSync(realFile, Buffer.alloc(16));
-  symlinkSync(realFile, ormFile);
-
-});
 
 // ---------------------------------------------------------------------------
 // 3. lib/hd-release.js & lib/native-release-artwork.js snapshot isolation
