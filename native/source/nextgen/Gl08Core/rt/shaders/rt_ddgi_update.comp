@@ -1,0 +1,174 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "rt_common.glsl"
+
+// One workgroup per probe.
+// Specialization / push constant picks either Irradiance (8x8+border=10x10)
+// or Chebyshev Visibility (16x16+border=18x18) update pass.
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform DdgiUbo { DdgiGridUniforms grid; };
+layout(set = 0, binding = 1, rgba16f) uniform readonly image2D uRayData;
+layout(set = 0, binding = 2, rgba16f) uniform image2D uAtlasIrradiance;
+layout(set = 0, binding = 3, rg16f) uniform image2D uAtlasVisibility;
+
+layout(push_constant) uniform DdgiUpdatePush {
+    uint isVisibilityPass; // 0 = irradiance (8x8), 1 = visibility (16x16)
+    float depthSharpness;  // e.g. 50.0
+    float backfaceThreshold; // e.g. 0.25
+    uint resetHistory;
+} pc;
+
+// Copy 1-texel wrap borders matching octahedral topology for seamless bilinear filtering.
+void writeBorderTexels(ivec2 origin, int tileSize, int inner, ivec2 local, vec4 irrVal, vec2 visVal, bool isVis) {
+    // Top / Bottom edges
+    if (local.y == 0) {
+        ivec2 dst = origin + ivec2(tileSize - 1 - (local.x + 1), 0);
+        if (isVis) imageStore(uAtlasVisibility, dst, vec4(visVal, 0.0, 0.0));
+        else       imageStore(uAtlasIrradiance, dst, irrVal);
+    }
+    if (local.y == inner - 1) {
+        ivec2 dst = origin + ivec2(tileSize - 1 - (local.x + 1), tileSize - 1);
+        if (isVis) imageStore(uAtlasVisibility, dst, vec4(visVal, 0.0, 0.0));
+        else       imageStore(uAtlasIrradiance, dst, irrVal);
+    }
+    // Left / Right edges
+    if (local.x == 0) {
+        ivec2 dst = origin + ivec2(0, tileSize - 1 - (local.y + 1));
+        if (isVis) imageStore(uAtlasVisibility, dst, vec4(visVal, 0.0, 0.0));
+        else       imageStore(uAtlasIrradiance, dst, irrVal);
+    }
+    if (local.x == inner - 1) {
+        ivec2 dst = origin + ivec2(tileSize - 1, tileSize - 1 - (local.y + 1));
+        if (isVis) imageStore(uAtlasVisibility, dst, vec4(visVal, 0.0, 0.0));
+        else       imageStore(uAtlasIrradiance, dst, irrVal);
+    }
+    // Four corners
+    if (local.x == 0 && local.y == 0) {
+        ivec2 dst = origin + ivec2(tileSize - 1, tileSize - 1);
+        if (isVis) imageStore(uAtlasVisibility, dst, vec4(visVal, 0.0, 0.0));
+        else       imageStore(uAtlasIrradiance, dst, irrVal);
+    }
+    if (local.x == inner - 1 && local.y == 0) {
+        ivec2 dst = origin + ivec2(0, tileSize - 1);
+        if (isVis) imageStore(uAtlasVisibility, dst, vec4(visVal, 0.0, 0.0));
+        else       imageStore(uAtlasIrradiance, dst, irrVal);
+    }
+    if (local.x == 0 && local.y == inner - 1) {
+        ivec2 dst = origin + ivec2(tileSize - 1, 0);
+        if (isVis) imageStore(uAtlasVisibility, dst, vec4(visVal, 0.0, 0.0));
+        else       imageStore(uAtlasIrradiance, dst, irrVal);
+    }
+    if (local.x == inner - 1 && local.y == inner - 1) {
+        ivec2 dst = origin + ivec2(0, 0);
+        if (isVis) imageStore(uAtlasVisibility, dst, vec4(visVal, 0.0, 0.0));
+        else       imageStore(uAtlasIrradiance, dst, irrVal);
+    }
+}
+
+void main() {
+    int probeFlatIdx = int(gl_WorkGroupID.z);
+    ivec3 dims = grid.probeCounts.xyz;
+    if (any(lessThanEqual(dims, ivec3(0))) || probeFlatIdx >= dims.x * dims.y * dims.z) {
+        return;
+    }
+
+    bool isVis = (pc.isVisibilityPass != 0u);
+    int tileSize = isVis ? int(grid.frameAndFlags.z) : int(grid.frameAndFlags.y);
+    int inner = tileSize - 2;
+    ivec2 local = ivec2(gl_GlobalInvocationID.xy);
+    if (inner <= 0 || grid.scrollOffset.w <= 0 || local.x >= inner || local.y >= inner) {
+        return;
+    }
+
+    ivec2 origin = ddgiProbeAtlasOrigin(probeFlatIdx, grid.scrollOffset.w, tileSize);
+    ivec2 dstCoord = origin + ivec2(1, 1) + local;
+
+    vec2 octUv = ((vec2(local) + 0.5) / float(inner)) * 2.0 - 1.0;
+    vec3 texelDir = octDecode(octUv);
+
+    if (grid.probeCounts.w <= 0) {
+        return;
+    }
+    uint raysPerProbe = uint(grid.probeCounts.w);
+    // Clamp maxDist below sqrt(FP16_MAX) (~255.9) so d*d never overflows rg16f to Inf.
+    float maxDist = clamp(grid.blendParams.w, 0.05, 200.0);
+    float sharpness = max(pc.depthSharpness, 1.0);
+    float hysteresis = (pc.resetHistory != 0u) ? 0.0 : clamp(grid.blendParams.x, 0.0, 0.99);
+
+    vec3 sumIrr = vec3(0.0);
+    vec2 sumVis = vec2(0.0);
+    float sumWeight = 0.0;
+    uint backfaceCount = 0u;
+
+    for (uint r = 0u; r < raysPerProbe; ++r) {
+        vec4 rayData = imageLoad(uRayData, ivec2(int(r), probeFlatIdx));
+        if (any(isnan(rayData)) || any(isinf(rayData))) {
+            continue;
+        }
+        vec3 baseDir = sphericalFibonacci(r, raysPerProbe);
+        vec3 rayDir = safeNormalize((grid.rayRotation * vec4(baseDir, 0.0)).xyz, baseDir);
+
+        bool isBackface = (rayData.a < 0.0);
+        if (isBackface) {
+            ++backfaceCount;
+            if (!isVis) {
+                continue; // Backfaces do not contribute irradiance
+            }
+        }
+
+        float dotW = max(0.0, dot(rayDir, texelDir));
+        if (isVis) {
+            if (dotW > 0.0) {
+                float w = pow(dotW, sharpness);
+                if (w >= 1e-5) {
+                    // Treat backface hits as zero open distance to block leaks through .pob walls.
+                    float d = isBackface ? 0.0 : clamp(rayData.a, 0.0, maxDist);
+                    sumVis += vec2(d, d * d) * w;
+                    sumWeight += w;
+                }
+            }
+        } else {
+            if (dotW >= 1e-4) {
+                sumIrr += max(rayData.rgb, vec3(0.0)) * dotW;
+                sumWeight += dotW;
+            }
+        }
+    }
+
+    float backRatio = float(backfaceCount) / max(1.0, float(raysPerProbe));
+    if (isVis) {
+        vec2 newVis = (sumWeight > 1e-5) ? (sumVis / sumWeight) : vec2(maxDist, maxDist * maxDist);
+        if (backRatio > pc.backfaceThreshold) {
+            // Collapse visibility moments for probes classified as buried inside solid walls.
+            newVis = vec2(0.0, 0.0);
+        }
+        newVis.x = clamp(newVis.x, 0.0, maxDist);
+        newVis.y = clamp(newVis.y, newVis.x * newVis.x, 65000.0);
+        vec2 prevVis = imageLoad(uAtlasVisibility, dstCoord).rg;
+        if (pc.resetHistory != 0u || any(isnan(prevVis)) || any(isinf(prevVis))) {
+            prevVis = newVis;
+        }
+        vec2 blended = mix(newVis, prevVis, hysteresis);
+        blended.x = clamp(blended.x, 0.0, maxDist);
+        blended.y = clamp(blended.y, blended.x * blended.x, 65000.0);
+        imageStore(uAtlasVisibility, dstCoord, vec4(blended, 0.0, 0.0));
+        writeBorderTexels(origin, tileSize, inner, local, vec4(0.0), blended, true);
+    } else {
+        vec3 newIrr = (sumWeight > 1e-5) ? (sumIrr / sumWeight) : vec3(0.0);
+        vec3 prevIrr = imageLoad(uAtlasIrradiance, dstCoord).rgb;
+        if (pc.resetHistory != 0u || any(isnan(prevIrr)) || any(isinf(prevIrr))) {
+            prevIrr = newIrr;
+        }
+        // Strongly damp update if probe appears buried inside solid SWG geometry,
+        // unless history is being reset so stale data is not frozen in.
+        float validBlend = (pc.resetHistory != 0u) ? 0.0 : ((backRatio > pc.backfaceThreshold) ? 0.99 : hysteresis);
+        vec3 blended = mix(newIrr, prevIrr, validBlend);
+        if (any(isnan(blended)) || any(isinf(blended))) {
+            blended = vec3(0.0);
+        }
+        imageStore(uAtlasIrradiance, dstCoord, vec4(blended, 1.0));
+        writeBorderTexels(origin, tileSize, inner, local, vec4(blended, 1.0), vec2(0.0), false);
+    }
+}

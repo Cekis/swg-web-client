@@ -1,0 +1,219 @@
+#version 460
+// ======================================================================
+// clustered_cull.comp
+// Vulkan 1.3 3D frustum cluster AABB build + light culling compute shader
+// Supports up to 1,024 point / spot / rect (LTC) area lights.
+// ======================================================================
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+const uint LIGHT_TYPE_POINT         = 0u;
+const uint LIGHT_TYPE_SPOT          = 1u;
+const uint LIGHT_TYPE_RECT_AREA_LTC = 2u;
+const uint MAX_LOCAL_LIST           = 128u;
+
+struct GpuLight {
+    vec4 positionRadius;
+    vec4 colorIntensity;
+    vec4 directionCosOuter;
+    vec4 tangentCosInner;
+    vec4 bitangentShadow;
+    uvec4 typeAndFlags;
+};
+
+struct ClusterAabb {
+    vec4 minBounds;
+    vec4 maxBounds;
+};
+
+struct ClusterLightHeader {
+    uint offset;
+    uint count;
+};
+
+layout(std140, set = 0, binding = 0) uniform CullParams {
+    mat4 viewMatrix;
+    mat4 invProjMatrix;
+    uvec4 clusterDims;      // xyz: cluster counts, w: total active lights
+    vec4 screenAndDepth;    // xy: resolution, z: nearPlane, w: farPlane
+    uvec4 flags;            // x: maxLightsPerCluster, y: reverseZ, z: reserved, w: frameSeed
+} uParams;
+
+layout(std430, set = 0, binding = 1) readonly buffer LightBuffer {
+    GpuLight lights[];
+};
+
+layout(std430, set = 0, binding = 2) buffer ClusterAabbBuffer {
+    ClusterAabb clusters[];
+};
+
+layout(std430, set = 0, binding = 3) writeonly buffer ClusterHeaderBuffer {
+    ClusterLightHeader headers[];
+};
+
+layout(std430, set = 0, binding = 4) writeonly buffer LightIndexBuffer {
+    uint lightIndices[];
+};
+
+layout(std430, set = 0, binding = 5) buffer GlobalCounterBuffer {
+    uint globalLightIndexOffset;
+    uint overflowCount;
+    uint pad0;
+    uint pad1;
+};
+
+layout(push_constant) uniform PushConstants {
+    uint mode;         // 0 = build AABBs + cull, 1 = build AABBs only, 2 = cull only
+    uint lightOffset;
+    uint lightCount;
+    uint resetCounter;
+} pc;
+
+vec3 screenToView(vec2 screenUv, float ndcDepth) {
+    vec4 clip = vec4(screenUv * 2.0 - 1.0, ndcDepth, 1.0);
+    vec4 view = uParams.invProjMatrix * clip;
+    return view.xyz / max(abs(view.w), 1e-6);
+}
+
+vec3 intersectRayPlaneZ(vec3 rayDirView, float zPlane) {
+    float denom = abs(rayDirView.z) < 1e-6 ? 1e-6 : rayDirView.z;
+    return rayDirView * (zPlane / denom);
+}
+
+bool sphereIntersectsAabb(vec3 center, float radius, vec3 bmin, vec3 bmax) {
+    vec3 closest = clamp(center, bmin, bmax);
+    vec3 delta = center - closest;
+    return dot(delta, delta) <= (radius * radius);
+}
+
+// Conservative spot cone vs bounding sphere of cluster AABB (Bart Wronski test).
+bool spotIntersectsAabb(vec3 apex, vec3 dir, float range, float cosOuter, vec3 bmin, vec3 bmax) {
+    if (!sphereIntersectsAabb(apex, range, bmin, bmax)) {
+        return false;
+    }
+    vec3 boxCenter = 0.5 * (bmin + bmax);
+    float boxRadius = length(bmax - boxCenter);
+    vec3 v = boxCenter - apex;
+    float vLenSq = dot(v, v);
+    float vDotD = dot(v, dir);
+
+    float sinOuter = sqrt(max(1.0 - cosOuter * cosOuter, 0.0));
+    float closestDist = cosOuter * sqrt(max(vLenSq - vDotD * vDotD, 0.0)) - vDotD * sinOuter;
+    bool angleCull = closestDist > boxRadius;
+    bool frontCull = vDotD > (boxRadius + range);
+    bool backCull = vDotD < -boxRadius;
+    return !(angleCull || frontCull || backCull);
+}
+
+// Conservative oriented rect area light vs cluster AABB.
+bool rectIntersectsAabb(GpuLight light, vec3 centerView, vec3 bmin, vec3 bmax) {
+    float radius = light.positionRadius.w;
+    if (!sphereIntersectsAabb(centerView, radius, bmin, bmax)) {
+        return false;
+    }
+    // Single-sided half-space cull when flag bit 1 (twoSided) is clear.
+    bool twoSided = (light.typeAndFlags.y & 2u) != 0u;
+    if (!twoSided) {
+        vec3 normalView = normalize(mat3(uParams.viewMatrix) * light.directionCosOuter.xyz);
+        vec3 extent = 0.5 * (bmax - bmin);
+        vec3 boxCenter = 0.5 * (bmin + bmax);
+        float projRadius = dot(abs(normalView), extent);
+        float signedDist = dot(normalView, boxCenter - centerView);
+        if (signedDist < -projRadius) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void main() {
+    uvec3 cid = gl_GlobalInvocationID;
+    uvec3 dims = uParams.clusterDims.xyz;
+    if (cid.x >= dims.x || cid.y >= dims.y || cid.z >= dims.z) {
+        return;
+    }
+
+    uint clusterIdx = cid.x + cid.y * dims.x + cid.z * (dims.x * dims.y);
+    float zNear = max(uParams.screenAndDepth.z, 1e-4);
+    float zFar = max(uParams.screenAndDepth.w, zNear + 1e-3);
+    float farNearRatio = zFar / zNear;
+
+    // 1. Build view-space cluster AABB (exponential depth slices).
+    vec3 bmin;
+    vec3 bmax;
+    if (pc.mode == 0u || pc.mode == 1u) {
+        vec2 uvMin = vec2(cid.xy) / vec2(dims.xy);
+        vec2 uvMax = vec2(cid.xy + uvec2(1u)) / vec2(dims.xy);
+
+        float farNdcDepth = (uParams.flags.y != 0u) ? 0.0 : 1.0;
+        vec3 pMin = screenToView(uvMin, farNdcDepth);
+        vec3 pMax = screenToView(uvMax, farNdcDepth);
+
+        float sliceNear = zNear * pow(farNearRatio, float(cid.z) / float(dims.z));
+        float sliceFar  = zNear * pow(farNearRatio, float(cid.z + 1u) / float(dims.z));
+
+        // Left-handed SWG view space looks down +Z.
+        vec3 n00 = intersectRayPlaneZ(pMin, sliceNear);
+        vec3 n11 = intersectRayPlaneZ(pMax, sliceNear);
+        vec3 f00 = intersectRayPlaneZ(pMin, sliceFar);
+        vec3 f11 = intersectRayPlaneZ(pMax, sliceFar);
+
+        bmin = min(min(n00, n11), min(f00, f11));
+        bmax = max(max(n00, n11), max(f00, f11));
+
+        clusters[clusterIdx].minBounds = vec4(bmin, sliceNear);
+        clusters[clusterIdx].maxBounds = vec4(bmax, sliceFar);
+    } else {
+        bmin = clusters[clusterIdx].minBounds.xyz;
+        bmax = clusters[clusterIdx].maxBounds.xyz;
+    }
+
+    if (pc.mode == 1u) {
+        return;
+    }
+
+    // 2. Cull active lights against this cluster.
+    uint totalLights = (pc.lightCount > 0u) ? pc.lightCount : uParams.clusterDims.w;
+    uint startLight = pc.lightOffset;
+    uint endLight = min(startLight + totalLights, 1024u);
+    uint maxPerCluster = min(uParams.flags.x, MAX_LOCAL_LIST);
+
+    uint localList[MAX_LOCAL_LIST];
+    uint visibleCount = 0u;
+
+    for (uint i = startLight; i < endLight && visibleCount < maxPerCluster; ++i) {
+        GpuLight light = lights[i];
+        vec3 posView = (uParams.viewMatrix * vec4(light.positionRadius.xyz, 1.0)).xyz;
+        uint lightType = light.typeAndFlags.x;
+        bool visible = false;
+
+        if (lightType == LIGHT_TYPE_POINT) {
+            visible = sphereIntersectsAabb(posView, light.positionRadius.w, bmin, bmax);
+        } else if (lightType == LIGHT_TYPE_SPOT) {
+            vec3 dirView = normalize(mat3(uParams.viewMatrix) * light.directionCosOuter.xyz);
+            visible = spotIntersectsAabb(posView, dirView, light.positionRadius.w, light.directionCosOuter.w, bmin, bmax);
+        } else if (lightType == LIGHT_TYPE_RECT_AREA_LTC) {
+            visible = rectIntersectsAabb(light, posView, bmin, bmax);
+        }
+
+        if (visible) {
+            localList[visibleCount++] = i;
+        }
+    }
+
+    uint writeOffset = 0u;
+    if (visibleCount > 0u) {
+        writeOffset = atomicAdd(globalLightIndexOffset, visibleCount);
+        uint maxTotalSlots = dims.x * dims.y * dims.z * uParams.flags.x;
+        if (writeOffset + visibleCount > maxTotalSlots) {
+            atomicAdd(overflowCount, 1u);
+            visibleCount = (writeOffset < maxTotalSlots) ? (maxTotalSlots - writeOffset) : 0u;
+        }
+        for (uint k = 0u; k < visibleCount; ++k) {
+            lightIndices[writeOffset + k] = localList[k];
+        }
+    }
+
+    headers[clusterIdx].offset = writeOffset;
+    headers[clusterIdx].count = visibleCount;
+}

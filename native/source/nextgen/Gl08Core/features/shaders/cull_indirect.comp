@@ -1,0 +1,158 @@
+#version 460
+// ======================================================================
+// cull_indirect.comp
+// Vulkan 1.3 meshlet / cluster GPU culling shader:
+//   1. Frustum sphere test (6 Gribb-Hartmann planes)
+//   2. Normal-cone backface culling
+//   3. Conservative Hi-Z occlusion culling (reverse-Z aware)
+//   4. Atomic append to VkDrawIndexedIndirectCommand[] + drawCount
+//      for vkCmdDrawIndexedIndirectCount.
+// ======================================================================
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+const uint CULL_FLAG_FRUSTUM       = 1u << 0u;
+const uint CULL_FLAG_BACKFACE_CONE = 1u << 1u;
+const uint CULL_FLAG_HIZ_OCCLUSION = 1u << 2u;
+
+struct MeshletCullBounds {
+    vec4 boundingSphere;  // xyz: center, w: radius
+    vec4 coneAxisCutoff;  // xyz: unit cone axis, w: cutoff (<= -1 disables)
+    vec4 aabbMin;         // xyz: world min, w: lodError
+    vec4 aabbMax;         // xyz: world max, w: pad
+    uvec4 drawCmd;        // x: indexCount, y: firstIndex, z: vertexOffset, w: firstInstance
+};
+
+struct DrawIndexedIndirectCommand {
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int vertexOffset;
+    uint firstInstance;
+};
+
+layout(std140, set = 0, binding = 0) uniform CullUniforms {
+    mat4 viewProj;
+    vec4 frustumPlanes[6];
+    vec4 cameraPosNear;     // xyz: world camera pos, w: nearPlane
+    vec4 hiZDimensions;     // x: width, y: height, z: mipCount, w: screenMaxError
+    uvec4 countsAndFlags;   // x: meshletCount, y: maxDrawCommands, z: cullFlags, w: reverseZ
+} uCull;
+
+layout(std430, set = 0, binding = 1) readonly buffer MeshletBuffer {
+    MeshletCullBounds meshlets[];
+};
+
+layout(std430, set = 0, binding = 2) writeonly buffer IndirectCommandBuffer {
+    DrawIndexedIndirectCommand commands[];
+};
+
+layout(std430, set = 0, binding = 3) buffer DrawCountBuffer {
+    uint drawCount;
+};
+
+layout(set = 0, binding = 4) uniform sampler2D uHiZPyramid;
+
+bool frustumVisible(vec3 center, float radius) {
+    for (int i = 0; i < 6; ++i) {
+        vec4 p = uCull.frustumPlanes[i];
+        if (dot(p.xyz, center) + p.w < -radius) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool coneVisible(vec3 center, float radius, vec3 coneAxis, float coneCutoff) {
+    if (coneCutoff <= -0.999) {
+        return true;
+    }
+    vec3 toCenter = center - uCull.cameraPosNear.xyz;
+    float dist = length(toCenter);
+    if (dist <= radius + 1e-4) {
+        return true; // Camera inside/touching bounding sphere
+    }
+    return dot(toCenter / dist, coneAxis) < coneCutoff;
+}
+
+bool hiZVisible(vec3 bmin, vec3 bmax, bool reverseZ) {
+    vec2 uvMin = vec2(1.0);
+    vec2 uvMax = vec2(0.0);
+    float closestDepth = reverseZ ? 0.0 : 1.0;
+
+    for (int i = 0; i < 8; ++i) {
+        vec3 corner = vec3(
+            (i & 1) != 0 ? bmax.x : bmin.x,
+            (i & 2) != 0 ? bmax.y : bmin.y,
+            (i & 4) != 0 ? bmax.z : bmin.z
+        );
+        vec4 clip = uCull.viewProj * vec4(corner, 1.0);
+        if (clip.w <= uCull.cameraPosNear.w) {
+            return true; // Crosses near plane; keep conservatively
+        }
+        vec3 ndc = clip.xyz / clip.w;
+        vec2 uv = ndc.xy * 0.5 + 0.5;
+        uvMin = min(uvMin, uv);
+        uvMax = max(uvMax, uv);
+        closestDepth = reverseZ ? max(closestDepth, ndc.z) : min(closestDepth, ndc.z);
+    }
+
+    uvMin = clamp(uvMin, vec2(0.0), vec2(1.0));
+    uvMax = clamp(uvMax, vec2(0.0), vec2(1.0));
+
+    vec2 boxSizePx = (uvMax - uvMin) * uCull.hiZDimensions.xy;
+    float maxDim = max(boxSizePx.x, boxSizePx.y);
+    float maxMip = max(uCull.hiZDimensions.z - 1.0, 0.0);
+    float mip = clamp(ceil(log2(max(maxDim, 1.0))), 0.0, maxMip);
+
+    float d00 = textureLod(uHiZPyramid, vec2(uvMin.x, uvMin.y), mip).r;
+    float d10 = textureLod(uHiZPyramid, vec2(uvMax.x, uvMin.y), mip).r;
+    float d01 = textureLod(uHiZPyramid, vec2(uvMin.x, uvMax.y), mip).r;
+    float d11 = textureLod(uHiZPyramid, vec2(uvMax.x, uvMax.y), mip).r;
+
+    if (reverseZ) {
+        float farthestHiZ = min(min(d00, d10), min(d01, d11));
+        return closestDepth >= farthestHiZ;
+    } else {
+        float farthestHiZ = max(max(d00, d10), max(d01, d11));
+        return closestDepth <= farthestHiZ;
+    }
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= uCull.countsAndFlags.x) {
+        return;
+    }
+
+    MeshletCullBounds m = meshlets[idx];
+    uint flags = uCull.countsAndFlags.z;
+    bool reverseZ = uCull.countsAndFlags.w != 0u;
+
+    if ((flags & CULL_FLAG_FRUSTUM) != 0u) {
+        if (!frustumVisible(m.boundingSphere.xyz, m.boundingSphere.w)) {
+            return;
+        }
+    }
+
+    if ((flags & CULL_FLAG_BACKFACE_CONE) != 0u) {
+        if (!coneVisible(m.boundingSphere.xyz, m.boundingSphere.w, m.coneAxisCutoff.xyz, m.coneAxisCutoff.w)) {
+            return;
+        }
+    }
+
+    if ((flags & CULL_FLAG_HIZ_OCCLUSION) != 0u) {
+        if (!hiZVisible(m.aabbMin.xyz, m.aabbMax.xyz, reverseZ)) {
+            return;
+        }
+    }
+
+    uint slot = atomicAdd(drawCount, 1u);
+    if (slot < uCull.countsAndFlags.y) {
+        commands[slot].indexCount = m.drawCmd.x;
+        commands[slot].instanceCount = 1u;
+        commands[slot].firstIndex = m.drawCmd.y;
+        commands[slot].vertexOffset = int(m.drawCmd.z);
+        commands[slot].firstInstance = m.drawCmd.w;
+    }
+}

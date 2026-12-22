@@ -1,0 +1,12 @@
+   if(lit&&ConfigFile::getKeyBool(section,"sceneRadiance",false)){
+    materialMode|=4;
+    if(ConfigFile::getKeyBool(section,"farProgramLighting",false))materialMode|=8;
+    if(ConfigFile::getKeyBool(section,"farAnisotropicLighting",false))materialMode|=16;
+    if(ConfigFile::getKeyBool(section,"leafTransmission",false))materialMode|=32;
+    if(ConfigFile::getKeyBool(section,"leafContinuity",false))materialMode|=64;
+    if(ConfigFile::getKeyBool(section,"surfaceResponse",false))materialMode|=128;
+    if(ConfigFile::getKeyBool(section,"canopyLighting",false))materialMode|=256;
+    if(ConfigFile::getKeyBool(section,"leafProjectedLobe",false))materialMode|=512;
+    if(ConfigFile::getKeyBool(section,"mipRoughness",false))materialMode|=1024;
+    if(ConfigFile::getKeyBool(section,"stockMaterialFeatures",false))materialMode|=2048;
+   }

@@ -1,0 +1,193 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "rt_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT uTlas;
+layout(set = 0, binding = 1) uniform CameraUbo { RtCameraUniforms cam; };
+layout(set = 0, binding = 2, std430) readonly buffer InstanceMetaBuf { InstanceGpuData instances[]; };
+layout(set = 0, binding = 3) uniform sampler2D uDepthTex;
+layout(set = 0, binding = 4) uniform sampler2D uNormalRoughnessTex;
+layout(set = 0, binding = 5) uniform sampler2D uSceneColorTex;
+layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D uReflectionOut;
+
+layout(push_constant) uniform ReflectionPush {
+    float maxRayDist;
+    float normalBias;
+    float ssrThickness;
+    uint ssrMaxSteps;
+    uint enableSsrFallback;
+    uint pad0;
+} pc;
+
+// Screen-space ray march used as a fast primary hit before falling back to
+// hardware VK_KHR_ray_query for off-screen / occluded / rough reflections.
+bool marchScreenSpaceReflection(
+    vec3 worldPos,
+    vec3 rayDir,
+    bool reversedZ,
+    out vec3 outColor,
+    out float outHitDist)
+{
+    outColor = vec3(0.0);
+    outHitDist = pc.maxRayDist;
+    if (pc.enableSsrFallback == 0u || pc.ssrMaxSteps == 0u) {
+        return false;
+    }
+
+    float maxSsrDist = min(pc.maxRayDist, 45.0);
+    float stepLen = maxSsrDist / float(pc.ssrMaxSteps);
+    vec3 pos = worldPos;
+
+    for (uint s = 1u; s <= pc.ssrMaxSteps; ++s) {
+        pos += rayDir * stepLen;
+        vec4 clip = cam.viewProj * vec4(pos, 1.0);
+        if (clip.w <= 1e-4) {
+            return false;
+        }
+        vec2 uv = (clip.xy / clip.w) * 0.5 + 0.5;
+        if (uv.x <= 0.002 || uv.x >= 0.998 || uv.y <= 0.002 || uv.y >= 0.998) {
+            return false;
+        }
+        float rayDepth = clip.z / clip.w;
+        float sceneDepth = texture(uDepthTex, uv).r;
+        if (isSkyDepth(sceneDepth, reversedZ)) {
+            continue;
+        }
+
+        // Convert to linear view-space depth comparison using invProj.
+        vec3 sceneWorld = reconstructWorldPos(uv, sceneDepth, cam.invViewProj);
+        float camToRay = length(pos - cam.cameraPosNear.xyz);
+        float camToScene = length(sceneWorld - cam.cameraPosNear.xyz);
+        float diff = camToRay - camToScene;
+
+        if (diff > 0.0 && diff < pc.ssrThickness * (1.0 + 0.05 * camToScene)) {
+            // Check edge fade so border pixels cleanly blend to RT rays.
+            vec2 edge = min(uv, 1.0 - uv);
+            if (min(edge.x, edge.y) < 0.025) {
+                return false;
+            }
+            outColor = texture(uSceneColorTex, uv).rgb;
+            outHitDist = length(sceneWorld - worldPos);
+            return true;
+        }
+        // Slightly expand stride as distance grows.
+        stepLen *= 1.03;
+    }
+    return false;
+}
+
+void main() {
+    uvec2 pix = gl_GlobalInvocationID.xy;
+    if (pix.x >= cam.frameInfo.x || pix.y >= cam.frameInfo.y) {
+        return;
+    }
+
+    vec2 uv = (vec2(pix) + 0.5) / vec2(cam.frameInfo.xy);
+    float depth = texture(uDepthTex, uv).r;
+    bool reversedZ = cam.params.x > 0.5;
+    if (isSkyDepth(depth, reversedZ)) {
+        imageStore(uReflectionOut, ivec2(pix), vec4(0.0, 0.0, 0.0, pc.maxRayDist));
+        return;
+    }
+
+    vec3 worldPos = reconstructWorldPos(uv, depth, cam.invViewProj);
+    vec4 normRough = texture(uNormalRoughnessTex, uv);
+    vec3 N = safeNormalize(normRough.xyz, vec3(0.0, 1.0, 0.0));
+    float roughness = clamp(normRough.w, 0.02, 1.0);
+    vec3 V = safeNormalize(cam.cameraPosNear.xyz - worldPos, N);
+
+    vec2 u = hash22(pix, cam.frameInfo.z * 97u + 13u);
+    vec3 H = sampleGgxVndf(V, roughness, u, N);
+    vec3 R = safeNormalize(reflect(-V, H), reflect(-V, N));
+    if (dot(R, N) <= 0.0) {
+        R = reflect(-V, N);
+    }
+
+    vec3 origin = worldPos + N * pc.normalBias;
+    vec3 radiance = vec3(0.0);
+    float hitDist = pc.maxRayDist;
+
+    // Hybrid path: attempt SSR first on glossy surfaces before inline RT.
+    bool gotSsr = false;
+    if (roughness <= cam.params.w) {
+        gotSsr = marchScreenSpaceReflection(origin, R, reversedZ, radiance, hitDist);
+    }
+
+    if (!gotSsr) {
+        rayQueryEXT rq;
+        rayQueryInitializeEXT(
+            rq,
+            uTlas,
+            gl_RayFlagsNoneEXT,
+            RT_MASK_PRIMARY_RAY,
+            origin,
+            0.02,
+            R,
+            pc.maxRayDist);
+
+        while (rayQueryProceedEXT(rq)) {
+            if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+                uint instIdx = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false);
+                InstanceGpuData meta = instances[instIdx];
+                if ((meta.flags & INST_FLAG_ALPHA_TESTED) == 0u || (meta.flags & INST_FLAG_HAS_OMM) != 0u) {
+                    rayQueryConfirmIntersectionEXT(rq);
+                } else {
+                    vec2 bary = rayQueryGetIntersectionBarycentricsEXT(rq, false);
+                    float pat = fract(sin(dot(bary * 83.1, vec2(17.13, 61.91))) * 43758.5453);
+                    if (pat >= meta.baseColorAlphaRef.w) {
+                        rayQueryConfirmIntersectionEXT(rq);
+                    }
+                }
+            }
+        }
+
+        if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+            hitDist = rayQueryGetIntersectionTEXT(rq, true);
+            uint instIdx = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true);
+            InstanceGpuData meta = instances[instIdx];
+            vec3 albedo = meta.baseColorAlphaRef.rgb;
+            vec3 hitPos = origin + R * hitDist;
+
+            // Evaluate direct + ambient shading approximation on hit surface.
+            float emissive = meta.pbrParams.z;
+            vec3 skyAmb = mix(cam.skyHorizon.rgb, cam.skyZenith.rgb, 0.5) * cam.skyZenith.w;
+            radiance = albedo * skyAmb + albedo * emissive * 2.5;
+
+            // Try screen-space color reprojection if the RT hit is actually visible on screen.
+            vec4 clip = cam.viewProj * vec4(hitPos, 1.0);
+            if (clip.w > 1e-4) {
+                vec2 hitUv = (clip.xy / clip.w) * 0.5 + 0.5;
+                if (hitUv.x > 0.01 && hitUv.x < 0.99 && hitUv.y > 0.01 && hitUv.y < 0.99) {
+                    float sd = texture(uDepthTex, hitUv).r;
+                    vec3 sw = reconstructWorldPos(hitUv, sd, cam.invViewProj);
+                    if (length(sw - hitPos) < 0.6) {
+                        radiance = texture(uSceneColorTex, hitUv).rgb;
+                    }
+                }
+            }
+        } else {
+            radiance = skyRadianceFallback(
+                R,
+                cam.skyZenith.rgb,
+                cam.skyHorizon.rgb,
+                cam.sunDirHalfAngle.xyz,
+                cam.sunColorIntensity.rgb * cam.sunColorIntensity.w);
+        }
+    }
+
+    // Clamp NaN/Inf and fireflies for stable temporal denoising.
+    if (any(isnan(radiance)) || any(isinf(radiance))) {
+        radiance = vec3(0.0);
+    }
+    radiance = max(radiance, vec3(0.0));
+    float lum = luminance709(radiance);
+    if (lum > 16.0) {
+        radiance *= 16.0 / lum;
+    }
+
+    imageStore(uReflectionOut, ivec2(pix), vec4(radiance, hitDist));
+}

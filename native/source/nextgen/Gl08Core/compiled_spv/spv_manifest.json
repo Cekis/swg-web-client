@@ -1,0 +1,1752 @@
+{
+  "bundle": "Gl08Core Vulkan 1.3 SPIR-V 1.6 Shader Bundle",
+  "generated_utc": "2026-12-19T17:18:56Z",
+  "target_env": "vulkan1.3",
+  "target_spv": "spv1.6",
+  "compile_command": "glslc --target-env=vulkan1.3 --target-spv=spv1.6 -O -I<shader_dir> <src> -o <raw.spv>",
+  "optimize_command": "spirv-opt -O <raw.spv> -o <out.spv>",
+  "validate_command": "spirv-val --target-env vulkan1.3 <out.spv>",
+  "compat_check_command": "glslangValidator -V --target-env vulkan1.3 -I<shader_dir> <src> -o <gv.spv>",
+  "regen_script": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/compile_all.sh",
+  "toolchain": {
+    "glslc": "2026.5",
+    "spirv_opt": "SPIRV-Tools v2026.5 v2026.5-0-g340b4c41f",
+    "spirv_val": "SPIRV-Tools v2026.5 v2026.5-0-g340b4c41f",
+    "spirv_dis": "SPIRV-Tools v2026.5 v2026.5-0-g340b4c41f",
+    "glslangValidator": "Glslang Version: 11:16.7.0"
+  },
+  "status": "PASS",
+  "summary": {
+    "total_shaders": 18,
+    "passed": 18,
+    "failed": 0,
+    "by_subdir": {
+      "rt": 7,
+      "features": 7,
+      "graphics": 4
+    },
+    "by_stage": {
+      "compute": 14,
+      "vertex": 2,
+      "fragment": 2
+    },
+    "skipped_includes": [
+      "rt/shaders/rt_common.glsl"
+    ],
+    "total_raw_bytes": 197792,
+    "total_optimized_bytes": 197624,
+    "total_delta_bytes": -168,
+    "total_size_reduction_pct": 0.08
+  },
+  "shaders": [
+    {
+      "name": "rt/rt_ddgi_trace",
+      "subdir": "rt",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/rt_ddgi_trace.comp",
+      "source_rel": "rt/shaders/rt_ddgi_trace.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/rt/rt_ddgi_trace.spv",
+      "output_rel": "compiled_spv/rt/rt_ddgi_trace.spv",
+      "raw_bytes": 16736,
+      "optimized_bytes": 16672,
+      "delta_bytes": -64,
+      "size_reduction_pct": 0.38,
+      "sha256": "d26faf212d9754091c8c0b2c36ae379368f74c00b22afcc573f88f9851c9e91c",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        64,
+        1,
+        1
+      ],
+      "capabilities": [
+        "Shader",
+        "ImageQuery",
+        "RayQueryKHR"
+      ],
+      "extensions": [
+        "SPV_KHR_ray_query"
+      ],
+      "has_push_constant": false,
+      "push_constant_bytes": null,
+      "push_constants": [],
+      "push_constant_member_offsets": [],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 6,
+      "descriptor_bindings_declared": 6,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "set = 0, binding = 0",
+          "declaration": "uniform accelerationStructureEXT uTlas",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "set = 0, binding = 1",
+          "declaration": "uniform DdgiUbo",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "set = 0, binding = 2, std430",
+          "declaration": "readonly buffer InstanceMetaBuf",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3",
+          "declaration": "uniform sampler2D uPrevIrradianceAtlas",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 4,
+          "qualifiers": "set = 0, binding = 4",
+          "declaration": "uniform sampler2D uPrevVisibilityAtlas",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 5,
+          "qualifiers": "set = 0, binding = 5, rgba16f",
+          "declaration": "uniform writeonly image2D uRayDataOut",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/rt_ddgi_trace.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "rt/rt_ddgi_update",
+      "subdir": "rt",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/rt_ddgi_update.comp",
+      "source_rel": "rt/shaders/rt_ddgi_update.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/rt/rt_ddgi_update.spv",
+      "output_rel": "compiled_spv/rt/rt_ddgi_update.spv",
+      "raw_bytes": 12988,
+      "optimized_bytes": 12988,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "363a67dd28fe1a23223e04495ebcd2fa27d820842b8e614b781469f502af1f27",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        8,
+        8,
+        1
+      ],
+      "capabilities": [
+        "Shader",
+        "StorageImageExtendedFormats"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 16,
+      "push_constants": [
+        {
+          "name": "DdgiUpdatePush",
+          "instance": "pc",
+          "fields": [
+            "uint isVisibilityPass",
+            "float depthSharpness",
+            "float backfaceThreshold",
+            "uint resetHistory"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 4,
+      "descriptor_bindings_declared": 4,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "set = 0, binding = 0",
+          "declaration": "uniform DdgiUbo",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "set = 0, binding = 1, rgba16f",
+          "declaration": "uniform readonly image2D uRayData",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "set = 0, binding = 2, rgba16f",
+          "declaration": "uniform image2D uAtlasIrradiance",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3, rg16f",
+          "declaration": "uniform image2D uAtlasVisibility",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/rt_ddgi_update.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "rt/rt_reflections",
+      "subdir": "rt",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/rt_reflections.comp",
+      "source_rel": "rt/shaders/rt_reflections.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/rt/rt_reflections.spv",
+      "output_rel": "compiled_spv/rt/rt_reflections.spv",
+      "raw_bytes": 19748,
+      "optimized_bytes": 19716,
+      "delta_bytes": -32,
+      "size_reduction_pct": 0.16,
+      "sha256": "c380af8d3950ce5bdda8c399951960aec215138870ee6887ceb3cda59c8cc8e9",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        8,
+        8,
+        1
+      ],
+      "capabilities": [
+        "Shader",
+        "RayQueryKHR"
+      ],
+      "extensions": [
+        "SPV_KHR_ray_query"
+      ],
+      "has_push_constant": true,
+      "push_constant_bytes": 24,
+      "push_constants": [
+        {
+          "name": "ReflectionPush",
+          "instance": "pc",
+          "fields": [
+            "float maxRayDist",
+            "float normalBias",
+            "float ssrThickness",
+            "uint ssrMaxSteps",
+            "uint enableSsrFallback",
+            "uint pad0"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        20
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 7,
+      "descriptor_bindings_declared": 7,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "set = 0, binding = 0",
+          "declaration": "uniform accelerationStructureEXT uTlas",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "set = 0, binding = 1",
+          "declaration": "uniform CameraUbo",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "set = 0, binding = 2, std430",
+          "declaration": "readonly buffer InstanceMetaBuf",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3",
+          "declaration": "uniform sampler2D uDepthTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 4,
+          "qualifiers": "set = 0, binding = 4",
+          "declaration": "uniform sampler2D uNormalRoughnessTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 5,
+          "qualifiers": "set = 0, binding = 5",
+          "declaration": "uniform sampler2D uSceneColorTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 6,
+          "qualifiers": "set = 0, binding = 6, rgba16f",
+          "declaration": "uniform writeonly image2D uReflectionOut",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/rt_reflections.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "rt/rt_rtao",
+      "subdir": "rt",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/rt_rtao.comp",
+      "source_rel": "rt/shaders/rt_rtao.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/rt/rt_rtao.spv",
+      "output_rel": "compiled_spv/rt/rt_rtao.spv",
+      "raw_bytes": 8736,
+      "optimized_bytes": 8712,
+      "delta_bytes": -24,
+      "size_reduction_pct": 0.27,
+      "sha256": "29f2669de5ae17ab48ba485937b1064fa676409a47baaf3ac2035b3700b71f14",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        8,
+        8,
+        1
+      ],
+      "capabilities": [
+        "Shader",
+        "StorageImageExtendedFormats",
+        "RayQueryKHR"
+      ],
+      "extensions": [
+        "SPV_KHR_ray_query"
+      ],
+      "has_push_constant": true,
+      "push_constant_bytes": 16,
+      "push_constants": [
+        {
+          "name": "RtaoPush",
+          "instance": "pc",
+          "fields": [
+            "uint samplesPerPixel",
+            "float radius",
+            "float normalBias",
+            "float power"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 6,
+      "descriptor_bindings_declared": 6,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "set = 0, binding = 0",
+          "declaration": "uniform accelerationStructureEXT uTlas",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "set = 0, binding = 1",
+          "declaration": "uniform CameraUbo",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "set = 0, binding = 2, std430",
+          "declaration": "readonly buffer InstanceMetaBuf",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3",
+          "declaration": "uniform sampler2D uDepthTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 4,
+          "qualifiers": "set = 0, binding = 4",
+          "declaration": "uniform sampler2D uNormalRoughnessTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 5,
+          "qualifiers": "set = 0, binding = 5, rg16f",
+          "declaration": "uniform writeonly image2D uRtaoOut",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/rt_rtao.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "rt/rt_shadows",
+      "subdir": "rt",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/rt_shadows.comp",
+      "source_rel": "rt/shaders/rt_shadows.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/rt/rt_shadows.spv",
+      "output_rel": "compiled_spv/rt/rt_shadows.spv",
+      "raw_bytes": 15324,
+      "optimized_bytes": 15284,
+      "delta_bytes": -40,
+      "size_reduction_pct": 0.26,
+      "sha256": "bc19aedbb63df09c499ad3b0269d82ad080684bf1caff74b264c42ac06614389",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        8,
+        8,
+        1
+      ],
+      "capabilities": [
+        "Shader",
+        "RayQueryKHR"
+      ],
+      "extensions": [
+        "SPV_KHR_ray_query"
+      ],
+      "has_push_constant": true,
+      "push_constant_bytes": 16,
+      "push_constants": [
+        {
+          "name": "ShadowPush",
+          "instance": "pc",
+          "fields": [
+            "uint maxLocalLightsPerPixel",
+            "float normalBias",
+            "float minT",
+            "uint enableSoftSun"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 7,
+      "descriptor_bindings_declared": 7,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "set = 0, binding = 0",
+          "declaration": "uniform accelerationStructureEXT uTlas",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "set = 0, binding = 1",
+          "declaration": "uniform CameraUbo",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "set = 0, binding = 2, std430",
+          "declaration": "readonly buffer InstanceMetaBuf",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3, std430",
+          "declaration": "readonly buffer LocalLightBuf",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 4,
+          "qualifiers": "set = 0, binding = 4",
+          "declaration": "uniform sampler2D uDepthTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 5,
+          "qualifiers": "set = 0, binding = 5",
+          "declaration": "uniform sampler2D uNormalRoughnessTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 6,
+          "qualifiers": "set = 0, binding = 6, rgba16f",
+          "declaration": "uniform writeonly image2D uShadowOut",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/rt_shadows.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "rt/svgf_atrous",
+      "subdir": "rt",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/svgf_atrous.comp",
+      "source_rel": "rt/shaders/svgf_atrous.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/rt/svgf_atrous.spv",
+      "output_rel": "compiled_spv/rt/svgf_atrous.spv",
+      "raw_bytes": 7420,
+      "optimized_bytes": 7420,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "5789a0de5284994abdd8a7fd0c90824a7e8f8e2e9256f5a408ade96045289e3f",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        8,
+        8,
+        1
+      ],
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 32,
+      "push_constants": [
+        {
+          "name": "SvgfAtrousPush",
+          "instance": "pc",
+          "fields": [
+            "uint width",
+            "uint height",
+            "int stepSize",
+            "uint isScalarSignal",
+            "float phiColor",
+            "float phiNormal",
+            "float phiDepth",
+            "float pad0"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 4,
+      "descriptor_bindings_declared": 4,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "set = 0, binding = 0",
+          "declaration": "uniform sampler2D uInputSignal",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "set = 0, binding = 1",
+          "declaration": "uniform sampler2D uDepthTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "set = 0, binding = 2",
+          "declaration": "uniform sampler2D uNormalRoughTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3, rgba16f",
+          "declaration": "uniform writeonly image2D uOutputSignal",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/svgf_atrous.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "rt/svgf_temporal",
+      "subdir": "rt",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/svgf_temporal.comp",
+      "source_rel": "rt/shaders/svgf_temporal.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/rt/svgf_temporal.spv",
+      "output_rel": "compiled_spv/rt/svgf_temporal.spv",
+      "raw_bytes": 9204,
+      "optimized_bytes": 9204,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "42c027be45686006bc9e37cd486d59ed5c32c1bf594dedfc9e788c73a77a33e0",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        8,
+        8,
+        1
+      ],
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 32,
+      "push_constants": [
+        {
+          "name": "SvgfTemporalPush",
+          "instance": "pc",
+          "fields": [
+            "uint width",
+            "uint height",
+            "uint resetHistory",
+            "uint isScalarSignal",
+            "float alphaColor",
+            "float alphaMoments",
+            "float depthThreshold",
+            "float normalThreshold"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 10,
+      "descriptor_bindings_declared": 10,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "set = 0, binding = 0",
+          "declaration": "uniform sampler2D uCurrentSignal",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "set = 0, binding = 1",
+          "declaration": "uniform sampler2D uHistorySignal",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "set = 0, binding = 2",
+          "declaration": "uniform sampler2D uHistoryMoments",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3",
+          "declaration": "uniform sampler2D uMotionVectors",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 4,
+          "qualifiers": "set = 0, binding = 4",
+          "declaration": "uniform sampler2D uDepthTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 5,
+          "qualifiers": "set = 0, binding = 5",
+          "declaration": "uniform sampler2D uPrevDepthTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 6,
+          "qualifiers": "set = 0, binding = 6",
+          "declaration": "uniform sampler2D uNormalRoughTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 7,
+          "qualifiers": "set = 0, binding = 7",
+          "declaration": "uniform sampler2D uPrevNormalRoughTex",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 8,
+          "qualifiers": "set = 0, binding = 8, rgba16f",
+          "declaration": "uniform writeonly image2D uOutSignal",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 9,
+          "qualifiers": "set = 0, binding = 9, rgba16f",
+          "declaration": "uniform writeonly image2D uOutMoments",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/rt/shaders/svgf_temporal.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "features/clustered_cull",
+      "subdir": "features",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/clustered_cull.comp",
+      "source_rel": "features/shaders/clustered_cull.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/features/clustered_cull.spv",
+      "output_rel": "compiled_spv/features/clustered_cull.spv",
+      "raw_bytes": 10016,
+      "optimized_bytes": 10000,
+      "delta_bytes": -16,
+      "size_reduction_pct": 0.16,
+      "sha256": "37831d051047c5792cb15c36c3c51fa734f8deb80c84fe91a967e30c51cb35d3",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        4,
+        4,
+        4
+      ],
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 16,
+      "push_constants": [
+        {
+          "name": "PushConstants",
+          "instance": "pc",
+          "fields": [
+            "uint mode",
+            "uint lightOffset",
+            "uint lightCount",
+            "uint resetCounter"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 6,
+      "descriptor_bindings_declared": 6,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "std140, set = 0, binding = 0",
+          "declaration": "uniform CullParams uParams",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "std430, set = 0, binding = 1",
+          "declaration": "readonly buffer LightBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "std430, set = 0, binding = 2",
+          "declaration": "buffer ClusterAabbBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "std430, set = 0, binding = 3",
+          "declaration": "writeonly buffer ClusterHeaderBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 4,
+          "qualifiers": "std430, set = 0, binding = 4",
+          "declaration": "writeonly buffer LightIndexBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 5,
+          "qualifiers": "std430, set = 0, binding = 5",
+          "declaration": "buffer GlobalCounterBuffer",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/clustered_cull.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "features/cull_indirect",
+      "subdir": "features",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/cull_indirect.comp",
+      "source_rel": "features/shaders/cull_indirect.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/features/cull_indirect.spv",
+      "output_rel": "compiled_spv/features/cull_indirect.spv",
+      "raw_bytes": 7240,
+      "optimized_bytes": 7240,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "bc70a61473a9ecbd1925540f2858c714b08d0974338b617c319d0b2bae6bd379",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        64,
+        1,
+        1
+      ],
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": false,
+      "push_constant_bytes": null,
+      "push_constants": [],
+      "push_constant_member_offsets": [],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 5,
+      "descriptor_bindings_declared": 5,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "std140, set = 0, binding = 0",
+          "declaration": "uniform CullUniforms uCull",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "std430, set = 0, binding = 1",
+          "declaration": "readonly buffer MeshletBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "std430, set = 0, binding = 2",
+          "declaration": "writeonly buffer IndirectCommandBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "std430, set = 0, binding = 3",
+          "declaration": "buffer DrawCountBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 4,
+          "qualifiers": "set = 0, binding = 4",
+          "declaration": "uniform sampler2D uHiZPyramid",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/cull_indirect.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "features/fft_ocean",
+      "subdir": "features",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/fft_ocean.comp",
+      "source_rel": "features/shaders/fft_ocean.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/features/fft_ocean.spv",
+      "output_rel": "compiled_spv/features/fft_ocean.spv",
+      "raw_bytes": 9024,
+      "optimized_bytes": 9000,
+      "delta_bytes": -24,
+      "size_reduction_pct": 0.27,
+      "sha256": "9793bedef597eb2d8a2745e2b8df8b63ecf3a8a6aa064710a0a600e6d8809162",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        256,
+        1,
+        1
+      ],
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 32,
+      "push_constants": [
+        {
+          "name": "PushConstants",
+          "instance": "pc",
+          "fields": [
+            "uint passMode",
+            "uint fftAxis",
+            "uint resolution",
+            "float timeSeconds",
+            "float patchSize",
+            "float choppiness",
+            "float foamThreshold",
+            "float gravity"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 5,
+      "descriptor_bindings_declared": 5,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "std430, set = 0, binding = 0",
+          "declaration": "readonly buffer InitialSpectrum",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "std430, set = 0, binding = 1",
+          "declaration": "buffer HeightChopXBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "std430, set = 0, binding = 2",
+          "declaration": "buffer ChopZSlopeBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3, rgba16f",
+          "declaration": "uniform image2D uDisplacement",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 4,
+          "qualifiers": "set = 0, binding = 4, rgba16f",
+          "declaration": "uniform image2D uNormalFoam",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/fft_ocean.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "features/froxel_fog",
+      "subdir": "features",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/froxel_fog.comp",
+      "source_rel": "features/shaders/froxel_fog.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/features/froxel_fog.spv",
+      "output_rel": "compiled_spv/features/froxel_fog.spv",
+      "raw_bytes": 9408,
+      "optimized_bytes": 9408,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "e2f1c112aa36dfac84b98bd0f75f26cd58ed1acf77a82187a7195bd22978e240",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        8,
+        8,
+        1
+      ],
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 16,
+      "push_constants": [
+        {
+          "name": "PushConstants",
+          "instance": "pc",
+          "fields": [
+            "uint passMode",
+            "uint frameIndex",
+            "uint resetHistory",
+            "uint hasCloudShadow"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 4,
+      "descriptor_bindings_declared": 4,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "std140, set = 0, binding = 0",
+          "declaration": "uniform FogParams uFog",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "set = 0, binding = 1",
+          "declaration": "uniform sampler3D uPrevScatter",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "set = 0, binding = 2",
+          "declaration": "uniform sampler2D uCloudShadow",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3, rgba16f",
+          "declaration": "uniform image3D uVolumes[2]",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/froxel_fog.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "features/gpu_particles",
+      "subdir": "features",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/gpu_particles.comp",
+      "source_rel": "features/shaders/gpu_particles.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/features/gpu_particles.spv",
+      "output_rel": "compiled_spv/features/gpu_particles.spv",
+      "raw_bytes": 13316,
+      "optimized_bytes": 13348,
+      "delta_bytes": 32,
+      "size_reduction_pct": -0.24,
+      "sha256": "0523fdae5730e71f5fc5a61b1fd9557e4615d25bea651d865446ad712fb38a00",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        64,
+        1,
+        1
+      ],
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 16,
+      "push_constants": [
+        {
+          "name": "PushConstants",
+          "instance": "pc",
+          "fields": [
+            "uint passMode",
+            "uint emitCount",
+            "uint maxParticles",
+            "uint frameSeed"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 8,
+      "descriptor_bindings_declared": 8,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "std140, set = 0, binding = 0",
+          "declaration": "uniform SimParams uSim",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "std430, set = 0, binding = 1",
+          "declaration": "buffer ParticleBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "std430, set = 0, binding = 2",
+          "declaration": "buffer AliveListBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "std430, set = 0, binding = 3",
+          "declaration": "buffer AliveNextListBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 4,
+          "qualifiers": "std430, set = 0, binding = 4",
+          "declaration": "buffer DeadListBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 5,
+          "qualifiers": "std430, set = 0, binding = 5",
+          "declaration": "buffer CounterBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 6,
+          "qualifiers": "std430, set = 0, binding = 6",
+          "declaration": "writeonly buffer IndirectDrawBuffer",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 7,
+          "qualifiers": "set = 0, binding = 7",
+          "declaration": "uniform sampler2D uSceneDepth",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/gpu_particles.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "features/hiz_build",
+      "subdir": "features",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/hiz_build.comp",
+      "source_rel": "features/shaders/hiz_build.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/features/hiz_build.spv",
+      "output_rel": "compiled_spv/features/hiz_build.spv",
+      "raw_bytes": 5240,
+      "optimized_bytes": 5240,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "572f2c65aa0ab375d6595ca871da75192011e8d6605166626d0dfee4a67b0a6b",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        8,
+        8,
+        1
+      ],
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 32,
+      "push_constants": [
+        {
+          "name": "PushConstants",
+          "instance": "pc",
+          "fields": [
+            "uint passMode",
+            "uint srcWidth",
+            "uint srcHeight",
+            "uint dstWidth",
+            "uint dstHeight",
+            "uint reverseZ",
+            "uint pad0",
+            "uint pad1"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 2,
+      "descriptor_bindings_declared": 2,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "set = 0, binding = 0",
+          "declaration": "uniform sampler2D uSrcDepth",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "set = 0, binding = 1, r32f",
+          "declaration": "uniform writeonly image2D uDstMip",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/hiz_build.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "features/volumetric_clouds",
+      "subdir": "features",
+      "stage": "compute",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/volumetric_clouds.comp",
+      "source_rel": "features/shaders/volumetric_clouds.comp",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/features/volumetric_clouds.spv",
+      "output_rel": "compiled_spv/features/volumetric_clouds.spv",
+      "raw_bytes": 36128,
+      "optimized_bytes": 36128,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "4262b3c526da8c388badd17408c62b40157025333b778da9448b4a51188908fc",
+      "entry_point": "main",
+      "execution_model": "GLCompute",
+      "spirv_version": "1.6",
+      "local_size": [
+        8,
+        8,
+        1
+      ],
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 16,
+      "push_constants": [
+        {
+          "name": "PushConstants",
+          "instance": "pc",
+          "fields": [
+            "uint passMode",
+            "uint frameIndex",
+            "uint resetHistory",
+            "uint shadowSize"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        4,
+        8,
+        12
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 4,
+      "descriptor_bindings_declared": 4,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "std140, set = 0, binding = 0",
+          "declaration": "uniform CloudParams uCloud",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 1,
+          "qualifiers": "set = 0, binding = 1",
+          "declaration": "uniform sampler2D uPrevCloud",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "set = 0, binding = 2, rgba16f",
+          "declaration": "uniform writeonly image2D uCloudOut",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3, rgba16f",
+          "declaration": "uniform writeonly image2D uCloudShadowOut",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/features/shaders/volumetric_clouds.comp",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "graphics/triangle_vert",
+      "subdir": "graphics",
+      "stage": "vertex",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/graphics/shaders/triangle.vert",
+      "source_rel": "graphics/shaders/triangle.vert",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/graphics/triangle_vert.spv",
+      "output_rel": "compiled_spv/graphics/triangle_vert.spv",
+      "raw_bytes": 1208,
+      "optimized_bytes": 1208,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "82b7e552b5c730653a637b953bb12fb4fab6fbb85d0a1d432a6b66cb833be9d5",
+      "entry_point": "main",
+      "execution_model": "Vertex",
+      "spirv_version": "1.6",
+      "local_size": null,
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": false,
+      "push_constant_bytes": null,
+      "push_constants": [],
+      "push_constant_member_offsets": [],
+      "descriptor_sets": [],
+      "descriptor_bindings_active": 0,
+      "descriptor_bindings_declared": 0,
+      "descriptor_bindings": [],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/graphics/shaders/triangle.vert",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "graphics/triangle_frag",
+      "subdir": "graphics",
+      "stage": "fragment",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/graphics/shaders/triangle.frag",
+      "source_rel": "graphics/shaders/triangle.frag",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/graphics/triangle_frag.spv",
+      "output_rel": "compiled_spv/graphics/triangle_frag.spv",
+      "raw_bytes": 432,
+      "optimized_bytes": 432,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "02fc04880bc5eb74353566f914675244038125c71443964decdc28e8199264df",
+      "entry_point": "main",
+      "execution_model": "Fragment",
+      "spirv_version": "1.6",
+      "local_size": null,
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [],
+      "has_push_constant": false,
+      "push_constant_bytes": null,
+      "push_constants": [],
+      "push_constant_member_offsets": [],
+      "descriptor_sets": [],
+      "descriptor_bindings_active": 0,
+      "descriptor_bindings_declared": 0,
+      "descriptor_bindings": [],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": true,
+        "spirv_opt_diagnostics": null,
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/graphics/shaders/triangle.frag",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "graphics/swg_uber_pbr_vert",
+      "subdir": "graphics",
+      "stage": "vertex",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/graphics/shaders/swg_uber_pbr.vert",
+      "source_rel": "graphics/shaders/swg_uber_pbr.vert",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/graphics/swg_uber_pbr_vert.spv",
+      "output_rel": "compiled_spv/graphics/swg_uber_pbr_vert.spv",
+      "raw_bytes": 3048,
+      "optimized_bytes": 3048,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "fd14d6968ec7ba72e342c689d7095d4dcd12212a26a8947213e8c77eeacc2e03",
+      "entry_point": "main",
+      "execution_model": "Vertex",
+      "spirv_version": "1.6",
+      "local_size": null,
+      "capabilities": [
+        "Shader",
+        "ShaderNonUniform",
+        "RuntimeDescriptorArray"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 128,
+      "push_constants": [
+        {
+          "name": "SwgUberPbrPushConstants",
+          "instance": "pc",
+          "fields": [
+            "mat4 mvp",
+            "uvec4 texIndices",
+            "vec4 baseColorHue",
+            "vec4 pbrAlphaParams",
+            "uvec4 flagsAndBuffers"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        64,
+        80,
+        96,
+        112
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 1,
+      "descriptor_bindings_declared": 1,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3, std430",
+          "declaration": "readonly buffer SwgFrameBufferTable",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": null,
+        "spirv_opt_diagnostics": "compiled directly with glslc -O (W4-32); standalone spirv-opt not re-run",
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/graphics/shaders/swg_uber_pbr.vert",
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "graphics/swg_uber_pbr_frag",
+      "subdir": "graphics",
+      "stage": "fragment",
+      "source_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/graphics/shaders/swg_uber_pbr.frag",
+      "source_rel": "graphics/shaders/swg_uber_pbr.frag",
+      "output_path": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/compiled_spv/graphics/swg_uber_pbr_frag.spv",
+      "output_rel": "compiled_spv/graphics/swg_uber_pbr_frag.spv",
+      "raw_bytes": 12576,
+      "optimized_bytes": 12576,
+      "delta_bytes": 0,
+      "size_reduction_pct": 0.0,
+      "sha256": "088ed2f31bbd27b096fe6a0641ce1c13a0e14f89f20f4815d759ceda26ccec76",
+      "entry_point": "main",
+      "execution_model": "Fragment",
+      "spirv_version": "1.6",
+      "local_size": null,
+      "capabilities": [
+        "Shader",
+        "ShaderNonUniform",
+        "RuntimeDescriptorArray",
+        "SampledImageArrayNonUniformIndexing",
+        "StorageBufferArrayNonUniformIndexing",
+        "DemoteToHelperInvocation"
+      ],
+      "extensions": [],
+      "has_push_constant": true,
+      "push_constant_bytes": 128,
+      "push_constants": [
+        {
+          "name": "SwgUberPbrPushConstants",
+          "instance": "pc",
+          "fields": [
+            "mat4 mvp",
+            "uvec4 texIndices",
+            "vec4 baseColorHue",
+            "vec4 pbrAlphaParams",
+            "uvec4 flagsAndBuffers"
+          ]
+        }
+      ],
+      "push_constant_member_offsets": [
+        0,
+        64,
+        80,
+        96,
+        112
+      ],
+      "descriptor_sets": [
+        0
+      ],
+      "descriptor_bindings_active": 4,
+      "descriptor_bindings_declared": 4,
+      "descriptor_bindings": [
+        {
+          "set": 0,
+          "binding": 0,
+          "qualifiers": "set = 0, binding = 0",
+          "declaration": "uniform texture2D gBindlessTextures[]",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 2,
+          "qualifiers": "set = 0, binding = 2",
+          "declaration": "uniform sampler gBindlessSamplers[]",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3, std430",
+          "declaration": "readonly buffer SwgFrameBufferTable",
+          "active_in_spv": true
+        },
+        {
+          "set": 0,
+          "binding": 3,
+          "qualifiers": "set = 0, binding = 3, std430",
+          "declaration": "readonly buffer PbrMaterialTable",
+          "active_in_spv": true
+        }
+      ],
+      "validation": {
+        "glslc_ok": true,
+        "glslc_diagnostics": null,
+        "spirv_opt_ok": null,
+        "spirv_opt_diagnostics": "compiled directly with glslc -O (W4-71); standalone spirv-opt not re-run",
+        "spirv_val_ok": true,
+        "spirv_val_diagnostics": null,
+        "glslang_validator_ok": true,
+        "glslang_validator_diagnostics": "${SWG_NEXTGEN_SRC}/nextgen/Gl08Core/graphics/shaders/swg_uber_pbr.frag",
+        "status": "PASS"
+      }
+    }
+  ]
+}

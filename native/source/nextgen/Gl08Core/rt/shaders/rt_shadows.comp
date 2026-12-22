@@ -1,0 +1,150 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "rt_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT uTlas;
+layout(set = 0, binding = 1) uniform CameraUbo { RtCameraUniforms cam; };
+layout(set = 0, binding = 2, std430) readonly buffer InstanceMetaBuf { InstanceGpuData instances[]; };
+layout(set = 0, binding = 3, std430) readonly buffer LocalLightBuf { LocalLightGpu lights[]; };
+layout(set = 0, binding = 4) uniform sampler2D uDepthTex;
+layout(set = 0, binding = 5) uniform sampler2D uNormalRoughnessTex;
+layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D uShadowOut;
+
+layout(push_constant) uniform ShadowPush {
+    uint maxLocalLightsPerPixel;
+    float normalBias;
+    float minT;
+    uint enableSoftSun;
+} pc;
+
+// Inline ray query helper returning true if unoccluded, plus hit distance.
+float traceShadowRay(vec3 origin, vec3 dir, float maxDist, out float outHitDist) {
+    outHitDist = maxDist;
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(
+        rq,
+        uTlas,
+        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+        RT_MASK_PRIMARY_SHADOW,
+        origin,
+        pc.minT,
+        dir,
+        maxDist);
+
+    while (rayQueryProceedEXT(rq)) {
+        // Non-OMM alpha-tested foliage candidates arrive here.
+        // Without bindless texture sampling wired for this pass, accept
+        // stochastic coverage based on alphaRef metadata to avoid harsh blocks.
+        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+            uint instIdx = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false);
+            InstanceGpuData meta = instances[instIdx];
+            if ((meta.flags & INST_FLAG_ALPHA_TESTED) != 0u && (meta.flags & INST_FLAG_HAS_OMM) == 0u) {
+                vec2 bary = rayQueryGetIntersectionBarycentricsEXT(rq, false);
+                float pattern = fract(sin(dot(bary * 97.3, vec2(12.9898, 78.233))) * 43758.5453);
+                if (pattern >= meta.baseColorAlphaRef.w) {
+                    rayQueryConfirmIntersectionEXT(rq);
+                }
+            } else {
+                rayQueryConfirmIntersectionEXT(rq);
+            }
+        }
+    }
+
+    if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+        outHitDist = rayQueryGetIntersectionTEXT(rq, true);
+        return 0.0;
+    }
+    return 1.0;
+}
+
+void main() {
+    uvec2 pix = gl_GlobalInvocationID.xy;
+    if (pix.x >= cam.frameInfo.x || pix.y >= cam.frameInfo.y) {
+        return;
+    }
+
+    vec2 uv = (vec2(pix) + 0.5) / vec2(cam.frameInfo.xy);
+    float depth = texture(uDepthTex, uv).r;
+    bool reversedZ = cam.params.x > 0.5;
+    if (isSkyDepth(depth, reversedZ)) {
+        imageStore(uShadowOut, ivec2(pix), vec4(1.0, 1.0, cam.params.y, 1.0));
+        return;
+    }
+
+    vec3 worldPos = reconstructWorldPos(uv, depth, cam.invViewProj);
+    vec4 normRough = texture(uNormalRoughnessTex, uv);
+    vec3 N = safeNormalize(normRough.xyz, vec3(0.0, 1.0, 0.0));
+    vec3 rayOrigin = worldPos + N * pc.normalBias;
+
+    vec2 jitter = vec2(
+        interleavedGradientNoise(vec2(pix), cam.frameInfo.z),
+        interleavedGradientNoise(vec2(pix) + vec2(31.7, 11.3), cam.frameInfo.z));
+
+    // 1. Directional sun/moon shadow with soft angular radius jitter.
+    vec3 sunDir = safeNormalize(cam.sunDirHalfAngle.xyz, vec3(0.0, 1.0, 0.0));
+    float sunVis = 1.0;
+    float sunHitDist = cam.params.y;
+    if (dot(N, sunDir) > 0.0) {
+        float halfAngle = (pc.enableSoftSun != 0u) ? cam.sunDirHalfAngle.w : 0.0;
+        vec3 L = sampleConeDirection(sunDir, halfAngle, jitter);
+        sunVis = traceShadowRay(rayOrigin, L, max(pc.minT + 1e-4, cam.params.y), sunHitDist);
+    } else {
+        sunVis = 0.0;
+        sunHitDist = 0.0;
+    }
+
+    // 2. Local spot / point lights shadow mask (averaged + closest penumbra dist).
+    uint lightCount = min(cam.frameInfo.w, pc.maxLocalLightsPerPixel);
+    float localSum = 0.0;
+    float localWeight = 0.0;
+    float minLocalHit = cam.params.y;
+
+    for (uint i = 0u; i < lightCount; ++i) {
+        LocalLightGpu lt = lights[i];
+        if (lt.coneAndType.w < 0.5) {
+            continue;
+        }
+        vec3 toLight = lt.positionRadius.xyz - worldPos;
+        float dist = length(toLight);
+        if (dist <= 1e-4 || dist >= lt.directionRange.w) {
+            continue;
+        }
+        vec3 L = toLight / dist;
+        float ndotl = dot(N, L);
+        if (ndotl <= 0.0) {
+            continue;
+        }
+
+        uint ltype = floatBitsToUint(lt.coneAndType.z);
+        if (ltype == LIGHT_TYPE_SPOT) {
+            float cosAng = dot(-L, safeNormalize(lt.directionRange.xyz, vec3(0.0, -1.0, 0.0)));
+            if (cosAng <= lt.coneAndType.y) {
+                continue;
+            }
+        }
+
+        float emitterSin = clamp(lt.positionRadius.w / max(dist, 0.05), 0.0, 0.25);
+        vec2 lj = hash22(pix, cam.frameInfo.z * 31u + i + 1u);
+        vec3 rayDir = sampleConeDirection(L, emitterSin, lj);
+        float hitDist = dist;
+        float vis = traceShadowRay(rayOrigin, rayDir, max(pc.minT, dist - 0.02), hitDist);
+
+        float atten = clamp(1.0 - dist / lt.directionRange.w, 0.0, 1.0);
+        float w = atten * atten * ndotl * max(0.05, lt.colorIntensity.w);
+        localSum += vis * w;
+        localWeight += w;
+        if (vis < 0.5) {
+            minLocalHit = min(minLocalHit, hitDist);
+        }
+    }
+
+    float localVis = (localWeight > 1e-5) ? (localSum / localWeight) : 1.0;
+    float penumbraDist = (sunVis < 0.5) ? sunHitDist : minLocalHit;
+    float confidence = 1.0;
+
+    imageStore(uShadowOut, ivec2(pix), vec4(sunVis, localVis, penumbraDist, confidence));
+}

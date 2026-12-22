@@ -1,0 +1,232 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "rt_common.glsl"
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT uTlas;
+layout(set = 0, binding = 1) uniform DdgiUbo { DdgiGridUniforms grid; };
+layout(set = 0, binding = 2, std430) readonly buffer InstanceMetaBuf { InstanceGpuData instances[]; };
+layout(set = 0, binding = 3) uniform sampler2D uPrevIrradianceAtlas;
+layout(set = 0, binding = 4) uniform sampler2D uPrevVisibilityAtlas;
+layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D uRayDataOut;
+
+// Probe ray trace layout:
+//   x = ray index [0..raysPerProbe-1]
+//   y = flat probe index [0..totalProbes-1]
+// Output uRayDataOut:
+//   .rgb = radiance, .a = signed hit distance (negative = backface hit!)
+
+vec3 samplePrevIrradiance(vec3 worldPos, vec3 normal) {
+    ivec3 dims = grid.probeCounts.xyz;
+    int probesPerRow = grid.scrollOffset.w;
+    if (any(lessThanEqual(dims, ivec3(0))) || probesPerRow <= 0) {
+        return vec3(0.0);
+    }
+    float spacing = max(grid.originAndSpacing.w, 0.001);
+    vec3 rel = (worldPos - grid.originAndSpacing.xyz) / spacing;
+    ivec3 base = clamp(ivec3(floor(rel)), ivec3(0), max(ivec3(0), dims - ivec3(2)));
+    vec3 alpha = clamp(rel - vec3(base), vec3(0.0), vec3(1.0));
+
+    ivec2 irrAtlasSize = textureSize(uPrevIrradianceAtlas, 0);
+    ivec2 visAtlasSize = textureSize(uPrevVisibilityAtlas, 0);
+    int irrTile = int(grid.frameAndFlags.y);
+    int visTile = int(grid.frameAndFlags.z);
+    int irrInner = irrTile - 2;
+    int visInner = visTile - 2;
+    if (irrInner <= 0 || visInner <= 0 || any(lessThanEqual(irrAtlasSize, ivec2(0))) || any(lessThanEqual(visAtlasSize, ivec2(0)))) {
+        return vec3(0.0);
+    }
+
+    vec3 safeNormal = safeNormalize(normal, vec3(0.0, 1.0, 0.0));
+    vec2 octDir = octEncode(safeNormal) * 0.5 + 0.5;
+    vec3 sumIrr = vec3(0.0);
+    float sumW = 0.0;
+
+    const float kChebVarEps = 1e-4;
+    const float kChebCrushThreshold = 0.2;
+
+    for (int i = 0; i < 8; ++i) {
+        ivec3 offset = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+        ivec3 pc = clamp(base + offset, ivec3(0), dims - ivec3(1));
+        vec3 trilinear = mix(1.0 - alpha, alpha, vec3(offset));
+        float w = trilinear.x * trilinear.y * trilinear.z;
+
+        // Toroidal scroll wrap mapping (Euclidean modulo handles unbounded scrollOffset)
+        ivec3 wrapped = wrapGridCoord(pc + grid.scrollOffset.xyz, dims);
+        int flatIdx = wrapped.x + wrapped.z * dims.x + wrapped.y * dims.x * dims.z;
+
+        vec3 probePos = ddgiProbeWorldPos(pc, grid);
+        vec3 toProbe = probePos - worldPos;
+        float dist = length(toProbe);
+        vec3 dirToProbe = (dist > 1e-4) ? (toProbe / dist) : safeNormal;
+
+        // Smooth backface weight
+        float dirDot = max(0.0001, (dot(dirToProbe, safeNormal) + 1.0) * 0.5);
+        float dirW = dirDot * dirDot + 0.05;
+        w *= dirW;
+
+        // Chebyshev visibility test to prevent light leaking through thin SWG .pob walls
+        ivec2 visOrigin = ddgiProbeAtlasOrigin(flatIdx, probesPerRow, visTile);
+        vec2 visUv = (vec2(visOrigin) + 1.0 + octEncode(-dirToProbe) * 0.5 * float(visInner) + 0.5 * float(visInner)) / vec2(visAtlasSize);
+        vec2 moments = texture(uPrevVisibilityAtlas, visUv).rg;
+        if (any(isnan(moments)) || any(isinf(moments))) {
+            moments = vec2(0.0, 0.0);
+        }
+        float mean = max(0.0, moments.x);
+        float variance = max(kChebVarEps, moments.y - mean * mean);
+        float chebW = 1.0;
+        if (dist > mean) {
+            float d = dist - mean;
+            float pMax = clamp(variance / max(variance + d * d, kChebVarEps), 0.0, 1.0);
+            // Crush threshold + cubic bleed-reduction curve for thin walls
+            if (pMax < kChebCrushThreshold) {
+                pMax *= (pMax * pMax) * (1.0 / (kChebCrushThreshold * kChebCrushThreshold));
+            }
+            chebW = clamp(pMax * pMax * pMax, 0.0, 1.0);
+        }
+        w *= chebW;
+
+        ivec2 irrOrigin = ddgiProbeAtlasOrigin(flatIdx, probesPerRow, irrTile);
+        vec2 irrUv = (vec2(irrOrigin) + 1.0 + octDir * float(irrInner)) / vec2(irrAtlasSize);
+        vec3 irr = texture(uPrevIrradianceAtlas, irrUv).rgb;
+        if (any(isnan(irr)) || any(isinf(irr))) {
+            continue;
+        }
+        sumIrr += max(irr, vec3(0.0)) * w;
+        sumW += w;
+    }
+
+    return (sumW > 1e-5) ? (sumIrr / sumW) : vec3(0.0);
+}
+
+void main() {
+    uint rayIdx = gl_GlobalInvocationID.x;
+    uint probeFlatIdx = gl_WorkGroupID.y;
+    ivec3 dims = grid.probeCounts.xyz;
+    if (any(lessThanEqual(dims, ivec3(0))) || grid.probeCounts.w <= 0) {
+        return;
+    }
+    uint raysPerProbe = uint(grid.probeCounts.w);
+    uint totalProbes = uint(dims.x * dims.y * dims.z);
+
+    if (rayIdx >= raysPerProbe || probeFlatIdx >= totalProbes) {
+        return;
+    }
+
+    int px = int(probeFlatIdx) % dims.x;
+    int pz = (int(probeFlatIdx) / dims.x) % dims.z;
+    int py = int(probeFlatIdx) / (dims.x * dims.z);
+
+    // Map atlas index back to logical grid coordinate under toroidal scroll.
+    ivec3 logical = wrapGridCoord(ivec3(px, py, pz) - grid.scrollOffset.xyz, dims);
+    vec3 probePos = ddgiProbeWorldPos(logical, grid);
+
+    vec3 baseDir = sphericalFibonacci(rayIdx, raysPerProbe);
+    vec3 dir = safeNormalize((grid.rayRotation * vec4(baseDir, 0.0)).xyz, baseDir);
+    float maxRayDist = max(0.05, grid.blendParams.w);
+
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(
+        rq,
+        uTlas,
+        gl_RayFlagsNoneEXT,
+        RT_MASK_PRIMARY_RAY,
+        probePos,
+        0.02,
+        dir,
+        maxRayDist);
+
+    while (rayQueryProceedEXT(rq)) {
+        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+            uint instIdx = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false);
+            InstanceGpuData meta = instances[instIdx];
+            if ((meta.flags & INST_FLAG_ALPHA_TESTED) == 0u || (meta.flags & INST_FLAG_HAS_OMM) != 0u) {
+                rayQueryConfirmIntersectionEXT(rq);
+            } else {
+                vec2 bary = rayQueryGetIntersectionBarycentricsEXT(rq, false);
+                float pat = fract(sin(dot(bary * 61.3, vec2(12.9898, 78.233))) * 43758.5453);
+                if (pat >= meta.baseColorAlphaRef.w) {
+                    rayQueryConfirmIntersectionEXT(rq);
+                }
+            }
+        }
+    }
+
+    vec3 radiance = vec3(0.0);
+    float signedDist = maxRayDist;
+
+    if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+        float hitT = rayQueryGetIntersectionTEXT(rq, true);
+        float safeT = (!isnan(hitT) && !isinf(hitT)) ? max(hitT, 0.0) : maxRayDist;
+        bool frontFace = rayQueryGetIntersectionFrontFaceEXT(rq, true);
+        if (!frontFace) {
+            // Encode backface hits strictly negative (avoid -0.0 misclassification)
+            // for DDGI leak suppression and buried-probe classification.
+            signedDist = -max(safeT, 1e-4);
+            radiance = vec3(0.0);
+        } else {
+            signedDist = safeT;
+            uint instIdx = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true);
+            InstanceGpuData meta = instances[instIdx];
+            vec3 albedo = meta.baseColorAlphaRef.rgb;
+            vec3 hitPos = probePos + dir * safeT;
+            vec3 approxN = -dir; // Conservative hemisphere normal fallback
+            vec3 biasedPos = hitPos + approxN * grid.blendParams.y;
+
+            // Direct sun visibility shadow ray (1-bounce direct term)
+            vec3 sunDir = safeNormalize(grid.sunDirAndIntensity.xyz, vec3(0.0, 1.0, 0.0));
+            float sunVis = 0.0;
+            rayQueryEXT shadowRq;
+            rayQueryInitializeEXT(
+                shadowRq,
+                uTlas,
+                gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+                RT_MASK_PRIMARY_SHADOW,
+                biasedPos,
+                0.05,
+                sunDir,
+                max(0.06, maxRayDist));
+            while (rayQueryProceedEXT(shadowRq)) {
+                rayQueryConfirmIntersectionEXT(shadowRq);
+            }
+            if (rayQueryGetIntersectionTypeEXT(shadowRq, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+                sunVis = 1.0;
+            }
+
+            vec3 direct = albedo * grid.sunColorAndSky.rgb * grid.sunDirAndIntensity.w * sunVis * 0.6;
+            vec3 emissive = albedo * meta.pbrParams.z * 2.0;
+            vec3 multiBounce = vec3(0.0);
+            if (grid.frameAndFlags.w != 0u) {
+                multiBounce = albedo * samplePrevIrradiance(biasedPos, approxN) * 0.85;
+            }
+            radiance = direct + emissive + multiBounce;
+        }
+    } else {
+        // Sky miss radiance
+        vec3 zenith = vec3(0.18, 0.34, 0.65) * grid.sunColorAndSky.w;
+        vec3 horizon = vec3(0.55, 0.62, 0.72) * grid.sunColorAndSky.w;
+        radiance = skyRadianceFallback(
+            dir,
+            zenith,
+            horizon,
+            grid.sunDirAndIntensity.xyz,
+            grid.sunColorAndSky.rgb * grid.sunDirAndIntensity.w);
+    }
+
+    if (any(isnan(radiance)) || any(isinf(radiance))) {
+        radiance = vec3(0.0);
+    }
+    radiance = max(radiance, vec3(0.0));
+    float lum = luminance709(radiance);
+    if (lum > 12.0) {
+        radiance *= 12.0 / lum;
+    }
+    if (isnan(signedDist) || isinf(signedDist)) {
+        signedDist = maxRayDist;
+    }
+
+    imageStore(uRayDataOut, ivec2(int(rayIdx), int(probeFlatIdx)), vec4(radiance, signedDist));
+}

@@ -1,0 +1,94 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "rt_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT uTlas;
+layout(set = 0, binding = 1) uniform CameraUbo { RtCameraUniforms cam; };
+layout(set = 0, binding = 2, std430) readonly buffer InstanceMetaBuf { InstanceGpuData instances[]; };
+layout(set = 0, binding = 3) uniform sampler2D uDepthTex;
+layout(set = 0, binding = 4) uniform sampler2D uNormalRoughnessTex;
+layout(set = 0, binding = 5, rg16f) uniform writeonly image2D uRtaoOut;
+
+layout(push_constant) uniform RtaoPush {
+    uint samplesPerPixel;
+    float radius;
+    float normalBias;
+    float power;
+} pc;
+
+void main() {
+    uvec2 pix = gl_GlobalInvocationID.xy;
+    if (pix.x >= cam.frameInfo.x || pix.y >= cam.frameInfo.y) {
+        return;
+    }
+
+    vec2 uv = (vec2(pix) + 0.5) / vec2(cam.frameInfo.xy);
+    float depth = texture(uDepthTex, uv).r;
+    bool reversedZ = cam.params.x > 0.5;
+    if (isSkyDepth(depth, reversedZ)) {
+        imageStore(uRtaoOut, ivec2(pix), vec4(1.0, 1.0, 0.0, 0.0));
+        return;
+    }
+
+    vec3 worldPos = reconstructWorldPos(uv, depth, cam.invViewProj);
+    vec3 N = safeNormalize(texture(uNormalRoughnessTex, uv).xyz, vec3(0.0, 1.0, 0.0));
+    vec3 origin = worldPos + N * pc.normalBias;
+    float maxRadius = max(0.1, pc.radius);
+    uint spp = clamp(pc.samplesPerPixel, 1u, 8u);
+
+    float occSum = 0.0;
+    float hitDistSum = 0.0;
+
+    for (uint s = 0u; s < spp; ++s) {
+        vec2 u = hash22(pix, cam.frameInfo.z * 53u + s * 17u + 3u);
+        vec3 dir = sampleCosineHemisphere(N, u);
+
+        rayQueryEXT rq;
+        rayQueryInitializeEXT(
+            rq,
+            uTlas,
+            gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+            RT_MASK_PRIMARY_RAY,
+            origin,
+            0.015,
+            dir,
+            maxRadius);
+
+        while (rayQueryProceedEXT(rq)) {
+            if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+                uint instIdx = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false);
+                InstanceGpuData meta = instances[instIdx];
+                if ((meta.flags & INST_FLAG_ALPHA_TESTED) == 0u || (meta.flags & INST_FLAG_HAS_OMM) != 0u) {
+                    rayQueryConfirmIntersectionEXT(rq);
+                } else {
+                    vec2 bary = rayQueryGetIntersectionBarycentricsEXT(rq, false);
+                    float pat = fract(sin(dot(bary * 73.7, vec2(12.9898, 78.233))) * 43758.5453);
+                    if (pat >= meta.baseColorAlphaRef.w) {
+                        rayQueryConfirmIntersectionEXT(rq);
+                    }
+                }
+            }
+        }
+
+        if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+            float t = rayQueryGetIntersectionTEXT(rq, true);
+            float normT = clamp(t / maxRadius, 0.0, 1.0);
+            // Smooth quadratic distance falloff so distant walls do not over-darken.
+            float contrib = (1.0 - normT) * (1.0 - normT);
+            occSum += contrib;
+            hitDistSum += normT;
+        } else {
+            hitDistSum += 1.0;
+        }
+    }
+
+    float ao = clamp(1.0 - (occSum / float(spp)), 0.0, 1.0);
+    ao = (ao > 0.0) ? pow(ao, max(0.25, pc.power)) : 0.0;
+    float avgNormDist = hitDistSum / float(spp);
+
+    imageStore(uRtaoOut, ivec2(pix), vec4(ao, avgNormDist, 0.0, 0.0));
+}

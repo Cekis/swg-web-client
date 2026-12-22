@@ -1,0 +1,143 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "rt_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uCurrentSignal;
+layout(set = 0, binding = 1) uniform sampler2D uHistorySignal;
+layout(set = 0, binding = 2) uniform sampler2D uHistoryMoments; // .r = m1, .g = m2, .b = historyLen
+layout(set = 0, binding = 3) uniform sampler2D uMotionVectors;  // .xy = screen UV motion (prev = uv - mv)
+layout(set = 0, binding = 4) uniform sampler2D uDepthTex;
+layout(set = 0, binding = 5) uniform sampler2D uPrevDepthTex;
+layout(set = 0, binding = 6) uniform sampler2D uNormalRoughTex;
+layout(set = 0, binding = 7) uniform sampler2D uPrevNormalRoughTex;
+
+layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D uOutSignal;   // .rgb = color, .a = variance
+layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D uOutMoments;  // .r = m1, .g = m2, .b = historyLen
+
+layout(push_constant) uniform SvgfTemporalPush {
+    uint width;
+    uint height;
+    uint resetHistory;
+    uint isScalarSignal;     // 1 = shadow/RTAO, 0 = RGB reflection/GI
+    float alphaColor;        // Min temporal blend (e.g. 0.05)
+    float alphaMoments;      // Min moments blend (e.g. 0.2)
+    float depthThreshold;    // Relative depth disocclusion threshold
+    float normalThreshold;   // Cosine similarity threshold
+} pc;
+
+bool isValidTap(float curDepth, float prevDepth, vec3 curN, vec3 prevN) {
+    float relDepth = abs(curDepth - prevDepth) / max(max(curDepth, prevDepth), 1e-4);
+    if (relDepth > pc.depthThreshold) {
+        return false;
+    }
+    if (dot(curN, prevN) < pc.normalThreshold) {
+        return false;
+    }
+    return true;
+}
+
+void main() {
+    uvec2 pix = gl_GlobalInvocationID.xy;
+    if (pix.x >= pc.width || pix.y >= pc.height) {
+        return;
+    }
+
+    vec2 invSize = 1.0 / vec2(pc.width, pc.height);
+    vec2 uv = (vec2(pix) + 0.5) * invSize;
+    vec4 curSig = texture(uCurrentSignal, uv);
+    float curDepth = texture(uDepthTex, uv).r;
+    vec3 curN = safeNormalize(texture(uNormalRoughTex, uv).xyz, vec3(0.0, 1.0, 0.0));
+    float curLum = (pc.isScalarSignal != 0u) ? curSig.r : luminance709(curSig.rgb);
+
+    vec4 prevSig = vec4(0.0);
+    vec2 prevMoments = vec2(0.0);
+    float historyLen = 0.0;
+    bool validHistory = (pc.resetHistory == 0u);
+
+    if (validHistory) {
+        vec2 mv = texture(uMotionVectors, uv).xy;
+        vec2 prevUv = uv - mv;
+        if (prevUv.x <= 0.0 || prevUv.x >= 1.0 || prevUv.y <= 0.0 || prevUv.y >= 1.0) {
+            validHistory = false;
+        } else {
+            // 2x2 bilinear validity check for sharp disocclusion rejection.
+            vec2 prevPos = prevUv * vec2(pc.width, pc.height) - 0.5;
+            ivec2 baseCoord = ivec2(floor(prevPos));
+            vec2 f = fract(prevPos);
+            float weights[4] = float[4](
+                (1.0 - f.x) * (1.0 - f.y),
+                f.x * (1.0 - f.y),
+                (1.0 - f.x) * f.y,
+                f.x * f.y);
+            ivec2 offsets[4] = ivec2[4](ivec2(0,0), ivec2(1,0), ivec2(0,1), ivec2(1,1));
+
+            float wSum = 0.0;
+            for (int i = 0; i < 4; ++i) {
+                ivec2 tc = clamp(baseCoord + offsets[i], ivec2(0), ivec2(int(pc.width) - 1, int(pc.height) - 1));
+                vec2 tUv = (vec2(tc) + 0.5) * invSize;
+                float pd = texture(uPrevDepthTex, tUv).r;
+                vec3 pn = safeNormalize(texture(uPrevNormalRoughTex, tUv).xyz, vec3(0.0, 1.0, 0.0));
+                if (isValidTap(curDepth, pd, curN, pn)) {
+                    float w = weights[i];
+                    prevSig += texelFetch(uHistorySignal, tc, 0) * w;
+                    vec4 pm = texelFetch(uHistoryMoments, tc, 0);
+                    prevMoments += pm.rg * w;
+                    historyLen += pm.b * w;
+                    wSum += w;
+                }
+            }
+
+            if (wSum > 0.01) {
+                prevSig /= wSum;
+                prevMoments /= wSum;
+                historyLen /= wSum;
+            } else {
+                validHistory = false;
+            }
+        }
+    }
+
+    if (!validHistory) {
+        // Estimate initial variance from 3x3 spatial neighborhood.
+        float m1 = curLum;
+        float m2 = curLum * curLum;
+        float cnt = 1.0;
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                ivec2 nc = clamp(ivec2(pix) + ivec2(dx, dy), ivec2(0), ivec2(int(pc.width) - 1, int(pc.height) - 1));
+                vec4 ns = texelFetch(uCurrentSignal, nc, 0);
+                float nl = (pc.isScalarSignal != 0u) ? ns.r : luminance709(ns.rgb);
+                m1 += nl;
+                m2 += nl * nl;
+                cnt += 1.0;
+            }
+        }
+        m1 /= cnt;
+        m2 /= cnt;
+        float var = max(0.0, m2 - m1 * m1);
+        imageStore(uOutSignal, ivec2(pix), vec4(curSig.rgb, var));
+        imageStore(uOutMoments, ivec2(pix), vec4(m1, m2, 1.0, 0.0));
+        return;
+    }
+
+    historyLen = min(historyLen + 1.0, 32.0);
+    float aCol = max(pc.alphaColor, 1.0 / historyLen);
+    float aMom = max(pc.alphaMoments, 1.0 / historyLen);
+
+    vec3 outCol = mix(prevSig.rgb, curSig.rgb, aCol);
+    vec2 curMom = vec2(curLum, curLum * curLum);
+    vec2 outMom = mix(prevMoments, curMom, aMom);
+    float variance = max(0.0, outMom.y - outMom.x * outMom.x);
+
+    // Boost variance slightly for young disoccluded pixels so À-Trous cleans them quickly.
+    if (historyLen < 4.0) {
+        variance *= (4.0 / historyLen);
+    }
+
+    imageStore(uOutSignal, ivec2(pix), vec4(outCol, variance));
+    imageStore(uOutMoments, ivec2(pix), vec4(outMom.x, outMom.y, historyLen, 0.0));
+}

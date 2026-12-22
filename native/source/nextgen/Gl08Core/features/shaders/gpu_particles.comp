@@ -1,0 +1,221 @@
+#version 460
+// ======================================================================
+// gpu_particles.comp
+// Vulkan 1.3 100k+ GPU compute particle simulator:
+//   passMode 0: Emit particles from dead free-list using emitter cone
+//   passMode 1: Simulate physics + curl-like turbulence + depth collision
+//               and compact alive indices into aliveNextList
+//   passMode 2: Swap/finalize counters + VkDrawIndirectCommand args
+// ======================================================================
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct GpuParticle {
+    vec4 posAge;       // xyz: world pos, w: age
+    vec4 velLifetime;  // xyz: velocity, w: max lifetime
+    vec4 color;        // rgba: linear color
+    vec4 sizeFlags;    // x: size, y: rotation, z: angularVel, w: alive (>0.5)
+};
+
+struct DrawIndirectCommand {
+    uint vertexCount;
+    uint instanceCount;
+    uint firstVertex;
+    uint firstInstance;
+};
+
+layout(std140, set = 0, binding = 0) uniform SimParams {
+    mat4 viewProj;
+    vec4 emitterPosRadius;   // xyz: pos, w: radius
+    vec4 emitterDirSpread;   // xyz: dir, w: half-cone angle rad
+    vec4 speedLifetime;      // x: minSpeed, y: maxSpeed, z: minLife, w: maxLife
+    vec4 gravityDrag;        // xyz: gravity, w: drag
+    vec4 windTurbulence;     // xyz: wind, w: turbulence strength
+    vec4 startColor;
+    vec4 endColor;
+    vec4 simTiming;          // x: dt, y: timeSec, z: startSize, w: endSize
+    vec4 depthParams;        // x: near, y: far, z: bounce, w: softThickness
+    uvec4 capacityFlags;     // x: maxParticles, y: emitBudget, z: reverseZ, w: depthCollision
+} uSim;
+
+layout(std430, set = 0, binding = 1) buffer ParticleBuffer {
+    GpuParticle particles[];
+};
+
+layout(std430, set = 0, binding = 2) buffer AliveListBuffer {
+    uint aliveList[];
+};
+
+layout(std430, set = 0, binding = 3) buffer AliveNextListBuffer {
+    uint aliveNextList[];
+};
+
+layout(std430, set = 0, binding = 4) buffer DeadListBuffer {
+    uint deadList[];
+};
+
+layout(std430, set = 0, binding = 5) buffer CounterBuffer {
+    uint aliveCount;
+    uint aliveNextCount;
+    uint deadCount;
+    uint emitCount;
+};
+
+layout(std430, set = 0, binding = 6) writeonly buffer IndirectDrawBuffer {
+    DrawIndirectCommand drawCmd;
+};
+
+layout(set = 0, binding = 7) uniform sampler2D uSceneDepth;
+
+layout(push_constant) uniform PushConstants {
+    uint passMode;      // 0 = emit, 1 = simulate, 2 = finalize
+    uint emitCount;
+    uint maxParticles;
+    uint frameSeed;
+} pc;
+
+uint pcgHash(inout uint state) {
+    state = state * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float rand01(inout uint state) {
+    return float(pcgHash(state)) * (1.0 / 4294967296.0);
+}
+
+vec3 sampleConeDirection(vec3 axis, float halfAngle, inout uint rng) {
+    float cosTheta = mix(cos(halfAngle), 1.0, rand01(rng));
+    float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+    float phi = 6.2831853 * rand01(rng);
+
+    vec3 n = normalize(axis);
+    vec3 up = abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 t = normalize(cross(up, n));
+    vec3 b = cross(n, t);
+    return normalize(t * (cos(phi) * sinTheta) + b * (sin(phi) * sinTheta) + n * cosTheta);
+}
+
+// Fast divergence-free pseudo-curl turbulence field.
+vec3 turbulenceField(vec3 p, float t) {
+    vec3 q = p * 0.37 + vec3(t * 0.41, -t * 0.29, t * 0.17);
+    return vec3(
+        sin(q.y * 1.9 + cos(q.z * 1.3)),
+        sin(q.z * 1.7 + cos(q.x * 1.5)),
+        sin(q.x * 2.1 + cos(q.y * 1.1))
+    );
+}
+
+void runEmit(uint tid) {
+    if (tid >= pc.emitCount) return;
+
+    uint prevDead = atomicAdd(deadCount, uint(-1));
+    if (prevDead == 0u || prevDead > pc.maxParticles) {
+        atomicAdd(deadCount, 1u); // Restore underflow
+        return;
+    }
+
+    uint slot = deadList[prevDead - 1u];
+    uint rng = (tid + 1u) * 1973u ^ pc.frameSeed * 9277u ^ (slot + 17u) * 26699u;
+
+    vec3 dir = sampleConeDirection(uSim.emitterDirSpread.xyz, uSim.emitterDirSpread.w, rng);
+    float speed = mix(uSim.speedLifetime.x, uSim.speedLifetime.y, rand01(rng));
+    float life = mix(uSim.speedLifetime.z, uSim.speedLifetime.w, rand01(rng));
+    vec3 offset = sampleConeDirection(vec3(0.0, 1.0, 0.0), 3.14159, rng) * (uSim.emitterPosRadius.w * rand01(rng));
+
+    GpuParticle p;
+    p.posAge = vec4(uSim.emitterPosRadius.xyz + offset, 0.0);
+    p.velLifetime = vec4(dir * speed, max(life, 0.05));
+    p.color = uSim.startColor;
+    p.sizeFlags = vec4(uSim.simTiming.z, rand01(rng) * 6.2831853, (rand01(rng) - 0.5) * 4.0, 1.0);
+    particles[slot] = p;
+
+    uint aliveSlot = atomicAdd(aliveCount, 1u);
+    if (aliveSlot < pc.maxParticles) {
+        aliveList[aliveSlot] = slot;
+    }
+}
+
+void runSimulate(uint tid) {
+    if (tid >= aliveCount || tid >= pc.maxParticles) return;
+
+    uint slot = aliveList[tid];
+    GpuParticle p = particles[slot];
+    float dt = clamp(uSim.simTiming.x, 0.0, 0.1);
+    float age = p.posAge.w + dt;
+    float life = max(p.velLifetime.w, 1e-4);
+
+    if (age >= life || p.sizeFlags.w < 0.5) {
+        p.sizeFlags.w = 0.0;
+        particles[slot] = p;
+        uint deadSlot = atomicAdd(deadCount, 1u);
+        if (deadSlot < pc.maxParticles) {
+            deadList[deadSlot] = slot;
+        }
+        return;
+    }
+
+    vec3 vel = p.velLifetime.xyz;
+    vec3 accel = uSim.gravityDrag.xyz + uSim.windTurbulence.xyz +
+                 turbulenceField(p.posAge.xyz, uSim.simTiming.y) * uSim.windTurbulence.w;
+    vel += accel * dt;
+    vel *= max(1.0 - uSim.gravityDrag.w * dt, 0.0);
+
+    vec3 pos = p.posAge.xyz + vel * dt;
+
+    // Optional screen-space depth buffer collision.
+    if (uSim.capacityFlags.w != 0u) {
+        vec4 clip = uSim.viewProj * vec4(pos, 1.0);
+        if (clip.w > 1e-4) {
+            vec3 ndc = clip.xyz / clip.w;
+            vec2 uv = ndc.xy * 0.5 + 0.5;
+            if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
+                float sceneZ = texture(uSceneDepth, uv).r;
+                bool reverseZ = uSim.capacityFlags.z != 0u;
+                bool hit = reverseZ ? (ndc.z < sceneZ) : (ndc.z > sceneZ);
+                if (hit) {
+                    vel.y = abs(vel.y) * uSim.depthParams.z;
+                    vel.xz *= 0.72;
+                    pos = p.posAge.xyz + vel * dt;
+                }
+            }
+        }
+    }
+
+    float t = clamp(age / life, 0.0, 1.0);
+    p.posAge = vec4(pos, age);
+    p.velLifetime.xyz = vel;
+    p.color = mix(uSim.startColor, uSim.endColor, t);
+    p.sizeFlags.x = mix(uSim.simTiming.z, uSim.simTiming.w, t);
+    p.sizeFlags.y += p.sizeFlags.z * dt;
+    particles[slot] = p;
+
+    uint nextSlot = atomicAdd(aliveNextCount, 1u);
+    if (nextSlot < pc.maxParticles) {
+        aliveNextList[nextSlot] = slot;
+    }
+}
+
+void runFinalize(uint tid) {
+    if (tid != 0u) return;
+    uint surviving = min(aliveNextCount, pc.maxParticles);
+    aliveCount = surviving;
+    aliveNextCount = 0u;
+    emitCount = 0u;
+
+    drawCmd.vertexCount = 6u;
+    drawCmd.instanceCount = surviving;
+    drawCmd.firstVertex = 0u;
+    drawCmd.firstInstance = 0u;
+}
+
+void main() {
+    uint tid = gl_GlobalInvocationID.x;
+    if (pc.passMode == 0u) {
+        runEmit(tid);
+    } else if (pc.passMode == 1u) {
+        runSimulate(tid);
+    } else {
+        runFinalize(tid);
+    }
+}

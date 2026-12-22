@@ -1,0 +1,158 @@
+#version 460
+// ======================================================================
+// froxel_fog.comp
+// Vulkan 1.3 3D froxel volumetric fog:
+//   passMode 0: Scattering/extinction injection + temporal reprojection
+//   passMode 1: Front-to-back analytical transmittance accumulation
+// ======================================================================
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+const float PI = 3.14159265359;
+
+layout(std140, set = 0, binding = 0) uniform FogParams {
+    mat4 invViewProj;
+    mat4 prevViewProj;
+    vec4 sunDirIntensity;     // xyz: normalized to-sun dir, w: intensity
+    vec4 sunColor;            // rgb: linear sun color
+    vec4 ambientColorDensity; // rgb: ambient scatter, w: global density
+    vec4 heightFogParams;     // x: baseHeight, y: heightFalloff, z: HG g, w: temporalBlend
+    vec4 depthParams;         // x: nearPlane, y: maxDistance, z: cloudShadowSpan, w: timeSec
+    uvec4 froxelDims;         // xyz: volume dimensions
+} uFog;
+
+layout(set = 0, binding = 1) uniform sampler3D uPrevScatter;
+layout(set = 0, binding = 2) uniform sampler2D uCloudShadow;
+layout(set = 0, binding = 3, rgba16f) uniform image3D uVolumes[2]; // [0]=scatter, [1]=integrated
+
+layout(push_constant) uniform PushConstants {
+    uint passMode;       // 0 = inject + temporal, 1 = accumulate
+    uint frameIndex;
+    uint resetHistory;
+    uint hasCloudShadow;
+} pc;
+
+float sliceToDistance(float zNorm) {
+    float n = max(uFog.depthParams.x, 1e-3);
+    float f = max(uFog.depthParams.y, n + 1.0);
+    return n * pow(f / n, zNorm);
+}
+
+float distanceToSlice(float dist) {
+    float n = max(uFog.depthParams.x, 1e-3);
+    float f = max(uFog.depthParams.y, n + 1.0);
+    return log(clamp(dist, n, f) / n) / max(log(f / n), 1e-5);
+}
+
+float henyeyGreenstein(float cosTheta, float g) {
+    float g2 = g * g;
+    float denom = pow(max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4), 1.5);
+    return (1.0 - g2) / (4.0 * PI * denom);
+}
+
+float interleavedGradientNoise(vec2 px, uint frame) {
+    vec2 jitter = px + vec2(float(frame & 15u) * 5.588238);
+    return fract(52.9829189 * fract(dot(jitter, vec2(0.06711056, 0.00583715))));
+}
+
+vec3 froxelToWorld(ivec3 coord, float zJitter) {
+    vec2 uv = (vec2(coord.xy) + 0.5) / vec2(uFog.froxelDims.xy);
+    float zNorm = (float(coord.z) + zJitter) / float(uFog.froxelDims.z);
+    float dist = sliceToDistance(zNorm);
+
+    vec4 nearW = uFog.invViewProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    vec4 farW  = uFog.invViewProj * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+    nearW.xyz /= max(abs(nearW.w), 1e-5);
+    farW.xyz  /= max(abs(farW.w), 1e-5);
+    vec3 rayDir = normalize(farW.xyz - nearW.xyz);
+    return nearW.xyz + rayDir * dist;
+}
+
+float sampleCloudShadow(vec3 worldPos) {
+    if (pc.hasCloudShadow == 0u || uFog.depthParams.z <= 1e-3) {
+        return 1.0;
+    }
+    vec2 uv = worldPos.xz / uFog.depthParams.z + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+        return 1.0;
+    }
+    return texture(uCloudShadow, uv).r;
+}
+
+void runInject(ivec3 gid) {
+    if (any(greaterThanEqual(gid, ivec3(uFog.froxelDims.xyz)))) return;
+
+    float jitter = interleavedGradientNoise(vec2(gid.xy) + float(gid.z) * 1.7, pc.frameIndex);
+    vec3 worldPos = froxelToWorld(gid, jitter);
+
+    vec4 camOrigin = uFog.invViewProj * vec4(0.0, 0.0, 1.0, 1.0);
+    camOrigin.xyz /= max(abs(camOrigin.w), 1e-5);
+    vec3 viewDir = normalize(worldPos - camOrigin.xyz);
+
+    float h = max(worldPos.y - uFog.heightFogParams.x, 0.0);
+    float density = uFog.ambientColorDensity.w * exp(-h * uFog.heightFogParams.y);
+    float extinction = density;
+
+    float cosTheta = dot(viewDir, normalize(uFog.sunDirIntensity.xyz));
+    float phase = henyeyGreenstein(cosTheta, uFog.heightFogParams.z);
+    float cloudVis = sampleCloudShadow(worldPos);
+
+    vec3 inScatter = density * (
+        uFog.sunColor.rgb * uFog.sunDirIntensity.w * phase * cloudVis +
+        uFog.ambientColorDensity.rgb
+    );
+
+    vec4 current = vec4(inScatter, extinction);
+
+    // Temporal reprojection from previous frame volume.
+    if (pc.resetHistory == 0u) {
+        vec3 stablePos = froxelToWorld(gid, 0.5);
+        vec4 prevClip = uFog.prevViewProj * vec4(stablePos, 1.0);
+        if (prevClip.w > 1e-4) {
+            vec2 prevUv = (prevClip.xy / prevClip.w) * 0.5 + 0.5;
+            float prevDist = length(stablePos - camOrigin.xyz);
+            float prevZ = distanceToSlice(prevDist);
+            vec3 prevUvw = vec3(prevUv, prevZ);
+            if (all(greaterThanEqual(prevUvw, vec3(0.0))) && all(lessThanEqual(prevUvw, vec3(1.0)))) {
+                vec4 history = texture(uPrevScatter, prevUvw);
+                current = mix(current, history, clamp(uFog.heightFogParams.w, 0.0, 0.98));
+            }
+        }
+    }
+
+    imageStore(uVolumes[0], gid, current);
+}
+
+void runAccumulate(ivec2 xy) {
+    if (xy.x >= int(uFog.froxelDims.x) || xy.y >= int(uFog.froxelDims.y)) return;
+
+    vec3 accumLight = vec3(0.0);
+    float transmittance = 1.0;
+    uint depth = uFog.froxelDims.z;
+
+    for (uint z = 0u; z < depth; ++z) {
+        ivec3 coord = ivec3(xy, int(z));
+        vec4 s = imageLoad(uVolumes[0], coord);
+        float z0 = sliceToDistance(float(z) / float(depth));
+        float z1 = sliceToDistance(float(z + 1u) / float(depth));
+        float dz = max(z1 - z0, 1e-3);
+
+        float extinction = max(s.a, 0.0);
+        float sliceTrans = exp(-extinction * dz);
+        vec3 sliceScatter = (extinction > 1e-6)
+            ? (s.rgb * (1.0 - sliceTrans) / extinction)
+            : (s.rgb * dz);
+
+        accumLight += transmittance * sliceScatter;
+        transmittance *= sliceTrans;
+        imageStore(uVolumes[1], coord, vec4(accumLight, transmittance));
+    }
+}
+
+void main() {
+    if (pc.passMode == 0u) {
+        runInject(ivec3(gl_GlobalInvocationID));
+    } else {
+        runAccumulate(ivec2(gl_GlobalInvocationID.xy));
+    }
+}

@@ -1,0 +1,735 @@
+#define SWG_CRT_C99_SNPRINTF 1  // platform emulation written for C99 snprintf results (win32api/WasmCrtSnprintf.h)
+// Single-binary client: replace src/linux/OsFile.cpp only. Native TreeFile,
+// SearchTOC, SearchTree, FileStreamer, compression and member cursors remain.
+// Native win32/OsFile.cpp includes FirstSharedFile.h: FATAL/WARNING (sharedFoundation Fatal.h) and the engine allocator.
+#include "sharedFile/FirstSharedFile.h"
+#include "sharedFile/OsFile.h"
+#include "ArchiveVfs.h"
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/em_js.h>
+#include <emscripten/emscripten.h>
+#include <emscripten/threading.h>
+#include <math.h>
+#else
+#define EMSCRIPTEN_KEEPALIVE
+#endif
+namespace {
+constexpr int kLimit=4096, kName=260, kToken=32;
+struct File {char name[kName];char id[kToken+1];int size;};
+File files[kLimit];
+int count;
+int sealed;
+bool ready(){return __atomic_load_n(&sealed,__ATOMIC_ACQUIRE)!=0;}
+
+const char* relative(const char* path) {
+    if(!path)return nullptr;
+    while(path[0]=='.'&&(path[1]=='/'||path[1]=='\\'))path+=2;
+    return path;
+}
+// Native OsFile (win32) opens any relative path through CreateFile: archives (.tre/.toc)
+// and the loose files TreeFile's SearchAbsolute finds (ui/, datatables/, object/, string/...).
+// Names are relative, case-insensitive (lowercased) and use '/' ('\\' accepted); empty,
+// '.' and '..' segments and absolute paths are refused.
+bool canonical(const char* name,char *out) {
+    if(!name||name[0]=='/'||name[0]=='\\')return false;
+    int seg=0;
+    for(int i=0;i<kName;++i){
+        char c=name[i];
+        if(c=='\\')c='/';
+        if(!c||c=='/'){
+            if(seg==0)return false;
+            if(seg==1&&out[i-1]=='.')return false;
+            if(seg==2&&out[i-1]=='.'&&out[i-2]=='.')return false;
+            out[i]=c;
+            if(!c)return true;
+            seg=0;
+            continue;
+        }
+        if(c>='A'&&c<='Z')c+='a'-'A';
+        if(!(c=='.'||c=='_'||c=='-'||(c>='a'&&c<='z')||(c>='0'&&c<='9')))return false;
+        out[i]=c;
+        ++seg;
+    }
+    return false;
+}
+int locate(const char* path) {
+    char local[kName];
+    if(!ready()||!canonical(relative(path),local))return -1;
+    for(int i=0;i<count;++i)if(!strcmp(files[i].name,local))return i;
+    return -1;
+}
+}
+// ----------------------------------------------------------------------
+// Writable game folder (P12). Native OsFile opens every name through CreateFile relative to the current
+// directory (the game folder), so a file the client wrote there itself (Os::writeFile/Iff::write, fopen:
+// local_machine_options.iff, profiles/<login>/<galaxy>/..., keymaps, macros) is what TreeFile's
+// SearchAbsolute finds next, ahead of an archive member of the same name. In the port the client writes
+// through POSIX into the file system under the current directory (/swg, library_swg_userfs.js), so OsFile
+// looks there first and only then in the sealed archive catalog above.
+// The folder's names are indexed here and rescanned only when library_swg_userfs.js has bumped
+// swg_userfs_generation (a name was created, removed or renamed), so a lookup costs no proxied syscall.
+// Without that library (generation stays 0) the folder is scanned once, at the first lookup.
+namespace userfs {
+int generation;                       // Atomics.add from the page's main thread; read with acquire here
+pthread_mutex_t mutex=PTHREAD_MUTEX_INITIALIZER;
+int scanned=-1;                       // generation of the index; -1 = never scanned
+struct Entry {char *key;char *path;};
+Entry *entries;
+int used,capacity;
+int scans;                            // full rescans (swg_userfs_scans, tests)
+// FILES-17: change journal. Native CreateFile looks up one path; a full recursive rescan (lstat per entry) under this
+// mutex on every name change blocked every loader thread. library_swg_userfs.js (main thread, the only writer) now
+// records each change of generation g in journal[g%kJournal] before it publishes g: op kAdd/kDel with the file's
+// folder-relative, case-preserved path, kNone (a directory came or went: the index holds files only) or kFull
+// (anything else: a directory rename, attach). refresh() applies the entries since the last index incrementally and
+// rescans only on kFull, a lapped ring (more than kJournal changes behind) or a torn entry (seq checked before and
+// after the copy, seqlock style). Without the library's journal (seq never matches) it rescans as before.
+constexpr int kJournal=256, kJournalPath=512;
+enum {kNone=0,kAdd=1,kDel=2,kFull=3};
+struct Change {int seq;int op;char path[kJournalPath];};
+Change journal[kJournal];
+
+// Windows path rules for a relative name: '\\' or '/', empty and "." segments ignored, ".." refused
+// (it leaves the game folder), absolute and drive paths refused, characters Windows forbids refused.
+// The key is ASCII-lowercased: NTFS compares names case-insensitively.
+bool key(const char *name,char *out,int size){
+    if(!name||!*name||name[0]=='/'||name[0]=='\\'||(name[0]&&name[1]==':'))return false;
+    int o=0;
+    for(const char *p=name;;){
+        while(*p=='/'||*p=='\\')++p;
+        if(!*p)break;
+        const char *e=p;
+        while(*e&&*e!='/'&&*e!='\\')++e;
+        const int n=static_cast<int>(e-p);
+        if(n==1&&p[0]=='.'){p=e;continue;}
+        if(n==2&&p[0]=='.'&&p[1]=='.')return false;
+        if(o&&o<size)out[o++]='/';
+        for(;p<e;++p){
+            unsigned char c=static_cast<unsigned char>(*p);
+            if(c<0x20||strchr("<>:\"|?*",c))return false;
+            if(o>=size-1)return false;
+            out[o++]=static_cast<char>(c>='A'&&c<='Z'?c+('a'-'A'):c);
+        }
+    }
+    if(!o)return false;
+    out[o]=0;
+    return true;
+}
+// The index is engine-allocated (operator new -> MemoryManager), so running out of memory takes the allocator's own
+// FATAL path, as every native allocation does; there is no separate abort here (files lane, 2026-12-21).
+char *copy(char const *text){
+    const size_t n=strlen(text)+1;
+    char *const out=new char[n];
+    memcpy(out,text,n);
+    return out;
+}
+void add(char const *path){
+    char k[kName];
+    if(!key(path,k,kName))return;
+    if(used==capacity){
+        const int grown=capacity?capacity*2:64;
+        Entry *const bigger=new Entry[grown];
+        if(used)memcpy(bigger,entries,sizeof(Entry)*used);
+        delete [] entries;
+        entries=bigger;capacity=grown;
+    }
+    entries[used].key=copy(k);
+    entries[used].path=copy(path);
+    ++used;
+}
+void scan(char const *dir,int depth){
+    DIR *const d=opendir(*dir?dir:".");
+    if(!d)return;
+    while(dirent const *e=readdir(d)){
+        if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;
+        char path[1024];
+        if(snprintf(path,sizeof path,"%s%s%s",dir,*dir?"/":"",e->d_name)>=static_cast<int>(sizeof path))continue;
+        struct stat st;
+        if(lstat(path,&st)!=0)continue;
+        if(S_ISDIR(st.st_mode)){if(depth<32)scan(path,depth+1);}
+        else if(S_ISREG(st.st_mode))add(path);
+    }
+    closedir(d);
+}
+int byKey(void const *a,void const *b){return strcmp(static_cast<Entry const*>(a)->key,static_cast<Entry const*>(b)->key);}
+void rescan(){
+    for(int i=0;i<used;++i){delete [] entries[i].key;delete [] entries[i].path;}
+    used=0;
+    scan("",0);
+    qsort(entries,used,sizeof(Entry),byKey);
+    ++scans;
+}
+// Index position of key k, or where it would go (sorted by key).
+int lowerBound(char const *k){
+    int lo=0,hi=used;
+    while(lo<hi){const int mid=(lo+hi)/2;if(strcmp(entries[mid].key,k)<0)lo=mid+1;else hi=mid;}
+    return lo;
+}
+void insertSorted(char const *path){
+    char k[kName];
+    if(!key(path,k,kName))return;
+    const int at=lowerBound(k);
+    if(at<used&&!strcmp(entries[at].key,k)){delete [] entries[at].path;entries[at].path=copy(path);return;}
+    add(path);                                   // appends (grows the array) ...
+    const Entry e=entries[used-1];               // ... then moves it into place
+    memmove(entries+at+1,entries+at,sizeof(Entry)*(used-1-at));
+    entries[at]=e;
+}
+void removeKey(char const *path){
+    char k[kName];
+    if(!key(path,k,kName))return;
+    const int at=lowerBound(k);
+    if(at>=used||strcmp(entries[at].key,k))return;
+    delete [] entries[at].key;delete [] entries[at].path;
+    memmove(entries+at,entries+at+1,sizeof(Entry)*(used-1-at));
+    --used;
+}
+// Applies journal entries scanned+1..g; false = a full rescan is needed.
+bool replay(int g){
+    if(scanned<0||g<scanned||g-scanned>kJournal)return false;
+    for(int s=scanned+1;s<=g;++s){
+        Change &c=journal[s%kJournal];
+        if(__atomic_load_n(&c.seq,__ATOMIC_ACQUIRE)!=s)return false;
+        const int op=c.op;
+        char path[kJournalPath];
+        memcpy(path,c.path,kJournalPath);path[kJournalPath-1]=0;
+        if(__atomic_load_n(&c.seq,__ATOMIC_ACQUIRE)!=s)return false;   // overwritten while copied
+        if(op==kAdd)insertSorted(path);
+        else if(op==kDel)removeKey(path);
+        else if(op!=kNone)return false;
+    }
+    return true;
+}
+// Caller holds mutex.
+void refresh(){
+    const int g=__atomic_load_n(&generation,__ATOMIC_ACQUIRE);
+    if(scanned!=-1&&(g==scanned||g==0))return;
+    if(!replay(g))rescan();
+    scanned=g;
+}
+// The folder's real (case-preserved) path for a name, if the client's folder has that file.
+bool find(char const *name,char *path,int size){
+    char k[kName];
+    if(!key(name,k,kName))return false;
+    pthread_mutex_lock(&mutex);
+    refresh();
+    Entry probe={k,nullptr};
+    Entry const *const e=static_cast<Entry const*>(bsearch(&probe,entries,used,sizeof(Entry),byKey));
+    const bool found=e&&static_cast<int>(strlen(e->path))<size;
+    if(found)strcpy(path,e->path);
+    pthread_mutex_unlock(&mutex);
+    return found;
+}
+// A regular file of the folder: its path and current size.
+bool stat(char const *name,char *path,int size,struct stat *st){
+    return find(name,path,size)&&::stat(path,st)==0&&S_ISREG(st->st_mode);
+}
+// Folder files are OsFile handles -2-fd (catalog rows are >= 0).
+inline bool isUser(int handle){return handle<0;}
+inline int fdOf(int handle){return -2-handle;}
+int length(int handle){
+    struct stat st;
+    return fstat(fdOf(handle),&st)==0?static_cast<int>(st.st_size):0;
+}
+}
+extern "C" EMSCRIPTEN_KEEPALIVE int *swg_userfs_generation(){return &userfs::generation;}
+// The change journal library_swg_userfs.js fills: kJournal entries of {int seq; int op; char path[512]}.
+extern "C" EMSCRIPTEN_KEEPALIVE void *swg_userfs_journal(){return userfs::journal;}
+extern "C" EMSCRIPTEN_KEEPALIVE int swg_userfs_scans(){
+    pthread_mutex_lock(&userfs::mutex);const int n=userfs::scans;pthread_mutex_unlock(&userfs::mutex);return n;
+}
+
+extern "C" int swg_archive_add(const char* name,const char* id,int length){
+    if(ready()||count>=kLimit||length<1||!id)return 0;
+    File temp={};
+    if(!canonical(name,temp.name))return 0;
+    // Archives need at least a TRE/TOC header; loose files (e.g. a 24-byte IFF) only need bytes.
+    const int n=static_cast<int>(strlen(temp.name));
+    const bool archive=n>4&&(!strcmp(temp.name+n-4,".tre")||!strcmp(temp.name+n-4,".toc"));
+    if(archive&&length<36)return 0;
+    for(int i=0;i<kToken;++i){
+        const char c=id[i];
+        if(!((c>='a'&&c<='f')||(c>='0'&&c<='9')))return 0;
+        temp.id[i]=c;
+    }
+    if(id[kToken])return 0;
+    for(int i=0;i<count;++i)
+        if(!strcmp(files[i].name,temp.name)||!strcmp(files[i].id,temp.id))return 0;
+    temp.size=length;
+    files[count++]=temp;
+    return 1;
+}
+extern "C" int swg_archive_seal(){
+    if(ready()||!count)return 0;
+    __atomic_store_n(&sealed,1,__ATOMIC_RELEASE);
+    return count;
+}
+extern "C" int swg_archive_count(){return ready()?count:0;}
+
+#if defined(__EMSCRIPTEN__)
+// Runs in a dedicated worker or pthread, never a synchronously proxied DOM call. Reads exactly
+// [offset, offset+length) of the immutable per-install row ID into dest. Caching lives in the shared archive
+// block cache below (wasm memory, every thread), not in this worker's JS heap.
+// wasm64 (Memory64): EM_JS pointer arguments arrive as BigInt, so token/dest are converted to Numbers, and the
+// destination offset is used as is (dest>>>0 would wrap addresses at 4 GiB). wasm32 text unchanged.
+EM_JS(int, swg_archive_pull,(char const* token,int offset,int length,int total,void *dest),{
+#if defined(__wasm64__)
+    token=Number(token);dest=Number(dest);
+#endif
+    const id=UTF8ToString(token);
+    try {
+        if(typeof document!=='undefined')return 0;
+#ifdef SWG_ARCHIVE_OFFLINE
+        const request=globalThis.__swgQaWorkerRead;
+        if(typeof request!=='function')return 0;
+#else
+        if(typeof XMLHttpRequest==='undefined'||typeof WorkerGlobalScope==='undefined'||
+           !(self instanceof WorkerGlobalScope))return 0;
+        const origin=self.location.origin;
+        if(!origin.startsWith('http://127.0.0.1:'))return 0;
+#endif
+        const last=offset+length-1;
+        // FILES-03: native ReadFile FATALs only on a real disk error; a dropped connection, a 5xx/502 while the local
+        // gateway restarts, or a short body is transient here. Retry the same exact range with backoff (~9 s in all)
+        // before the caller takes the FATAL ReadFile path. The worker blocks meanwhile, as a slow disk read would.
+        // globalThis.__swgArchiveRetryWaits (ms list) overrides the schedule for tests.
+        const waits=globalThis.__swgArchiveRetryWaits||[50,100,200,400,800,1600,2000,2000,2000];
+        let value=null;
+        for(let attempt=0;;++attempt){
+            try{
+#ifdef SWG_ARCHIVE_OFFLINE
+                value=request(id,offset,last,total);
+#else
+                const url=origin+'/native/archive/'+id;
+                const xhr=new XMLHttpRequest();
+                xhr.open('GET',url,false);
+                xhr.responseType='arraybuffer';
+                xhr.setRequestHeader('X-SWG-Archive','range-v1');
+                xhr.setRequestHeader('Range','bytes='+offset+'-'+last);
+                xhr.send(null);
+                value=(xhr.status===206&&xhr.responseURL===url&&
+                  xhr.getResponseHeader('Content-Range')==='bytes '+offset+'-'+last+'/'+total&&
+                  !xhr.getResponseHeader('Content-Encoding'))?new Uint8Array(xhr.response):null;
+#endif
+            }catch(_){value=null;}
+            if(value instanceof Uint8Array&&value.byteLength===length)break;
+            if(attempt>=waits.length)return 0;
+            Module['nativeArchiveRetries']=(Module['nativeArchiveRetries']|0)+1;
+            // Synchronous sleep: this is a worker (pthread), where Atomics.wait may block.
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,waits[attempt]);
+        }
+#if defined(__wasm64__)
+        new Uint8Array(wasmMemory.buffer,dest,length).set(value);
+#else
+        new Uint8Array(wasmMemory.buffer,dest>>>0,length).set(value);
+#endif
+        return length;
+    }catch(_){return 0;}
+});
+#else
+extern "C" int swg_archive_pull(char const*,int,int,int,void*);
+#endif
+
+// ----------------------------------------------------------------------
+// Shared archive block cache (P12 parity, 2026-12-21). Native reads TRE/TOC files from the local disk through the
+// OS page cache: a re-read or a read near a recent one costs microseconds. Here each miss is a synchronous HTTP
+// Range request (~1.5-2.3 ms), so this cache plays the page cache's part: one bounded LRU of fixed blocks keyed by
+// (catalog row, block), shared by every thread (it lives in wasm memory; a per-worker JS slot missed almost every
+// interleaved read). A miss fetches the missing blocks it needs in ONE Range request (adjacent misses coalesced, at
+// most kMaxPull, the server's range limit), plus read-ahead when the cursor reads sequentially, as the kernel's
+// read-ahead does (none for random-access opens: FILE_FLAG_RANDOM_ACCESS disables it natively).
+// The cap defaults to SWG_ARCHIVE_CACHE_MIB (96 MiB) and can be changed with swg_archive_cache_limit(bytes);
+// the browser's memory budget (~11 GiB) is the constraint. Bytes are copied out under the lock; pulls run
+// unlocked, so a block two threads miss at once is fetched twice and inserted once (both copies are the same
+// immutable bytes).
+#ifndef SWG_ARCHIVE_CACHE_MIB
+#define SWG_ARCHIVE_CACHE_MIB 96
+#endif
+namespace archivecache {
+constexpr int kBlock=64*1024, kMaxPull=512*1024, kBuckets=8192;
+constexpr int kStreamChunk=128*1024;     // FileStreamerThread.cpp cms_maxReadSize
+struct Node {uint64_t key;int size;unsigned char *bytes;Node *prev,*next,*chain;};
+pthread_mutex_t mutex=PTHREAD_MUTEX_INITIALIZER;
+Node *buckets[kBuckets];
+Node *head,*tail;                       // head = most recently used
+uint64_t limit=static_cast<uint64_t>(SWG_ARCHIVE_CACHE_MIB)*1024*1024;
+uint64_t resident,peak,pulls,pulledBytes,hits,misses,evictions;
+
+inline uint64_t keyOf(int row,int block){return (static_cast<uint64_t>(static_cast<uint32_t>(row))<<32)|static_cast<uint32_t>(block);}
+inline unsigned bucketOf(uint64_t k){k*=0x9E3779B97F4A7C15ull;return static_cast<unsigned>(k>>51)&(kBuckets-1);}
+// Caller holds mutex.
+Node *find(uint64_t k){
+    for(Node *n=buckets[bucketOf(k)];n;n=n->chain)if(n->key==k)return n;
+    return nullptr;
+}
+void unlink(Node *n){
+    if(n->prev)n->prev->next=n->next;else head=n->next;
+    if(n->next)n->next->prev=n->prev;else tail=n->prev;
+    n->prev=n->next=nullptr;
+}
+void pushFront(Node *n){
+    n->prev=nullptr;n->next=head;
+    if(head)head->prev=n;else tail=n;
+    head=n;
+}
+void drop(Node *n){
+    unlink(n);
+    for(Node **p=&buckets[bucketOf(n->key)];*p;p=&(*p)->chain)if(*p==n){*p=n->chain;break;}
+    resident-=static_cast<uint64_t>(n->size);
+    free(n->bytes);free(n);
+    ++evictions;
+}
+void trim(uint64_t room){while(tail&&resident+room>limit)drop(tail);}
+// Copy [at, at+n) of a cached block; false on a miss.
+bool copy(int row,int block,int at,int n,unsigned char *out){
+    pthread_mutex_lock(&mutex);
+    Node *const b=find(keyOf(row,block));
+    const bool hit=b&&at+n<=b->size;
+    if(hit){unlink(b);pushFront(b);memcpy(out,b->bytes+at,n);++hits;}
+    else ++misses;
+    pthread_mutex_unlock(&mutex);
+    return hit;
+}
+bool has(int row,int block){
+    pthread_mutex_lock(&mutex);
+    const bool r=find(keyOf(row,block))!=nullptr;
+    pthread_mutex_unlock(&mutex);
+    return r;
+}
+void insert(int row,int block,unsigned char const *src,int size){
+    if(static_cast<uint64_t>(size)>limit)return;
+    unsigned char *const bytes=static_cast<unsigned char*>(malloc(size));
+    Node *const node=static_cast<Node*>(malloc(sizeof(Node)));
+    if(!bytes||!node){free(bytes);free(node);return;}   // no room: the read still succeeds, uncached
+    memcpy(bytes,src,size);
+    pthread_mutex_lock(&mutex);
+    const uint64_t k=keyOf(row,block);
+    if(find(k)||static_cast<uint64_t>(size)>limit){pthread_mutex_unlock(&mutex);free(bytes);free(node);return;}
+    trim(static_cast<uint64_t>(size));
+    node->key=k;node->size=size;node->bytes=bytes;node->prev=node->next=nullptr;
+    unsigned const h=bucketOf(k);node->chain=buckets[h];buckets[h]=node;
+    pushFront(node);
+    resident+=static_cast<uint64_t>(size);
+    if(resident>peak)peak=resident;
+    pthread_mutex_unlock(&mutex);
+}
+void counted(int bytes){
+    pthread_mutex_lock(&mutex);
+    ++pulls;pulledBytes+=static_cast<uint64_t>(bytes);
+    pthread_mutex_unlock(&mutex);
+}
+}
+// Cache cap in bytes (evicts down to it now); 0 keeps the current cap. Returns the cap in effect.
+extern "C" EMSCRIPTEN_KEEPALIVE double swg_archive_cache_limit(double bytes){
+    using namespace archivecache;
+    pthread_mutex_lock(&mutex);
+    if(bytes>0){limit=static_cast<uint64_t>(bytes);trim(0);}
+    const double r=static_cast<double>(limit);
+    pthread_mutex_unlock(&mutex);
+    return r;
+}
+// Counters for probes and tests: pulls, pulled bytes, hits, misses, resident, peak resident, cap, evictions.
+extern "C" EMSCRIPTEN_KEEPALIVE void swg_archive_cache_stats(double *out){
+    using namespace archivecache;
+    pthread_mutex_lock(&mutex);
+    const uint64_t v[8]={pulls,pulledBytes,hits,misses,resident,peak,limit,evictions};
+    pthread_mutex_unlock(&mutex);
+    for(int i=0;i<8;++i)out[i]=static_cast<double>(v[i]);
+}
+
+// ----------------------------------------------------------------------
+// P12: archive reads from OPFS copies of the user's own TRE files (opt-in; off by default).
+// Native reads archive bytes from the local disk through the page cache. Copies are content-addressed (Codex protocol,
+// board 21 Dec 18:03): the loader pins each archive row to its whole-file SHA-256 (swg_archive_opfs_pin, after
+// swg_archive_seal), and one reader pthread opens a read-only FileSystemSyncAccessHandle only to
+// "swg-archives/v1-<sha256>" with the catalog's exact size. Raw-named and unpinned files are never opened, so a
+// replaced archive of the same size, or another install, edition or profile, cannot be served stale bytes: its digest
+// names a different copy. The reader serves each pull with a synchronous handle.read() straight into wasm memory while
+// the caller blocks on a futex. Unpinned rows, rows without their copy, reads made while the reader is still opening,
+// and any failed read fall back to the existing Range-request path (swg_archive_pull), so it never loses a byte.
+// The loader turns it on once (swg_archive_opfs_enable); with it off no thread is created and every read takes the
+// unchanged path (the same-binary off control). The VFS names, paths and priorities are unchanged.
+namespace opfs {
+struct Control {
+    int state;          // 0 idle, 1 request posted, 2 result ready
+    int file, offset, length, result;
+    int status;         // 0 off, 1 opening, 2 ready (>= 1 copy open), -1 failed / no copies
+    int opened;         // copies opened
+    int pad;
+    double dest;        // destination address (exact below 2^53)
+    signed char have[kLimit];
+};
+static_assert(offsetof(Control,dest)==32&&offsetof(Control,have)==40,"layout read by the reader's JS");
+alignas(8) Control control;
+pthread_mutex_t mutex=PTHREAD_MUTEX_INITIALIZER;
+char pins[kLimit][65];  // lowercase hex SHA-256 per pinned archive row; empty = unpinned
+char *names;
+int *sizes;
+int reads,fallbacks;    // diagnostics (swg_archive_opfs_stats)
+}
+#if defined(__EMSCRIPTEN__)
+EM_JS_DEPS(swg_opfs_reader,"$UTF8ToString,$lengthBytesUTF8");
+EM_JS(void, swg_opfs_reader_start,(void *ctl,char const *names,int const *sizes,int n),{
+#if defined(__wasm64__)
+    ctl=Number(ctl);names=Number(names);sizes=Number(sizes);
+#endif
+    const base=ctl, s=Math.floor(base/4);   // not >>2: wasm64 addresses can pass 2^31
+    const i32=()=>new Int32Array(wasmMemory.buffer);
+    const setStatus=v=>{const h=i32();Atomics.store(h,s+5,v);Atomics.notify(h,s+5);};
+    (async()=>{
+        let root;
+        try{
+            root=typeof globalThis.__swgOpfsRoot==='function'?await globalThis.__swgOpfsRoot():
+                await (await navigator.storage.getDirectory()).getDirectoryHandle('swg-archives');
+        }catch(_){setStatus(-1);return;}
+        const handles=[];let opened=0,p=names;
+        for(let i=0;i<n;++i){
+            const name=UTF8ToString(p);p+=lengthBytesUTF8(name)+1;
+            if(!/^v1-[0-9a-f]{64}$/.test(name))continue;   // unpinned: Range path
+            const size=i32()[Math.floor(sizes/4)+i];
+            try{
+                const file=await root.getFileHandle(name);
+                const h=await file.createSyncAccessHandle({mode:'read-only'});
+                if(h.getSize()!==size){h.close();continue;}
+                handles[i]=h;new Int8Array(wasmMemory.buffer)[base+40+i]=1;++opened;
+            }catch(e){if(globalThis.__swgOpfsDebug)globalThis.__swgOpfsDebug(i,name,size,e);}
+        }
+        i32()[s+6]=opened;
+        setStatus(opened?2:-1);
+        if(!opened)return;
+        for(;;){
+            const h=i32(),v=Atomics.load(h,s);
+            if(v!==1){const w=Atomics.waitAsync(h,s,v);if(w.async)await w.value;continue;}
+            const f=h[s+1],at=h[s+2],len=h[s+3],dest=new Float64Array(wasmMemory.buffer,base+32,1)[0];
+            let done=0;
+            try{
+                const view=new Uint8Array(wasmMemory.buffer,dest,len);
+                while(done<len){const r=handles[f].read(view.subarray(done),{at:at+done});if(!(r>0))break;done+=r;}
+            }catch(_){done=-1;}
+            const g=i32();g[s+4]=done;Atomics.store(g,s,2);Atomics.notify(g,s);
+        }
+    })();
+});
+#endif
+namespace opfs {
+void *readerMain(void *){
+#if defined(__EMSCRIPTEN__)
+    swg_opfs_reader_start(&control,names,sizes,count);
+    emscripten_exit_with_live_runtime();   // the reader lives in its worker's event loop
+#endif
+    return nullptr;
+}
+// Exact bytes or -1 (caller falls back). Callers are worker threads (streamer, game loop under PROXY_TO_PTHREAD).
+int read(int file,int offset,int length,void *dest){
+    if(__atomic_load_n(&control.status,__ATOMIC_ACQUIRE)!=2||!control.have[file])return -1;
+    pthread_mutex_lock(&mutex);
+    control.file=file;control.offset=offset;control.length=length;
+    control.dest=static_cast<double>(reinterpret_cast<uintptr_t>(dest));
+    __atomic_store_n(&control.state,1,__ATOMIC_RELEASE);
+#if defined(__EMSCRIPTEN__)
+    emscripten_futex_wake(&control.state,1);
+    while(__atomic_load_n(&control.state,__ATOMIC_ACQUIRE)!=2)emscripten_futex_wait(&control.state,1,INFINITY);
+#endif
+    const int result=control.result;
+    __atomic_store_n(&control.state,0,__ATOMIC_RELEASE);
+    if(result==length)++reads;
+    pthread_mutex_unlock(&mutex);
+    return result;
+}
+}
+// Loader: after swg_archive_seal and before swg_archive_opfs_enable, pin archive row `index` (zero-based, catalog.files
+// order; archive rows are registered before loose rows) to its whole-file SHA-256, 64 lowercase hex characters.
+// Only .tre/.toc rows. 1 = pinned; 0 = refused (bad index, name or digest; not sealed; reader already started).
+extern "C" EMSCRIPTEN_KEEPALIVE int swg_archive_opfs_pin(int index,char const *hex){
+    if(!ready()||__atomic_load_n(&opfs::control.status,__ATOMIC_ACQUIRE)!=0||index<0||index>=count||!hex)return 0;
+    const int n=static_cast<int>(strlen(files[index].name));
+    if(!(n>4&&(!strcmp(files[index].name+n-4,".tre")||!strcmp(files[index].name+n-4,".toc"))))return 0;
+    for(int i=0;i<64;++i)if(!((hex[i]>='0'&&hex[i]<='9')||(hex[i]>='a'&&hex[i]<='f')))return 0;
+    if(hex[64])return 0;
+    memcpy(opfs::pins[index],hex,64);opfs::pins[index][64]=0;
+    return 1;
+}
+// Loader: call once after swg_archive_seal (and the pins) when the user opted in. 1 = reader starting; 0 = refused (not sealed,
+// already started, no threads).
+extern "C" EMSCRIPTEN_KEEPALIVE int swg_archive_opfs_enable(){
+    if(!ready()||__atomic_load_n(&opfs::control.status,__ATOMIC_ACQUIRE)!=0||opfs::names)return 0;
+    size_t total=0;
+    // The reader receives one OPFS name per row: "v1-<sha256>" for a pinned row, "" (skipped) otherwise.
+    for(int i=0;i<count;++i)total+=(opfs::pins[i][0]?67:0)+1;
+    opfs::names=static_cast<char*>(malloc(total));
+    opfs::sizes=static_cast<int*>(malloc(sizeof(int)*(count?count:1)));
+    if(!opfs::names||!opfs::sizes)return 0;
+    char *p=opfs::names;
+    for(int i=0;i<count;++i){
+        if(opfs::pins[i][0]){memcpy(p,"v1-",3);memcpy(p+3,opfs::pins[i],64);p+=67;}
+        *p++=0;opfs::sizes[i]=files[i].size;
+    }
+    __atomic_store_n(&opfs::control.status,1,__ATOMIC_RELEASE);
+    pthread_attr_t attr;pthread_attr_init(&attr);pthread_attr_setdetachstate(&attr,PTHREAD_CREATE_DETACHED);
+    pthread_t thread;
+    const int rc=pthread_create(&thread,&attr,opfs::readerMain,nullptr);
+    pthread_attr_destroy(&attr);
+    if(rc!=0){__atomic_store_n(&opfs::control.status,-1,__ATOMIC_RELEASE);return 0;}
+    return 1;
+}
+// 0 off, 1 opening, 2 ready, -1 failed / no copies.
+extern "C" EMSCRIPTEN_KEEPALIVE int swg_archive_opfs_status(){return __atomic_load_n(&opfs::control.status,__ATOMIC_ACQUIRE);}
+// [0] status, [1] copies opened, [2] reads served from OPFS, [3] reads that fell back to the Range path.
+extern "C" EMSCRIPTEN_KEEPALIVE void swg_archive_opfs_stats(int *out){
+    out[0]=swg_archive_opfs_status();out[1]=opfs::control.opened;
+    out[2]=__atomic_load_n(&opfs::reads,__ATOMIC_RELAXED);out[3]=__atomic_load_n(&opfs::fallbacks,__ATOMIC_RELAXED);
+}
+namespace {
+// Every archive read: the OPFS copy when the reader holds one, otherwise (or on any failure) the Range path.
+int archivePull(int file,int offset,int length,int total,void *dest){
+    if(__atomic_load_n(&opfs::control.status,__ATOMIC_RELAXED)!=0){
+        if(opfs::read(file,offset,length,dest)==length)return length;
+        __atomic_fetch_add(&opfs::fallbacks,1,__ATOMIC_RELAXED);
+    }
+    return swg_archive_pull(files[file].id,offset,length,total,dest);
+}
+}
+
+void OsFile::install(){}
+bool OsFile::exists(char const *path){
+    char real[1024];struct stat st;
+    return userfs::stat(path,real,sizeof real,&st)||locate(path)>=0;
+}
+int OsFile::getFileSize(char const* path){
+    char real[1024];struct stat st;
+    if(userfs::stat(path,real,sizeof real,&st))return static_cast<int>(st.st_size);
+    int i=locate(path);return i>=0?files[i].size:-1;
+}
+OsFile* OsFile::open(char const* path,bool randomAccess){
+    char real[1024];struct stat st;
+    if(userfs::stat(path,real,sizeof real,&st)){
+        const int fd=::open(real,O_RDONLY|O_CLOEXEC);
+        if(fd>=0)return new OsFile(-2-fd,randomAccess);
+    }
+    const int i=locate(path);
+    return i>=0?new OsFile(i,randomAccess):nullptr;
+}
+// The catalog is immutable after install. Archive cursors keep only their read-ahead state; the bytes live in the
+// shared block cache above.
+struct OsFile::Block {
+    int next;          // where the last read ended (-1: none yet)
+    bool readAhead;    // false for random-access opens
+    explicit Block(bool sequential):next(-1),readAhead(sequential){}
+};
+OsFile::OsFile(int handle,bool randomAccess):
+    m_handle(handle),m_length(userfs::isUser(handle)?userfs::length(handle):files[handle].size),m_offset(0),m_position(0),
+    m_block(userfs::isUser(handle)?nullptr:new Block(!randomAccess)){}
+OsFile::~OsFile(){
+    if(userfs::isUser(m_handle))close(userfs::fdOf(m_handle));
+    delete m_block;
+}
+// Native GetFileSize(handle): a folder file's current size; catalog rows never change.
+int OsFile::length()const{return userfs::isUser(m_handle)?userfs::length(m_handle):m_length;}
+int OsFile::tell()const{return m_offset;}
+// Native seek (win32/OsFile.cpp:134-153): only when m_offset differs, SetFilePointer(FILE_BEGIN), then m_offset takes the
+// new value. The DEBUG_FATAL on a failed SetFilePointer is compiled out of the Release client, so a negative position
+// leaves the file pointer (m_position here) where it was (ERROR_NEGATIVE_SEEK) while m_offset still takes the value;
+// the next read continues at the old pointer. No abort (files lane, 2026-12-21).
+void OsFile::seek(int position){
+    if(m_offset==position)return;
+    if(position>=0&&m_position!=position){
+        m_position=position;
+    }
+    m_offset=position;
+}
+namespace {
+// Native read (win32/OsFile.cpp:157-193) on a failed ReadFile: error 998 (ERROR_NOACCESS, a bad destination buffer)
+// is a WARNING and returns 0 without moving the offset; any other error is FATAL with this message.
+const int kErrorInvalidHandle=6, kErrorReadFault=30, kErrorNoAccess=998;
+int readFailed(int requested,int error){
+    if(error==kErrorNoAccess){
+        WARNING(true,("FileStreamerThread::processRead ReadFile failed to read '%d' bytes with error '%d'", static_cast<uint>(requested), error));
+        return 0;
+    }
+    FATAL(true, ("FileStreamerThread::processRead ReadFile failed to read '%d' bytes with error '%d'", static_cast<uint>(requested), error));
+    return 0;
+}
+}
+int OsFile::read(void* destination,int requested){
+    // ReadFile(numberOfBytes) takes the count as a DWORD: 0 reads nothing and succeeds; a NULL buffer, or a negative
+    // count (a ~4 GiB DWORD), fails the kernel's buffer probe with ERROR_NOACCESS before any EOF check.
+    if(requested==0)return 0;
+    if(!destination||requested<0)return readFailed(requested,kErrorNoAccess);
+    if(userfs::isUser(m_handle)){
+        // ReadFile on a folder file: up to requested bytes from the file pointer, short at EOF.
+        int done=0;
+        while(done<requested){
+            const ssize_t n=pread(userfs::fdOf(m_handle),static_cast<unsigned char*>(destination)+done,requested-done,m_position);
+            if(n<0&&errno==EINTR)continue;
+            if(n<0)return readFailed(requested,errno==EBADF?kErrorInvalidHandle:kErrorReadFault);
+            if(n==0)break;
+            done+=static_cast<int>(n);
+            m_position+=static_cast<int>(n);
+        }
+        m_offset+=done;
+        return done;
+    }
+    if(m_position>=m_length)return 0;
+    const int remaining=m_length-m_position;
+    const int wanted=requested<remaining?requested:remaining;
+    using namespace archivecache;
+    const int start=m_position;
+    // Sequential: this read continues the last one, or is the first read of a file no larger than one pull.
+    const bool sequential=m_block->readAhead&&(m_block->next==start||(m_block->next<0&&start==0&&m_length<=archivecache::kMaxPull));
+    // R2-FILES-09: FileStreamerThread cuts a larger read into 128 KiB chunks, resubmitted one after another, so on a
+    // random-access open (TRE files) a full chunk that starts where the last read ended is the middle of one large
+    // member (most HD textures). Natively each chunk is a local ReadFile; here each would be its own request. The miss
+    // fetches up to kMaxPull, and the chunks after it are then cache hits. The first chunk, and every other random
+    // read, still fetches only its own blocks. Which read is served when is unchanged: only the span of a miss grows.
+    const bool streamed=!m_block->readAhead&&requested==kStreamChunk&&m_block->next==start;
+    const int lastBlock=(m_length-1)/kBlock;
+    auto *out=static_cast<unsigned char*>(destination);
+    int done=0;
+    while(done<wanted){
+        const int block=m_position/kBlock, at=m_position%kBlock;
+        const int blockSize=block==lastBlock?m_length-block*kBlock:kBlock;
+        int n=wanted-done;
+        if(n>blockSize-at)n=blockSize-at;
+        if(copy(m_handle,block,at,n,out+done)){done+=n;m_position+=n;continue;}
+        // Miss: fetch the run of missing blocks this read still needs, plus read-ahead on sequential cursors,
+        // in one Range request; stop before a cached block.
+        const int needLast=(m_position+(wanted-done)-1)/kBlock;
+        int last=sequential||streamed?block+kMaxPull/kBlock-1:needLast;
+        if(last>block+kMaxPull/kBlock-1)last=block+kMaxPull/kBlock-1;
+        if(last>lastBlock)last=lastBlock;
+        for(int b=block+1;b<=last;++b)if(has(m_handle,b)){last=b-1;break;}
+        const int from=block*kBlock, size=(last==lastBlock?m_length:(last+1)*kBlock)-from;
+        unsigned char *const buffer=static_cast<unsigned char*>(malloc(size));
+        // A failed archive range read is a failed ReadFile: FATAL, as native (no partial result is published).
+        if(!buffer||archivePull(m_handle,from,size,m_length,buffer)!=size){
+            free(buffer);
+            m_position=start;
+            return readFailed(requested,kErrorReadFault);
+        }
+        counted(size);
+        for(int b=block;b<=last;++b){
+            const int o=(b-block)*kBlock;
+            insert(m_handle,b,buffer+o,size-o<kBlock?size-o:kBlock);
+        }
+        // Serve the rest of this read that the fetched span covers straight from it (the cache may be smaller).
+        int take=from+size-m_position;
+        if(take>wanted-done)take=wanted-done;
+        memcpy(out+done,buffer+(m_position-from),take);
+        free(buffer);
+        done+=take;
+        m_position+=take;
+    }
+    m_block->next=m_position;
+    m_offset+=done;
+    return done;
+}

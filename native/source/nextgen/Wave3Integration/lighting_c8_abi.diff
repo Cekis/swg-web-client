@@ -1,0 +1,612 @@
+--- a/shaders_nextgen/lighting/csm_composite_ps30.hlsl
++++ b/shaders_nextgen/lighting/csm_composite_ps30.hlsl
+@@ -14,20 +14,20 @@
+ sampler2D gSceneNormal   : register(s2); // World-space normal (RGB packed [-1,1])
+ sampler2D gSceneColor    : register(s3); // Optional lit color to modulate (passthrough if A<0)
+ 
+-// Constant block matching CascadedShadowMapManager::fillCompositePixelConstants
+-float4x4 gWorldToAtlas[4] : register(c0);  // c0..c15
+-float4   gSplitFar        : register(c16); // x,y,z,w = far distances per cascade
+-float4   gAtlasParams     : register(c17); // xy = invAtlasSize, z = blendFrac, w = shadowStrength
+-float4   gBiasParams      : register(c18); // x = depthBias, y = slopeBias, z = normalBias, w = lightSizeWorld
+-float4   gLightDirSun     : register(c19); // xyz = normalized dir to sun, w = pcssEnabled
+-float4   gContactParams   : register(c20); // x = rayLen, y = steps, z = enabled, w = tileScale (0.5)
+-float4   gCloudParams     : register(c21); // x = scale, y = speedX, z = speedZ, w = enabled
+-float4   gMiscParams      : register(c22); // x = cloudStrength, y = timeSec, z = cascadeCount, w = quality
++// Constant block matching CascadedShadowMapManager::fillCompositePixelConstants (PSCR_userConstant = c8+)
++float4x4 gWorldToAtlas[4] : register(c8);  // c8..c23
++float4   gSplitFar        : register(c24); // x,y,z,w = far distances per cascade
++float4   gAtlasParams     : register(c25); // xy = invAtlasSize, z = blendFrac, w = shadowStrength
++float4   gBiasParams      : register(c26); // x = depthBias, y = slopeBias, z = normalBias, w = lightSizeWorld
++float4   gLightDirSun     : register(c27); // xyz = normalized dir to sun, w = pcssEnabled
++float4   gContactParams   : register(c28); // x = rayLen, y = steps, z = enabled, w = tileScale (0.5)
++float4   gCloudParams     : register(c29); // x = scale, y = speedX, z = speedZ, w = enabled
++float4   gMiscParams      : register(c30); // x = cloudStrength, y = timeSec, z = cascadeCount, w = quality
+ 
+ // Extra camera reconstruction constants (bound by full-screen composite pass)
+-float4x4 gInvViewProj     : register(c23); // c23..c26
+-float4x4 gViewProj        : register(c27); // c27..c30
+-float4   gCameraPos       : register(c31); // xyz = camera world pos
++float4x4 gInvViewProj     : register(c31); // c31..c34
++float4x4 gViewProj        : register(c35); // c35..c38
++float4   gCameraPos       : register(c39); // xyz = camera world pos
+ 
+ static const float  kTwoPi     = 6.28318530718;
+ static const float2 kGoldenRot = float2(-0.73736888, 0.67549029); // (cos, sin) of 2.39996323 rad
+--- a/shaders_nextgen/lighting/ao_ssao_ps30.hlsl
++++ b/shaders_nextgen/lighting/ao_ssao_ps30.hlsl
+@@ -6,11 +6,12 @@
+ 
+ sampler2D gSceneDepth : register(s0);
+ 
+-float4 gInvResNearFar : register(c0); // xy = invTargetSize, z = nearPlane, w = farPlane
+-float4 gProjRadiusInt : register(c1); // x = tanHalfFovX, y = tanHalfFovY, z = radiusWorld, w = intensity
+-float4 gQualityParams : register(c2); // x = power, y = bias, z = sliceCount, w = stepsPerSlice
+-float4 gFrameFade     : register(c3); // x = frameIndex, y = bentNormalsEnabled, z = fadeStart, w = fadeEnd
+-float4 gKernel[16]    : register(c5); // cosine-weighted hemisphere samples
++float4 gInvResNearFar : register(c8); // xy = invTargetSize, z = nearPlane, w = farPlane
++float4 gProjRadiusInt : register(c9); // x = tanHalfFovX, y = tanHalfFovY, z = radiusWorld, w = intensity
++float4 gQualityParams : register(c10); // x = power, y = bias, z = sliceCount, w = stepsPerSlice
++float4 gFrameFade     : register(c11); // x = frameIndex, y = bentNormalsEnabled, z = fadeStart, w = fadeEnd
++// c12 reserved for AmbientOcclusionManager blur params (outConstants[4])
++float4 gKernel[16]    : register(c13); // cosine-weighted hemisphere samples
+ 
+ static const float kPi = 3.14159265359;
+ 
+--- a/shaders_nextgen/lighting/ao_gtao_ps30.hlsl
++++ b/shaders_nextgen/lighting/ao_gtao_ps30.hlsl
+@@ -7,10 +7,10 @@
+ 
+ sampler2D gSceneDepth : register(s0); // INTZ hardware depth [0,1]
+ 
+-float4 gInvResNearFar : register(c0); // xy = invTargetSize, z = nearPlane, w = farPlane
+-float4 gProjRadiusInt : register(c1); // x = tanHalfFovX, y = tanHalfFovY, z = radiusWorld, w = intensity
+-float4 gQualityParams : register(c2); // x = power, y = bias, z = sliceCount, w = stepsPerSlice
+-float4 gFrameFade     : register(c3); // x = frameIndex, y = bentNormalsEnabled, z = fadeStart, w = fadeEnd
++float4 gInvResNearFar : register(c8); // xy = invTargetSize, z = nearPlane, w = farPlane
++float4 gProjRadiusInt : register(c9); // x = tanHalfFovX, y = tanHalfFovY, z = radiusWorld, w = intensity
++float4 gQualityParams : register(c10); // x = power, y = bias, z = sliceCount, w = stepsPerSlice
++float4 gFrameFade     : register(c11); // x = frameIndex, y = bentNormalsEnabled, z = fadeStart, w = fadeEnd
+ 
+ static const float kPi = 3.14159265359;
+ static const float kHalfPi = 1.57079632679;
+--- a/shaders_nextgen/lighting/height_volumetric_fog_ps30.hlsl
++++ b/shaders_nextgen/lighting/height_volumetric_fog_ps30.hlsl
+@@ -7,12 +7,12 @@
+ sampler2D gSceneDepth   : register(s0); // INTZ hardware depth
+ sampler2D gShadowAtlas  : register(s1); // Optional shadow atlas for god-shaft occlusion
+ 
+-float4 gFogColorDensity : register(c0); // rgb = fogColor, w = baseFogDensity
+-float4 gHeightParams    : register(c1); // x = heightFalloff, y = baseHeight, z = startDist, w = heightFogEnabled
+-float4 gVolParams       : register(c2); // x = volDensity, y = maxDistance, z = steps, w = volFogEnabled
+-float4 gSunDirG         : register(c3); // xyz = normalized dir to sun, w = Henyey-Greenstein g
+-float4 gCamPosTime      : register(c4); // xyz = camera world pos, w = timeSeconds
+-float4x4 gInvViewProj   : register(c5); // c5..c8
++float4 gFogColorDensity : register(c8); // rgb = fogColor, w = baseFogDensity
++float4 gHeightParams    : register(c9); // x = heightFalloff, y = baseHeight, z = startDist, w = heightFogEnabled
++float4 gVolParams       : register(c10); // x = volDensity, y = maxDistance, z = steps, w = volFogEnabled
++float4 gSunDirG         : register(c11); // xyz = normalized dir to sun, w = Henyey-Greenstein g
++float4 gCamPosTime      : register(c12); // xyz = camera world pos, w = timeSeconds
++float4x4 gInvViewProj   : register(c13); // c13..c16
+ 
+ static const float kPi = 3.14159265359;
+ 
+--- a/shaders_nextgen/lighting/physical_sky_ps30.hlsl
++++ b/shaders_nextgen/lighting/physical_sky_ps30.hlsl
+@@ -5,13 +5,13 @@
+ // ozone absorption, horizon haze, and subtle night starfield fade.
+ // ======================================================================
+ 
+-float4 gPrimarySunDirInt : register(c0); // xyz = normalized dir to sun 1, w = intensity (0=off)
+-float4 gPrimarySunColCos : register(c1); // rgb = color, w = cos(angularRadius)
+-float4 gSecondSunDirInt  : register(c2); // xyz = normalized dir to sun 2, w = intensity (0=off)
+-float4 gSecondSunColCos  : register(c3); // rgb = color, w = cos(angularRadius)
+-float4 gRayleighParams   : register(c4); // rgb = betaRayleigh, w = scaleHeightKm
+-float4 gMieParams        : register(c5); // x = betaMie, y = scaleHeightKm, z = g, w = exposure
+-float4 gOzoneStars       : register(c6); // rgb = ozoneAbsorption, w = starVisibility [0,1]
++float4 gPrimarySunDirInt : register(c8); // xyz = normalized dir to sun 1, w = intensity (0=off)
++float4 gPrimarySunColCos : register(c9); // rgb = color, w = cos(angularRadius)
++float4 gSecondSunDirInt  : register(c10); // xyz = normalized dir to sun 2, w = intensity (0=off)
++float4 gSecondSunColCos  : register(c11); // rgb = color, w = cos(angularRadius)
++float4 gRayleighParams   : register(c12); // rgb = betaRayleigh, w = scaleHeightKm
++float4 gMieParams        : register(c13); // x = betaMie, y = scaleHeightKm, z = g, w = exposure
++float4 gOzoneStars       : register(c14); // rgb = ozoneAbsorption, w = starVisibility [0,1]
+ 
+ static const float kPi = 3.14159265359;
+ 
+--- a/shaders_nextgen/lighting/water_nextgen_ps30.hlsl
++++ b/shaders_nextgen/lighting/water_nextgen_ps30.hlsl
+@@ -18,13 +18,13 @@
+ sampler2D gFoamTex        : register(s5); // Foam noise mask
+ sampler2D gCausticsTex    : register(s6); // Animated caustics map
+ 
+-float4 gShallowRefr       : register(c0); // rgb = shallowColor, w = refractionStrength
+-float4 gDeepRefl          : register(c1); // rgb = deepColor, w = reflectionStrength
+-float4 gAbsorptionFoam    : register(c2); // rgb = Beer-Lambert absorptionRGB, w = foamDepthThreshold
+-float4 gFoamFlowTime      : register(c3); // x = foamIntensity, y = flowSpeed, z = flowStrength, w = timeSec
+-float4 gSunDirCaustics    : register(c4); // xyz = dir to sun, w = causticsIntensity
+-float4 gCamPosWaterY      : register(c5); // xyz = camPos, w = waterHeightY
+-float4 gRainWetNearFar    : register(c6); // x = rainIntensity, y = wetness, z = nearPlane, w = farPlane
++float4 gShallowRefr       : register(c8); // rgb = shallowColor, w = refractionStrength
++float4 gDeepRefl          : register(c9); // rgb = deepColor, w = reflectionStrength
++float4 gAbsorptionFoam    : register(c10); // rgb = Beer-Lambert absorptionRGB, w = foamDepthThreshold
++float4 gFoamFlowTime      : register(c11); // x = foamIntensity, y = flowSpeed, z = flowStrength, w = timeSec
++float4 gSunDirCaustics    : register(c12); // xyz = dir to sun, w = causticsIntensity
++float4 gCamPosWaterY      : register(c13); // xyz = camPos, w = waterHeightY
++float4 gRainWetNearFar    : register(c14); // x = rainIntensity, y = wetness, z = nearPlane, w = farPlane
+ 
+ float linearizeDepth(float d)
+ {
+--- a/src/engine/client/library/clientGraphics/src/shared/NextGen/CascadedShadowMapManager.h
++++ b/src/engine/client/library/clientGraphics/src/shared/NextGen/CascadedShadowMapManager.h
+@@ -119,15 +119,20 @@
+ 	static void getSplitDistances(float outSplits[kMaxCascades]);
+ 	static float getAccumulatedTime();
+ 
+-	// Export packed float4 shader constants for ps_3_0 / vs_3_0 binding
+-	// c0..c15: 4x worldToAtlasUv (4 rows each, row-major)
+-	// c16:     splitFar[0..3]
+-	// c17:     (texelSizeX, texelSizeY, blendFrac, shadowStrength)
+-	// c18:     (depthBias, slopeBias, normalBias, lightSizeWorld)
+-	// c19:     (lightDirWorld.xyz, pcssEnabled ? 1 : 0)
+-	// c20:     (contactLen, contactSteps, contactEnabled ? 1 : 0, atlasTileScale)
+-	// c21:     (cloudScale, cloudSpeedX, cloudSpeedZ, cloudEnabled ? 1 : 0)
+-	// c22:     (cloudStrength, timeSeconds, cascadeCount, qualityLevel)
++	// Export packed float4 shader constants for ps_3_0 binding via PSCR_userConstant (c8+)
++	// Matches both lighting/csm_composite_ps30.hlsl and gl07_parity/csm_shadow_atlas_ps30.hlsl.
++	// Matrices are packed so default HLSL column_major mul(v, M) matches the CPU transform.
++	// c8..c23:  4x worldToAtlasUv (transposed from row-vector D3D9 layout -> 4 registers each)
++	// c24:      splitFar[0..3]
++	// c25:      (texelSizeX, texelSizeY, blendFrac, shadowStrength)
++	// c26:      (depthBias, slopeBias, normalBias, lightSizeWorld)
++	// c27:      (lightDirWorld.xyz, pcssEnabled ? 1 : 0)
++	// c28:      (contactLen, contactSteps, contactEnabled ? 1 : 0, atlasTileScale)
++	// c29:      (cloudScale, cloudSpeedX, cloudSpeedZ, cloudEnabled ? 1 : 0)
++	// c30:      (cloudStrength, timeSeconds, cascadeCount, qualityLevel)
++	// c31..c34: camera invViewProj (clip -> world, column-vector rows -> default HLSL mul(v, M))
++	// c35..c38: camera viewProj    (world -> clip, column-vector rows -> default HLSL mul(v, M))
++	// c39:      (cameraPosWorld.xyz, farFadeFrac)
+ 	static int fillCompositePixelConstants(VectorRgba * outConstants, int maxCount);
+ 	static void uploadCompositePixelConstants();
+ 
+--- a/src/engine/client/library/clientGraphics/src/shared/NextGen/CascadedShadowMapManager.cpp
++++ b/src/engine/client/library/clientGraphics/src/shared/NextGen/CascadedShadowMapManager.cpp
+@@ -16,6 +16,7 @@
+ #include "clientGraphics/TextureList.h"
+ #include "sharedFoundation/ExitChain.h"
+ #include "sharedFoundation/Tag.h"
++#include "sharedMath/Transform.h"
+ 
+ #include <cmath>
+ #include <cstring>
+@@ -36,6 +37,9 @@
+ 	CascadedShadowMapManager::Config ms_config;
+ 	CascadedShadowMapManager::CascadeData ms_cascades[CascadedShadowMapManager::kMaxCascades];
+ 	Vector ms_lastLightDirToSun(0.35f, 0.80f, 0.48f);
++	Vector ms_lastCameraPos(0.0f, 0.0f, 0.0f);
++	GlMatrix4x4 ms_lastCameraViewProj;
++	GlMatrix4x4 ms_lastCameraInvViewProj;
+ 
+ 	Texture * ms_atlasTexture = NULL;
+ 	Texture const * ms_depthTexture = NULL;
+@@ -87,6 +91,91 @@
+ 		}
+ 	}
+ 
++	bool invertProjectionMatrix(GlMatrix4x4 const & proj, GlMatrix4x4 & outInv)
++	{
++		std::memset(&outInv, 0, sizeof(outInv));
++		float const m00 = proj.matrix[0][0];
++		float const m11 = proj.matrix[1][1];
++		float const m22 = proj.matrix[2][2];
++		float const m23 = proj.matrix[2][3];
++		float const m32 = proj.matrix[3][2];
++		float const m33 = proj.matrix[3][3];
++
++		if (std::fabs(m00) <= kEpsilon || std::fabs(m11) <= kEpsilon)
++		{
++			setIdentity4x4(outInv);
++			return false;
++		}
++
++		if (std::fabs(m33) < kEpsilon && std::fabs(m32) > kEpsilon && std::fabs(m23) > kEpsilon)
++		{
++			// SWG PM_Perspective (column-vector: row2=[0,0,Q,-n*Q], row3=[0,0,1,0])
++			outInv.matrix[0][0] = 1.0f / m00;
++			outInv.matrix[1][1] = 1.0f / m11;
++			outInv.matrix[2][3] = 1.0f / m32;
++			outInv.matrix[3][2] = 1.0f / m23;
++			outInv.matrix[3][3] = -m22 / (m23 * m32);
++			return true;
++		}
++
++		if (std::fabs(m33) > kEpsilon && std::fabs(m22) > kEpsilon)
++		{
++			// SWG PM_Parallel (diagonal scale + offset, m33=1)
++			outInv.matrix[0][0] = 1.0f / m00;
++			outInv.matrix[0][3] = -proj.matrix[0][3] / m00;
++			outInv.matrix[1][1] = 1.0f / m11;
++			outInv.matrix[1][3] = -proj.matrix[1][3] / m11;
++			outInv.matrix[2][2] = 1.0f / m22;
++			outInv.matrix[2][3] = -m23 / m22;
++			outInv.matrix[3][3] = 1.0f;
++			return true;
++		}
++
++		setIdentity4x4(outInv);
++		return false;
++	}
++
++	void updateCameraMatrices(Camera const * camera)
++	{
++		if (!camera)
++		{
++			ms_lastCameraPos = Vector::zero;
++			setIdentity4x4(ms_lastCameraViewProj);
++			setIdentity4x4(ms_lastCameraInvViewProj);
++			return;
++		}
++
++		ms_lastCameraPos = camera->getPosition_w();
++
++		Transform const & o2w = camera->getTransform_o2w();
++		Transform w2c(Transform::IF_none);
++		w2c.invert(o2w);
++
++		GlMatrix4x4 viewMat;
++		GlMatrix4x4 invViewMat;
++		Transform::matrix_t const & vm = w2c.getMatrix();
++		Transform::matrix_t const & ivm = o2w.getMatrix();
++		for (int r = 0; r < 3; ++r)
++		{
++			for (int c = 0; c < 4; ++c)
++			{
++				viewMat.matrix[r][c] = vm[r][c];
++				invViewMat.matrix[r][c] = ivm[r][c];
++			}
++		}
++		viewMat.matrix[3][0] = 0.0f; viewMat.matrix[3][1] = 0.0f; viewMat.matrix[3][2] = 0.0f; viewMat.matrix[3][3] = 1.0f;
++		invViewMat.matrix[3][0] = 0.0f; invViewMat.matrix[3][1] = 0.0f; invViewMat.matrix[3][2] = 0.0f; invViewMat.matrix[3][3] = 1.0f;
++
++		GlMatrix4x4 const & projMat = camera->getProjectionMatrix();
++		GlMatrix4x4 invProjMat;
++		invertProjectionMatrix(projMat, invProjMat);
++
++		// Column-vector composition: viewProj = P * V, invViewProj = V^-1 * P^-1.
++		// Uploading row r into c[base+r] makes default column_major HLSL mul(v, M) exact.
++		CascadedShadowMapManager::multiplyMatrix4x4(projMat, viewMat, ms_lastCameraViewProj);
++		CascadedShadowMapManager::multiplyMatrix4x4(invViewMat, invProjMat, ms_lastCameraInvViewProj);
++	}
++
+ 	void computeTileViewport(int cascadeIndex, int atlasSize, int & outX, int & outY, int & outW, int & outH)
+ 	{
+ 		int const tile = atlasSize / 2;
+@@ -138,6 +227,9 @@
+ 	ms_activeCascade = -1;
+ 	ms_lastLightDirToSun = Vector(0.35f, 0.80f, 0.48f);
+ 	ms_lastLightDirToSun.normalize();
++	ms_lastCameraPos = Vector::zero;
++	setIdentity4x4(ms_lastCameraViewProj);
++	setIdentity4x4(ms_lastCameraInvViewProj);
+ 	resetCascadeData();
+ 
+ 	ExitChain::add(CascadedShadowMapManager::remove, "CascadedShadowMapManager::remove");
+@@ -335,7 +427,10 @@
+ 		allocateResources();
+ 
+ 	if (camera)
++	{
++		updateCameraMatrices(camera);
+ 		updateCascades(camera, dirToSun);
++	}
+ 
+ 	if (ms_atlasTexture)
+ 		Graphics::setGlobalTexture(kCsmAtlasTag, *ms_atlasTexture);
+@@ -440,21 +535,22 @@
+ 
+ int CascadedShadowMapManager::fillCompositePixelConstants(VectorRgba * outConstants, int maxCount)
+ {
+-	if (!outConstants || maxCount < 23)
++	if (!outConstants || maxCount < 32)
+ 		return 0;
+ 
+-	// c0..c15: 4 cascades x 4 rows of worldToAtlasUv
++	// c8..c23: 4 cascades x 4 columns of row-vector worldToAtlasUv (transposed so
++	// default column_major HLSL mul(float4(worldPos, 1.0), gWorldToAtlas[i]) is exact)
+ 	int idx = 0;
+ 	for (int c = 0; c < kMaxCascades; ++c)
+ 	{
+ 		GlMatrix4x4 const & m = ms_cascades[c].worldToAtlasUv;
+-		for (int r = 0; r < 4; ++r)
++		for (int col = 0; col < 4; ++col)
+ 		{
+-			outConstants[idx++].set(m.matrix[r][0], m.matrix[r][1], m.matrix[r][2], m.matrix[r][3]);
++			outConstants[idx++].set(m.matrix[0][col], m.matrix[1][col], m.matrix[2][col], m.matrix[3][col]);
+ 		}
+ 	}
+ 
+-	// c16: splitFar distances
++	// c24: splitFar distances
+ 	outConstants[idx++].set(
+ 		ms_cascades[0].splitFar,
+ 		ms_cascades[1].splitFar,
+@@ -463,40 +559,63 @@
+ 
+ 	float const invAtlas = 1.0f / static_cast<float>(ms_config.atlasSize);
+ 
+-	// c17: texelSizeXY, blendFrac, shadowStrength
++	// c25: texelSizeXY, blendFrac, shadowStrength
+ 	outConstants[idx++].set(invAtlas, invAtlas, ms_config.cascadeBlendFrac, ms_config.shadowStrength);
+ 
+-	// c18: depthBias, slopeBias, normalBias, lightSizeWorld
++	// c26: depthBias, slopeBias, normalBias, lightSizeWorld
+ 	outConstants[idx++].set(ms_config.depthBias, ms_config.slopeBias, ms_config.normalBias, ms_config.lightSizeWorld);
+ 
+-	// c19: lightDirToSun.xyz, pcssEnabled
++	// c27: lightDirToSun.xyz, pcssEnabled
+ 	outConstants[idx++].set(
+ 		ms_lastLightDirToSun.x,
+ 		ms_lastLightDirToSun.y,
+ 		ms_lastLightDirToSun.z,
+ 		ms_config.pcssEnabled ? 1.0f : 0.0f);
+ 
+-	// c20: contactLen, contactSteps, contactEnabled, tileScale (0.5 for 2x2)
++	// c28: contactLen, contactSteps, contactEnabled, tileScale (0.5 for 2x2)
+ 	outConstants[idx++].set(
+ 		ms_config.contactShadowLength,
+ 		static_cast<float>(ms_config.contactShadowSteps),
+ 		ms_config.contactShadowsEnabled ? 1.0f : 0.0f,
+ 		0.5f);
+ 
+-	// c21: cloudScale, cloudSpeedX, cloudSpeedZ, cloudEnabled
++	// c29: cloudScale, cloudSpeedX, cloudSpeedZ, cloudEnabled
+ 	outConstants[idx++].set(
+ 		ms_config.cloudShadowScale,
+ 		ms_config.cloudShadowSpeedX,
+ 		ms_config.cloudShadowSpeedZ,
+ 		ms_config.cloudShadowsEnabled ? 1.0f : 0.0f);
+ 
+-	// c22: cloudStrength, timeSeconds, cascadeCount, quality
++	// c30: cloudStrength, timeSeconds, cascadeCount, quality
+ 	outConstants[idx++].set(
+ 		ms_config.cloudShadowStrength,
+ 		ms_accumulatedTime,
+ 		static_cast<float>(ms_config.cascadeCount),
+ 		static_cast<float>(ms_config.quality));
+ 
++	// c31..c34: gInvViewProj (column-vector rows -> default HLSL mul(clipPos, gInvViewProj))
++	for (int r = 0; r < 4; ++r)
++	{
++		outConstants[idx++].set(
++			ms_lastCameraInvViewProj.matrix[r][0],
++			ms_lastCameraInvViewProj.matrix[r][1],
++			ms_lastCameraInvViewProj.matrix[r][2],
++			ms_lastCameraInvViewProj.matrix[r][3]);
++	}
++
++	// c35..c38: gViewProj (column-vector rows -> default HLSL mul(float4(rayPos, 1.0), gViewProj))
++	for (int r = 0; r < 4; ++r)
++	{
++		outConstants[idx++].set(
++			ms_lastCameraViewProj.matrix[r][0],
++			ms_lastCameraViewProj.matrix[r][1],
++			ms_lastCameraViewProj.matrix[r][2],
++			ms_lastCameraViewProj.matrix[r][3]);
++	}
++
++	// c39: gCameraPos (xyz = world camera position, w = farFadeFrac)
++	outConstants[idx++].set(ms_lastCameraPos.x, ms_lastCameraPos.y, ms_lastCameraPos.z, 0.12f);
++
+ 	return idx;
+ }
+ 
+@@ -504,8 +623,8 @@
+ 
+ void CascadedShadowMapManager::uploadCompositePixelConstants()
+ {
+-	VectorRgba constants[23];
+-	int const count = fillCompositePixelConstants(constants, 23);
++	VectorRgba constants[32];
++	int const count = fillCompositePixelConstants(constants, 32);
+ 	if (count > 0)
+ 		Graphics::setPixelShaderUserConstants(constants, count);
+ }
+--- a/src/engine/client/library/clientGraphics/src/shared/NextGen/AmbientOcclusionManager.h
++++ b/src/engine/client/library/clientGraphics/src/shared/NextGen/AmbientOcclusionManager.h
+@@ -97,13 +97,13 @@
+ 	static void getSampleCounts(int & outSliceCount, int & outStepsPerSlice);
+ 	static Vector const * getSsaoHemisphereKernel();
+ 
+-	// Export packed float4 shader constants for ps_3_0 AO pass
+-	// c0: (invWidth, invHeight, nearPlane, farPlane)
+-	// c1: (tanHalfFovX, tanHalfFovY, radiusWorld, intensity)
+-	// c2: (power, bias, sliceCount, stepsPerSlice)
+-	// c3: (frameIndex, bentNormalsEnabled, fadeStart, fadeEnd)
+-	// c4: (blurDepthSharpness, blurNormalPower, width, height)
+-	// c5..c20: 16x SSAO hemisphere kernel samples (xyz, 0)
++	// Export packed float4 shader constants for ps_3_0 AO pass (PSCR_userConstant = c8+)
++	// c8:      (invWidth, invHeight, nearPlane, farPlane)
++	// c9:      (tanHalfFovX, tanHalfFovY, radiusWorld, intensity)
++	// c10:     (power, bias, sliceCount, stepsPerSlice)
++	// c11:     (frameIndex, bentNormalsEnabled, fadeStart, fadeEnd)
++	// c12:     (blurDepthSharpness, blurNormalPower, width, height)
++	// c13..c28: 16x SSAO hemisphere kernel samples (xyz, 0)
+ 	static int fillAOPixelConstants(VectorRgba * outConstants, int maxCount);
+ 	static void uploadAOPixelConstants();
+ 
+--- a/src/engine/client/library/clientGraphics/src/shared/NextGen/AmbientOcclusionManager.cpp
++++ b/src/engine/client/library/clientGraphics/src/shared/NextGen/AmbientOcclusionManager.cpp
+@@ -422,18 +422,18 @@
+ 	float const h = static_cast<float>(ms_targetHeight > 0 ? ms_targetHeight : 360);
+ 
+ 	int idx = 0;
+-	// c0: (invWidth, invHeight, nearPlane, farPlane)
++	// c8: (invWidth, invHeight, nearPlane, farPlane)
+ 	outConstants[idx++].set(1.0f / w, 1.0f / h, ms_nearPlane, ms_farPlane);
+-	// c1: (tanHalfFovX, tanHalfFovY, radiusWorld, intensity)
++	// c9: (tanHalfFovX, tanHalfFovY, radiusWorld, intensity)
+ 	outConstants[idx++].set(ms_tanHalfFovX, ms_tanHalfFovY, ms_config.radiusWorld, ms_config.intensity);
+-	// c2: (power, bias, sliceCount, stepsPerSlice)
++	// c10: (power, bias, sliceCount, stepsPerSlice)
+ 	outConstants[idx++].set(ms_config.power, ms_config.bias, static_cast<float>(sliceCount), static_cast<float>(stepsPerSlice));
+-	// c3: (frameIndex, bentNormalsEnabled, fadeStart, fadeEnd)
++	// c11: (frameIndex, bentNormalsEnabled, fadeStart, fadeEnd)
+ 	outConstants[idx++].set(static_cast<float>(ms_frameIndex), ms_config.bentNormalsEnabled ? 1.0f : 0.0f, ms_config.fadeStart, ms_config.fadeEnd);
+-	// c4: (blurDepthSharpness, blurNormalPower, width, height)
++	// c12: (blurDepthSharpness, blurNormalPower, width, height)
+ 	outConstants[idx++].set(ms_config.blurDepthSharpness, ms_config.blurNormalPower, w, h);
+ 
+-	// c5..c20: SSAO cosine-weighted hemisphere kernel
++	// c13..c28: SSAO cosine-weighted hemisphere kernel
+ 	for (int i = 0; i < kSsaoKernelSize; ++i)
+ 		outConstants[idx++].set(ms_ssaoKernel[i].x, ms_ssaoKernel[i].y, ms_ssaoKernel[i].z, 0.0f);
+ 
+--- a/src/engine/client/library/clientGraphics/src/shared/NextGen/AtmosphereWaterManager.h
++++ b/src/engine/client/library/clientGraphics/src/shared/NextGen/AtmosphereWaterManager.h
+@@ -168,7 +168,10 @@
+ 	// Sun screen UV projection helper for god rays (returns false if behind camera)
+ 	static bool projectSunToScreenUv(Camera const * camera, Vector const & dirToSun, float & outU, float & outV, float & outVis);
+ 
+-	// Constant buffer packers matching ps_3_0 / vs_3_0 shader registers
++	// Constant buffer packers matching ps_3_0 (PSCR_userConstant = c8+) / vs_3_0 shader registers
++	// fillSkyPixelConstants:   7 regs -> c8..c14
++	// fillFogPixelConstants:   9 regs -> c8..c12 + gInvViewProj c13..c16
++	// fillWaterPixelConstants: 7 regs -> c8..c14
+ 	static int fillSkyPixelConstants(VectorRgba * outConstants, int maxCount);
+ 	static int fillFogPixelConstants(Camera const * camera, VectorRgba * outConstants, int maxCount);
+ 	static int fillGodRayPixelConstants(Camera const * camera, VectorRgba * outConstants, int maxCount);
+--- a/src/engine/client/library/clientGraphics/src/shared/NextGen/AtmosphereWaterManager.cpp
++++ b/src/engine/client/library/clientGraphics/src/shared/NextGen/AtmosphereWaterManager.cpp
+@@ -16,6 +16,9 @@
+ #include "clientGraphics/TextureList.h"
+ #include "sharedFoundation/ExitChain.h"
+ #include "sharedFoundation/Tag.h"
++#include "sharedMath/Transform.h"
++
++#include <cstring>
+ 
+ #include <cmath>
+ 
+@@ -55,6 +58,93 @@
+ 		if (!v.normalize())
+ 			v = fallback;
+ 	}
++
++	void setIdentity4x4(GlMatrix4x4 & m)
++	{
++		std::memset(&m, 0, sizeof(m));
++		m.matrix[0][0] = 1.0f;
++		m.matrix[1][1] = 1.0f;
++		m.matrix[2][2] = 1.0f;
++		m.matrix[3][3] = 1.0f;
++	}
++
++	void multiplyMatrix4x4(GlMatrix4x4 const & a, GlMatrix4x4 const & b, GlMatrix4x4 & out)
++	{
++		GlMatrix4x4 tmp;
++		for (int r = 0; r < 4; ++r)
++		{
++			for (int c = 0; c < 4; ++c)
++			{
++				tmp.matrix[r][c] =
++					a.matrix[r][0] * b.matrix[0][c] +
++					a.matrix[r][1] * b.matrix[1][c] +
++					a.matrix[r][2] * b.matrix[2][c] +
++					a.matrix[r][3] * b.matrix[3][c];
++			}
++		}
++		out = tmp;
++	}
++
++	void computeCameraInvViewProj(Camera const * camera, GlMatrix4x4 & outInvViewProj)
++	{
++		if (!camera)
++		{
++			setIdentity4x4(outInvViewProj);
++			return;
++		}
++
++		float const eps = 1.0e-5f;
++		GlMatrix4x4 const & proj = camera->getProjectionMatrix();
++		GlMatrix4x4 invProj;
++		std::memset(&invProj, 0, sizeof(invProj));
++		float const m00 = proj.matrix[0][0];
++		float const m11 = proj.matrix[1][1];
++		float const m22 = proj.matrix[2][2];
++		float const m23 = proj.matrix[2][3];
++		float const m32 = proj.matrix[3][2];
++		float const m33 = proj.matrix[3][3];
++
++		if (std::fabs(m00) <= eps || std::fabs(m11) <= eps)
++		{
++			setIdentity4x4(outInvViewProj);
++			return;
++		}
++		if (std::fabs(m33) < eps && std::fabs(m32) > eps && std::fabs(m23) > eps)
++		{
++			invProj.matrix[0][0] = 1.0f / m00;
++			invProj.matrix[1][1] = 1.0f / m11;
++			invProj.matrix[2][3] = 1.0f / m32;
++			invProj.matrix[3][2] = 1.0f / m23;
++			invProj.matrix[3][3] = -m22 / (m23 * m32);
++		}
++		else if (std::fabs(m33) > eps && std::fabs(m22) > eps)
++		{
++			invProj.matrix[0][0] = 1.0f / m00;
++			invProj.matrix[0][3] = -proj.matrix[0][3] / m00;
++			invProj.matrix[1][1] = 1.0f / m11;
++			invProj.matrix[1][3] = -proj.matrix[1][3] / m11;
++			invProj.matrix[2][2] = 1.0f / m22;
++			invProj.matrix[2][3] = -m23 / m22;
++			invProj.matrix[3][3] = 1.0f;
++		}
++		else
++		{
++			setIdentity4x4(outInvViewProj);
++			return;
++		}
++
++		Transform const & o2w = camera->getTransform_o2w();
++		Transform::matrix_t const & ivm = o2w.getMatrix();
++		GlMatrix4x4 invView;
++		for (int r = 0; r < 3; ++r)
++			for (int c = 0; c < 4; ++c)
++				invView.matrix[r][c] = ivm[r][c];
++		invView.matrix[3][0] = 0.0f; invView.matrix[3][1] = 0.0f; invView.matrix[3][2] = 0.0f; invView.matrix[3][3] = 1.0f;
++
++		// Column-vector composition: invViewProj = V^-1 * P^-1.
++		// Uploading row r into c[base+r] makes default column_major HLSL mul(clipPos, gInvViewProj) exact.
++		multiplyMatrix4x4(invView, invProj, outInvViewProj);
++	}
+ }
+ 
+ using namespace AtmosphereWaterManagerNamespace;
+@@ -546,16 +636,21 @@
+ 
+ int AtmosphereWaterManager::fillFogPixelConstants(Camera const * camera, VectorRgba * outConstants, int maxCount)
+ {
+-	if (!outConstants || maxCount < 5)
++	if (!outConstants || maxCount < 9)
+ 		return 0;
+ 
+ 	Vector const camPos = camera ? camera->getPosition_w() : Vector::zero;
+-	outConstants[0].set(ms_atmo.fogColor.x, ms_atmo.fogColor.y, ms_atmo.fogColor.z, ms_atmo.fogDensity);
+-	outConstants[1].set(ms_atmo.fogHeightFalloff, ms_atmo.fogBaseHeight, ms_atmo.fogStartDistance, ms_atmo.heightFogEnabled ? 1.0f : 0.0f);
+-	outConstants[2].set(ms_atmo.volumetricDensity, ms_atmo.volumetricMaxDistance, static_cast<float>(ms_atmo.volumetricSteps), ms_atmo.volumetricFogEnabled ? 1.0f : 0.0f);
+-	outConstants[3].set(ms_atmo.primarySun.directionToSun.x, ms_atmo.primarySun.directionToSun.y, ms_atmo.primarySun.directionToSun.z, ms_atmo.mieAnisotropyG);
+-	outConstants[4].set(camPos.x, camPos.y, camPos.z, ms_accumulatedTime);
+-	return 5;
++	outConstants[0].set(ms_atmo.fogColor.x, ms_atmo.fogColor.y, ms_atmo.fogColor.z, ms_atmo.fogDensity);                    // c8
++	outConstants[1].set(ms_atmo.fogHeightFalloff, ms_atmo.fogBaseHeight, ms_atmo.fogStartDistance, ms_atmo.heightFogEnabled ? 1.0f : 0.0f); // c9
++	outConstants[2].set(ms_atmo.volumetricDensity, ms_atmo.volumetricMaxDistance, static_cast<float>(ms_atmo.volumetricSteps), ms_atmo.volumetricFogEnabled ? 1.0f : 0.0f); // c10
++	outConstants[3].set(ms_atmo.primarySun.directionToSun.x, ms_atmo.primarySun.directionToSun.y, ms_atmo.primarySun.directionToSun.z, ms_atmo.mieAnisotropyG); // c11
++	outConstants[4].set(camPos.x, camPos.y, camPos.z, ms_accumulatedTime);                                                 // c12
++
++	GlMatrix4x4 invViewProj;
++	computeCameraInvViewProj(camera, invViewProj);
++	for (int r = 0; r < 4; ++r)
++		outConstants[5 + r].set(invViewProj.matrix[r][0], invViewProj.matrix[r][1], invViewProj.matrix[r][2], invViewProj.matrix[r][3]); // c13..c16
++	return 9;
+ }
+ 
+ // ----------------------------------------------------------------------

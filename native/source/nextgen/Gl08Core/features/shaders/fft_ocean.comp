@@ -1,0 +1,178 @@
+#version 460
+// ======================================================================
+// fft_ocean.comp
+// Vulkan 1.3 Phillips-spectrum FFT ocean compute shader (N = 256):
+//   passMode 0: Time-evolve H(k, t) from H0(k) and conj(H0(-k))
+//   passMode 1: Shared-memory Radix-2 Cooley-Tukey inverse FFT
+//               (fftAxis 0 = horizontal, fftAxis 1 = vertical)
+//   passMode 2: Resolve RGBA16F displacement (dx, dy, dz, jacobian)
+//               and RGBA16F normal/foam (nx, ny, nz, foam)
+// ======================================================================
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+const float TWO_PI = 6.28318530718;
+const uint N = 256u;
+
+struct OceanSpectrumSample {
+    vec2 h0;
+    vec2 h0ConjNeg;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer InitialSpectrum {
+    OceanSpectrumSample h0Data[];
+};
+
+// Complex channels packed per texel: xy = height (h), zw = chopX (dx)
+layout(std430, set = 0, binding = 1) buffer HeightChopXBuffer {
+    vec4 hDx[];
+};
+
+// Complex channels packed per texel: xy = chopZ (dz), zw = dH/dX + i*dH/dZ
+layout(std430, set = 0, binding = 2) buffer ChopZSlopeBuffer {
+    vec4 dzSlope[];
+};
+
+layout(set = 0, binding = 3, rgba16f) uniform image2D uDisplacement;
+layout(set = 0, binding = 4, rgba16f) uniform image2D uNormalFoam;
+
+layout(push_constant) uniform PushConstants {
+    uint passMode;       // 0 = evolve, 1 = FFT butterfly, 2 = resolve
+    uint fftAxis;        // 0 = horizontal, 1 = vertical
+    uint resolution;     // Expected 256
+    float timeSeconds;
+    float patchSize;
+    float choppiness;
+    float foamThreshold;
+    float gravity;
+} pc;
+
+shared vec4 sBufA[N];
+shared vec4 sBufB[N];
+
+vec2 cMul(vec2 a, vec2 b) {
+    return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+}
+
+uint bitReverse8(uint x) {
+    x = ((x & 0xF0u) >> 4u) | ((x & 0x0Fu) << 4u);
+    x = ((x & 0xCCu) >> 2u) | ((x & 0x33u) << 2u);
+    x = ((x & 0xAAu) >> 1u) | ((x & 0x55u) << 1u);
+    return x;
+}
+
+void runEvolve(uint x, uint y) {
+    uint idx = y * N + x;
+    int nx = int(x) - int(N / 2u);
+    int nz = int(y) - int(N / 2u);
+    vec2 k = (TWO_PI / max(pc.patchSize, 1.0)) * vec2(float(nx), float(nz));
+    float kLen = length(k);
+    float omega = sqrt(max(pc.gravity, 0.1) * kLen);
+    float cosW = cos(omega * pc.timeSeconds);
+    float sinW = sin(omega * pc.timeSeconds);
+
+    OceanSpectrumSample s = h0Data[idx];
+    vec2 h = cMul(s.h0, vec2(cosW, sinW)) + cMul(s.h0ConjNeg, vec2(cosW, -sinW));
+
+    vec2 kNorm = (kLen > 1e-6) ? (k / kLen) : vec2(0.0);
+    // -i * kNorm * h -> (h.y * kNorm, -h.x * kNorm)
+    vec2 dx = vec2(h.y * kNorm.x, -h.x * kNorm.x);
+    vec2 dz = vec2(h.y * kNorm.y, -h.x * kNorm.y);
+
+    // Spatial slopes i*kx*h and i*kz*h packed as a single complex value using Hermitian split
+    vec2 slopeX = vec2(-h.y * k.x, h.x * k.x);
+    vec2 slopeZ = vec2(-h.y * k.y, h.x * k.y);
+    vec2 packedSlope = vec2(slopeX.x - slopeZ.y, slopeX.y + slopeZ.x);
+
+    hDx[idx] = vec4(h, dx);
+    dzSlope[idx] = vec4(dz, packedSlope);
+}
+
+void runFftLine(uint tid, uint lineIdx) {
+    uint rev = bitReverse8(tid);
+    uint srcIdx = (pc.fftAxis == 0u) ? (lineIdx * N + rev) : (rev * N + lineIdx);
+    sBufA[tid] = hDx[srcIdx];
+    sBufB[tid] = dzSlope[srcIdx];
+    barrier();
+
+    for (uint size = 2u; size <= N; size <<= 1u) {
+        uint halfSize = size >> 1u;
+        uint group = tid / size;
+        uint k = tid & (size - 1u);
+        bool upper = (k >= halfSize);
+        uint base = group * size;
+        uint j = upper ? (k - halfSize) : k;
+        uint evenIdx = base + j;
+        uint oddIdx = evenIdx + halfSize;
+
+        float angle = TWO_PI * float(j) / float(size); // Inverse FFT (+2pi)
+        vec2 twiddle = vec2(cos(angle), sin(angle));
+
+        vec4 aEven = sBufA[evenIdx];
+        vec4 aOdd  = sBufA[oddIdx];
+        vec4 bEven = sBufB[evenIdx];
+        vec4 bOdd  = sBufB[oddIdx];
+        barrier();
+
+        vec4 aT = vec4(cMul(twiddle, aOdd.xy), cMul(twiddle, aOdd.zw));
+        vec4 bT = vec4(cMul(twiddle, bOdd.xy), cMul(twiddle, bOdd.zw));
+
+        sBufA[tid] = upper ? (aEven - aT) : (aEven + aT);
+        sBufB[tid] = upper ? (bEven - bT) : (bEven + bT);
+        barrier();
+    }
+
+    uint dstIdx = (pc.fftAxis == 0u) ? (lineIdx * N + tid) : (tid * N + lineIdx);
+    float norm = (pc.fftAxis == 1u) ? (1.0 / float(N)) : 1.0;
+    hDx[dstIdx] = sBufA[tid] * norm;
+    dzSlope[dstIdx] = sBufB[tid] * norm;
+}
+
+void runResolve(uint x, uint y) {
+    uint idx = y * N + x;
+    float signFlip = ((x + y) & 1u) != 0u ? -1.0 : 1.0;
+
+    vec4 hd = hDx[idx] * signFlip;
+    vec4 ds = dzSlope[idx] * signFlip;
+
+    float dy = hd.x;
+    float dx = hd.z * pc.choppiness;
+    float dz = ds.x * pc.choppiness;
+
+    // Finite-difference Jacobian for wave crest folding / foam mask.
+    uint xp = (x + 1u) & (N - 1u);
+    uint xm = (x + N - 1u) & (N - 1u);
+    uint yp = (y + 1u) & (N - 1u);
+    uint ym = (y + N - 1u) & (N - 1u);
+    float inv2ds = float(N) / max(2.0 * pc.patchSize, 1e-3);
+
+    float sXp = ((xp + y) & 1u) != 0u ? -1.0 : 1.0;
+    float sXm = ((xm + y) & 1u) != 0u ? -1.0 : 1.0;
+    float sYp = ((x + yp) & 1u) != 0u ? -1.0 : 1.0;
+    float sYm = ((x + ym) & 1u) != 0u ? -1.0 : 1.0;
+
+    float dxx = (hDx[y * N + xp].z * sXp - hDx[y * N + xm].z * sXm) * inv2ds * pc.choppiness;
+    float dzz = (dzSlope[yp * N + x].x * sYp - dzSlope[ym * N + x].x * sYm) * inv2ds * pc.choppiness;
+    float dxz = (hDx[yp * N + x].z * sYp - hDx[ym * N + x].z * sYm) * inv2ds * pc.choppiness;
+    float jacobian = (1.0 + dxx) * (1.0 + dzz) - dxz * dxz;
+
+    float foam = clamp(pc.foamThreshold - jacobian, 0.0, 1.0);
+    vec3 normal = normalize(vec3(-ds.z, 1.0, -ds.w));
+
+    imageStore(uDisplacement, ivec2(x, y), vec4(dx, dy, dz, jacobian));
+    imageStore(uNormalFoam, ivec2(x, y), vec4(normal, foam));
+}
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint lineIdx = gl_WorkGroupID.y;
+    if (lineIdx >= N) return;
+
+    if (pc.passMode == 0u) {
+        runEvolve(tid, lineIdx);
+    } else if (pc.passMode == 1u) {
+        runFftLine(tid, lineIdx);
+    } else {
+        runResolve(tid, lineIdx);
+    }
+}

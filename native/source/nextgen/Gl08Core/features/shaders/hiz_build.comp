@@ -1,0 +1,72 @@
+#version 460
+// ======================================================================
+// hiz_build.comp
+// Vulkan 1.3 conservative Hi-Z depth pyramid builder:
+//   - Reverse-Z: min reduction (farthest depth is smallest value)
+//   - Standard-Z: max reduction (farthest depth is largest value)
+// Handles non-power-of-two / odd dimensions conservatively.
+// ======================================================================
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uSrcDepth;
+layout(set = 0, binding = 1, r32f) uniform writeonly image2D uDstMip;
+
+layout(push_constant) uniform PushConstants {
+    uint passMode;   // 0 = copy depth -> mip0, 1 = reduce srcMip -> dstMip
+    uint srcWidth;
+    uint srcHeight;
+    uint dstWidth;
+    uint dstHeight;
+    uint reverseZ;   // 1 = min, 0 = max
+    uint pad0;
+    uint pad1;
+} pc;
+
+float reduce2(float a, float b) {
+    return (pc.reverseZ != 0u) ? min(a, b) : max(a, b);
+}
+
+void main() {
+    ivec2 dstCoord = ivec2(gl_GlobalInvocationID.xy);
+    if (dstCoord.x >= int(pc.dstWidth) || dstCoord.y >= int(pc.dstHeight)) {
+        return;
+    }
+
+    if (pc.passMode == 0u) {
+        vec2 uv = (vec2(dstCoord) + 0.5) / vec2(pc.dstWidth, pc.dstHeight);
+        float d = texture(uSrcDepth, uv).r;
+        imageStore(uDstMip, dstCoord, vec4(d, 0.0, 0.0, 1.0));
+        return;
+    }
+
+    ivec2 srcMax = ivec2(int(pc.srcWidth) - 1, int(pc.srcHeight) - 1);
+    ivec2 base = dstCoord * 2;
+
+    float d00 = texelFetch(uSrcDepth, clamp(base + ivec2(0, 0), ivec2(0), srcMax), 0).r;
+    float d10 = texelFetch(uSrcDepth, clamp(base + ivec2(1, 0), ivec2(0), srcMax), 0).r;
+    float d01 = texelFetch(uSrcDepth, clamp(base + ivec2(0, 1), ivec2(0), srcMax), 0).r;
+    float d11 = texelFetch(uSrcDepth, clamp(base + ivec2(1, 1), ivec2(0), srcMax), 0).r;
+
+    float reduced = reduce2(reduce2(d00, d10), reduce2(d01, d11));
+
+    // Conservative extra taps for odd source dimensions.
+    bool oddX = (pc.srcWidth & 1u) != 0u && pc.srcWidth > 1u;
+    bool oddY = (pc.srcHeight & 1u) != 0u && pc.srcHeight > 1u;
+    if (oddX) {
+        float d20 = texelFetch(uSrcDepth, clamp(base + ivec2(2, 0), ivec2(0), srcMax), 0).r;
+        float d21 = texelFetch(uSrcDepth, clamp(base + ivec2(2, 1), ivec2(0), srcMax), 0).r;
+        reduced = reduce2(reduced, reduce2(d20, d21));
+    }
+    if (oddY) {
+        float d02 = texelFetch(uSrcDepth, clamp(base + ivec2(0, 2), ivec2(0), srcMax), 0).r;
+        float d12 = texelFetch(uSrcDepth, clamp(base + ivec2(1, 2), ivec2(0), srcMax), 0).r;
+        reduced = reduce2(reduced, reduce2(d02, d12));
+        if (oddX) {
+            float d22 = texelFetch(uSrcDepth, clamp(base + ivec2(2, 2), ivec2(0), srcMax), 0).r;
+            reduced = reduce2(reduced, d22);
+        }
+    }
+
+    imageStore(uDstMip, dstCoord, vec4(reduced, 0.0, 0.0, 1.0));
+}

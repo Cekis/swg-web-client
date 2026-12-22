@@ -1,0 +1,312 @@
+#ifndef AKHD_DIRECTIONAL_TILE_H
+#define AKHD_DIRECTIONAL_TILE_H
+
+#include <cmath>
+#include <cstdlib>
+#include <float.h>
+#include <cstddef>
+#include <algorithm>
+
+// Single-frame, single-cascade CPU depth producer. No GPU state or scene pointers retained.
+namespace AkShadow {
+inline bool isFiniteValue(float f) {
+#if defined(_WIN32)
+    return _finite(f)!=0; // MSVC + legacy STLport.
+#else
+    return std::isfinite(f);
+#endif
+}
+struct V {
+    float x,y,z;
+    V(float a=0,float b=0,float c=0):x(a),y(b),z(c){}
+    V operator-(V b) const {return V(x-b.x,y-b.y,z-b.z);}
+    V operator*(float f) const {return V(x*f,y*f,z*f);}
+    float dot(V b) const {return x*b.x+y*b.y+z*b.z;}
+    V cross(V b) const {return V(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x);}
+    bool validNumbers() const {return isFiniteValue(x)&&isFiniteValue(y)&&isFiniteValue(z);}
+    bool normalize() {
+        if(!validNumbers()) return false;
+        float d=dot(*this);
+        if(!(d>1e-8f && d<1e12f)) return false;
+        *this=*this*(1.f/static_cast<float>(::sqrt(static_cast<double>(d)))); return true;
+    }
+};
+// Discrete light-space grids keep the texel pitch constant through small
+// camera motions. Schmitt thresholds prevent flutter at the two boundaries.
+inline unsigned chooseSpan(unsigned previous,float separation2,float clearance) {
+    if(!(separation2>=0.f && separation2<1.e10f)) separation2=0.f;
+    if(!(clearance>=0.f && clearance<1.e5f)) clearance=0.f;
+    if(separation2>=60.f*60.f || clearance>=36.f ||
+        (previous==4 && (separation2>=52.f*52.f || clearance>=30.f))) return 4;
+    if(separation2>=32.f*32.f || clearance>=18.f ||
+        (previous>1 && (separation2>=27.f*27.f || clearance>=14.f))) return 2;
+    return 1;
+}
+class Tile {
+#if defined(_WIN64) && defined(_M_X64) && !defined(AKHD_MOCK_SCENE)
+    friend struct Projection41;
+    friend struct CasterProbe41;
+#endif
+public:
+    enum { Size = 512, Width = 48, Length = 80, MaxTriangles = 65536,
+           MaxSamples = 4*1024*1024 };
+    enum State { Off, Unsafe, Building, Ready, Empty, OverBudget };
+    Tile():state(Off),span(1),triangles(0),samples(0),writes(0),side(0),depth(0){}
+    ~Tile() { std::free(depth); }
+    static unsigned sizeForIndex(int index) {
+        return index>=0 && index<=4 ? (256u<<index) : unsigned(Size);
+    }
+    static unsigned sizeFromCount(unsigned count) {
+        for(unsigned n=256;n<=4096;n*=2) if(count==n*n) return n;
+        return 0;
+    }
+    unsigned size() const { return side; }
+    unsigned sampleLimit() const {
+        // Keep the default cap. At high resolution admit at most one full
+        // 4096 grid's worth of tests. Mesh and projection caps stay fixed.
+        return side<=512 ? unsigned(MaxSamples) : side==1024 ? 2u*MaxSamples : 4u*MaxSamples;
+    }
+    // One call per world frame even on invalid input. False always invalidates the last map.
+    bool begin(bool enabled, V receiver, V toSun,unsigned scale=1,unsigned requested=Size) {
+        state=enabled?Unsafe:Off;
+        triangles=samples=writes=0;
+        span=scale;
+        if(scale!=1 && scale!=2 && scale!=4) return false;
+        if(!enabled || !receiver.validNumbers() || receiver.dot(receiver)>1e11f ||
+           !toSun.normalize() || toSun.y<0.05f) return false;
+        if(requested<256 || requested>4096 || (requested&(requested-1))) return false;
+        if(requested!=side) {
+            std::free(depth);
+            depth=0;
+            side=0;
+            for(unsigned n=requested;n>=256;n/=2) {
+                depth=static_cast<float *>(std::malloc(std::size_t(n)*n*sizeof(float)));
+                if(depth) { side=n; break; }
+            }
+            if(!depth) return false;
+        }
+        // World Z cannot coincide with valid positive elevation sun. Avoid a zenith basis flip.
+        u=V(0,0,1).cross(toSun);
+        if(!u.normalize()) return false;
+        v=toSun.cross(u); w=toSun*(-1.f);
+        u=u*(1.f/width()); v=v*(1.f/width()); w=w*(1.f/length());
+        offsets=V(.5f-snap(u.dot(receiver)),.5f-snap(v.dot(receiver)),.5f-w.dot(receiver));
+        std::fill(depth,depth+side*side,1.f);
+        state=Building; return true;
+    }
+    float width() const {return float(Width*span);}
+    float length() const {return float(Length*span);}
+    State status() const {return state;}
+    bool abort() {state=Unsafe; return false;}
+    bool exhausted() {state=OverBudget; return false;}
+    unsigned submitted() const {return triangles;}
+    unsigned tested() const {return samples;}
+    unsigned fragments() const {return writes;}
+    // Three hardware constant rows. dot(float4(Pworld,1), row) -> u,v,linearZ.
+    bool rows(float (&out)[3][4]) const {
+        if(state!=Ready) return false;
+        const V axis[3]={u,v,w};
+        const float bias[3]={offsets.x,offsets.y,offsets.z};
+        for(int i=0;i<3;++i) {
+            out[i][0]=axis[i].x; out[i][1]=axis[i].y; out[i][2]=axis[i].z; out[i][3]=bias[i];
+        }
+        return true;
+    }
+    // Flatten the view-to-shadow transform for the optional C ABI.
+    bool viewRows(V eye,V right,V up,V forward,float (&out)[12]) const {
+        if(state!=Ready || !sane(eye) || !right.validNumbers() || !up.validNumbers() || !forward.validNumbers())
+            return false;
+        V axes[3]={u,v,w};
+        float shift[3]={offsets.x,offsets.y,offsets.z};
+        for(int i=0;i<3;++i) {
+            out[4*i+0]=axes[i].dot(right);
+            out[4*i+1]=axes[i].dot(up);
+            out[4*i+2]=axes[i].dot(forward);
+            out[4*i+3]=axes[i].dot(eye)+shift[i];
+        }
+        return true;
+    }
+    const float *pixels() const {return state==Ready?depth:0;}
+    bool finish() {
+        if(state!=Building) return false;
+        state=writes?Ready:Empty; return state==Ready;
+    }
+    bool overlaps(V center,float radius) const {
+        if(state!=Building || !sane(center) || !(radius>=0.f)) return false;
+        V p=project(center);
+        float r=radius*side/width();
+        return p.x>=-r && p.x<side+r && p.y>=-r && p.y<side+r &&
+               p.z>=-radius/length() && p.z<1.f+radius/length();
+    }
+    bool triangle(V a,V b,V c) {return processTriangle(a,b,c,0);}
+    // Dry run and rasterization share the projection and clipped sample bounds.
+    // Insufficient dry-run budget leaves the last complete caster intact.
+    bool fits(V a,V b,V c,unsigned &remaining) {return processTriangle(a,b,c,&remaining);}
+    // Same mesh, same dry run. Never carry a projection across material
+    // parts or across frames. Retain exact sample bounds and edge ordering.
+    struct Scratch {
+        struct Face {
+            V a,e,f;
+            float d;
+            unsigned short x0,y0,x1,y1;
+        };
+        enum { Slots=2048 };
+        struct Entry { std::size_t index; unsigned epoch; V value; };
+        Entry vertex[Slots];
+        Face faces[MaxTriangles];
+        unsigned epoch,used,misses,hits;
+        Scratch():epoch(0),used(0),misses(0),hits(0) {
+            for(unsigned i=0;i<Slots;++i) vertex[i].epoch=0;
+        }
+        void beginPart() {
+            if(++epoch==0) {
+                for(unsigned i=0;i<Slots;++i) vertex[i].epoch=0;
+                epoch=1;
+            }
+        }
+    };
+    bool checkedProjection(V world,V &result) {
+        if(!sane(world)) return abort();
+        result=project(world);
+        return true;
+    }
+    bool stageProjected(V a,V b,V c,unsigned &remaining,Scratch &scratch) {
+        if(state!=Building) return false;
+        return processProjected<true>(a,b,c,&remaining,&scratch);
+    }
+#if defined(_WIN64) && defined(_M_X64) && !defined(AKHD_MOCK_SCENE)
+    struct Audit41 {
+        unsigned start[1024],written[1024];
+    };
+#endif
+#if defined(_WIN64) && defined(_M_X64) && !defined(AKHD_MOCK_SCENE)
+    bool commitProjected(Scratch const &scratch,unsigned left,Audit41 *measure=0,unsigned parts=0) {
+#else
+    bool commitProjected(Scratch const &scratch,unsigned left) {
+#endif
+        unsigned const expected=scratch.used;
+        if(state!=Building || expected>MaxTriangles-triangles ||
+           left>sampleLimit()-samples) return abort();
+        triangles+=expected;
+        samples=sampleLimit()-left;
+#if defined(_WIN64) && defined(_M_X64) && !defined(AKHD_MOCK_SCENE)
+        // Same face order, comparisons, counters and budget. This path only observes
+        // a complete partition, from the current dry run or a byte-exact restore.
+        if(measure && parts>0u && parts<=1024u && measure->start[0]==0u) {
+            bool valid=true;
+            for(unsigned j=0;j<parts;++j) {
+                measure->written[j]=0;
+                if(measure->start[j]>expected || (j && measure->start[j]<measure->start[j-1])) valid=false;
+            }
+            if(valid) {
+                for(unsigned j=0;j<parts;++j) {
+                    unsigned const stop=j+1<parts ? measure->start[j+1] : expected;
+                    unsigned const prior=writes;
+                    for(unsigned k=measure->start[j];k<stop;++k) {
+                        Scratch::Face const &p=scratch.faces[k];
+                        raster(p.a,p.e,p.f,p.d,p.x0,p.y0,p.x1,p.y1);
+                    }
+                    measure->written[j]=writes-prior;
+                }
+                return true;
+            }
+        }
+#endif
+        for(unsigned i=0;i<expected;++i) {
+            Scratch::Face const &p=scratch.faces[i];
+            raster(p.a,p.e,p.f,p.d,p.x0,p.y0,p.x1,p.y1);
+        }
+        return true;
+    }
+private:
+    bool processTriangle(V a,V b,V c,unsigned *remaining) {
+        if(state!=Building) return false;
+        if(!remaining) {
+            if(triangles>=MaxTriangles) return exhausted();
+            ++triangles;
+        }
+        if(!sane(a)||!sane(b)||!sane(c)) return abort();
+        return processProjected<false>(project(a),project(b),project(c),remaining,0);
+    }
+    template<bool recordFace>
+    bool processProjected(V a,V b,V c,unsigned *remaining,Scratch *scratch) {
+        if((a.z<0&&b.z<0&&c.z<0)||(a.z>=1&&b.z>=1&&c.z>=1)) return true;
+        V e=b-a,f=c-a;
+        float d=e.x*f.y-f.x*e.y;
+        if(std::fabs(d)<1e-6f) return true;
+        const int x0=lo(a.x,b.x,c.x), y0=lo(a.y,b.y,c.y);
+        const int x1=hi(a.x,b.x,c.x), y1=hi(a.y,b.y,c.y);
+        if(x0>x1 || y0>y1) return true;
+        unsigned count=unsigned((x1-x0+1)*(y1-y0+1));
+        if(remaining) {
+            if(count>*remaining) return false;
+            *remaining-=count;
+            if(recordFace) {
+                if(scratch->used>=MaxTriangles) return abort();
+                Scratch::Face &p=scratch->faces[scratch->used++];
+                p.a=a; p.e=e; p.f=f; p.d=d;
+                p.x0=static_cast<unsigned short>(x0); p.y0=static_cast<unsigned short>(y0);
+                p.x1=static_cast<unsigned short>(x1); p.y1=static_cast<unsigned short>(y1);
+            }
+            return true;
+        }
+        if(count>sampleLimit()-samples) return exhausted();
+        samples+=count;
+        raster(a,e,f,d,x0,y0,x1,y1);
+        return true;
+    }
+    void raster(V a,V e,V f,float d,int x0,int y0,int x1,int y1) {
+        // Two-sided opaque geometry. Both triangles may own a shared edge, nearest Z wins.
+        for(int y=y0;y<=y1;++y) for(int x=x0;x<=x1;++x) {
+            float dx=(float(x)+.5f)-a.x, dy=(float(y)+.5f)-a.y;
+            float s=(dx*f.y-dy*f.x)/d, t=(dy*e.x-dx*e.y)/d;
+            if(s<0 || t<0 || s+t>1.f) continue;
+            float z=a.z+s*e.z+t*f.z;
+            float &previous=depth[y*side+x];
+            if(z>=0 && z<previous) {previous=z; ++writes;}
+        }
+    }
+public:
+    // Reference nearest-texel receiver. Outside light volume, stale frame or invalid -> lit.
+    bool occluded(V p,float biasMetres=.04f) const {
+        if(state!=Ready||!sane(p)||!(biasMetres>=0&&biasMetres<=1)) return false;
+        V s=project(p);
+        if(s.x<0||s.y<0||s.x>=side||s.y>=side||s.z<0||s.z>=1) return false;
+        return s.z-biasMetres/length()>depth[int(s.y)*side+int(s.x)];
+    }
+private:
+    static bool sane(V p) {return p.validNumbers() && p.dot(p)<1e12f;}
+    float snap(float t) const {return std::floor(t*side+.5f)/side;}
+    V project(V p) const {return V((u.dot(p)+offsets.x)*side,(v.dot(p)+offsets.y)*side,w.dot(p)+offsets.z);}
+    static int lo(float a,float b,float c) {
+        return (std::max)(0,int(std::ceil((std::min)(a,(std::min)(b,c))-.5f)));
+    }
+    int hi(float a,float b,float c) const {
+        return (std::min)(int(side)-1,int(std::floor((std::max)(a,(std::max)(b,c))-.5f)));
+    }
+    State state;
+    unsigned span,triangles,samples,writes;
+    V u,v,w,offsets;
+    unsigned side;
+    float *depth;
+    Tile(Tile const &);
+    Tile &operator=(Tile const &);
+};
+// The V1 packet already carries reciprocal dimensions in its unit-axis
+// lengths. Accept only supported, orthogonal frames. No extra rows or ABI.
+inline unsigned spanFromViewRows(float const *rows) {
+    if(!rows) return 0;
+    for(unsigned scale=1;scale<=4;scale*=2) {
+        float const width=float(Tile::Width*scale), length=float(Tile::Length*scale);
+        V const x=V(rows[0],rows[1],rows[2])*width;
+        V const y=V(rows[4],rows[5],rows[6])*width;
+        V const z=V(rows[8],rows[9],rows[10])*length;
+        if(std::fabs(x.dot(x)-1.f)<.01f && std::fabs(y.dot(y)-1.f)<.01f &&
+           std::fabs(z.dot(z)-1.f)<.01f && std::fabs(x.dot(y))<.01f &&
+           std::fabs(x.dot(z))<.01f && std::fabs(y.dot(z))<.01f)
+            return scale;
+    }
+    return 0;
+}
+}
+#endif

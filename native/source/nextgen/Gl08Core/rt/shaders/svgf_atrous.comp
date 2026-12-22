@@ -1,0 +1,94 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "rt_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uInputSignal;    // .rgb = signal, .a = variance
+layout(set = 0, binding = 1) uniform sampler2D uDepthTex;
+layout(set = 0, binding = 2) uniform sampler2D uNormalRoughTex;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D uOutputSignal;
+
+layout(push_constant) uniform SvgfAtrousPush {
+    uint width;
+    uint height;
+    int stepSize;            // 1, 2, 4, 8, 16
+    uint isScalarSignal;     // 1 = shadow/RTAO, 0 = RGB reflection/GI
+    float phiColor;          // Luminance edge-stopping scale (e.g. 4.0)
+    float phiNormal;         // Normal cosine power (e.g. 128.0)
+    float phiDepth;          // Depth edge-stopping scale (e.g. 1.0)
+    float pad0;
+} pc;
+
+const float kKernel[3] = float[3](3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0);
+
+// 3x3 Gaussian-filtered variance for robust edge-stopping weight.
+float filteredVariance(ivec2 p, ivec2 maxCoord) {
+    const float g[2] = float[2](0.25, 0.125);
+    float sum = 0.0;
+    float wSum = 0.0;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), maxCoord);
+            float w = (dx == 0 && dy == 0) ? 0.25 : ((dx == 0 || dy == 0) ? g[1] : 0.0625);
+            sum += texelFetch(uInputSignal, q, 0).a * w;
+            wSum += w;
+        }
+    }
+    return max(0.0, sum / max(wSum, 1e-5));
+}
+
+void main() {
+    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
+    if (pix.x >= int(pc.width) || pix.y >= int(pc.height)) {
+        return;
+    }
+    ivec2 maxCoord = ivec2(int(pc.width) - 1, int(pc.height) - 1);
+
+    vec4 center = texelFetch(uInputSignal, pix, 0);
+    float centerDepth = texelFetch(uDepthTex, pix, 0).r;
+    vec4 centerNR = texelFetch(uNormalRoughTex, pix, 0);
+    vec3 centerN = safeNormalize(centerNR.xyz, vec3(0.0, 1.0, 0.0));
+    float centerRough = centerNR.w;
+    float centerLum = (pc.isScalarSignal != 0u) ? center.r : luminance709(center.rgb);
+    float centerVar = filteredVariance(pix, maxCoord);
+
+    float sigmaLum = pc.phiColor * sqrt(max(1e-6, centerVar));
+    float gradDepth = max(
+        abs(texelFetch(uDepthTex, clamp(pix + ivec2(1, 0), ivec2(0), maxCoord), 0).r - centerDepth),
+        abs(texelFetch(uDepthTex, clamp(pix + ivec2(0, 1), ivec2(0), maxCoord), 0).r - centerDepth));
+    float epsDepth = max(1e-5, pc.phiDepth * max(gradDepth, 1e-4));
+
+    vec3 sumCol = vec3(0.0);
+    float sumVar = 0.0;
+    float sumW = 0.0;
+
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            ivec2 q = clamp(pix + ivec2(dx, dy) * pc.stepSize, ivec2(0), maxCoord);
+            float kw = kKernel[abs(dx)] * kKernel[abs(dy)];
+
+            vec4 tap = texelFetch(uInputSignal, q, 0);
+            float tapDepth = texelFetch(uDepthTex, q, 0).r;
+            vec4 tapNR = texelFetch(uNormalRoughTex, q, 0);
+            vec3 tapN = safeNormalize(tapNR.xyz, vec3(0.0, 1.0, 0.0));
+            float tapLum = (pc.isScalarSignal != 0u) ? tap.r : luminance709(tap.rgb);
+
+            float wDepth = exp(-abs(centerDepth - tapDepth) / (epsDepth * float(max(1, abs(dx) + abs(dy))) + 1e-6));
+            float nd = max(0.0, dot(centerN, tapN));
+            float wNorm = (nd > 0.0) ? pow(nd, max(pc.phiNormal, 0.0)) : 0.0;
+            float wRough = exp(-abs(centerRough - tapNR.w) * 12.0);
+            float wLum = exp(-abs(centerLum - tapLum) / (sigmaLum + 1e-4));
+
+            float w = kw * wDepth * wNorm * wRough * wLum;
+            sumCol += tap.rgb * w;
+            sumVar += tap.a * (w * w);
+            sumW += w;
+        }
+    }
+
+    vec3 outCol = (sumW > 1e-6) ? (sumCol / sumW) : center.rgb;
+    float outVar = (sumW > 1e-6) ? (sumVar / (sumW * sumW)) : center.a;
+    imageStore(uOutputSignal, pix, vec4(outCol, outVar));
+}
