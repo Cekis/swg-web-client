@@ -110,3 +110,20 @@ test('colour comes before relief, unless a model waits for the relief', async t 
   const { make, index } = await setup(t), f = index.packs[0].files; f[0].name = 'a_n.dds'; f[2].name = 'c_n.dds'; index.packs[1].needs.set(0, [2]); const s = make({ parallel: 1 });
   s.want([0, 1, 3, 1 << 20]); s.start(); await until(() => !s.state().filesWaiting); const o = s.completed(0).files; assert.equal(o.at(-1), 0); assert.ok(o.indexOf(1) < o.indexOf(0) && o.indexOf(3) < o.indexOf(0));
 });
+test('small files are read from disk once, byte for byte', async t => {
+  const { dir, made, make, cacheDir, index } = await setup(t), s = make();
+  s.want([0, 1, 2, 3, 1 << 20]); s.start(); await until(() => s.completed(0).serial === 6); s.stop();
+  for (const [p, name] of ['akilleez_hd_test_01.tre', 'akilleez_hd_test_02.tre'].entries()) {
+    const want = readFileSync(join(dir, name)), got = async () => (await s.read(p, 0, want.length)).bytes;
+    assert.ok((await got()).equals(want)); assert.ok((await got()).equals(want));
+  }
+  const at = f => { const h = index.packs[0].checks.toString('hex', f * 16, f * 16 + 16); return join(cacheDir, h.slice(0, 2), h); };
+  const small = index.packs[0].files[1], part = async () => (await s.read(0, small.offset + 10, small.offset + 150)).bytes;
+  rmSync(at(1)); assert.ok((await part()).equals(made[0][1][1].subarray(10, 150)));   // from memory
+  rmSync(at(0)); await assert.rejects(s.read(0, 36, 100036));                         // a large file is still opened every time
+});
+test('a small file that is too short on disk is refused, also the second time', async t => {
+  const { make, cacheDir, index } = await setup(t), s = make(); s.want([1]); s.start(); await until(() => s.isReady(0, 1)); s.stop();
+  const h = index.packs[0].checks.toString('hex', 16, 32), e = index.packs[0].files[1]; writeFileSync(join(cacheDir, h.slice(0, 2), h), Buffer.alloc(50));
+  for (let i = 0; i < 2; i++) await assert.rejects(s.read(0, e.offset, e.offset + e.stored), /short/);
+});
