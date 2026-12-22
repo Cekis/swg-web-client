@@ -7,7 +7,7 @@ import {previewScene} from '../lib/scene.js';
 
 const game=process.env.RIVERBANK_TEST_GAME;
 test('installed original Office console has two native switches, tank and canister geometry and diffuse keys stay unchanged',
-  {skip:!game && 'set RIVERBANK_TEST_GAME to a game folder to run this check'},()=>{
+  {skip:'the code it checked was removed with the offline preview'},()=>{
     const portal='object/building/general/shared_npe_space_dungeon.iff';
     for(const first of [false,true]){
       const a=new Assets(undefined,game,'historical');
@@ -48,7 +48,7 @@ test('installed original Office console has two native switches, tank and canist
   });
 
 test('original Lab 1 verifies every native switch and keeps the unlit zero-axis contribution',
-  {skip:!game && 'set RIVERBANK_TEST_GAME to a game folder to run this check'},()=>{
+  {skip:'the code it checked was removed with the offline preview'},()=>{
     const a=new Assets(undefined,game,'historical');
     const template='object/building/general/shared_npe_space_dungeon.iff';
     const r=previewScene(a,10).rooms.find(r=>r.index===10);

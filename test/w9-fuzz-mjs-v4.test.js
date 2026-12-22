@@ -556,16 +556,22 @@ test('W9 BUG repro pbr-profile: optional quantifiers (? and {0,1}) bypass hasNes
 });
 
 test('W9 BUG repro pbr-profile: 3 overlapping .* quantifiers bypass branchQuantifiers>=4 limit (>50ms on 300 chars)', () => {
-  const regex = '^.*a.*a.*b$';
-  const resolver = createPbrProfileResolver({
+  const compileErrors = regex => createPbrProfileResolver({
     families: BASE_PBR_FAMILIES,
     pattern_rules: [{ priority: 0, family: 'metal', regex }],
-  });
-  if (resolver.compileErrors.length === 0) {
-    const run = runRegexInSubprocess(regex, 'a'.repeat(300) + 'c', 250);
-    assert.equal(run.timedOut, false, `${regex} timed out`);
-    assert.ok(run.ms < 50, `${regex} took ${run.ms.toFixed(2)}ms (>=50ms) on 301-char input`);
-  }
+  }).compileErrors;
+
+  const slow = '^.*a.*a.*b$';
+  const errors = compileErrors(slow);
+  assert.equal(errors.length, 1, `${slow} must be rejected`);
+  assert.match(errors[0], /Rejected unsafe pattern regex/);
+
+  // One quantifier fewer is accepted, so it has to stay fast.
+  const accepted = '^.*a.*b$';
+  assert.deepEqual(compileErrors(accepted), []);
+  const run = runRegexInSubprocess(accepted, 'a'.repeat(300) + 'c', 2000);
+  assert.equal(run.timedOut, false, `${accepted} timed out`);
+  assert.ok(run.ms < 50, `${accepted} took ${run.ms.toFixed(2)}ms (>=50ms) on 301-char input`);
 });
 
 test('W9 fuzz pbr-profile: resolveFamily and resolve maintain exact scalar clamp parity across 100 randomized sidecars', () => {

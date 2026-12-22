@@ -1116,18 +1116,18 @@ test('FILES-19: invalid UTF-8, unpaired surrogates, UTF-16 odd bytes, and huge p
 
   // Explicit invalid UTF-8 cases.
   const invalidCases = [
-    ['lonely continuations', new Uint8Array([0x80, 0x81, 0x82, 0xbf])],
-    ['overlong 2-byte', new Uint8Array([0xc0, 0xaf])],
-    ['overlong 3-byte', new Uint8Array([0xe0, 0x80, 0xaf])],
-    ['overlong 4-byte', new Uint8Array([0xf0, 0x80, 0x80, 0xaf])],
-    ['UTF-8 encoded surrogate', new Uint8Array([0xed, 0xa0, 0x80, 0xed, 0xbf, 0xbf])],
-    ['0xff bytes', new Uint8Array([0x41, 0xff, 0xff, 0x42])],
-    ['truncated lead at end', new Uint8Array([0x61, 0x62, 0xf0, 0x9f])],
+    ['lonely continuations', new Uint8Array([0x80, 0x81, 0x82, 0xbf]), '\ufffd'.repeat(4)],
+    ['overlong 2-byte', new Uint8Array([0xc0, 0xaf]), '\ufffd'.repeat(2)],
+    ['overlong 3-byte', new Uint8Array([0xe0, 0x80, 0xaf]), '\ufffd'.repeat(3)],
+    ['overlong 4-byte', new Uint8Array([0xf0, 0x80, 0x80, 0xaf]), '\ufffd'.repeat(4)],
+    ['UTF-8 encoded surrogate', new Uint8Array([0xed, 0xa0, 0x80, 0xed, 0xbf, 0xbf]), '\ufffd'.repeat(6)],
+    ['0xff bytes', new Uint8Array([0x41, 0xff, 0xff, 0x42]), 'A\ufffd\ufffdB'],
+    ['truncated lead at end', new Uint8Array([0x61, 0x62, 0xf0, 0x9f]), 'ab\ufffd'],
   ];
-  for (const [label, bytes] of invalidCases) {
+  for (const [label, bytes, text] of invalidCases) {
     const prev = previewUserFile(bytes, { path: 'bad.txt' });
     assert.equal(prev.kind, 'text', label);
-    assert.ok(prev.text.length >= 0, label);
+    assert.equal(prev.text, text, label);
   }
 
   // UTF-16LE / BE edge cases: unpaired surrogates, reversed pair, odd byte, BOM-only.

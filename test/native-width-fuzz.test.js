@@ -141,7 +141,7 @@ async function queryRoute(route, name = 'config.json') {
   return JSON.parse(raw);
 }
 
-// Independent prefix structural oracle for mutated payloads that return true.
+// Independent prefix structural oracle for every payload that returns true.
 function checkAcceptedInvariant(bytes, length) {
   assert.ok(bytes instanceof Uint8Array);
   assert.equal(Number.isSafeInteger(length) && length >= bytes.length, true);
@@ -230,7 +230,7 @@ function checkAcceptedInvariant(bytes, length) {
   assert.equal(pos, length);
 }
 
-test('deterministic adversarial Wasm fuzz corpus (320+ payloads) fails closed without throwing', () => {
+test('deterministic adversarial Wasm fuzz corpus (440+ payloads) fails closed without throwing', () => {
   const rng = mulberry32(0xf5281a11);
   let totalCases = 0;
 
@@ -242,6 +242,7 @@ test('deterministic adversarial Wasm fuzz corpus (320+ payloads) fails closed wi
     }, `${label} threw unexpectedly`);
     assert.equal(typeof actual, 'boolean', `${label} returned non-boolean`);
     assert.equal(actual, expected, `${label}: expected ${expected}, got ${actual}`);
+    if (actual) checkAcceptedInvariant(bytes, length ?? bytes.length);
   };
 
   // 1. Non-Uint8Array and invalid length parameters.
@@ -546,7 +547,32 @@ test('deterministic adversarial Wasm fuzz corpus (320+ payloads) fails closed wi
     }
   }
 
-  assert.ok(totalCases >= 320, `expected >= 320 adversarial cases, ran ${totalCases}`);
+  // 8. 120 random modules that stay valid, so accepted input is checked on more than fixed cases.
+  const validRng = mulberry32(0x5ab1e);
+  const upTo = n => Math.floor(validRng() * (n + 1));
+  const custom = () => wasmSection(0, [...encodeName('n'.repeat(upTo(20))), ...Array.from({ length: upTo(24) }, () => upTo(255))]);
+  const otherImports = [
+    () => importEntry('env', 'f' + upTo(999), funcDesc(upTo(300))),
+    () => importEntry('env', 't' + upTo(999), tableDesc([0x70, 0x6f][upTo(1)], 0, upTo(5000))),
+    () => importEntry('env', 'g' + upTo(999), globalDesc([0x7f, 0x7e, 0x7d, 0x7c][upTo(3)], upTo(1))),
+    () => importEntry('env', 'x' + upTo(999), tagDesc(0, upTo(300))),
+  ];
+  for (let i = 0; i < 120; i++) {
+    const others = () => Array.from({ length: upTo(4) }, () => otherImports[upTo(3)]());
+    const min = upTo(70000);
+    const memory = importEntry('env', 'memory', memDesc(7, min, min + upTo(2 ** 32)));
+    const sections = [];
+    if (upTo(1)) sections.push(custom());
+    if (upTo(1)) sections.push(wasmSection(1, [1, 0x60, 0, 0]));
+    if (upTo(1)) sections.push(custom());
+    sections.push(importVector(...others(), memory, ...others()));
+    if (upTo(1)) sections.push(wasmSection(3, [1, 0]));
+    if (upTo(1)) sections.push(custom());
+    if (upTo(1)) sections.push(wasmSection(10, [upTo(127)]));
+    expectResult(`validModule[${i}]`, buildWasm(...sections), true);
+  }
+
+  assert.ok(totalCases >= 440, `expected >= 440 cases, ran ${totalCases}`);
   assert.ok(acceptedMutations < 25, `unexpectedly high mutation accept rate: ${acceptedMutations}/180`);
 });
 

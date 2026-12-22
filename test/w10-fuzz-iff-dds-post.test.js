@@ -435,6 +435,21 @@ describe('W10 fuzz: lib/assets.js', () => {
     assert.equal(indexToc(Buffer.alloc(64), {}, 0, true), undefined);
     assert.equal(entries.size, 0);
 
+    // One entry from a sound table. Damaged tables must leave it alone.
+    const soundHead = Buffer.alloc(36);
+    soundHead.write(' COT1000', 0, 'latin1');
+    soundHead.writeUInt32LE(1, 12);
+    const soundArchive = Buffer.from('data_sku0_00.tre\0', 'latin1');
+    soundHead.writeUInt32LE(soundArchive.length, 32);
+    const soundRow = Buffer.alloc(24);
+    soundRow.writeUInt32LE(64, 12);
+    soundRow.writeUInt32LE(10, 16);
+    const soundToc = Buffer.concat([soundHead, soundArchive, soundRow, Buffer.from('texture/sound.dds\0', 'latin1')]);
+    assert.equal(indexToc(soundToc, entries, 0, true), true);
+    const sound = [['texture/sound.dds',
+      { sku: 0, archive: 'data_sku0_00.tre', method: 0, offset: 64, length: 10, packed: 10 }]];
+    assert.deepEqual([...entries], sound);
+
     for (let i = 0; i < 200; i++) {
       const tocLen = randInt(rng, 0, 128);
       const raw = randBytes(rng, tocLen);
@@ -444,7 +459,12 @@ describe('W10 fuzz: lib/assets.js', () => {
       indexToc(raw, entries, 0, true);
     }
     // Random corrupt TOCs with garbage names must not pollute valid archive entries.
-    assert.ok(entries.size >= 0);
+    assert.deepEqual([...entries], sound);
+    // Nor may a table that ends inside its last name add the names before it.
+    const cut = Buffer.concat([soundHead, soundArchive, soundRow, soundRow, Buffer.from('texture/other.dds\0texture/cut', 'latin1')]);
+    cut.writeUInt32LE(2, 12);
+    indexToc(cut, entries, 0, true);
+    assert.deepEqual([...entries], sound);
 
     // Exercise unexported textureName and furnishings via Assets.resource / Assets.building.
     const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'w10-fuzz-assets-')));
