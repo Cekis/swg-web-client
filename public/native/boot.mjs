@@ -885,6 +885,48 @@ export function renderSize(config, stage, { devicePixelRatio = globalThis.device
   return { width: clamp(w, 0), height: clamp(h, 1), source: choice === 'window' ? 'window' : 'screen' };
 }
 
+// "HD models and textures" in the game's graphics options (SwgCuiOptGraphics.cpp, HdFiles). The game reads the plain
+// values here, sets `wanted`, and calls save() on OK, pause() at a click, ask() every 2 s while the options are open.
+// The gateway keeps the choice, downloads, and decides the edition at the next start; this run keeps its files.
+// state: 0 no such choice here (the rows stay hidden), 1 not installed, 2 downloading, 3 paused, 4 complete.
+const HD_STATES = { none: 1, downloading: 2, paused: 3, complete: 4 };
+async function hdChoice(inUse, load = fetch) {
+  const call = async post => {
+    const response = await load(BASE + 'hd-choice.json', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(5000),
+      ...(post && { method: 'POST', headers: { 'content-type': 'application/json', 'x-swg-hd': '1' }, body: JSON.stringify(post) }) });
+    const now = await response.json();
+    if (!response.ok || typeof now?.hd !== 'boolean' || !HD_STATES[now.state]) throw Error('hd choice');
+    return now;
+  };
+  let saved = inUse, failed = false, busy = false, last = Promise.resolve();
+  const choice = { state: 0, percent: 0, gigabytes: 0, gigabytesFree: 0, enoughSpace: false, paused: false, failed: false, leftOut: 0, inUse, wanted: inUse,
+    get notSaved() { return failed && choice.wanted === saved; }, save() {}, pause() {}, ask() {} };
+  const show = now => {
+    saved = now.hd; choice.state = HD_STATES[now.state]; choice.paused = now.state === 'paused'; choice.leftOut = Number(now.leftOut) || 0; choice.failed = choice.paused && Boolean(now.reasonCode); choice.enoughSpace = now.enoughSpace === true;
+    const total = Number(now.bytesTotal) || 0;
+    choice.percent = total > 0 ? Math.min(99, Math.floor(100 * (Number(now.bytesDone) || 0) / total)) : 0;
+    choice.gigabytes = Math.ceil(total / 1e9); choice.gigabytesFree = Math.floor((Number(now.freeBytes) || 0) / 1e9);
+  };
+  try { show(await call()); choice.wanted = saved; } catch { return choice; }
+  choice.save = () => last = last.then(async () => {
+    const wanted = choice.wanted;
+    if (wanted === saved) return;
+    try { show(await call({ hd: wanted })); failed = false; } catch { failed = true; if (choice.wanted === wanted) choice.wanted = saved; }
+  });
+  choice.pause = paused => {
+    if (paused === choice.paused) return last;
+    choice.paused = paused;
+    return last = last.then(async () => { try { show(await call({ paused })); } catch { choice.paused = choice.state === 3; } });
+  };
+  // Never touches `wanted`: the player may have clicked and not pressed OK yet.
+  choice.ask = () => {
+    if (busy) return last;
+    busy = true;
+    return last = last.then(async () => { try { show(await call()); } catch {} finally { busy = false; } });
+  };
+  return choice;
+}
+
 // The display keys the HD start reads from its @files, last value wins (ConfigFile).
 const DISPLAY_KEYS = { clientgraphics: { screenwidth: 'width', screenheight: 'height' }, clientuserinterface: { uiscalingfactor: 'uiScale' } };
 function installedDisplay(texts) {
@@ -2172,6 +2214,11 @@ export async function boot(doc = document) {
         telemetry.setMemory64(memory64 || info.memory64);
         telemetry.setArchiveCount(info.archiveCount);
       }));
+      if (catalog.hd) {
+        const { bindHdFiles, runHdFiles } = await import(import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-hd-files.mjs' : './hd-files.mjs');
+        const bound = bindHdFiles(Module, catalog.hd);
+        if (bound) Module.hdFiles = runHdFiles(Module, bound);
+      }
       const mode = new URLSearchParams(globalThis.location?.search ?? '').get('opfs');
       if ((mode === '1' || mode === 'import' || mode === 'fit') && globalThis.navigator?.storage?.getDirectory &&
           typeof Module._swg_archive_opfs_pin === 'function' && typeof Module._swg_archive_opfs_enable === 'function' &&
@@ -2229,6 +2276,8 @@ export async function boot(doc = document) {
         activeFrameDetach = frameDetach;
       }
     }
+    Module.swgHd = await hdChoice(config.edition === 'hd');
+    assertCurrent();
     const launchArgs = terrain ? [...config.args, '@' + TERRAIN_CFG] : [...config.args];
     if (packsMount) launchArgs.push('@' + PACKS_CFG);
     if (fit) launchArgs.push('@' + DISPLAY_CFG);

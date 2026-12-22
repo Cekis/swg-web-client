@@ -124,7 +124,7 @@ or the installation currently selected by `GameFiles`.
 
 ### `OWN` built-in route map (`lib/native-app.js`)
 
-The `OWN` map reserves 15 routes served exclusively from `public/native/`:
+The `OWN` map reserves 16 routes served exclusively from `public/native/`:
 
 | Route | Backing file | `Content-Type` |
 | --- | --- | --- |
@@ -132,6 +132,7 @@ The `OWN` map reserves 15 routes served exclusively from `public/native/`:
 | `/native/native-boot.mjs` | `public/native/boot.mjs` | `text/javascript` |
 | `/native/native-frustum-hiz-cull.mjs` | `public/native/frustum-hiz-cull.mjs` | `text/javascript` |
 | `/native/native-haptics.mjs` | `public/native/haptics.mjs` | `text/javascript` |
+| `/native/native-hd-files.mjs` | `public/native/hd-files.mjs` | `text/javascript` |
 | `/native/native-opfs-import.mjs` | `public/native/opfs-import.mjs` | `text/javascript` |
 | `/native/native-pbr-profile.mjs` | `public/native/pbr-profile.mjs` | `text/javascript` |
 | `/native/native-perf.mjs` | `public/native/perf.mjs` | `text/javascript` |

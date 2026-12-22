@@ -12,6 +12,7 @@ The gateway registers these modules in the `OWN` map of `lib/native-app.js` and 
 |---|---|---|---|---|
 | `public/native/boot.mjs` | `/native/native-boot.mjs` | Page boot, config/launch checks, profile mount, archive binding, boot telemetry | Loaded by `public/native/index.html` | `test/native-app.test.js`, `test/native-boot-telemetry.test.js`, `test/native-launch.test.js` |
 | `public/native/haptics.mjs` | `/native/native-haptics.mjs` | Web Gamepad dual-rumble bridge (`Module.SWGHAPTICS`) | Imported by `boot.mjs` before `callMain()` | `test/native-haptics.test.js`, `test/native-haptics-bridge.test.js` |
+| `public/native/hd-files.mjs` | `/native/native-hd-files.mjs` | HD files on demand | Dynamically imported by `boot.mjs` after archive bind when the manifest lists `hd` packs | `test/hd-files-page.test.js` |
 | `public/native/opfs-import.mjs` | `/native/native-opfs-import.mjs` | Resumable local archive copies | Dynamically imported by `boot.mjs` after archive bind when `?opfs=1\|import\|fit` is set, OPFS exports exist, and a catalog file has `sha256` | `test/native-pins-to-boot-e2e.test.js` |
 | `public/native/screenshots.mjs` | `/native/native-screenshots.mjs` | Detached download exporter for `/swg/screenshots/*` via `Module.SWGUSERFS` | Dynamically imported by `boot.mjs` (with `revokeDelayMs: 60_000`); attached when `SWGUSERFS.attach` exists | `test/native-screenshots.test.js` |
 | `public/native/audio-zones.mjs` | `/native/native-audio-zones.mjs` | OpenAL EFX → WebAudio parameter mapper & footstep surface resolver | Standalone helper | `test/native-audio-zones.test.js`, `test/native-audio-zones-route.test.js` |
@@ -53,6 +54,13 @@ Web Gamepad `dual-rumble` controller attached to `Module.SWGHAPTICS` (`{ rumble,
   - Constants: `MAX_HAPTIC_DURATION_MS` (`5000`)
   - Functions: `createHapticsController`
 - **Tests:** `test/native-haptics.test.js`, `test/native-haptics-bridge.test.js`, `test/native-audioworklet-headers.test.js`, `test/flywheel-doctor.test.js`
+
+### `public/native/hd-files.mjs` — `/native/native-hd-files.mjs`
+
+- **Exports (2):** `bindHdFiles`, `runHdFiles`
+- `bindHdFiles(m, rows)` — registers the HD packs of the manifest with the client; returns `null` when the build has no HD support.
+- `runHdFiles(m, bound, options?)` — every 250 ms sends the files the client asked for to `/native/hd/files` and marks finished ones. A mark is never taken back while the client runs.
+- **Tests:** `test/hd-files-page.test.js`
 
 ### `public/native/opfs-import.mjs` — `/native/native-opfs-import.mjs`
 

@@ -3,7 +3,7 @@
 This guide indexes the automated test suites, read-only health and diagnostic CLIs, and loopback
 benchmark figures for the `Akilleez-QA/swg-web-client` 64-bit HD Remaster fork. For `/native/`
 route architecture see [NATIVE.md](NATIVE.md); for the overall 64-bit topology see
-[ARCHITECTURE-64BIT.md](ARCHITECTURE-64BIT.md); for the 14-module `public/native/` reference see
+[ARCHITECTURE-64BIT.md](ARCHITECTURE-64BIT.md); for the 15-module `public/native/` reference see
 [NATIVE-MODULES.md](NATIVE-MODULES.md); for security and isolation guarantees see
 [SECURITY-ISOLATION.md](SECURITY-ISOLATION.md); for full CLI flags, exit codes, and mutation
 guarantees across `tools/*.mjs` see [TOOLS-CLI-REFERENCE.md](TOOLS-CLI-REFERENCE.md).
@@ -196,8 +196,8 @@ MIME types fail the audit (`validateGraphV3()` warnings remain non-fatal when `o
 `errors` is empty). Exit codes: `0` (all checks pass, or `-h` / `--help`), `1` (audit failure or
 runtime error), `2` (invalid CLI arguments).
 
-On the current 14-module set documented in [NATIVE-MODULES.md](NATIVE-MODULES.md), `npm run
-native:modules` passes `14/14` modules with `1` non-fatal `validateGraphV3` `resource-alias` warning
+On the current 15-module set documented in [NATIVE-MODULES.md](NATIVE-MODULES.md), `npm run
+native:modules` passes `15/15` modules with `1` non-fatal `validateGraphV3` `resource-alias` warning
 on `P06_Clouds_NightSky` unit `0`.
 
 ## Render Graph v4 Summary (`npm run native:graph`)

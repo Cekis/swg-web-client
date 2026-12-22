@@ -42,6 +42,7 @@ private:
 	void                       refreshQuickPreset ();
 	void                       refreshNextGenWidgets ();
 	void                       refreshRemasterReadouts ();
+	void                       refreshHdFiles ();
 	void                       hideWithoutEffect ();
 
 	SwgCuiOptGraphics & operator=(const SwgCuiOptGraphics & rhs);

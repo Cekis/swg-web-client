@@ -66,6 +66,10 @@ const EXPECTED_HELPER_APIS = Object.freeze({
     testSphereHiZ: 'function',
     transformPoint4: 'function',
   }),
+  'hd-files': Object.freeze({
+    bindHdFiles: 'function',
+    runHdFiles: 'function',
+  }),
   'opfs-import': Object.freeze({
     attachArchiveCache: 'function',
     importArchives: 'function',
@@ -240,6 +244,7 @@ const ALLOWED_BOOT_DYNAMIC_IMPORTS = Object.freeze([
   'BASE + config.entry',
   "BASE + 'native-screenshots.mjs'",
   "import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-haptics.mjs' : './haptics.mjs'",
+  "import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-hd-files.mjs' : './hd-files.mjs'",
   "import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-opfs-import.mjs' : './opfs-import.mjs'",
 ]);
 
@@ -315,7 +320,7 @@ function snapshotExports(mod) {
   return out;
 }
 
-test('public/native helper module set matches the 13 locked modules plus boot.mjs', () => {
+test('public/native helper module set matches the 14 locked modules plus boot.mjs', () => {
   const files = readdirSync(NATIVE_DIR, { withFileTypes: true })
     .filter(entry => entry.isFile() && entry.name.endsWith('.mjs'))
     .map(entry => entry.name)

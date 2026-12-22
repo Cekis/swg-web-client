@@ -84,6 +84,7 @@ Every `/native` and `/native/*` route may also emit `400 { "error": "invalid" }`
 | `/native/native-boot.mjs` | [boot.mjs](../public/native/boot.mjs) | `text/javascript` |
 | `/native/native-frustum-hiz-cull.mjs` | [frustum-hiz-cull.mjs](../public/native/frustum-hiz-cull.mjs) | `text/javascript` |
 | `/native/native-haptics.mjs` | [haptics.mjs](../public/native/haptics.mjs) | `text/javascript` |
+| `/native/native-hd-files.mjs` | [hd-files.mjs](../public/native/hd-files.mjs) | `text/javascript` |
 | `/native/native-opfs-import.mjs` | [opfs-import.mjs](../public/native/opfs-import.mjs) | `text/javascript` |
 | `/native/native-pbr-profile.mjs` | [pbr-profile.mjs](../public/native/pbr-profile.mjs) | `text/javascript` |
 | `/native/native-perf.mjs` | [perf.mjs](../public/native/perf.mjs) | `text/javascript` |
@@ -193,6 +194,21 @@ Optional local frame-telemetry sink backed by [native-perf-log.js](../lib/native
 - **Body & schema bounds:** body limit `PERF_MAX_BODY = 262144` bytes (256 KiB); payload must be a JSON object `{ id, lines }` with 16-hex `id` (`/^[0-9a-f]{16}$/`) and an array of at most `PERF_MAX_LINES = 600` records (else `400 { "error": "invalid" }`).
 - **Strict allow-list:** every record is reconstructed from allow-listed fields for `type` in `"session"`, `"s"`, `"slow"`, or `"end"` (dropping unknown keys and free text; `s` accepts `act` in `"loading" | "running" | "standing" | "walking" | "unknown"`, optional numeric `speed`, `area`, `planet`, frame timings, memory counters, and letter-named numeric `parts` and `counts` maps of up to 32 `/^[A-Za-z]{1,16}$/` keys; `slow` records frames over 33 ms with numeric `t`, optional integer `missed`, and `rows` of up to 64 numeric arrays of ≤ 64 numbers each). `session` records receive server `at` timestamp and optional `build` prefix from `SwgClient.wasm`'s `ETag`.
 - **Storage caps & responses:** returns `204` (empty body) on write or when all lines were skipped, `507 { "error": "full" }` when per-file size exceeds `PERF_MAX_FILE = 64 MiB` or directory file count reaches `PERF_MAX_FILES = 512`, and `500 { "error": "write" }` on filesystem error.
+
+### HD for players without HD packs (`lib/hd-setup.js`, `lib/hd-stream.js`)
+
+For players who have only their own game. The app ships a file list (`hd/list.bin`) with the size, place and SHA-256
+prefix of every HD file. The player chooses HD in the game's graphics options; the whole set is then downloaded in the
+background while the game runs on the original files. It is used from the next start, once every file is complete and
+checked. Files go to `runtime/hd-files/` (or `SWG_HD_CACHE`), never to the game folder. `SWG_HD_STREAM=0` turns it off. Writing, reading back and building
+(`lib/hd-build-worker.js`) happen off the main thread, which carries the running game's network traffic.
+The archive manifest names the packs in `mount`; the page's `hd_packs.cfg` adds them, so no settings file changes.
+
+- `GET /native/hd-choice.json`: `hd` (the choice), `installed` (the next start can use HD), `state` (`none`, `downloading`, `paused`, `complete`), `bytesDone`, `bytesTotal`, `bytesLeft`, `bytesPerSecond`, `freeBytes`, `enoughSpace` (what is missing and 10 GB more), `leftOut` (HD files that stay original because the player's own files differ, with the files that need them), and `reasonCode` with `reason` when something is wrong.
+- `POST /native/hd-choice.json` (header `X-SWG-HD: 1` required, else `403`) with one of: `{ "hd": true }` starts or continues, `{ "hd": false }` ends it and keeps the finished files, `{ "paused": true | false }`. Too little space: `409`, nothing is kept. A running game keeps the edition it started with.
+
+`/native/hd/*` (files used as they arrive) is not available: it would mix original models with HD textures until the
+client swaps whole objects (`hdWhilePlaying`, tests only).
 
 ### HD packs built from recipes (`SWG_HD_RECIPES=1` only)
 
@@ -365,7 +381,7 @@ Reads one explicit byte slice from a cataloged archive or HD loose resource.
   - `404`: `id` is not 32 lowercase hex chars or is absent from both the current and retired catalogs (`RETIRED_MAX = 16384`; with stable HMAC IDs, both editions are warmed once after restart, so a changed file or evicted/unknown ID returns `404`, while random-ID fallback also invalidates IDs across restart/switch).
   - `416`: missing/invalid/oversized/out-of-bounds `Range`; includes `Content-Range: bytes */<entry.length>`.
 
-> **Helper wiring vs pinned-only contract:** `public/native/profile-import.mjs` and `public/native/user-files.mjs` are registered in `OWN` (15 entries) and dynamically imported by `boot.mjs` on `#files`. In `lib/native-app.js`, `createArchiveHandlePool` (with `verifyPathOnRead: true`) is live-wired for `/native/archive/<id>` reads and shutdown cleanup; `normalizeArchiveRelPath`, `FIXED_LOOSE_SIZES`, `FIXED_LOOSE_ALT_SIZES`, `validateRelativePath`, and `discoverCfgIncludes` (at `maxDepth: 0`) are live-wired as confined validation/seed-filter helpers. Unpinned `[SharedFile]` archive/loose discovery and recursive `.include` traversal (`maxDepth > 0`) remain intentionally unwired behind the pinned-only (`indices.json`, HD-only `loose.json`, `1024` rows / `32 MiB`) contract documented above.
+> **Helper wiring vs pinned-only contract:** `public/native/profile-import.mjs` and `public/native/user-files.mjs` are registered in `OWN` (16 entries) and dynamically imported by `boot.mjs` on `#files`. In `lib/native-app.js`, `createArchiveHandlePool` (with `verifyPathOnRead: true`) is live-wired for `/native/archive/<id>` reads and shutdown cleanup; `normalizeArchiveRelPath`, `FIXED_LOOSE_SIZES`, `FIXED_LOOSE_ALT_SIZES`, `validateRelativePath`, and `discoverCfgIncludes` (at `maxDepth: 0`) are live-wired as confined validation/seed-filter helpers. Unpinned `[SharedFile]` archive/loose discovery and recursive `.include` traversal (`maxDepth > 0`) remain intentionally unwired behind the pinned-only (`indices.json`, HD-only `loose.json`, `1024` rows / `32 MiB`) contract documented above.
 
 ## Single-Target Server Choice (`/api/select-server`, `/api/allow-server`)
 

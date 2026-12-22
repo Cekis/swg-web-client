@@ -18,6 +18,7 @@ import { GameFiles, installationFolder, listFolders } from './lib/game-files.js'
 import { recipes as recipeCatalog } from './lib/hd-release.js';
 import { libraryRoot } from './lib/hd-library.js';
 import { createHdPacks } from './lib/hd-recipe-packs.js';
+import { createHd } from './lib/hd-setup.js';
 import { previewScene } from './lib/scene.js';
 
 const ROOT_DIR = fileURLToPath(new URL('./', import.meta.url));
@@ -1003,8 +1004,11 @@ if (isMain) {
       throw Object.assign(new Error(`Invalid --native-app directory (${code}). Check --native-app or SWG_NATIVE_APP: it must be the folder that contains SwgClient.mjs and SwgClient.wasm.`), { code });
     }
   }
+  // HD on demand: only the list, our option rows and a small recipe ship with the app. SWG_HD_STREAM=0 turns it off.
+  const hd = nativeApp && process.env.SWG_HD_STREAM !== '0'
+    ? createHd({ cacheDir: process.env.SWG_HD_CACHE || fileURLToPath(new URL('./runtime/hd-files/', import.meta.url)) }) : {};
   const native = nativeApp ? {
-    followGame: true, appDir: nativeApp, present: process.env.SWG_NATIVE_PRESENT || DEFAULT_NATIVE_PRESENT,
+    ...hd, followGame: true, appDir: nativeApp, present: process.env.SWG_NATIVE_PRESENT || DEFAULT_NATIVE_PRESENT,
     artworkUrl: process.env.SWG_NATIVE_ARTWORK_URL,
     // Archive ids stay valid across gateway restarts while their files are unchanged.
     archiveIdSecret: loadArchiveIdSecret(process.env.SWG_NATIVE_ID_KEY ||
