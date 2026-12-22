@@ -26,7 +26,7 @@ export function panels({signal, preview, action, pause}) {
   const pageNote=$('interaction-status'), toast=$('action-notice'), close=$('interaction-close');
   const stack=new Map();
   const send=preview ? previewDialogues(receive) : action;
-  let active, busy=false, returnTo, timer, starting=false;
+  let active, busy=false, returnTo, toastTimer, replyTimer, starting=false;
   const bubbles=conversationBubbles({signal,
     reply:(state,index)=>submit(state,{kind:'respond',index}),
     end:escape=>{ if (escape) pause(); dismiss(); },
@@ -40,24 +40,28 @@ export function panels({signal, preview, action, pause}) {
   let surface=dialog, note=pageNote;
   const top=()=>[...stack.values()].at(-1);
   function notice(message='') {
-    clearTimeout(timer);
+    clearTimeout(toastTimer);
+    toastTimer=undefined;
     toast.textContent='';
     if (!message) return;
     if (active) note.textContent=message;
     else {
       toast.textContent=message;
-      timer=setTimeout(()=>{toast.textContent='';},5000);
+      toastTimer=setTimeout(()=>{toast.textContent='';},5000);
     }
   }
 
   function hide() {
     active=undefined;
     busy=false;
-    clearTimeout(timer);
+    clearTimeout(toastTimer);
+    toastTimer=undefined;
+    clearTimeout(replyTimer);
+    replyTimer=undefined;
     bubbles.hide();
     if (dialog.open) {
       dialog.close();
-      if (!signal.aborted) (returnTo?.isConnected && returnTo.closest('#comms') ?
+      if (!signal.aborted) (returnTo?.isConnected && returnTo.closest?.('#comms,#parity-root') ?
         returnTo : $('stage').querySelector('canvas'))?.focus({preventScroll:true});
     }
     returnTo=undefined;
@@ -67,7 +71,7 @@ export function panels({signal, preview, action, pause}) {
   }
 
   function receive(event) {
-    if (signal.aborted) return;
+    if (signal.aborted || !event || typeof event !== 'object') return;
     if (event.type==='interaction') { notice(event.message); return; }
     if (event.type==='windowClose') {
       stack.delete(event.slot);
@@ -78,10 +82,15 @@ export function panels({signal, preview, action, pause}) {
     }
     if (event.type!=='window') return;
     const old=stack.get(event.slot);
+    if (!old && stack.size>=32) {
+      const victim=[...stack.keys()].find(k=>k!=='npc') ?? stack.keys().next().value;
+      stack.delete(victim);
+    }
     const same=old && old.layout===event.layout;
     const state={...event};
-    if (same && !event.resetText && event.input) state.value=old.value.slice(0,event.maximum);
-    if (same && !event.resetRow && old.selected>=0 && old.selected<event.rows?.length) state.selected=old.selected;
+    const max=Number.isInteger(event.maximum) && event.maximum>=0 ? event.maximum : undefined;
+    if (same && !event.resetText && event.input && typeof old.value==='string') state.value=max!==undefined?old.value.slice(0,max):old.value;
+    if (same && !event.resetRow && old.selected>=0 && Array.isArray(event.rows) && old.selected<event.rows.length) state.selected=old.selected;
     if (event.slot==='npc' && !old && stack.size) {
       const pages=[...stack];
       stack.clear();
@@ -104,7 +113,7 @@ export function panels({signal, preview, action, pause}) {
       notice(intent.kind==='use'?'Contacting '+name+'…':'Waiting for '+name+'…');
       await send(intent,name);
     }
-    catch (err) { if (!signal.aborted) notice(errors[err.message] || 'No confirmation. Check your game messages.'); }
+    catch (err) { if (!signal.aborted) notice(Object.hasOwn(errors,err?.message)?errors[err.message]:'No confirmation. Check your game messages.'); }
     finally { starting=false; }
   }
 
@@ -121,20 +130,23 @@ export function panels({signal, preview, action, pause}) {
       } else {
         note.textContent='Waiting for the server…';
         // Do not replay a submitted choice on a delayed or lost stream.
-        timer=setTimeout(()=>{
-          if (state===active) { busy=false; state.uncertain=true; surface.removeAttribute('aria-busy'); note.textContent='No confirmation. Close this window to continue.'; }
+        clearTimeout(replyTimer);
+        replyTimer=setTimeout(()=>{
+          replyTimer=undefined;
+          if (state===active && !signal.aborted) { busy=false; state.uncertain=true; surface.removeAttribute('aria-busy'); note.textContent='No confirmation. Close this window to continue.'; }
         },8000);
       }
     } catch (err) {
       if (state!==active || signal.aborted) return;
       busy=false;
       surface.removeAttribute('aria-busy');
-      if (err.message==='expired') {
+      if (err?.message==='expired') {
         receive({type:'windowClose',slot:state.slot});
         notice(errors.expired);
       } else {
-        if (!errors[err.message]) state.uncertain=true;
-        note.textContent=errors[err.message] || 'No confirmation. Check the game before trying again.';
+        const known=Object.hasOwn(errors,err?.message);
+        if (!known) state.uncertain=true;
+        note.textContent=known?errors[err.message]:'No confirmation. Check the game before trying again.';
       }
     }
   }
@@ -147,7 +159,7 @@ export function panels({signal, preview, action, pause}) {
   function dismiss() {
     if (!active || busy) return;
     if (active.layout==='conversation') return submit(active,{kind:'stopConversation'});
-    const cancel=active.buttons.find(b=>b.role==='cancel' && !b.disabled && /^(cancel|no|close|back)$/i.test(b.label));
+    const cancel=Array.isArray(active.buttons)?active.buttons.find(b=>b && typeof b==='object' && b.role==='cancel' && !b.disabled && typeof b.label==='string' && /^(cancel|no|close|back)$/i.test(b.label)):undefined;
     if (cancel && !active.uncertain) sendEvent(active,cancel.event);
     else submit(active,{kind:'dismissPage'});
   }
@@ -167,6 +179,8 @@ export function panels({signal, preview, action, pause}) {
     const old=active, focused=document.activeElement?.dataset?.row;
     active=state;
     busy=false;
+    clearTimeout(replyTimer);
+    replyTimer=undefined;
     notice();
     surface=npc?bubbles.root:dialog;
     note=npc?bubbles.note:pageNote;
@@ -194,10 +208,13 @@ export function panels({signal, preview, action, pause}) {
     if (state.layout==='unsupported') {
       focus=button(actions,'Dismiss','secondary',dismiss);
     } else {
+      const buttons=(Array.isArray(state.buttons)?state.buttons:[]).filter(b=>b && typeof b==='object');
+      const rows=Array.isArray(state.rows)?state.rows:[];
       const updateButtons=()=>{
-        for (const [i,option] of state.buttons.entries()) {
+        for (const [i,option] of buttons.entries()) {
+          if (!actions.children[i]) continue;
           actions.children[i].disabled=option.disabled ||
-            (state.list && state.selected<0 && option.role==='ok');
+            (state.list && (state.selected ?? -1)<0 && option.role==='ok');
         }
       };
       if (state.list) {
@@ -205,7 +222,7 @@ export function panels({signal, preview, action, pause}) {
         group.setAttribute('role','group');
         group.setAttribute('aria-label','Options');
         fields.append(group);
-        state.rows.forEach((label,i)=>{
+        rows.forEach((label,i)=>{
           const btn=button(group,'','station-row',()=>{
             if (state.selected===i) return;
             state.selected=i;
@@ -224,14 +241,14 @@ export function panels({signal, preview, action, pause}) {
         const input=element('input');
         input.autocomplete='off';
         input.setAttribute('aria-labelledby','interaction-prompt');
-        input.maxLength=state.maximum;
+        if (Number.isInteger(state.maximum) && state.maximum>=0) input.maxLength=state.maximum;
         input.disabled=state.disabled;
-        input.value=state.value;
+        input.value=state.value ?? '';
         input.oninput=()=>{state.value=input.value; note.textContent='';};
         fields.append(input);
         focus=input;
       }
-      for (const opt of state.buttons) {
+      for (const opt of buttons) {
         button(actions,opt.label,opt.role,()=>sendEvent(state,opt.event));
       }
       updateButtons();
@@ -248,7 +265,7 @@ export function panels({signal, preview, action, pause}) {
   dialog.addEventListener('keydown',e=>{
     e.stopPropagation();
     if (e.key==='Escape') { e.preventDefault(); if (!e.repeat) dismiss(); return; }
-    if (e.target.tagName==='INPUT' || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.target?.tagName==='INPUT' || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.repeat && (e.key==='Enter' || e.key===' ')) { e.preventDefault(); return; }
     const rows=[...fields.querySelectorAll('button[data-row]:not(:disabled)')];
     if (!rows.length) return;
@@ -258,7 +275,9 @@ export function panels({signal, preview, action, pause}) {
     } else if (e.key==='ArrowDown' || e.key==='ArrowUp') {
       e.preventDefault();
       const offset=e.key==='ArrowDown'?1:-1;
-      rows[(rows.indexOf(e.target)+offset+rows.length)%rows.length].focus();
+      const idx=rows.indexOf(e.target);
+      const next=idx<0?(offset>0?0:rows.length-1):(idx+offset+rows.length)%rows.length;
+      rows[next].focus();
     }
   },{signal});
   function reset() { stack.clear(); hide(); notice(); }

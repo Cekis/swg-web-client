@@ -80,11 +80,11 @@
         </svg>
       </h1>
       <form id="credentials" method="post" action="/api/login">
-        <div class="server-fields">
+        <div class="server-fields" id="server-fields">
           <div>
-            <label for="login-host">Server IP</label>
+            <label for="login-host">Server address</label>
             <div class="field"><svg><use href="#signal"/></svg>
-              <input id="login-host" required maxlength="15" spellcheck="false" autocomplete="off" inputmode="decimal" placeholder="IPv4 address" disabled>
+              <input id="login-host" required maxlength="253" spellcheck="false" autocomplete="off" placeholder="IPv4 address or host name" disabled>
             </div>
           </div>
           <div>
@@ -95,12 +95,20 @@
           </div>
         </div>
         <button type="button" class="link" id="use-local" hidden>Use local Docker server</button>
+        <div id="server-choice" hidden>
+          <button type="button" class="link" id="select-server" disabled>Use server for play</button>
+          <p id="server-selected-note" role="status" hidden></p>
+          <div id="blocked-server-bar" role="alert" hidden>
+            <p id="blocked-server-text"></p>
+            <button type="button" class="link" id="allow-blocked-server">Allow game server</button>
+          </div>
+        </div>
         <section id="client-files" aria-labelledby="files-label" aria-busy="true">
           <div class="folder-heading" role="status">
             <svg aria-hidden="true"><use href="#verified-icon"/></svg>
             <div>
               <h2 id="files-label">Checking game files…</h2>
-              <p id="folder-path" hidden></p>
+              <p id="folder-path" tabindex="0" hidden></p>
             </div>
           </div>
           <p id="folder-help" hidden>Choose the SWG installation on this PC containing <strong>sku0_client.toc</strong> and the <strong>.tre</strong> archives. Your game files stay on this PC.</p>
@@ -132,10 +140,6 @@
           </button>
         </fieldset>
       </form>
-      <div class="previews" id="previews" hidden>
-        <button id="explore" class="link"><svg><use href="#planet"/></svg>Explore in 3D</button>
-        <button id="preview" class="link"><svg><use href="#roster-icon"/></svg>Sample roster</button>
-      </div>
     </section>
 
     <section id="roster" aria-labelledby="roster-title" hidden>
@@ -163,6 +167,7 @@
         </div>
         <div class="game-tools">
           <button id="pack-open" class="glass" aria-label="Inventory" aria-haspopup="dialog" aria-keyshortcuts="I" title="Inventory (I)" disabled><svg><use href="#bag-icon"/></svg><span>Inventory</span></button>
+          <button id="sun-time" class="glass" hidden title="Cycle the light on Rori">Noon</button>
           <button id="camera-mode" class="glass" title="Switch camera (V)">First person</button>
           <button id="leave" class="glass">Cancel</button>
         </div>
@@ -273,6 +278,21 @@
           <div id="interaction-status" role="status"></div>
         </div>
         <div id="interaction-actions"></div>
+      </dialog>
+      <dialog id="placement" aria-labelledby="place-title" aria-describedby="place-status">
+        <div class="interaction-bar">
+          <div>
+            <div id="place-kind">Structure placement</div>
+            <h2 id="place-title">Choose a lot</h2>
+          </div>
+          <button id="place-close" aria-label="Cancel placement" title="Cancel (Esc)"><svg><use href="#close"/></svg></button>
+        </div>
+        <canvas id="place-map" width="720" height="720" aria-label="Overhead lot map. North is up. Move to choose a lot, right-click or R to rotate, click to place."></canvas>
+        <div id="place-status" role="status" aria-live="polite"></div>
+        <div class="place-actions">
+          <button id="place-rotate" title="Rotate (R or right-click)">Rotate</button>
+          <button id="place-confirm" class="gear-main" disabled>Place here</button>
+        </div>
       </dialog>
       <div id="guide">
         <span><kbd>W A S D</kbd> Run</span><span><kbd>Shift</kbd> Walk</span><span id="look-guide"><kbd>Alt</kbd> <span>Mouse look</span><span>Show cursor</span></span><span>Right-click for menu</span>

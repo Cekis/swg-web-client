@@ -4,8 +4,8 @@ const $ = id => document.getElementById(id);
 const clamp = (n,lo,hi) => Math.max(lo,Math.min(n,hi));
 
 export function speakerActor(actors, speaker) {
-  const actor=actors.get(speaker?.id);
-  return actor && actor.entity.life===speaker.life ? actor : undefined;
+  const actor=actors?.get?.(speaker?.id);
+  return actor?.entity && actor.entity.life===speaker?.life ? actor : undefined;
 }
 
 // Use the two sides of the face whenever possible. At a screen edge put
@@ -64,10 +64,11 @@ export function bubblePositions(space, speech, replies) {
 }
 
 export function replyOptions(state) {
-  if (state.waiting) return [];
+  if (!state || state.waiting) return [];
   if (state.final) return state.endLabel ? [{label:state.endLabel,end:true}] : [];
   // Preserve the server index even if an individual line could not be decoded.
-  return state.choices.flatMap((label,index)=>label?.trim() ? [{label,index}] : []);
+  return (Array.isArray(state.choices) ? state.choices : [])
+    .flatMap((label,index)=>typeof label==='string' && label.trim() ? [{label,index}] : []);
 }
 
 export function conversationBubbles({signal,reply,end,leaveRange}) {
@@ -77,7 +78,8 @@ export function conversationBubbles({signal,reply,end,leaveRange}) {
   let active,expiry,previous;
   const move=(el,x,y)=>{ el.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px)'; };
   function position(head) {
-    if (!active || !head) {
+    if (!active || !head || !Number.isFinite(head.x) || !Number.isFinite(head.y) ||
+        !Number.isFinite(head.radius) || !(head.width>0) || !(head.height>0)) {
       if (!root.hidden && !signal.aborted && root.contains(document.activeElement)) focusScene();
       root.hidden=true;
       previous=undefined;
@@ -93,7 +95,7 @@ export function conversationBubbles({signal,reply,end,leaveRange}) {
       space[key]=size;
     }
     previous=space;
-    const measure=el=>({width:el.offsetWidth,height:el.offsetHeight});
+    const measure=el=>({width:Number.isFinite(el?.offsetWidth)?el.offsetWidth:0,height:Number.isFinite(el?.offsetHeight)?el.offsetHeight:0});
     const speechSize=measure(speech), replySize=measure(replies);
     const {sx,sy,rx,ry,tail,tip,bounds}=bubblePositions(space,speechSize,replySize);
     move(speech,sx,sy);
@@ -113,11 +115,12 @@ export function conversationBubbles({signal,reply,end,leaveRange}) {
     speakerName.textContent=line.textContent=note.textContent='';
   }
   function show(state) {
+    if (!state || typeof state !== 'object') return;
     clearTimeout(expiry);
     if (root.contains(document.activeElement)) focusScene();
     if (active?.speaker?.id!==state.speaker?.id || active?.speaker?.life!==state.speaker?.life) position();
     active=state;
-    speakerName.textContent=state.title;
+    speakerName.textContent=state.title ?? '';
     close.title=state.final?'Close (Esc)':'End conversation (Esc)';
     close.setAttribute('aria-label',state.final?'Close conversation':'End conversation');
     if (line.textContent!==state.prompt) {
@@ -149,14 +152,15 @@ export function conversationBubbles({signal,reply,end,leaveRange}) {
     if (state.final && !options.length) {
       // The server has finished. Only retire the local farewell, never pick
       // an answer by timeout, and never close the next speaker's bubble.
-      expiry=setTimeout(()=>{ if (active===state) end(); },clamp(state.prompt.length*70,8500,30000));
+      expiry=setTimeout(()=>{ if (active===state) end(); },clamp((state.prompt?.length || 0)*70,8500,30000));
     }
   }
 
+  signal.addEventListener('abort',hide,{once:true});
   close.addEventListener('click',()=>end(),{signal});
   window.addEventListener('keydown',e=>{
     if (!active || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing ||
-        !e.target.closest?.('#stage,#player,#conversation-bubbles') ||
+        !e.target?.closest?.('#stage,#player,#conversation-bubbles') ||
         !$('radial').hidden || !$('inspector').hidden) return;
     if (e.key==='Escape') {
       e.preventDefault();

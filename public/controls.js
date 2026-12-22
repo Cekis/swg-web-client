@@ -6,10 +6,11 @@ const editing = el => el?.closest?.('input,textarea,select,dialog,[contenteditab
 export function gesture() {
   let pointer;
   function move(e) {
-    if (!pointer || pointer.id !== e.pointerId) return;
+    if (!e || !pointer || pointer.id !== e.pointerId) return;
     // A second mouse button changes buttons on pointermove, without a
     // second pointerdown. A chord permanently consumes this click.
     if (e.pointerType==='mouse' && (e.buttons & 3)===3) pointer.moved=true;
+    if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
     const dx = e.clientX - pointer.x, dy = e.clientY - pointer.y;
     if (!pointer.moved && Math.hypot(dx,dy) < pointer.threshold) return;
     pointer.moved = true;
@@ -19,18 +20,20 @@ export function gesture() {
   }
   return {
     begin(e) {
-      if (pointer || ![0,2].includes(e.button)) return false;
+      if (!e || pointer || ![0,2].includes(e.button) || !Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return false;
       pointer = { id:e.pointerId, button:e.button, x:e.clientX, y:e.clientY,
         threshold:e.pointerType === 'touch' ? 10 : 6 };
       return true;
     },
     move,
     release(e) {
-      if (pointer?.id !== e.pointerId) return;
+      if (!e || pointer?.id !== e.pointerId) return;
       move(e);
-      const { button, moved } = pointer;
+      const { button, moved, x, y } = pointer;
       pointer = undefined;
-      if (!moved && button === e.button) return { x:e.clientX, y:e.clientY, menu:button === 2 };
+      if (!moved && button === e.button) {
+        return { x:Number.isFinite(e.clientX) ? e.clientX : x, y:Number.isFinite(e.clientY) ? e.clientY : y, menu:button === 2 };
+      }
     },
     cancel(e) { if (!e || pointer?.id === e.pointerId) pointer = undefined; },
   };
@@ -65,6 +68,8 @@ export function bindControls({ ui, canvas, keys, targeting, ready, switchCamera,
   const playing = () => ready() && !targeting.open;
   const locked = () => document.pointerLockElement===canvas;
   let looking=false;
+  let altCode=null;
+  let altChording=false;
 
   function rotate(dx,dy,turnPlayer=true) {
     const angles=mouseAngles(dx,dy,canvas.getBoundingClientRect());
@@ -108,6 +113,8 @@ export function bindControls({ ui, canvas, keys, targeting, ready, switchCamera,
   function reset() {
     for (const timer of leases.values()) clearTimeout(timer);
     leases.clear();
+    altCode=null;
+    altChording=false;
     releaseLook();
     keys.clear();
     touches.clear();
@@ -123,18 +130,20 @@ export function bindControls({ ui, canvas, keys, targeting, ready, switchCamera,
     },2000));
   }
   ui(window,'keydown',e => {
+    const isAlt=e.code==='AltLeft' || e.code==='AltRight';
+    if (altCode && !isAlt) altChording=true;
     if (e.defaultPrevented || editing(e.target) || e.ctrlKey || e.metaKey || !ready()) return;
     if (e.code === 'Escape') {
       reset();
       if (!e.repeat && targeting.escape()) { e.preventDefault(); focus(); }
       return;
     }
-    if (targeting.open || (e.target.closest('button,#comms') && !e.target.closest('#conversation-bubbles'))) return;
-    if (e.code==='AltLeft' || e.code==='AltRight') {
+    if (targeting.open || (e.target?.closest?.('button,#comms,#parity-root,.parity-shell[data-open="true"]') && !e.target?.closest?.('#conversation-bubbles'))) return;
+    if (isAlt) {
       e.preventDefault();
       if (!e.repeat) {
-        if (looking) releaseLook();
-        else startLook();
+        altCode=e.code;
+        altChording=false;
       }
       return;
     }
@@ -152,7 +161,7 @@ export function bindControls({ ui, canvas, keys, targeting, ready, switchCamera,
     switch (e.code) {
       case 'KeyV': switchCamera(); break;
       case 'Tab':
-        if (e.target !== canvas && e.target.id !== 'player') return;
+        if (e.target !== canvas && e.target?.id !== 'player') return;
         targeting.cycle(e.shiftKey ? -1 : 1);
         break;
       case 'KeyN': targeting.names(); break;
@@ -163,7 +172,21 @@ export function bindControls({ ui, canvas, keys, targeting, ready, switchCamera,
     }
     e.preventDefault();
   });
-  ui(window,'keyup',e=>{ if (keys.has(e.code)) release(e.code); },true);
+  ui(window,'keyup',e=>{
+    if (e.code==='AltLeft' || e.code==='AltRight') {
+      const shouldToggle=altCode===e.code && !altChording && ready() && !targeting.open && !editing(e.target) && !(e.ctrlKey || e.metaKey || e.shiftKey);
+      if (altCode===e.code) {
+        altCode=null;
+        altChording=false;
+      }
+      if (shouldToggle) {
+        if (looking) releaseLook();
+        else startLook();
+      }
+      return;
+    }
+    if (keys.has(e.code)) release(e.code);
+  },true);
   ui(window,'pagehide',reset);
   ui(canvas,'blur',reset);
   ui(document.getElementById('stop-moving'),'click',()=>{ reset(); focus(); });
@@ -171,7 +194,7 @@ export function bindControls({ ui, canvas, keys, targeting, ready, switchCamera,
   ui(document,'visibilitychange',reset);
   ui(document,'focusin',e => {
     if (e.target !== canvas) reset();
-    if (e.target.closest('#comms')) targeting.dismiss();
+    if (e.target?.closest?.('#comms,#parity-root,.parity-shell[data-open="true"]')) targeting.dismiss();
   });
   for (const btn of world.querySelectorAll('#walk-pad button')) {
     ui(btn,'pointerdown',e => {
@@ -189,6 +212,7 @@ export function bindControls({ ui, canvas, keys, targeting, ready, switchCamera,
   ui(world,'contextmenu',e => { if (!editing(e.target)) e.preventDefault(); });
   ui(canvas,'pointerdown',e => {
     if (!ready() || !drag.begin(e)) return;
+    if (altCode) altChording=true;
     e.preventDefault();
     targeting.dismiss();
     focus();

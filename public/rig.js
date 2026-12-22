@@ -1,7 +1,8 @@
 // Geometry, materials and animation clips can be shared. Bones, inverse
 // matrices and playheads are per instance, even for two identical guards.
-export function prepareRig(THREE, {joints,clips}) {
-  if(!joints?.length)return;
+export function prepareRig(THREE, input) {
+  const {joints,clips}=input||{};
+  if(!Array.isArray(joints)||!joints.length||!clips||typeof clips!=='object')return;
   const q = value => new THREE.Quaternion().fromArray(value).normalize();
   const boneData = joints.map(({pre,post,bind,parent,t})=>{
     const lhs=q(post),rhs=q(bind).multiply(q(pre));
@@ -9,8 +10,14 @@ export function prepareRig(THREE, {joints,clips}) {
   });
   const actions = {};
   for(const [type,clip] of Object.entries(clips)){
+    if(!Array.isArray(clip?.tracks))continue;
     const tracks=[];
-    for(const {bone,times,values,offsets} of clip.tracks){
+    for(const track of clip.tracks){
+      if(!track || typeof track!=='object')continue;
+      const {bone,times,values,offsets}=track;
+      if(!Number.isInteger(bone)||bone<0||bone>=boneData.length||
+         (!Array.isArray(values)&&!ArrayBuffer.isView(values))||values.length%4!==0||
+         !Array.isArray(offsets))continue;
       const {lhs,rhs,t}=boneData[bone];
       const quaternions=[], rot=new THREE.Quaternion();
       for(let i=0;i<values.length;i+=4){
@@ -19,7 +26,9 @@ export function prepareRig(THREE, {joints,clips}) {
       }
       const path='joint_'+bone;
       tracks.push(new THREE.QuaternionKeyframeTrack(path+'.quaternion',times,quaternions));
-      for(const {axis,t:keys,v} of offsets){
+      for(const offset of offsets){
+        if(!offset || !Array.isArray(offset.v) || ![0,1,2].includes(offset.axis))continue;
+        const {axis,t:keys,v}=offset;
         tracks.push(new THREE.NumberKeyframeTrack(path+'.position['+'xyz'[axis]+']',keys,v.map(value=>value+t[axis])));
       }
     }
@@ -48,6 +57,7 @@ export function createActor(THREE, meshes, {boneData,actions}) {
     }
     const mesh=new THREE.SkinnedMesh(geometry,material);
     mesh.bind(skeleton,new THREE.Matrix4());
+    if(material?.userData?.hdActor)mesh.receiveShadow=true;
     // The animated head and limbs can extend past the rest-pose bounds.
     mesh.frustumCulled=false;
     root.add(mesh);
@@ -57,6 +67,8 @@ export function createActor(THREE, meshes, {boneData,actions}) {
     [key,{action:mixer.clipAction(clip),speed}]));
   let current;
   root.animate = (dt,speed) => {
+    if(!Number.isFinite(dt)||dt<0)return;
+    speed=Number.isFinite(speed)&&speed>0?speed:0;
     const next = speed>2.75 && states.run || speed>0.12 && (states.walk||states.run) || states.idle;
     if(!next){
       if(current){mixer.stopAllAction();current=undefined;}
@@ -67,10 +79,14 @@ export function createActor(THREE, meshes, {boneData,actions}) {
       const action=next.action.reset().play();
       if(previous){
         if(previous!==states.idle && next!==states.idle){
-          action.time=previous.action.time/previous.action.getClip().duration*action.getClip().duration;
+          const prevDuration=previous.action.getClip().duration;
+          action.time=prevDuration>0?previous.action.time/prevDuration*action.getClip().duration:0;
         }
         action.crossFadeFrom(previous.action,0.16,false);
-      }else if(next===states.idle)action.time=Math.random()*action.getClip().duration;
+      }else if(next===states.idle){
+        const d=action.getClip().duration;
+        if(Number.isFinite(d)&&d>0)action.time=Math.random()*d;
+      }
       current=next;
     }
     next.action.timeScale=next===states.idle ? 1 : Math.min(1.6,Math.max(0.65,speed/(next.speed||speed)));

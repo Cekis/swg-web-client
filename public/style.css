@@ -145,9 +145,6 @@ input::placeholder { color: #93a3b4 }
   border-top-color: var(--gold); border-radius: 50%; animation: reading-files .9s linear infinite;
 }
 @keyframes reading-files { to { transform: rotate(360deg) } }
-.previews { display: flex; margin-top: 14px; gap: 8px 18px; justify-content: space-evenly; flex-wrap: wrap }
-.previews svg { color: var(--gold) }
-.previews .link { font-size: 14px; gap: 7px }
 #notice { font-size: 14px; color: #ffceb6; background: #472824bd; border-left: 2px solid #f2936a; padding: 12px 16px; margin-bottom: 20px }
 footer { padding-top: 0; padding-bottom: clamp(18px, 3.2vh, 38px) }
 #about { color: #b5c2d1; font-size: 13px }
@@ -277,7 +274,6 @@ dd { margin: 0; text-align: right; color: #eef3f5; overflow-wrap: anywhere }
 @media (max-height: 580px) and (orientation: landscape) {
   main { padding-block: 15px }
   h1 { margin-bottom: 18px }
-  .previews { margin-top: 8px }
 }
 @media (max-height: 580px) and (orientation: landscape) and (max-width: 900px) {
   body::before { background-size: cover; background-position: 70% 40% }
@@ -285,4 +281,57 @@ dd { margin: 0; text-align: right; color: #eef3f5; overflow-wrap: anywhere }
 }
 @media (prefers-reduced-motion: reduce) {
   button { transition: none }
+  #client-files[aria-busy="true"] .folder-heading::before { animation: none }
+}
+
+/* Optional with tabindex="0" on #folder-path, leave the full path text in place. */
+#folder-path:focus {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* Single-target server selection & blocked ConnectionServer approval. */
+#server-choice {
+  margin: 0 0 12px;
+  display: grid;
+  gap: 8px;
+}
+#server-choice[hidden], #server-selected-note[hidden], #blocked-server-bar[hidden] { display: none }
+#select-server { justify-self: start }
+#select-server:disabled, #allow-blocked-server:disabled { opacity: .55; cursor: default }
+#select-server:focus-visible, #allow-blocked-server:focus-visible {
+  outline: 2px solid var(--ivory);
+  outline-offset: 2px;
+}
+#server-selected-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #cedbe7;
+  overflow-wrap: anywhere;
+}
+#blocked-server-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  background: #231618e6;
+  border: 1px solid #d9826c88;
+  border-radius: 6px;
+}
+#blocked-server-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #ffceb6;
+  overflow-wrap: anywhere;
+}
+@media (forced-colors: active) {
+  #blocked-server-bar { border-color: CanvasText }
+  #select-server:focus-visible, #allow-blocked-server:focus-visible { outline-color: Highlight }
+  #select-server:disabled, #allow-blocked-server:disabled { opacity: 1 }
 }

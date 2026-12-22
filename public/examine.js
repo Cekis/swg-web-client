@@ -24,8 +24,9 @@ export function inspector({ ui, close, retry }) {
     get open() { return !panel.hidden; },
     hide() { panel.hidden=true; rows.replaceChildren(); },
     show(item) {
+      if (!item || typeof item !== 'object') return;
       panel.hidden=false;
-      $('inspect-name').textContent=item.name;
+      $('inspect-name').textContent=item.name ?? '';
       $('inspect-description').textContent=item.description || '';
       rows.replaceChildren();
       row('Type',item.category);
@@ -39,14 +40,16 @@ export function inspector({ ui, close, retry }) {
       $('inspect-close').focus({preventScroll:true});
     },
     update(result) {
+      if (!result || typeof result !== 'object') return;
       const { status } = result;
       refresh.disabled=false;
       if (status === 'live' || status === 'preview') {
-        for (const [key,value] of result.rows) row(key,value);
-        note.textContent=status === 'preview' ? 'Offline preview' : result.rows.length ?
+        const list=Array.isArray(result.rows)?result.rows:[];
+        for (const entry of list) if (Array.isArray(entry)) row(entry[0],entry[1]);
+        note.textContent=status === 'preview' ? 'Offline preview' : list.length ?
           'Server attributes' : 'No additional attributes returned.';
       } else {
-        note.textContent=messages[status] || messages.unavailable;
+        note.textContent=Object.hasOwn(messages,status)?messages[status]:messages.unavailable;
         refresh.textContent='Retry';
       }
     },

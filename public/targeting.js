@@ -30,6 +30,7 @@ export function cycleTarget(list, selected, direction) {
 // Relative to the top edge of the actor. Keep the selected name closest
 // to its owner and stack other overlapping names a few lines above it.
 export function placePlate(placed, x, bottom, width, height) {
+  if (!Number.isFinite(x) || !Number.isFinite(bottom) || !Number.isFinite(width) || !Number.isFinite(height) || width < 0 || height < 0) return;
   const left=x-width/2, right=x+width/2;
   for (let line=0;line<=3;line++) {
     const top=bottom-height;
@@ -57,8 +58,8 @@ export function requests(preview, send) {
         result = preview ? previewRequest(item,kind) :
           await send({ kind, id:item.id, life:item.life, ...options });
       } catch (error) {
-        result = { status:error.message === 'target' ? 'expired' :
-          error.message === 'busy' ? 'busy' : 'unavailable' };
+        result = { status:error?.message === 'target' ? 'expired' :
+          error?.message === 'busy' ? 'busy' : 'unavailable' };
       }
       if (token === serial) receive(result);
     },
@@ -99,13 +100,14 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
 
   function describe() {
     const item = selected.entity;
-    const distance = here.distanceTo(selected.position).toFixed(1)+' m';
+    const meters = here.distanceTo(selected.position);
+    const distance = Number.isFinite(meters) ? meters.toFixed(1)+' m' : '—';
     const details = [item.category, item.level && 'Level '+item.level, tracking && 'Tracking'].filter(Boolean).join('  ·  ');
     const key = [item.name,details,distance,disabled].join('|');
     if (previous === key) return;
     previous=key;
-    $('target-name').textContent=item.name;
-    $('target-name').title=item.name;
+    $('target-name').textContent=item.name ?? '';
+    $('target-name').title=item.name ?? '';
     $('target-type').textContent=details;
     $('target-distance').textContent=distance;
     $('inspect-distance').textContent=distance;
@@ -127,11 +129,11 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
     const item=preview ? {...selected.entity,range:here.distanceTo(selected.position)} : selected.entity;
     menu.show(item,anchor || { x:innerWidth/2, y:innerHeight/2 });
     request.run('menu',item,{},result=>{
-      if (result.status === 'expired') { choose(); focus(); return; }
-      const entries=result.entries || [{ item:1, parent:0, action:'examine', label:'Examine' }];
-      disabled=!entries.some(e=>e.action === 'examine');
+      if (result?.status === 'expired') { choose(); focus(); return; }
+      const entries=Array.isArray(result?.entries) ? result.entries : [{ item:1, parent:0, action:'examine', label:'Examine' }];
+      disabled=!entries.some(e=>e?.action === 'examine');
       describe();
-      menu.update({...result,entries},tracking);
+      menu.update({...(result && typeof result === 'object' ? result : {}),entries},tracking);
     });
   }
 
@@ -156,7 +158,8 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
   function height(obj) {
     if (obj.boundsFor !== obj.body) {
       const box = new THREE.Box3().setFromObject(obj);
-      obj.labelHeight = THREE.MathUtils.clamp(box.max.y - obj.position.y,0.4,6);
+      const span = box.max.y - obj.position.y;
+      obj.labelHeight = Number.isFinite(span) ? THREE.MathUtils.clamp(span,0.4,6) : 1.75;
       obj.boundsFor = obj.body;
     }
     return obj.labelHeight;
@@ -169,9 +172,9 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
   }
 
   function visible(obj) {
-    if (!obj?.entity.life || !obj.visible || !obj.body) return false;
+    if (!obj?.entity?.life || !obj.visible || !obj.body) return false;
     const center=project(obj,0.55);
-    if (Math.abs(center.x)>1 || Math.abs(center.y)>1 || Math.abs(center.z)>1) return false;
+    if (!(Math.abs(center.x)<=1 && Math.abs(center.y)<=1 && Math.abs(center.z)<=1)) return false;
     aim.set(center.x,center.y);
     ray.setFromCamera(aim,camera);
     const root=pick(ray,actors,loaded);
@@ -202,17 +205,25 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
       return;
     }
     const width=canvas.clientWidth, height=canvas.clientHeight;
+    if (!(width>0 && height>0)) { bubbles.position(); return; }
     const head=project(obj,1.05);
-    if (Math.abs(head.z)>1 || Math.abs(head.x)>1) {
+    if (!(Math.abs(head.z)<=1 && Math.abs(head.x)<=1 && Math.abs(head.y)<=1)) {
       bubbles.position();
       return;
     }
     const x=(1+head.x)*width/2, top=(1-head.y)*height/2;
-    const chin=(1-project(obj,0.79).y)*height/2;
-    if (chin<0 || top>height) { bubbles.position(); return; }
+    const chinY=project(obj,0.79).y;
+    const chin=(1-chinY)*height/2;
+    if (!(chin>=0 && top<=height) || !Number.isFinite(x) || !Number.isFinite(top) || !Number.isFinite(chin)) { bubbles.position(); return; }
     const radius=THREE.MathUtils.clamp((chin-top)*0.53,18,122);
     placed.push(...bubbles.position({width,height,x,y:(top+chin)/2,radius}));
     return obj;
+  }
+
+  function compareDistance(a,b) {
+    const da=a.position.distanceToSquared(here), db=b.position.distanceToSquared(here);
+    const fa=Number.isFinite(da)?da:Infinity, fb=Number.isFinite(db)?db:Infinity;
+    return fa===fb?0:fa-fb;
   }
 
   function updateLabels(now) {
@@ -222,13 +233,13 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
     if (check) {
       nextCheck=now+180;
       for (const [obj,plate] of plates) {
-        if (obj !== selected && !names || actors.get(obj.entity.id) !== obj) {
+        if (obj !== selected && !names || actors.get(obj?.entity?.id) !== obj) {
           plate.remove();
           plates.delete(obj);
         }
       }
-      const nearby=names ? [...actors.values()].filter(o=>o.entity.life && o.position.distanceToSquared(here)<625)
-        .sort((a,b)=>a.position.distanceToSquared(here)-b.position.distanceToSquared(here)).slice(0,10) : [];
+      const nearby=names ? [...actors.values()].filter(o=>o?.entity?.life && o.position.distanceToSquared(here)<625)
+        .sort(compareDistance).slice(0,10) : [];
       if (selected && !nearby.includes(selected)) nearby.push(selected);
       for (const obj of nearby) {
         let plate=plates.get(obj);
@@ -237,8 +248,9 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
           labels.append(plate);
           plates.set(obj,plate);
         }
-        if (plate.textContent !== obj.entity.name) {
-          plate.textContent=obj.entity.name;
+        const label = obj.entity.name ?? '';
+        if (plate.textContent !== label) {
+          plate.textContent=label;
           plate.labelWidth=undefined;
         }
         plate.classList.toggle('selected',obj === selected);
@@ -248,19 +260,26 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
     }
     if (!plates.size) return;
     const w=canvas.clientWidth, h=canvas.clientHeight;
+    if (!(w>0 && h>0)) {
+      for (const plate of plates.values()) plate.hidden=true;
+      return;
+    }
     const boundary=telemetry.getBoundingClientRect();
     placed.push({left:boundary.left, right:boundary.right, top:0, bottom:boundary.bottom});
-    const order=[...plates.keys()].sort((a,b)=>a===selected ? -1 : b===selected ? 1 :
-      a.position.distanceToSquared(here)-b.position.distanceToSquared(here));
+    const order=[...plates.keys()].sort((a,b)=>{
+      if (a===selected) return -1;
+      if (b===selected) return 1;
+      return compareDistance(a,b);
+    });
     for (const obj of order) {
       const plate=plates.get(obj);
       if (obj===speaking || plate.occluded) { plate.hidden=true; continue; }
       const p=project(obj,1.04);
-      if (Math.abs(p.x)>1 || Math.abs(p.y)>1 || Math.abs(p.z)>1) { plate.hidden=true; continue; }
-      if (!plate.labelWidth) {
+      if (!(Math.abs(p.x)<=1 && Math.abs(p.y)<=1 && Math.abs(p.z)<=1)) { plate.hidden=true; continue; }
+      if (plate.labelWidth == null) {
         plate.hidden=false;
-        plate.labelWidth=plate.offsetWidth;
-        plate.labelHeight=plate.offsetHeight;
+        plate.labelWidth=Number.isFinite(plate.offsetWidth)?plate.offsetWidth:0;
+        plate.labelHeight=Number.isFinite(plate.offsetHeight)?plate.offsetHeight:0;
       }
       const x=Math.max(plate.labelWidth/2,Math.min(w-plate.labelWidth/2,(p.x+1)*w/2));
       const top=placePlate(placed,x,(1-p.y)*h/2-6,plate.labelWidth,plate.labelHeight);
@@ -278,7 +297,7 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
 
   function cycle(direction) {
     const options=[...actors.values()].filter(visible)
-      .sort((a,b)=>a.position.distanceToSquared(here)-b.position.distanceToSquared(here));
+      .sort(compareDistance);
     choose(cycleTarget(options,selected,direction));
     focus();
   }
@@ -291,6 +310,8 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
   ui(window,'blur',()=>{ if (menu.open) dismiss(); });
   function reset() {
     choose();
+    lastSpeaker=undefined;
+    canSee=false;
     names=false;
     $('target-names').setAttribute('aria-pressed','false');
     plates.clear();
@@ -304,10 +325,11 @@ export function targeting({ THREE, ui, signal, canvas, camera, actors, loaded, h
     dismiss, reset, cycle, names:toggleNames, examine:inspect, menu:openMenu,
     interrupt() { tracking=false; },
     reconcile() {
-      if (selected && (actors.get(selected.entity.id) !== selected || !selected.entity.life)) choose();
+      if (selected && (actors.get(selected.entity?.id) !== selected || !selected.entity?.life)) choose();
     },
     selectAt(tap) {
       const rect=canvas.getBoundingClientRect();
+      if (!(rect.width>0 && rect.height>0) || !Number.isFinite(tap?.x) || !Number.isFinite(tap?.y)) return;
       aim.set((tap.x-rect.left)*2/rect.width-1,1-(tap.y-rect.top)*2/rect.height);
       ray.setFromCamera(aim,camera);
       const obj=Math.abs(aim.x)<=1 && Math.abs(aim.y)<=1 && pick(ray,actors,loaded);

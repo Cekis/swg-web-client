@@ -1,5 +1,5 @@
 import { enterWorld } from './world.js';
-import { validHost, validPort } from './endpoint.js';
+import { validHost, validHostName, validPort, validServerName } from './endpoint.js';
 
 const $ = id => document.getElementById(id);
 const panel = $('panel');
@@ -13,7 +13,22 @@ const port = $('login-port');
 const useLocal = $('use-local');
 let preset;
 let signedIn;
+let sessionEpoch = 0;
+let checkRequest;
+let loginRequest;
+let fileRequest;
 let checking = false;
+let selectToken = '';
+let selectedServer = null;
+let blockedServerIp = null;
+let selectPollTimer = null;
+let selectingServer = false;
+{
+  const meta = document.querySelector?.('meta[name="swg-select-token"]');
+  const raw = typeof meta?.getAttribute === 'function' ? meta.getAttribute('content') : '';
+  if (typeof raw === 'string' && /^[0-9a-f]{48}$/.test(raw)) selectToken = raw;
+  if (typeof meta?.remove === 'function') meta.remove();
+}
 
 const errors = {
   offline: 'No reply from LoginServer. Check the server IP, UDP login port and server status.',
@@ -22,7 +37,7 @@ const errors = {
   protocol: 'This server sent an unsupported login response.',
   version: 'LoginServer requires a different client version.',
   rejected: 'LoginServer declined this account. Check the account name and whether the server supports password-free login.',
-  invalidServer: 'Enter an IPv4 address and a UDP port from 1 to 65535.',
+  invalidServer: 'Enter an IPv4 address or host name and a UDP port from 1 to 65535.',
   invalid: 'Enter an account name of up to 64 bytes.',
   busy: 'Another check is in progress. Try again in a moment.',
   inWorld: 'A character session is already open. Leave the world in the other tab first.',
@@ -47,10 +62,207 @@ async function api(path, data, signal) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   } : {};
   const timeout = AbortSignal.timeout(data?.action === 'browse' ? 8000 : 30000);
-  const response = await fetch('/api/' + path, { ...options, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
+  const response = await fetch('/api/' + path, {
+    ...options,
+    mode: 'same-origin',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  const contentType = response.headers?.get?.('content-type');
+  const badMime = typeof contentType === 'string' && contentType.split(';', 1)[0].trim().toLowerCase() !== 'application/json';
+  if (badMime || (response.ok && response.status !== 200)) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw new Error('internal');
+  }
+  let result;
+  try { result = await response.json(); } catch { throw new Error('internal'); }
+  if (!response.ok) throw new Error(result?.error || 'internal');
+  if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('internal');
   return result;
+}
+
+const selectErrors = {
+  inWorld: 'Leave the game first',
+  token: 'Invalid or expired page token. Reload the page.',
+  busy: 'Another check is in progress. Try again in a moment.',
+  invalidServer: 'Enter an IPv4 address or host name and a UDP port from 1 to 65535.',
+  noBlockedServer: 'No matching blocked game server to allow.',
+  blockedAddress: 'That server address is not allowed.',
+  internal: 'The local gateway is unavailable. Start the web client and refresh the page.',
+};
+
+async function postSelectApi(path, data) {
+  const response = await fetch('/api/' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+    mode: 'same-origin',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  let result;
+  try { result = await response.json(); } catch { result = null; }
+  if (result && typeof result.nextToken === 'string' && /^[0-9a-f]{48}$/.test(result.nextToken)) {
+    selectToken = result.nextToken;
+  }
+  return { ok: response.ok, status: response.status, data: result && typeof result === 'object' ? result : {} };
+}
+
+let selectMutationEpoch = 0;
+let serverBusy = false;
+
+function syncSelectButtons() {
+  const disabled = selectingServer || serverBusy || !preset;
+  $('select-server').disabled = disabled;
+  $('allow-blocked-server').disabled = disabled || !blockedServerIp;
+}
+
+function renderServerChoice() {
+  const note = $('server-selected-note');
+  const bar = $('blocked-server-bar');
+  const text = $('blocked-server-text');
+  if (selectedServer && typeof selectedServer.ip === 'string') {
+    // addresses the server itself named, allowed for this session, are listed too.
+    const game = [selectedServer.connectionIp, ...(Array.isArray(selectedServer.named) ? selectedServer.named : [])]
+      .filter(ip => typeof ip === 'string' && ip);
+    const extra = game.length ? ' · Game: ' + [...new Set(game)].join(', ') : '';
+    note.textContent = 'Selected: ' + selectedServer.ip + ':' + selectedServer.port + extra;
+    note.hidden = false;
+  } else {
+    stopSelectPoll();
+    if (!note.textContent || note.textContent.startsWith('Selected: ')) {
+      note.textContent = '';
+      note.hidden = true;
+    }
+  }
+  if (blockedServerIp) {
+    text.textContent = 'Blocked game server address: ' + blockedServerIp;
+    bar.hidden = false;
+  } else {
+    text.textContent = '';
+    bar.hidden = true;
+  }
+  syncSelectButtons();
+}
+
+async function syncServerChoice() {
+  if (selectingServer || !preset) return;
+  const myEpoch = selectMutationEpoch;
+  try {
+    const state = await api('select-server');
+    if (myEpoch !== selectMutationEpoch || selectingServer) return;
+    selectedServer = state.selected ?? null;
+    blockedServerIp = typeof state.blocked?.ip === 'string' ? state.blocked.ip : null;
+    renderServerChoice();
+    if (selectedServer) startSelectPoll();
+    else stopSelectPoll();
+  } catch {}
+}
+
+async function pollServerChoice() {
+  if (selectingServer || !selectedServer || !preset || document.hidden) return;
+  const myEpoch = selectMutationEpoch;
+  try {
+    const state = await api('select-server');
+    if (myEpoch !== selectMutationEpoch || selectingServer) return;
+    selectedServer = state.selected ?? null;
+    blockedServerIp = typeof state.blocked?.ip === 'string' ? state.blocked.ip : null;
+    renderServerChoice();
+  } catch {}
+}
+
+function stopSelectPoll() {
+  if (selectPollTimer !== null) {
+    clearInterval(selectPollTimer);
+    selectPollTimer = null;
+  }
+}
+
+function startSelectPoll() {
+  stopSelectPoll();
+  if (!selectedServer) return;
+  selectPollTimer = setInterval(pollServerChoice, 3000);
+}
+
+async function chooseServerForPlay() {
+  if (selectingServer || serverBusy || !preset) return;
+  const target = formTarget();
+  const note = $('server-selected-note');
+  if (!target.host || !validPort(target.port)) {
+    note.textContent = selectErrors.invalidServer;
+    note.hidden = false;
+    return;
+  }
+  const token = selectToken;
+  selectToken = '';
+  selectMutationEpoch += 1;
+  selectingServer = true;
+  syncSelectButtons();
+  try {
+    const res = await postSelectApi('select-server', { token, target });
+    if (res.ok && res.data.selected) {
+      selectedServer = res.data.selected;
+      blockedServerIp = null;
+      renderServerChoice();
+      startSelectPoll();
+      return true;
+    } else {
+      const msg = Object.hasOwn(selectErrors, res.data?.error) ? selectErrors[res.data.error]
+        : (res.data?.error === 'blockedAddress' && typeof res.data?.message === 'string' ? res.data.message : selectErrors.internal);
+      note.textContent = res.data?.error === 'blockedAddress' && typeof res.data?.message === 'string'
+        ? res.data.message : msg;
+      note.hidden = false;
+    }
+  } catch {
+    note.textContent = selectErrors.internal;
+    note.hidden = false;
+  } finally {
+    selectingServer = false;
+    syncSelectButtons();
+  }
+}
+
+async function approveBlockedServer() {
+  if (selectingServer || serverBusy || !blockedServerIp || !preset) return;
+  const token = selectToken;
+  selectToken = '';
+  selectMutationEpoch += 1;
+  selectingServer = true;
+  syncSelectButtons();
+  const note = $('server-selected-note');
+  try {
+    const res = await postSelectApi('allow-server', { token, host: blockedServerIp });
+    if (res.ok && res.data.selected) {
+      selectedServer = res.data.selected;
+      blockedServerIp = null;
+      renderServerChoice();
+    } else {
+      const msg = res.data?.error === 'blockedAddress' && typeof res.data?.message === 'string'
+        ? res.data.message
+        : (Object.hasOwn(selectErrors, res.data?.error) ? selectErrors[res.data.error] : selectErrors.internal);
+      note.textContent = msg;
+      note.hidden = false;
+    }
+  } catch {
+    note.textContent = selectErrors.internal;
+    note.hidden = false;
+  } finally {
+    selectingServer = false;
+    syncSelectButtons();
+  }
+}
+
+$('select-server').onclick = chooseServerForPlay;
+$('allow-blocked-server').onclick = approveBlockedServer;
+if (typeof window.addEventListener === 'function') window.addEventListener('pagehide', stopSelectPoll);
+if (typeof document.addEventListener === 'function') {
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && preset) syncServerChoice();
+  });
 }
 
 let filesReady = false;
@@ -58,9 +270,15 @@ let selectingFolder = false;
 
 function fileIssue({ issue, detail, ready }) {
   const messages = {
-    invalid: 'Paste the full path to your game installation.',
+    invalidRemaster: ready
+      ? 'The remaster could not load. The original artwork is in use. Check the HD installer.'
+      : 'Check the HD files and select Check again.',
+    noRemaster: 'No HD library found. Run Install HD.cmd (or node tools/hd-library.mjs starter), then restart the gateway.',
+    invalid: 'That is not a full folder path. Paste the whole path, starting with a drive letter on Windows or / on Mac and Linux.',
     drives: 'Could not list drives. Paste the installation path from File Explorer.',
     folder: 'That folder is unavailable. Reconnect the drive or choose another installation.',
+    startup: detail === 'client.cfg' ? 'That folder has no client.cfg. Choose the folder your game starts from.'
+      : 'The game cannot start from that folder: its settings files name no game archive that is there.' + (detail ? ' Missing: ' + detail + '.' : ''),
     index: 'Could not read ' + detail + '. Select the folder containing the game archives.',
     archive: 'Missing or incomplete archive ' + detail + '. Choose a complete SWG installation.',
     assets: 'Could not load .' + detail + ' assets from these archives. Check the game installation.',
@@ -70,11 +288,13 @@ function fileIssue({ issue, detail, ready }) {
     settings: 'Could not read game-folders.json. Choose the installation again.',
     save: 'Cannot save the folder. Extract the web client to a writable folder and try again.',
   };
-  const error = messages[issue] || errors[issue];
+  const error = (Object.hasOwn(messages, issue) ? messages[issue] : undefined) || (Object.hasOwn(errors, issue) ? errors[issue] : undefined);
+  if (issue === 'noRemaster' || issue === 'invalidRemaster') return error;
   return error ? error + (ready ? ' Your current folder is still in use.' : '') : '';
 }
 
 function displayFiles(result) {
+  document.documentElement.dataset.edition = result.edition === 'hd' ? 'hd' : 'historical';
   const { ready, folder, count, archives } = result;
   filesReady = Boolean(ready);
   const section = $('client-files');
@@ -85,7 +305,7 @@ function displayFiles(result) {
   $('folder-path').textContent = folder || '';
   $('folder-path').hidden = !folder;
   $('folder-path').title = filesReady
-    ? folder + ' · ' + count.toLocaleString() + ' assets in ' + archives + ' archives'
+    ? folder + ' · ' + (Number.isFinite(count) ? count.toLocaleString() : '0') + ' assets in ' + (Number.isFinite(archives) ? archives : 0) + ' archives'
     : folder || '';
   const error = fileIssue(result);
   $('folder-error').textContent = error;
@@ -94,30 +314,67 @@ function displayFiles(result) {
   $('choose-folder').className = filesReady ? 'link' : 'primary';
   $('choose-folder').querySelector('span').textContent = filesReady ? 'Change folder' : 'Choose client folder';
   $('recheck-folder').hidden = filesReady;
-  $('sign-in-fields').hidden = $('sign-in-fields').disabled = $('previews').hidden = !filesReady;
+  if (preset?.native) showNativeSignIn();
+  $('sign-in-fields').hidden = $('sign-in-fields').disabled = !filesReady;
   submit.disabled = !filesReady || checking || !preset;
+}
+
+// With the native client installed, signing in here opens it and signs in to the game, with the
+// server and game folder chosen on this page. The game's own sign-in screen opens only if that fails.
+function showNativeSignIn() {
+  host.required = port.required = account.required = false;
+  $('password').disabled = false;
+  $('password').placeholder = 'Password';
+  $('password-hint').textContent = 'Leave the password blank if the server does not use one.';
+}
+
+async function openNative() {
+  if (!filesReady || selectingFolder || submit.disabled) return;
+  $('notice').hidden = true;
+  // Without an address here, the client uses the server in the game folder's own login.cfg.
+  if ((host.value.trim() || port.value.trim()) && !await chooseServerForPlay()) return;
+  const username = account.value.trim();
+  if (username) {
+    try {
+      // The gateway keeps this in memory and hands it to the client once. Nothing is stored in the browser.
+      await api('native-sign-in', { username, password: $('password').value });
+    } catch (error) {
+      $('notice').textContent = Object.hasOwn(errors, error?.message) ? errors[error.message] : errors.internal;
+      $('notice').hidden = false;
+      return;
+    }
+  }
+  window.location.assign(preset.native + (username ? '#sign-in' : ''));
 }
 
 async function setupFiles(action) {
   if (selectingFolder) return;
   selectingFolder = true;
+  const controller = new AbortController();
+  fileRequest = controller;
+  const epoch = sessionEpoch;
   $('client-files').classList.remove('ready');
   $('client-files').setAttribute('aria-busy', 'true');
   $('files-label').textContent = 'Checking game files…';
   for (const id of ['folder-path', 'folder-help', 'folder-error', 'choose-folder', 'recheck-folder',
-    'sign-in-fields', 'previews', 'notice']) $(id).hidden = true;
+    'sign-in-fields', 'notice']) $(id).hidden = true;
   $('sign-in-fields').disabled = true;
   try {
-    const result = await api('game-files', { action });
+    const result = await api('game-files', { action }, controller.signal);
+    if (controller.signal.aborted || epoch !== sessionEpoch) return;
     displayFiles(result);
   } catch (error) {
-    displayFiles({ ready: false, issue: errors[error.message] ? error.message : 'internal' });
+    if (controller.signal.aborted || epoch !== sessionEpoch) return;
+    displayFiles({ ready: false, issue: Object.hasOwn(errors, error?.message) ? error.message : 'internal' });
   } finally {
-    selectingFolder = false;
+    if (fileRequest === controller) {
+      fileRequest = undefined;
+      selectingFolder = false;
+    }
   }
-  if (filesReady && location.hash === '#preview') $('explore').click();
+  if (controller.signal.aborted || epoch !== sessionEpoch) return;
   else if (action !== 'status') {
-    (filesReady ? account : $('choose-folder')).focus({ preventScroll: true });
+    setupFocus();
   }
 }
 
@@ -127,6 +384,8 @@ const folderList = $('folder-list');
 const feedback = $('folder-feedback');
 let listing;
 let folderRequest;
+// Mac and Linux gateways have no drive list, so the drive button is hidden there.
+const rooted = path => typeof path === 'string' && path.startsWith('/');
 
 function folderMessage(message, state = '') {
   feedback.className = state;
@@ -137,7 +396,7 @@ function folderControls() {
   const verifying = installation.readOnly;
   const path = installation.value.trim();
   $('folder-home').disabled = verifying;
-  $('folder-up').disabled = verifying || !listing?.folder;
+  $('folder-up').disabled = verifying || !listing?.folder || (rooted(listing.folder) && !listing.parent);
   $('browse-folder').disabled = verifying || !path;
   $('use-folder').disabled = verifying || !path || (!listing && Boolean(folderRequest)) ||
     (path === listing?.folder && !listing.index);
@@ -146,20 +405,24 @@ function folderControls() {
 
 function showFolders(result) {
   listing = result;
-  installation.value = result.folder;
+  const currentFolder = typeof result.folder === 'string' ? result.folder : '';
+  installation.value = currentFolder;
+  if (rooted(currentFolder)) $('folder-home').hidden = true;
   const rows = document.createDocumentFragment();
-  for (const name of result.folders) {
+  const folders = Array.isArray(result.folders) ? result.folders.filter(n => typeof n === 'string') : [];
+  for (const name of folders) {
     const row = element('button');
     row.type = 'button';
-    row.append(icon(result.folder ? 'folder-icon' : 'drive-icon'), element('span', name), icon('right'));
-    row.onclick = () => openFolder(result.folder ? result.folder.replace(/\\$/, '') + '\\' + name : name);
+    row.append(icon(currentFolder ? 'folder-icon' : 'drive-icon'), element('span', name), icon('right'));
+    row.onclick = () => openFolder(!currentFolder ? name : rooted(currentFolder)
+      ? currentFolder.replace(/\/$/, '') + '/' + name : currentFolder.replace(/\\$/, '') + '\\' + name);
     rows.append(row);
   }
-  if (!result.folders.length) rows.append(element('p', result.folder ? 'No subfolders' : 'No drives found'));
+  if (!folders.length) rows.append(element('p', currentFolder ? 'No subfolders' : 'No drives found'));
   folderList.replaceChildren(rows);
   folderList.scrollTop = 0;
   if (!result.folder) folderMessage('Choose a drive to browse or paste a folder path.');
-  else if (result.index) folderMessage('Found sku0_client.toc. Select “Use folder” to check the archives.', 'found');
+  else if (result.index) folderMessage('Found the game files. Select “Use folder” to check the archives.', 'found');
   else folderMessage('Open the folder containing sku0_client.toc.');
   folderControls();
   folderList.querySelector('button')?.focus({ preventScroll: true });
@@ -193,19 +456,22 @@ async function openFolder(folder, verify = false) {
     } else {
       displayFiles(result);
       folderDialog.close();
-      if (location.hash === '#preview') $('explore').click();
-      else account.focus({ preventScroll: true });
+      setupFocus();
       return;
     }
   } catch (error) {
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || !folderDialog.open) return;
     const fallback = verify ? 'internal' : folder ? 'folder' : 'drives';
-    const issue = error.message === 'invalid' || errors[error.message] ? error.message : fallback;
-    folderMessage(fileIssue({ issue }), 'error');
+    const issue = error?.message === 'invalid' || Object.hasOwn(errors, error?.message) ? error.message : fallback;
+    if (!verify && !folder && issue === 'invalid') {
+      $('folder-home').hidden = true;
+      folderMessage('Paste the full folder path above, for example /Games/SWG, then select “Use folder”.');
+    } else folderMessage(fileIssue({ issue }), 'error');
   } finally {
     if (folderRequest === controller) folderRequest = undefined;
   }
-  if (!verify) folderList.replaceChildren(element('p', 'Choose This PC to see your drives.'));
+  if (!verify) folderList.replaceChildren(element('p', $('folder-home').hidden
+    ? 'Folders appear here after you open a path.' : 'Choose This PC to see your drives.'));
   installation.readOnly = false;
   folderControls();
   installation.focus();
@@ -217,7 +483,7 @@ $('choose-folder').onclick = () => {
   openFolder($('folder-path').textContent);
 };
 $('folder-home').onclick = () => openFolder('');
-$('folder-up').onclick = () => openFolder(listing.parent);
+$('folder-up').onclick = () => { if (listing?.parent != null) openFolder(listing.parent); };
 $('browse-folder').onclick = () => openFolder(installation.value);
 installation.oninput = () => {
   if (folderRequest) {
@@ -288,7 +554,9 @@ function connectionStatus(ok, latency) {
   $('server-label').textContent = ok ? 'Server online' : 'No response';
   if (!$('check').hidden) {
     $('status').className = ok ? 'online' : 'offline';
-    $('status').textContent = ok ? 'Handshake confirmed in ' + latency + ' ms.' : errors.offline;
+    $('status').textContent = ok
+      ? (Number.isFinite(latency) ? 'Handshake confirmed in ' + latency + ' ms.' : 'Handshake confirmed.')
+      : errors.offline;
   }
 }
 
@@ -302,8 +570,10 @@ function formTarget() {
 
 function serverChanged() {
   const target = formTarget();
-  host.setCustomValidity(validHost(target.host) ? '' : 'Enter the numeric server address supplied by the operator.');
-  port.setCustomValidity(/^\d{1,5}$/.test(port.value.trim()) && validPort(target.port)
+  // Both empty: the native client takes the server from the game folder's login.cfg.
+  const empty = Boolean(preset?.native) && !target.host && !port.value.trim();
+  host.setCustomValidity(empty || validHost(target.host) || (preset?.native ? validServerName : validHostName)(target.host) ? '' : 'Enter the server address or host name supplied by the operator.');
+  port.setCustomValidity(empty || /^\d{1,5}$/.test(port.value.trim()) && validPort(target.port)
     ? '' : 'Enter a UDP port from 1 to 65535.');
   useLocal.hidden = !preset?.host || matchesPreset(target);
   $('notice').hidden = true;
@@ -312,8 +582,10 @@ function serverChanged() {
 }
 
 function setServerBusy(busy) {
+  serverBusy = Boolean(busy);
   for (const control of [host, port, useLocal, $('refresh'), $('check')]) control.disabled = busy;
   submit.disabled = busy || !filesReady || selectingFolder;
+  syncSelectButtons();
 }
 
 host.oninput = port.oninput = serverChanged;
@@ -338,20 +610,28 @@ server.onclick = () => {
 async function checkConnection() {
   if (checking) return;
   checking = true;
+  const controller = new AbortController();
+  checkRequest = controller;
+  const epoch = sessionEpoch;
   setServerBusy(true);
   $('check').textContent = 'Checking…';
   $('server-label').textContent = 'Checking…';
   $('status').textContent = '';
   try {
-    const { latencyMs } = await api('check', { target: signedIn?.target ?? formTarget() });
+    const { latencyMs } = await api('check', { target: signedIn?.target ?? formTarget() }, controller.signal);
+    if (controller.signal.aborted || epoch !== sessionEpoch) return;
     connectionStatus(true, latencyMs);
   } catch (error) {
+    if (controller.signal.aborted || epoch !== sessionEpoch) return;
     connectionStatus(false);
-    if (!$('check').hidden) $('status').textContent = errors[error.message] || errors.internal;
+    if (!$('check').hidden) $('status').textContent = Object.hasOwn(errors, error?.message) ? errors[error.message] : errors.internal;
   } finally {
-    checking = false;
-    setServerBusy(false);
-    $('check').textContent = 'Check connection';
+    if (checkRequest === controller) {
+      checkRequest = undefined;
+      checking = false;
+      setServerBusy(false);
+      $('check').textContent = 'Check connection';
+    }
   }
 }
 $('check').onclick = checkConnection;
@@ -359,11 +639,10 @@ $('check').onclick = checkConnection;
 $('about').onclick = () => dialog('SWG Source  /  v0.7 preview', 'About this client', [
   element('p', 'WASD moves relative to the camera and activates mouse look. Move the mouse to turn and hold Shift to walk. Alt switches between mouse look and the cursor. With the cursor visible, drag to look or right-drag to turn. Esc stops movement and releases the mouse. V switches cameras.'),
   element('p', 'Click a character or terminal to select it. Right-click or press R to open its menu. Tab cycles visible targets, E examines and N toggles names. Escape closes a panel or clears the selection.'),
-  element('p', 'Press I for your inventory, equipment and status. In the offline preview, try on a jacket and use Restore outfit. Live inventory is read only.'),
-  element('p', 'Choose Converse on a friendly speaker or Use on a supported terminal. Click a reply beside the speaker or press its number. Esc ends the conversation. Try the visitor pass in the offline preview. Live choices can affect your character.'),
+  element('p', 'Press I for your inventory, equipment and status. Live inventory is read only.'),
+  element('p', 'Choose Converse on a friendly speaker or Use on a supported terminal. Click a reply beside the speaker or press its number. Esc ends the conversation. Live choices can affect your character.'),
   element('p', 'The client uses local models and animations for you and nearby characters. Missing outfits and unsupported appearances use substitutes from the same installation.'),
   element('p', 'Use Leave world to log out before closing the tab. The client waits for the game server to confirm logout.'),
-  element('p', 'Preview mode uses fictional characters. Preview messages stay in this tab.'),
 ]);
 
 const full = $('fullscreen');
@@ -385,10 +664,11 @@ document.onfullscreenchange = () => {
 
 function characterRow(character, galaxy, preview) {
   const row = element('button', undefined, 'row');
-  const initials = character.name.trim().split(/\s+/).slice(0, 2).map(word => [...word][0]).join('');
+  const name = typeof character.name === 'string' ? character.name : '';
+  const initials = name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(word => [...word][0]).join('');
   const avatar = element('span', initials.toUpperCase(), 'avatar');
   avatar.setAttribute('aria-hidden', 'true');
-  const title = element('span', character.name, 'group-title');
+  const title = element('span', name, 'group-title');
   const description = [character.species, character.type === 'Normal' ? '' : character.type].filter(Boolean);
   title.append(element('small', description.join(' · ') || 'Standard character'));
   const arrow = icon('right');
@@ -396,10 +676,11 @@ function characterRow(character, galaxy, preview) {
   row.append(avatar, title, arrow);
   row.onclick = () => {
     const available = preview || galaxy.status === 'Online';
-    dialog(preview ? 'Preview  /  Sample character' : 'Character details', character.name, [
+    const crc = Number.isFinite(character.template) ? (character.template >>> 0).toString(16).toUpperCase().padStart(8, '0') : '00000000';
+    dialog(preview ? 'Preview  /  Sample character' : 'Character details', name, [
       fields([['Galaxy', galaxy.name], ['Status', galaxy.status], ['Species', character.species || 'Unknown'],
         ['Character type', character.type],
-        ['Network ID', character.id], ['Template CRC', '0x' + character.template.toString(16).toUpperCase().padStart(8, '0')]]),
+        ['Network ID', character.id], ['Template CRC', '0x' + crc]]),
       element('p', preview ? 'Explore the chat and mailbox with sample data. Nothing is sent to the server.'
         : available ? 'Your character will appear online. Movement changes your saved position. Entering may disconnect another session on this account.'
           : 'Refresh the roster when this galaxy is online.'),
@@ -408,6 +689,7 @@ function characterRow(character, galaxy, preview) {
     enter.hidden = !available;
     enter.textContent = preview ? 'Preview session' : 'Enter world';
     enter.onclick = () => {
+      abortAuthRequests();
       panel.close();
       enter.onclick = null;
       enterWorld({ character, galaxy, preview, ...signedIn, onReturn: (reason, loggedOut, code) => {
@@ -426,8 +708,10 @@ function characterRow(character, galaxy, preview) {
 }
 
 function showRoster(data, preview) {
-  const galaxies = new Map(data.galaxies.map(g => [g.id, { ...g, characters: [] }]));
-  for (const character of data.characters) {
+  const galaxyList = Array.isArray(data?.galaxies) ? data.galaxies.filter(g => g && typeof g === 'object') : [];
+  const characterList = Array.isArray(data?.characters) ? data.characters.filter(c => c && typeof c === 'object') : [];
+  const galaxies = new Map(galaxyList.map(g => [g.id, { ...g, characters: [] }]));
+  for (const character of characterList) {
     if (!galaxies.has(character.galaxyId)) {
       galaxies.set(character.galaxyId, { name: 'Galaxy ' + character.galaxyId, status: 'Unknown', characters: [] });
     }
@@ -439,9 +723,10 @@ function showRoster(data, preview) {
   $('refresh-error').hidden = true;
   $('mode').textContent = preview ? 'Offline preview  /  Sample data'
     : signedIn.target.host + ':' + signedIn.target.port + '  /  ' + signedIn.username;
-  const count = data.characters.length;
-  $('summary').textContent = count + (data.maxCharacters > 0 ? ' of ' + data.maxCharacters : '') +
-    (data.maxCharacters === 1 || (!data.maxCharacters && count === 1) ? ' character' : ' characters') +
+  const count = characterList.length;
+  const maxChars = Number.isFinite(data?.maxCharacters) && data.maxCharacters > 0 ? data.maxCharacters : 0;
+  $('summary').textContent = count + (maxChars ? ' of ' + maxChars : '') +
+    (maxChars === 1 || (!maxChars && count === 1) ? ' character' : ' characters') +
     '  ·  ' + galaxies.size + (galaxies.size === 1 ? ' galaxy' : ' galaxies');
   const list = $('galaxies');
   list.replaceChildren();
@@ -451,12 +736,13 @@ function showRoster(data, preview) {
     const heading = element('summary');
     const title = element('span', galaxy.name, 'group-title');
     const population = [];
-    if (galaxy.online != null) population.push(galaxy.online + ' online');
+    if (Number.isFinite(galaxy.online)) population.push(galaxy.online + ' online');
     if (galaxy.population && galaxy.status !== 'Offline') population.push(galaxy.population + ' population');
     if (population.length) title.append(element('small', population.join(' · ')));
     const arrow = icon('right');
     arrow.classList.add('chevron');
-    heading.append(icon('planet'), title, element('span', galaxy.status, 'state ' + galaxy.status.toLowerCase()), arrow);
+    const stateClass = typeof galaxy.status === 'string' && /^[a-z-]+$/i.test(galaxy.status) ? galaxy.status.toLowerCase() : 'unknown';
+    heading.append(icon('planet'), title, element('span', galaxy.status || 'Unknown', 'state ' + stateClass), arrow);
     group.append(heading);
     for (const character of galaxy.characters) group.append(characterRow(character, galaxy, preview));
     if (!galaxy.characters.length) group.append(element('p', 'No characters on this galaxy.', 'empty'));
@@ -470,7 +756,39 @@ function showRoster(data, preview) {
   window.scrollTo(0, 0);
 }
 
+function abortAuthRequests() {
+  if (checkRequest) {
+    checkRequest.abort();
+    checkRequest = undefined;
+    checking = false;
+    setServerBusy(false);
+    $('check').textContent = 'Check connection';
+  }
+  if (loginRequest) {
+    loginRequest.abort();
+    loginRequest = undefined;
+    setServerBusy(false);
+    $('galaxies').inert = false;
+    $('choose-folder').disabled = $('back').disabled = server.disabled = account.disabled = false;
+    $('refresh').querySelector('span').textContent = 'Refresh';
+    submit.querySelector('span').textContent = 'Sign in';
+  }
+}
+
 function reset() {
+  sessionEpoch += 1;
+  abortAuthRequests();
+  $('galaxies').inert = false;
+  if (fileRequest) {
+    fileRequest.abort();
+    fileRequest = undefined;
+    selectingFolder = false;
+    setServerBusy(false);
+    $('choose-folder').disabled = false;
+    $('client-files').setAttribute('aria-busy', 'false');
+  }
+  stopFolderRequest();
+  if (folderDialog.open) folderDialog.close();
   panel.close();
   $('enter').onclick = null;
   $('logout-notice').textContent = '';
@@ -481,62 +799,77 @@ function reset() {
   $('notice').hidden = true;
   signedIn = undefined;
   server.hidden = false;
-  account.value = '';
+  account.value = $('password').value = '';
   roster.hidden = true;
   login.hidden = false;
 }
+function setupFocus() {
+  const target = !filesReady ? $('choose-folder') : account;
+  target?.focus({ preventScroll:true });
+}
 $('back').onclick = () => {
   reset();
-  account.focus({ preventScroll: true });
+  setupFocus();
   window.scrollTo(0, 0);
 };
 window.addEventListener('pagehide', reset);
-$('preview').onclick = () => { if (filesReady && !selectingFolder) showRoster(sample, true); };
-$('explore').onclick = () => {
+// Sample session with local data. Nothing on the page opens it.
+function explore() {
   if (!filesReady || selectingFolder) return;
+  abortAuthRequests();
   login.hidden = true;
   enterWorld({ character: sample.characters[0], galaxy: sample.galaxies[0], preview: true,
     onReturn: (reason, loggedOut, code) => {
       if (location.hash === '#preview') history.replaceState(null, '', location.pathname);
       if (code === 'gameFiles') return returnToSetup();
       login.hidden = false;
-      account.focus({ preventScroll: true });
+      setupFocus();
     } });
 };
 
 async function loadRoster(refresh) {
-  if (!filesReady || selectingFolder || submit.disabled) return;
+  if (!filesReady || selectingFolder || submit.disabled || (refresh && !signedIn)) return;
   const request = refresh ? signedIn : { username: account.value.trim(), target: formTarget() };
   $('logout-notice').hidden = true;
   const notice = $(refresh ? 'refresh-error' : 'notice');
   notice.hidden = true;
   setServerBusy(true);
-  $('choose-folder').disabled = $('explore').disabled = $('back').disabled = $('preview').disabled = server.disabled = account.disabled = true;
+  if (refresh) $('galaxies').inert = true;
+  $('choose-folder').disabled = $('back').disabled = server.disabled = account.disabled = true;
   $('refresh').querySelector('span').textContent = 'Refreshing…';
   submit.querySelector('span').textContent = 'Loading roster…';
+  const controller = new AbortController();
+  loginRequest = controller;
+  const epoch = sessionEpoch;
   try {
-    const result = await api('login', request);
+    const result = await api('login', request, controller.signal);
+    if (controller.signal.aborted || epoch !== sessionEpoch) return;
     signedIn = request;
     $('server-label').textContent = 'Server online';
     server.classList.remove('offline');
     server.classList.add('online');
     showRoster(result, false);
   } catch (error) {
-    if (error.message === 'gameFiles') return returnToSetup();
-    if (error.message === 'offline') connectionStatus(false);
-    notice.textContent = errors[error.message] || errors.internal;
+    if (controller.signal.aborted || epoch !== sessionEpoch) return;
+    if (error?.message === 'gameFiles') return returnToSetup();
+    if (error?.message === 'offline') connectionStatus(false);
+    notice.textContent = Object.hasOwn(errors, error?.message) ? errors[error.message] : errors.internal;
     notice.hidden = false;
   } finally {
-    setServerBusy(false);
-    $('choose-folder').disabled = $('explore').disabled = $('back').disabled = $('preview').disabled = server.disabled = account.disabled = false;
-    $('refresh').querySelector('span').textContent = 'Refresh';
-    submit.querySelector('span').textContent = 'Sign in';
+    if (loginRequest === controller) {
+      loginRequest = undefined;
+      setServerBusy(false);
+      $('galaxies').inert = false;
+      $('choose-folder').disabled = $('back').disabled = server.disabled = account.disabled = false;
+      $('refresh').querySelector('span').textContent = 'Refresh';
+      submit.querySelector('span').textContent = 'Sign in';
+    }
   }
 }
 $('refresh').onclick = () => loadRoster(true);
 $('credentials').onsubmit = event => {
   event.preventDefault();
-  return loadRoster(false);
+  return preset?.native ? openNative() : loadRoster(false);
 };
 
 try {
@@ -546,6 +879,9 @@ try {
   port.value = preset.port;
   serverChanged();
   server.disabled = host.disabled = port.disabled = false;
+  $('server-choice').hidden = false;
+  syncSelectButtons();
+  await syncServerChoice();
   await setupFiles('status');
   if (preset.host && !login.hidden) await checkConnection();
   else if (!login.hidden) host.focus();

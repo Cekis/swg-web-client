@@ -89,6 +89,12 @@
 #radial-items button[aria-disabled=false]:is(:hover,:focus-visible), #radial-hub:hover {
   background:#ffdb9e; border-color:var(--ivory); color:#101922; outline:0;
 }
+#radial-items button[aria-disabled=false]:focus-visible {
+  outline:2px solid var(--gold); outline-offset:-2px;
+}
+@media (forced-colors: active) {
+  #radial-items button[aria-disabled=false]:focus-visible { outline-color:Highlight }
+}
 #radial-items button[aria-disabled=false]:is(:hover,:focus-visible) svg { color:inherit }
 #radial-core {
   position:absolute; top:50%; left:50%; width:min(150px, var(--orbit) - var(--action) - 4px);

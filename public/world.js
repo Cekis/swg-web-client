@@ -1,6 +1,49 @@
 import { inventoryPanel } from './inventory.js';
 import { panels } from './panels.js';
 import { viewport } from './viewport.js';
+import { placementPanel } from './placement.js';
+import { mountLiveParityOverlay } from './parity-mount.js';
+import { mountWorldEnvPanel } from './parity-world-env.js';
+import { mountHudPanel } from './parity-hud.js';
+import { mountInteractionPanel } from './parity-interaction.js';
+import { mountCombatPanel } from './parity-combat.js';
+import { mountCharacterPanel } from './parity-character.js';
+import { mountEconomyPanel } from './parity-economy.js';
+import { mountGalaxyPanel } from './parity-galaxy.js';
+import { mountSpacePanel } from './parity-space.js';
+
+const PARITY_OVERLAY_KEYMAP = {
+  'Alt+P': 'toggle',
+  'Alt+0': 0, 'Alt+1': 1, 'Alt+2': 2, 'Alt+3': 3,
+  'Alt+4': 4, 'Alt+5': 5, 'Alt+6': 6, 'Alt+7': 7,
+};
+
+function wrapTierSliceMount(tierKey, rawMount) {
+  return (panelEl, runtime, opts) => {
+    const mounted = rawMount(panelEl, runtime, opts);
+    if (!mounted || typeof mounted.update !== 'function') return mounted;
+    return {
+      ...mounted,
+      update(snap) {
+        const slice = snap && typeof snap === 'object' && snap.tiers && Object.hasOwn(snap.tiers, tierKey)
+          ? snap.tiers[tierKey]
+          : snap;
+        return mounted.update(slice);
+      },
+    };
+  };
+}
+
+const PARITY_SLICE_MOUNTERS = {
+  worldEnv: wrapTierSliceMount('worldEnv', mountWorldEnvPanel),
+  hud: wrapTierSliceMount('hud', mountHudPanel),
+  interaction: wrapTierSliceMount('interaction', mountInteractionPanel),
+  combat: wrapTierSliceMount('combat', mountCombatPanel),
+  character: wrapTierSliceMount('character', mountCharacterPanel),
+  economy: wrapTierSliceMount('economy', mountEconomyPanel),
+  galaxy: wrapTierSliceMount('galaxy', mountGalaxyPanel),
+  space: wrapTierSliceMount('space', mountSpacePanel),
+};
 const $ = id => document.getElementById(id);
 const phases = {
   connecting: 'Connecting…', authorizing: 'Checking permissions…', selecting: 'Selecting character…',
@@ -54,9 +97,56 @@ const node = (tag, text, className) => {
 async function post(path, data, signal, key) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers['X-World-Session'] = key;
-  const response = await fetch('/api/' + path, { method: 'POST', headers, body: JSON.stringify(data), signal });
-  if (!response.ok) throw new Error((await response.json()).error);
+  // The gateway can also be used in a second tab. Recheck before entering
+  // so a stale setup screen never opens an unselected visual edition.
+  if (path === 'enter' || path === 'preview')
+    headers['X-Visual-Edition'] = document.documentElement.dataset.edition ?? 'historical';
+  const response = await fetch('/api/' + path, {
+    method: 'POST',
+    mode: 'same-origin',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    headers,
+    body: JSON.stringify(data),
+    signal,
+  });
+  const rawType = response.headers?.get?.('content-type');
+  const mime = typeof rawType === 'string' ? rawType.split(';', 1)[0].trim().toLowerCase() : null;
+  if (response.status !== 200) {
+    let code = 'internal';
+    if (mime === 'application/json') {
+      try { code = (await response.json())?.error || code; } catch {}
+    } else {
+      try { await response.body?.cancel?.(); } catch {}
+    }
+    throw new Error(code);
+  }
+  const badMime = path === 'enter'
+    ? mime !== null && mime !== 'application/x-ndjson' && mime !== 'text/plain'
+    : mime !== null && mime !== 'application/json';
+  if (badMime) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw new Error(path === 'enter' ? 'invalidStream' : 'internal');
+  }
   return response;
+}
+
+async function getParity(signal, key) {
+  const response = await fetch('/api/parity', {
+    method: 'GET',
+    mode: 'same-origin',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: { 'X-World-Session': key },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+  });
+  if (response.status !== 200) return null;
+  const rawType = response.headers?.get?.('content-type');
+  const mime = typeof rawType === 'string' ? rawType.split(';', 1)[0].trim().toLowerCase() : null;
+  if (mime !== null && mime !== 'application/json') return null;
+  return response.json();
 }
 
 export async function enterWorld({ character, galaxy, preview, username, target, onReturn }) {
@@ -68,15 +158,18 @@ export async function enterWorld({ character, galaxy, preview, username, target,
   const earlyResults = new Map();
   const unread = { local: 0, tell: 0 };
   const drafts = { local: '', tell: '' };
-  let key, phase, currentLetter, mailTimer, channel = 'local', sending = false;
+  let key, phase, currentLetter, mailTimer, mailSendTimer, parityTimer, parityOverlay, parityRoot, channel = 'local', sending = false;
+  let parityInFlight = false;
+  let parityPollSeq = 0;
   let timeout;
   const feedback = (message = '') => { $('feedback').textContent = message; };
-  const firstName = player => player.split(/\s+/)[0];
+  const firstName = player => (typeof player === 'string' ? player : '').split(/\s+/)[0] || '';
   $('roster').hidden = true;
   $('world').hidden = false;
   const windows = panels({ signal, preview, action, pause: () => view.pause() });
   const view = viewport({ signal, preview, action: preview ? undefined : action, interact: windows.start, bubbles: windows.bubbles, errors });
-  const inventory=inventoryPanel({signal,preview,view,character});
+  const placement = placementPanel({ signal, action, notice: text => line({ kind:'system', from:'Structure', text }) });
+  const inventory=inventoryPanel({signal,preview,view,character,action:preview?undefined:action});
   const folded = () => $('comms').classList.contains('folded');
   const collapse = () => {
     $('comms').classList.add('folded');
@@ -84,10 +177,45 @@ export async function enterWorld({ character, galaxy, preview, username, target,
     badges();
   };
 
+  const worldEl = $('world');
+  if (!preview && typeof document?.createElement === 'function' && typeof worldEl?.appendChild === 'function') {
+    parityRoot = document.createElement('div');
+    parityRoot.id = 'parity-root';
+    worldEl.appendChild(parityRoot);
+    parityOverlay = mountLiveParityOverlay(parityRoot, {
+      open: false,
+      keymap: PARITY_OVERLAY_KEYMAP,
+      modules: PARITY_SLICE_MOUNTERS,
+    });
+    const pollParity = async () => {
+      if (parityInFlight || signal.aborted || phase !== 'ready' || !key || !parityOverlay?.shell?.isOpen?.()) return;
+      parityInFlight = true;
+      const seq = ++parityPollSeq;
+      try {
+        const snap = await getParity(signal, key);
+        if (!signal.aborted && seq === parityPollSeq && snap && typeof snap === 'object') {
+          parityOverlay.shell.updateFromSession(snap);
+        }
+      } catch {} finally {
+        if (seq === parityPollSeq) parityInFlight = false;
+      }
+    };
+    parityTimer = setInterval(() => { pollParity(); }, 2000);
+  }
+
   function finish(reason, navigating = false) {
     if (signal.aborted) return;
     clearTimeout(timeout);
     clearTimeout(mailTimer);
+    clearTimeout(mailSendTimer);
+    mailSendTimer = undefined;
+    clearInterval(parityTimer);
+    parityPollSeq++;
+    parityInFlight = false;
+    try { parityOverlay?.destroy?.(); } catch {}
+    parityRoot?.remove?.();
+    parityOverlay = undefined;
+    parityRoot = undefined;
     controller.abort();
     key = undefined;
     $('world').hidden = true;
@@ -96,7 +224,7 @@ export async function enterWorld({ character, galaxy, preview, username, target,
     for (const id of ['chat-log', 'tell-log', 'letters', 'player', 'galaxy', 'planet-name', 'coordinates',
       'objects', 'phase', 'subject', 'byline', 'letter-text', 'feedback', 'mail-count', 'room-name']) $(id).replaceChildren();
     $('planet-name').removeAttribute('title');
-    if (!navigating) onReturn(['loggedOut', 'cancelled'].includes(reason) ? '' : errors[reason] || errors.lost,
+    if (!navigating) onReturn(['loggedOut', 'cancelled'].includes(reason) ? '' : Object.hasOwn(errors, reason) ? errors[reason] : errors.lost,
       reason === 'loggedOut', reason);
   }
 
@@ -113,15 +241,15 @@ export async function enterWorld({ character, galaxy, preview, username, target,
 
   function setPhase(event) {
     phase = event.phase;
-    if (phase !== 'ready') { windows.reset(); inventory.reset(); }
+    if (phase !== 'ready') { windows.reset(); inventory.reset(); placement.close(false); }
     view.phase(phase);
-    $('phase').textContent = preview ? 'Offline preview' : phases[phase];
+    $('phase').textContent = preview ? 'Offline preview' : Object.hasOwn(phases, phase) ? phases[phase] : '';
     $('phase').classList.toggle('online', phase === 'ready' && !preview);
-    if (event.scene) {
+    if (typeof event.scene === 'string' && event.scene) {
       const scene = event.scene.split('/').pop().replace(/\.trn$/i, '').replaceAll('_', ' ');
       $('planet-name').textContent = scene.replace(/([a-z])(\d)/gi, '$1 $2').replace(/\b\w/g, c => c.toUpperCase());
       $('planet-name').title = event.scene;
-      $('coordinates').textContent = event.position.map(n => Math.round(n)).join('  /  ');
+      $('coordinates').textContent = Array.isArray(event.position) ? event.position.map(n => Number.isFinite(n) ? Math.round(n) : '—').join('  /  ') : '';
     }
     if (phase === 'loading') $('objects').textContent = '';
     feedback(phase === 'leaving' ? 'Waiting for the game server to finish logout. Keep this tab open.' : '');
@@ -148,7 +276,7 @@ export async function enterWorld({ character, galaxy, preview, username, target,
     $('tell-log').hidden = !tell;
     $('recipient').hidden = !tell;
     $('recipient').required = tell;
-    $('speech').placeholder = tell ? 'Write a private message…' : 'Say something nearby…';
+    $('speech').placeholder = tell ? 'Write a private message…' : 'Say something nearby, or type a /command…';
     $('send-chat').title = tell ? 'Send tell' : 'Send nearby';
     $('send-chat').setAttribute('aria-label', $('send-chat').title);
     if (name !== 'mail') {
@@ -166,9 +294,10 @@ export async function enterWorld({ character, galaxy, preview, username, target,
     const name = tell ? 'tell' : 'local';
     const log = $(tell ? 'tell-log' : 'chat-log');
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 42;
-    const entry = node('div', '', 'chat-line ' + event.kind);
+    const kind = typeof event.kind === 'string' && /^[a-z-]+$/i.test(event.kind) ? event.kind : 'system';
+    const entry = node('div', '', 'chat-line ' + kind);
     const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const source = event.self ? 'You' : event.from;
+    const source = event.self ? 'You' : (typeof event.from === 'string' ? event.from : '');
     const label = event.room ? 'Room ' + event.room + ' · ' + source : event.private ? 'Private · ' + source : source;
     const sender = node(tell && !event.self ? 'button' : 'strong', label);
     if (tell && !event.self) {
@@ -179,7 +308,7 @@ export async function enterWorld({ character, galaxy, preview, username, target,
         $('speech').focus();
       };
     }
-    entry.append(node('time', stamp), sender, node('span', event.text));
+    entry.append(node('time', stamp), sender, node('span', event.text ?? ''));
     if (log.querySelector('.empty')) log.replaceChildren();
     log.append(entry);
     if (log.childElementCount > 250) log.firstElementChild.remove();
@@ -190,6 +319,7 @@ export async function enterWorld({ character, galaxy, preview, username, target,
   }
 
   function mailPage(page) {
+    if (page !== 'letter-view') clearTimeout(mailTimer);
     for (const id of ['inbox-view', 'letter-view', 'draft']) $(id).hidden = id !== page;
     if (phase !== 'leaving') feedback();
   }
@@ -199,10 +329,10 @@ export async function enterWorld({ character, galaxy, preview, username, target,
     const list = $('letters');
     list.replaceChildren();
     if (!letters.size) list.append(node('p', 'No mail received in this session.', 'empty'));
-    for (const letter of [...letters.values()].sort((a, b) => b.time - a.time)) {
+    for (const letter of [...letters.values()].sort((a, b) => (Number.isFinite(b.time) ? b.time : 0) - (Number.isFinite(a.time) ? a.time : 0))) {
       const button = node('button', '', 'mail-item' + (letter.unread ? ' unread' : ''));
-      button.append(node('strong', letter.subject || '(No subject)'), node('small', letter.from),
-        node('time', new Date(letter.time * 1000).toLocaleDateString()));
+      button.append(node('strong', letter.subject || '(No subject)'), node('small', letter.from || ''),
+        node('time', Number.isFinite(letter.time) ? new Date(letter.time * 1000).toLocaleDateString() : ''));
       button.onclick = () => openLetter(letter);
       list.append(button);
     }
@@ -215,25 +345,29 @@ export async function enterWorld({ character, galaxy, preview, username, target,
     clearTimeout(mailTimer);
     mailPage('letter-view');
     $('subject').textContent = letter.subject || '(No subject)';
-    $('byline').textContent = letter.from + ' · ' + new Date(letter.time * 1000).toLocaleString();
+    $('byline').textContent = (letter.from || '') + (Number.isFinite(letter.time) ? ' · ' + new Date(letter.time * 1000).toLocaleString() : '');
     $('letter-text').textContent = letter.header ? 'Loading message…' : letter.text || '(Empty message)';
     if (preview) {
       letter.unread = false;
       updateInbox();
     } else if (letter.header) {
-      mailTimer = setTimeout(() => {
-        if (currentLetter === letter) $('letter-text').textContent = 'No reply. Return to the inbox to retry.';
+      const timer = mailTimer = setTimeout(() => {
+        if (!signal.aborted && currentLetter === letter) $('letter-text').textContent = 'No reply. Return to the inbox to retry.';
       }, 12000);
       try { await action({ kind: 'read', id: letter.id }); }
-      catch { if (!signal.aborted && currentLetter === letter) $('letter-text').textContent = 'Could not load this message.'; }
+      catch {
+        if (mailTimer === timer) { clearTimeout(timer); mailTimer = undefined; }
+        if (!signal.aborted && currentLetter === letter) $('letter-text').textContent = 'Could not load this message.';
+      }
     }
   }
 
   function compose(reply) {
+    if (reply && !currentLetter) return;
     $('draft').reset();
     if (reply) {
       $('to').value = firstName(currentLetter.from);
-      $('draft-subject').value = ('Re: ' + currentLetter.subject).slice(0, 80);
+      $('draft-subject').value = ('Re: ' + (currentLetter.subject || '')).slice(0, 80);
     }
     mailPage('draft');
     $(reply ? 'body-text' : 'to').focus();
@@ -252,11 +386,19 @@ export async function enterWorld({ character, galaxy, preview, username, target,
     }
     sent.delete(event.sequence);
     const error = event.result !== 0;
-    const message = error ? chatErrors[event.result] || 'Server declined the message (' + event.result + ').'
-      : event.kind === 'mail' ? 'Mail accepted by the server.' : 'Accepted';
+    if (item.command) {
+      item.status.textContent = error ? (event.result === -1 ? 'No reply from the server.' :
+        'Not allowed (' + event.result + (event.detail ? '/' + event.detail : '') + ')') : 'Done';
+      return;
+    }
+    const isMail = item.mail || event.kind === 'mail';
+    const message = error ? (Object.hasOwn(chatErrors, event.result) ? chatErrors[event.result] : 'Server declined the message (' + event.result + ').')
+      : isMail ? 'Mail accepted by the server.' : 'Accepted';
     if (item.status) item.status.textContent = message;
-    if (error || event.kind === 'mail') feedback(message);
-    if (event.kind === 'mail') {
+    if (error || isMail) feedback(message);
+    if (isMail) {
+      clearTimeout(mailSendTimer);
+      mailSendTimer = undefined;
       sending = false;
       controls();
       if (!error) {
@@ -279,6 +421,35 @@ export async function enterWorld({ character, galaxy, preview, username, target,
     if ((kind !== 'say' && !/^[a-z][a-z'-]*$/i.test(to)) || (mail && /^(guild|citizens)$/i.test(to))) {
       return feedback(errors.recipient);
     }
+    // A leading slash is a command line, as in the native chat box. The
+    // server validates the command, its permissions and its arguments.
+    if (kind === 'say' && text.startsWith('/') && !preview) {
+      if (/^\/logout\s*$/i.test(text)) { $('speech').value = ''; return $('leave').click(); }
+      sending = true;
+      controls();
+      try {
+        const result = await action({ kind:'command', text });
+        if (signal.aborted) return;
+        const entry = line({ kind:'system', from:'Command', text, self:true });
+        const status = node('small', 'Queued…');
+        entry.append(status);
+        if (result?.sequence != null) {
+          if (sent.size >= 256) sent.delete(sent.keys().next().value);
+          sent.set(result.sequence, { status, command:true });
+          if (earlyResults.has(result.sequence)) {
+            delivery(earlyResults.get(result.sequence));
+            earlyResults.delete(result.sequence);
+          }
+        }
+        $('speech').value = '';
+        drafts.local = '';
+      } catch (error) {
+        if (!signal.aborted) feedback(Object.hasOwn(errors, error?.message) ? errors[error.message] : 'The command could not be sent.');
+      } finally {
+        if (!signal.aborted) { sending = false; controls(); $('speech').focus(); }
+      }
+      return;
+    }
     const data = { kind, text };
     if (kind !== 'say') data.to = to;
     if (mail) data.subject = subject;
@@ -294,9 +465,21 @@ export async function enterWorld({ character, galaxy, preview, username, target,
         if (preview) {
           mailPage('inbox-view');
           feedback('Preview only. No mail was sent.');
-        } else {
+        } else if (result?.sequence != null) {
           waiting = true;
+          const pendingSeq = result.sequence;
+          clearTimeout(mailSendTimer);
+          mailSendTimer = setTimeout(() => {
+            mailSendTimer = undefined;
+            if (signal.aborted || !sending) return;
+            sent.delete(pendingSeq);
+            sending = false;
+            controls();
+            feedback('Mail confirmation timed out. Check before resending.');
+          }, 25000);
           feedback('Waiting for mail confirmation…');
+        } else {
+          feedback('No confirmation. Check before resending.');
         }
       } else {
         // The server normally echoes our spatial speech. Show it only once.
@@ -310,15 +493,16 @@ export async function enterWorld({ character, galaxy, preview, username, target,
         if (channel === (kind === 'say' ? 'local' : 'tell')) $('speech').value = '';
         drafts[kind === 'say' ? 'local' : 'tell'] = '';
       }
-      if (!preview) {
-        sent.set(result.sequence, { status });
+      if (!preview && result?.sequence != null) {
+        if (sent.size >= 256) sent.delete(sent.keys().next().value);
+        sent.set(result.sequence, { status, mail });
         if (earlyResults.has(result.sequence)) {
           delivery(earlyResults.get(result.sequence));
           earlyResults.delete(result.sequence);
         }
       }
     } catch (error) {
-      if (!signal.aborted) feedback(errors[error.message] || 'No confirmation. Check before resending.');
+      if (!signal.aborted) feedback(Object.hasOwn(errors, error?.message) ? errors[error.message] : 'No confirmation. Check before resending.');
     } finally {
       if (!waiting && !signal.aborted) {
         sending = false;
@@ -331,7 +515,7 @@ export async function enterWorld({ character, galaxy, preview, username, target,
   }
 
   function receive(event) {
-    if (signal.aborted) return;
+    if (signal.aborted || !event || typeof event !== 'object' || Array.isArray(event)) return;
     clearTimeout(timeout);
     timeout = setTimeout(() => finish('lost'), 35000);
     switch (event.type) {
@@ -348,11 +532,14 @@ export async function enterWorld({ character, galaxy, preview, username, target,
         if (phase==='ready') inventory.receive(event);
         break;
       case 'pose': view.receive(event); break;
-      case 'objects': $('objects').textContent = event.count.toLocaleString() + ' objects'; break;
+      case 'placement': inventory.close(); placement.open(event); break;
+      case 'environment': view.environment?.(event); break;
+      case 'objects': $('objects').textContent = (Number.isFinite(event.count) ? event.count : 0).toLocaleString() + ' objects'; break;
       case 'chat': line(event); break;
       case 'result': delivery(event); break;
       case 'letter':
         if (event.header && letters.get(event.id)?.header === false) break;
+        if (!letters.has(event.id) && letters.size >= 500) letters.delete(letters.keys().next().value);
         letters.set(event.id, event);
         updateInbox();
         if (!event.header && currentLetter?.id === event.id && !$('letter-view').hidden) openLetter(event);
@@ -363,7 +550,9 @@ export async function enterWorld({ character, galaxy, preview, username, target,
 
   $('comms').classList.add('folded');
   $('read-notice').hidden = preview;
-  $('galaxy').textContent = preview ? 'Offline preview  /  ' + galaxy.name : galaxy.name;
+  const hd = document.documentElement.dataset.edition === 'hd';
+  $('galaxy').textContent = hd ? 'Akilleez HD  /  ' + galaxy.name
+    : preview ? 'Offline preview  /  ' + galaxy.name : galaxy.name;
   $('player').textContent = character.name;
   $('player').focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -383,7 +572,7 @@ export async function enterWorld({ character, galaxy, preview, username, target,
   window.addEventListener('keydown', e => {
     if (e.defaultPrevented) return;
     if (e.key === 'Escape' && !folded()) collapse();
-    if (e.key === 'Enter' && folded() && !e.target.closest('input,button,textarea,dialog')) {
+    if (e.key === 'Enter' && folded() && !e.target?.closest?.('input,button,textarea,dialog')) {
       e.preventDefault();
       $('local-tab').click();
     }
@@ -402,7 +591,7 @@ export async function enterWorld({ character, galaxy, preview, username, target,
       // The server can confirm logout on the stream even if the action
       // response times out. Keep listening until that stream actually ends.
       if (signal.aborted || phase !== 'ready') return;
-      if (['session', 'closed'].includes(error.message)) return finish(error.message);
+      if (['session', 'closed'].includes(error?.message)) return finish(error.message);
       $('leave').disabled = false;
       $('scene-notice').textContent = 'Logout request unconfirmed. Select Leave world to try again.';
     }
@@ -417,11 +606,12 @@ export async function enterWorld({ character, galaxy, preview, username, target,
       unread: true, text: 'Meet me by the terminal before departure.' });
     updateInbox();
     try {
-      const data = await (await post('preview', {}, signal)).json();
-      if (!signal.aborted) { view.receive(data); inventory.receive(data); }
+      const data = await (await post('preview', {}, AbortSignal.any([signal, AbortSignal.timeout(15000)]))).json();
+      if (!signal.aborted && data && typeof data === 'object' && !Array.isArray(data)) { view.receive(data); inventory.receive(data); }
     } catch (error) {
-      if (error.message === 'gameFiles') return finish('gameFiles');
-      if (!signal.aborted) $('scene-notice').textContent = 'Preview room unavailable. Check the local client data folder.';
+      if (signal.aborted) return;
+      if (error?.message === 'gameFiles') return finish('gameFiles');
+      $('scene-notice').textContent = 'Preview room unavailable. Check the local client data folder.';
     }
     return;
   }
@@ -431,31 +621,51 @@ export async function enterWorld({ character, galaxy, preview, username, target,
     const response = await post('enter', { username, target, id: character.id, galaxyId: character.galaxyId }, signal);
     key = response.headers.get('X-World-Session');
     if (!key) throw new Error('session');
+    if (!response.body) throw new Error('invalidStream');
     const stream = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    const cancelStream = () => { stream.cancel?.().catch?.(() => {}); };
+    signal.addEventListener('abort', cancelStream, { once: true });
+    const MAX_STREAM_LINE = 2 * 1024 * 1024;
     let partial = '';
-    while (!signal.aborted) {
-      const { value, done } = await stream.read();
-      if (done) break;
-      const rows = (partial + value).split('\n');
-      partial = rows.pop();
-      for (const row of rows) {
-        if (!row || signal.aborted) continue;
-        let event;
-        try { event=JSON.parse(row); }
-        catch { return finish('invalidStream'); }
-        try { receive(event); }
-        catch (error) {
-          // Report the stage and code location without including game messages or credentials.
-          const location=error.stack?.match(/[\w-]+\.js:\d+:\d+/)?.[0];
-          console.error('World update failed',phase,event?.type,error.name,location);
-          return finish('clientEvent');
+    let eof = false;
+    try {
+      while (!signal.aborted) {
+        const { value, done } = await stream.read();
+        if (done) { eof = true; break; }
+        const newline = value.indexOf('\n');
+        if (newline === -1) {
+          if (partial.length + value.length > MAX_STREAM_LINE) return finish('invalidStream');
+          partial += value;
+          continue;
+        }
+        if (partial.length + newline > MAX_STREAM_LINE) return finish('invalidStream');
+        const rows = (partial + value).split('\n');
+        partial = rows.pop();
+        if (partial.length > MAX_STREAM_LINE) return finish('invalidStream');
+        for (const row of rows) {
+          if (!row || signal.aborted) continue;
+          if (row.length > MAX_STREAM_LINE) return finish('invalidStream');
+          let event;
+          try { event=JSON.parse(row); }
+          catch { return finish('invalidStream'); }
+          if (!event || typeof event !== 'object' || Array.isArray(event)) return finish('invalidStream');
+          try { receive(event); }
+          catch (error) {
+            // Report the stage and code location without including game messages or credentials.
+            const location=error?.stack?.match(/[\w-]+\.js:\d+:\d+/)?.[0];
+            console.error('World update failed',phase,event?.type,error?.name,location);
+            return finish('clientEvent');
+          }
         }
       }
+    } finally {
+      signal.removeEventListener('abort', cancelStream);
+      if (!eof) cancelStream();
     }
     if (!signal.aborted) finish(partial ? 'invalidStream' : 'lost');
   } catch (error) {
     if (signal.aborted) return;
-    if (!Object.hasOwn(errors,error.message)) console.error('World stream failed',phase,error.name);
-    finish(error.message);
+    if (!Object.hasOwn(errors,error?.message)) console.error('World stream failed',phase,error?.name);
+    finish(error?.message);
   }
 }

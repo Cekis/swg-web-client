@@ -13,6 +13,9 @@ export function previewDialogues(emit) {
   function close() {
     const slot=panel.slot;
     panel=undefined;
+    step=undefined;
+    speaker=undefined;
+    draft='';
     emit({type:'windowClose',slot});
   }
   function talk(title,prompt,choices=[]) {
@@ -22,11 +25,12 @@ export function previewDialogues(emit) {
     const details=['Register a callsign for the east checkpoint.','Check the next departure from the east platform.',
       'Find the checkpoint and the passenger lift.'];
     show('directory',{layout:'list',title:'Station services',change:2,list:true,selected,resetRow:true,
-      prompt:details[selected] || 'Select a service at the east concourse.',
+      prompt:(Number.isInteger(selected) && selected>=0 && selected<details.length ? details[selected] : undefined) || 'Select a service at the east concourse.',
       rows:[pass?'Replace visitor pass':'Request a visitor pass','Shuttle departures','Station directory'],
       buttons:[cancel,button('Continue')]});
   }
   return function act(action,name) {
+    if (!action || typeof action !== 'object') throw new Error('invalidResponse');
     if (!panel) {
       if (action.kind==='converse') {
         speaker={id:action.id,life:action.life};
@@ -41,7 +45,7 @@ export function previewDialogues(emit) {
     }
     if (action.token!==panel.token) throw new Error('expired');
     if (action.kind==='dismissPage' || action.kind==='stopConversation' || action.event===1) return close();
-    if (action.kind==='respond' && panel.choices?.[action.index]) {
+    if (action.kind==='respond' && Number.isInteger(action.index) && action.index>=0 && action.index<(panel.choices?.length ?? 0) && panel.choices[action.index]) {
       if (step==='directions') {
         talk(panel.title,action.index===0?'Take the east lift. Show your pass to the attendant at the top.':'Safe travels.');
       } else if (action.index===0) {
@@ -50,7 +54,7 @@ export function previewDialogues(emit) {
           ['Where do I go after that?','Thanks, I’ll take it from here.']);
         step='directions';
       } else talk(panel.title,action.index===1 ? 'East platform, above this hall. The terminal has the departure board.' : 'Keep to the right and watch for the patrol.');
-    } else if (step==='directory' && panel.rows[action.row]) {
+    } else if (step==='directory' && Number.isInteger(action.row) && action.row>=0 && action.row<panel.rows.length) {
       if (action.event===2) directory(action.row);
       else if (action.row===0) show('input',{layout:'input',title:'Visitor pass',input:true,maximum:24,value:pass,resetText:true,
         prompt:'Choose a callsign for this visit. It stays in the offline preview.',buttons:[cancel,button('Review')]});
@@ -58,7 +62,7 @@ export function previewDialogues(emit) {
         'The next shuttle boards at the east platform. Boarding begins in 8 minutes.' :
         'East checkpoint  ·  Hall 8\nPassenger lift  ·  Upper landing\nShuttles  ·  East platform',buttons:[button('Done')]});
     } else if (step==='input') {
-      draft=action.value?.trim();
+      draft=typeof action.value==='string' ? action.value.trim() : '';
       if (!draft || draft.length>24) throw new Error('callsign');
       show('confirm',{layout:'message',title:'Confirm visitor pass',prompt:'Issue a visitor pass to “'+draft+'” for the east checkpoint?',
         buttons:[cancel,button('Issue pass')]});
