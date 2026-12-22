@@ -1,0 +1,140 @@
+// R2-FILES-08: archive ids stay valid while the file behind them is unchanged, across a gateway
+// restart (persisted secret), an edition switch in another tab, and catalog rebuilds. A changed
+// file never serves new bytes under an old id. Uses the real gateway routes.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { request } from 'node:http';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, statSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gateway } from '../server.js';
+import { archiveIdMinter, loadArchiveIdSecret } from '../lib/native-app.js';
+
+const sha = b => createHash('sha256').update(b).digest('hex');
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'swg-r2f08-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const app = join(root, 'app'), game = join(root, 'game');
+  mkdirSync(app); mkdirSync(game);
+  writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
+  const toc = Buffer.from('TOC synthetic catalog\n'.repeat(8));
+  const tre = Buffer.alloc(4096 + 2000);
+  for (let i = 0; i < tre.length; i++) tre[i] = (i * 31 + (i >> 8)) & 255;
+  tre.writeUInt32LE(4096, 12); tre.writeUInt32LE(100, 20); tre.writeUInt32LE(28, 28);
+  const hd = Buffer.alloc(64, 7);
+  writeFileSync(join(game, 'sku0_client.toc'), toc);
+  writeFileSync(join(game, 'data_test_00.tre'), tre);
+  writeFileSync(join(game, 'hd_test.tre'), hd);
+  writeFileSync(join(game, 'client.cfg'), '\n');
+  writeFileSync(join(app, 'indices.json'), JSON.stringify([
+    { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
+    { name: 'data_test_00.tre', role: 'stock', priority: null, bytes: tre.length, head: 36, sha256: sha(tre.subarray(0, 36)),
+      indexHash: sha(tre.subarray(4096, 4096 + 128)) },
+    { name: 'hd_test.tre', role: 'hd', priority: 60, bytes: hd.length, head: 36, sha256: sha(hd.subarray(0, 36)) },
+  ]));
+  return { root, app, game, tre, hd };
+}
+
+async function start(t, f, { secret, edition = 'historical', port = 0 } = {}) {
+  const state = { ready: true, folder: f.game, edition };
+  const game = { requireAssets: async () => ({ edition: state.edition }), status: async () => state };
+  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir: f.app, archiveIdSecret: secret } });
+  server.listen(port, '127.0.0.1');
+  await once(server, 'listening');
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    server.closeAllConnections();
+    await new Promise(r => server.close(r));
+  };
+  t.after(close);
+  const p = server.address().port, host = '127.0.0.1:' + p;
+  // One connection per request (agent:false): a pooled keep-alive socket would outlive the restart.
+  const archive = (id, headers = {}) => new Promise((ok, bad) => {
+    const r = request({ host: '127.0.0.1', port: p, path: '/native/archive/' + id, agent: false,
+      headers: { Host: host, 'X-SWG-Archive': 'range-v1', ...headers } }, res => {
+      const parts = [];
+      res.on('data', c => parts.push(c));
+      res.on('end', () => {
+        const body = Buffer.concat(parts);
+        ok({ status: res.statusCode, json: async () => JSON.parse(body), arrayBuffer: async () => body });
+      });
+    });
+    r.on('error', bad);
+    r.end();
+  });
+  return { state, archive, close, port: server.address().port };
+}
+const range = { Range: 'bytes=0-15' };
+
+test('R2-FILES-08 ids survive a gateway restart on the same port while files are unchanged', async t => {
+  const f = fixture(t);
+  const secret = randomBytes(32);
+  const a = await start(t, f, { secret });
+  const id = (await (await a.archive('manifest')).json()).files[1].id;
+  assert.equal((await a.archive(id, range)).status, 206);
+  await a.close();
+  // Fresh gateway, same port and persisted secret; the running client asks for no new manifest.
+  const b = await start(t, f, { secret, port: a.port });
+  const r = await b.archive(id, range);
+  assert.equal(r.status, 206);
+  assert.deepEqual(Buffer.from(await r.arrayBuffer()), f.tre.subarray(0, 16));
+});
+
+test('R2-FILES-08 a running client keeps its edition after another tab switches and back', async t => {
+  const f = fixture(t);
+  const s = await start(t, f, { secret: randomBytes(32), edition: 'hd' });
+  const hd = await (await s.archive('manifest')).json();
+  const hdOnly = hd.files.find(x => x.name === 'hd_test.tre').id;
+  s.state.edition = 'historical';
+  const hist = await (await s.archive('manifest')).json();
+  assert.equal(hist.files.some(x => x.id === hdOnly), false);
+  assert.equal((await s.archive(hdOnly, range)).status, 206);
+  s.state.edition = 'hd';
+  await (await s.archive('manifest')).json();
+  assert.equal((await s.archive(hist.files[1].id, range)).status, 206);
+  // A shared stock file keeps one id in both editions.
+  assert.equal(hist.files[1].id, hd.files[1].id);
+});
+
+test('R2-FILES-08 a changed file never serves new bytes under its old id', async t => {
+  const f = fixture(t);
+  const secret = randomBytes(32);
+  const s = await start(t, f, { secret });
+  const id = (await (await s.archive('manifest')).json()).files[1].id;
+  const changed = Buffer.from(f.tre);
+  changed[0] ^= 0xff;
+  writeFileSync(join(f.game, 'data_test_00.tre'), changed);
+  const r = await s.archive(id, range);
+  assert.notEqual(r.status, 206);
+  assert.equal((await r.arrayBuffer()).byteLength, 0);
+  await s.close();
+  const again = await start(t, f, { secret, port: s.port });
+  assert.equal((await again.archive(id, range)).status, 404);
+});
+
+test('R2-FILES-08 ids are opaque and depend on the secret and the file version', () => {
+  const info = { size: 10n, mtimeNs: 5n };
+  const a = archiveIdMinter(Buffer.alloc(32, 1))('/x/data.tre', info);
+  assert.match(a, /^[0-9a-f]{32}$/);
+  assert.notEqual(a, archiveIdMinter(Buffer.alloc(32, 2))('/x/data.tre', info));
+  assert.notEqual(a, archiveIdMinter(Buffer.alloc(32, 1))('/x/data.tre', { size: 10n, mtimeNs: 6n }));
+  assert.throws(() => archiveIdMinter(Buffer.alloc(8)), /secret/);
+});
+
+test('R2-FILES-08 the id secret is created once with mode 0600 and reused', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'swg-r2f08-key-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'runtime', 'native-archive-id.key');
+  const a = loadArchiveIdSecret(file);
+  assert.equal(a.length, 32);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.deepEqual(loadArchiveIdSecret(file), a);
+  writeFileSync(file, 'short');
+  assert.equal(loadArchiveIdSecret(file), undefined);
+  assert.equal(readFileSync(file, 'utf8'), 'short');
+});

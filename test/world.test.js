@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { createSocket } from 'node:dgram';
 import { gateway } from '../server.js';
 import { opcode } from '../lib/login.js';
-import { LoginChannel, ReliableSender, confirmation, decode } from '../lib/udp.js';
+import { LoginChannel, ReliableSender, UNACKNOWLEDGED_TIMEOUT_MS, confirmation, decode } from '../lib/udp.js';
 import { first as guard, terminal, assets as fixtureAssets } from './fixtures/interactions/encounter.js';
 import { World } from '../lib/world.js';
 import { compose, parseWorld } from '../lib/world-messages.js';
@@ -84,7 +84,10 @@ test('long mail is fragmented within the negotiated MTU and retries only missing
   sender.tick(30000);
   assert.deepEqual(received, [original]);
   sender.write(original, 31000);
-  assert.throws(() => sender.tick(60000), { code: 'unacknowledged' });
+  // NET-26: the native 90 s window, not 25 s.
+  assert.equal(UNACKNOWLEDGED_TIMEOUT_MS, 90000);
+  assert.doesNotThrow(() => sender.tick(31000 + 89000));
+  assert.throws(() => sender.tick(31000 + 90001), { code: 'unacknowledged' });
 });
 
 function fakeWorld(t) {

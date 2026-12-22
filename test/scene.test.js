@@ -12,7 +12,6 @@ const cat = (...parts) => Buffer.concat(parts.map(p => typeof p==='string'?Buffe
 const u32 = n => { const b=Buffer.alloc(4); b.writeUInt32LE(n>>>0); return b; };
 const f = n => { const b=Buffer.alloc(4); b.writeFloatLE(n); return b; };
 const id = n => { const b=Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b; };
-const str = text => cat(Buffer.of(text.length,0),text);
 const packet = (name,...args) => cat(Buffer.of(args.length+1,0),u32(opcode(name)),...args);
 const chunk = (tag,...parts) => {
   const payload=cat(...parts);
@@ -70,6 +69,30 @@ test('local TOC index rejects paths outside the installation and keeps exact ass
   indexToc(cat(header,files,rec(0),rec(1),'appearance/mesh/a.msh\0appearance/mesh/b.msh\0'),entries);
   assert.equal(entries.size,1);
   assert.deepEqual(entries.get('appearance/mesh/a.msh'),{archive:'demo.tre',method:2,offset:45678,length:128,packed:56});
+});
+
+test('SPS version selects index width before range checks and compact transport',()=>{
+  const vertex=cat(f(2),f(1),f(-3),Buffer.alloc(12),Buffer.of(15,25,35,255),f(.75),f(.5));
+  const mesh=(version,contents)=>form('MESH',form('0004',form('SPS ',form('0001',form('0001',
+    chunk('NAME','shader/lily.sht\0'),form(version,
+      chunk('INFO',u32(7),Buffer.of(1,0)),
+      form('VTXA',chunk('INFO',u32(0x110d),u32(4)),chunk('DATA',vertex,vertex,vertex,vertex)),
+      chunk('INDX',u32(6),contents)))))));
+  const decode=(version,data)=>meshParts(mesh(version,data),()=> 'texture');
+  const indices=[0,1,2,0,2,3];
+  const old=cat(...indices.map(u32)), compact=Buffer.from(indices.flatMap(n=>[n,0]));
+  const legacy=decode('0000',old);
+  assert.equal(legacy.length,1);
+  assert.deepEqual(Buffer.from(legacy[0].i,'base64'),compact);
+  assert.deepEqual(legacy,decode('0001',compact));
+  for(const n of [4,65536,65537,0xffffffff]){
+    const invalid=Buffer.from(old);
+    invalid.writeUInt32LE(n,20);
+    assert.deepEqual(decode('0000',invalid),[]);
+  }
+  for(const data of [compact,old.subarray(0,12),old.subarray(0,23),cat(old,u32(0))])
+    assert.deepEqual(decode('0000',data),[]);
+  assert.deepEqual(decode('0001',old),[]);
 });
 
 test('mesh converter preserves UV coordinates and rejects out of range indices',()=>{
@@ -165,7 +188,7 @@ test('scene routes input through known cells, stops after lost input and applies
   assert.equal(events.at(-1).pose.speed,1.75);
 });
 
-test('negative server resync sequences are acknowledged for the controlled actor only',t=>{
+test('high-bit unsigned server resync sequences are acknowledged for the controlled actor only',t=>{
   let cb;
   const sent=[];
   const w=new World({character:actor,token:Buffer.of(1)},()=>{},()=>{});
@@ -179,5 +202,5 @@ test('negative server resync sequences are acknowledged for the controlled actor
   cb.receive(message('12'));
   assert.equal(sent.length,0);
   cb.receive(message(actor.id));
-  assert.deepEqual(sent,[teleportAck(actor.id,-3)]);
+  assert.deepEqual(sent,[teleportAck(actor.id,0xfffffffd)]);
 });

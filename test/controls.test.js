@@ -9,6 +9,8 @@ function controls(t) {
   const canvas={dataset:{},getBoundingClientRect:()=>({left:100,top:40,width:1000,height:500}),focus(){},setPointerCapture(){},closest(){return null;}};
   const button={dataset:{key:'KeyW'},setPointerCapture(){}};
   const elements={world:{querySelectorAll:()=>[button]},'stop-moving':{}};
+  const savedWindow=Object.getOwnPropertyDescriptor(globalThis,'window');
+  const savedDocument=Object.getOwnPropertyDescriptor(globalThis,'document');
   globalThis.window={};
   globalThis.document={getElementById:id=>elements[id],exitPointerLock(){this.pointerLockElement=null;}};
   const ui=(el,type,callback)=>{
@@ -17,7 +19,11 @@ function controls(t) {
   };
   const {reset}=bindControls({keys,ui,canvas,targeting:{dismiss(){},selectAt:tap=>taps.push(tap),escape:()=>false},
     ready:()=>true,turn:delta=>turns.push(delta),stop:()=>stops++});
-  t.after(()=>{reset(); delete globalThis.window; delete globalThis.document;});
+  t.after(()=>{
+    reset();
+    if (savedWindow) Object.defineProperty(globalThis,'window',savedWindow); else delete globalThis.window;
+    if (savedDocument) Object.defineProperty(globalThis,'document',savedDocument); else delete globalThis.document;
+  });
   function fire(el,type,data={}) {
     handlers.get(el)[type]({target:el,preventDefault(){},...data});
   }
@@ -102,6 +108,7 @@ test('relative motion rotates immediately once, with no drift or edge steering a
   assert.equal(c.turns[1].tilt,-c.turns[0].tilt);
   assert.equal(c.input().forward,0);
   c.key('AltLeft');
+  c.key('AltLeft',false);
   c.relative(250,125);
   c.move(250,125);
   assert.equal(c.turns.length,2);
@@ -155,6 +162,7 @@ test('cursor mode retains drags and mouse look picks at the center when locked',
   assert.equal(c.turns[1].turnPlayer,true);
   assert.equal(c.taps.length,0);
   c.key('AltLeft');
+  c.key('AltLeft',false);
   c.locked();
   c.mouse('pointerdown',2,2,700);
   c.mouse('pointerup',2,0,700);
