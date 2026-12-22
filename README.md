@@ -1,153 +1,67 @@
 # SWG web client
 
-This **proof of concept** renders Star Wars Galaxies in a WebGL 2 browser. A gateway on your computer reads files from your installed game and handles communication with a compatible test server.
+Play Star Wars Galaxies in a web browser with your own copy of the game. A small program on your computer, the gateway, reads your game files and talks to the game server. The browser draws the game.
 
-Start with **Explore in 3D**. You can walk through an interior, talk to a character, use a terminal and try on clothing offline. Connected play supports indoor movement, chat and mail. Live inventory is read-only. Outdoor travel, combat and quests are incomplete.
+There are two clients, started by the same gateway:
 
-See the [implementation plan](IMPLEMENTATION-PLAN.md) for upcoming features and acceptance tests.
+- **The original game client**, the C++ client compiled to WebAssembly so that it runs in a browser. Its source is in [native/](native/README.md).
+- **The web client**, a new client in JavaScript, started by Cekis. It covers a small part of the game so far: signing in, walking around, talking to characters, items, chat and mail. Combat, quests and crafting are missing.
 
-## Start the client
+This is an early test version.
 
-Use a WebGL 2 browser and an installed copy of the game. Keep the browser and gateway on the same computer. Keep the gateway private.
+## What you need
 
-**Windows package** — Extract the entire archive to a writable folder. Run [Start Web Client.cmd](Start%20Web%20Client.cmd) to open the client in your browser. The package includes Node.js and Three.js. You supply the game files.
+- **Your own game folder**, the one your game starts from. No game files are included, and yours are only read.
+- **[Node.js](https://nodejs.org/) 24 or newer.** The Windows package brings its own.
+- **A browser.** The original client needs Chrome or Edge 133 or newer; Safari cannot run it and Firefox is untested. The web client needs WebGL 2.
+- **A server** that lets you play with this client. It may run on your own computer or in your home network.
 
-**From source** — Install Node.js 24 or newer. From the project directory, run the following commands.
+## Start
+
+**Windows package:** download it from [Releases](https://github.com/Akilleez-QA/swg-web-client/releases), extract all of it to a folder you can write to, and run **Start Web Client.cmd**. Use **Stop Web Client.cmd** to stop. If Windows blocks the start file of `akilleez-hd-web-preview.2`, open a Command Prompt in that folder, run `runtime\node.exe server.js` and open the address it prints.
+
+**From source,** on Windows, Mac or Linux: clone or download this repository, then in its folder:
 
 ```sh
 npm ci --ignore-scripts
 node server.js
 ```
 
-Open the local link printed by the gateway. Keep the terminal open while playing. Press Ctrl+C to stop the gateway after signing out.
+Open the address it prints, normally `http://127.0.0.1:8787/`. Press Ctrl+C to stop.
 
-### Choose and check game files
+**With the original client:** its built files belong in a folder named `native-app` next to `server.js`. The Windows start file finds that folder by itself. From source, start with:
 
-1. On Windows, select **Choose client folder**. Find the installation containing `sku0_client.toc` and the `.tre` archives. You can browse from **This PC** or paste the full folder path.
-2. Select **Use folder** and wait for **Game files ready**. The client checks the archives and samples models, textures and floor data. It keeps the last working folder if a replacement fails.
-3. Select **Explore in 3D** for the offline walkthrough. Choose **End preview** to return to sign-in.
+```sh
+node server.js --native-app native-app
+```
 
-Use **Change folder** to switch installations. If a drive disconnects or files are missing, restore access and select **Check again**. The downloaded web client and extracted data alone do not include the game archives.
+No release contains the built files yet. Without them you get the web client.
 
-If the picker is unavailable, set `SWG_CLIENT` to the absolute installation folder before starting the gateway. You can also set `client` in the local `game-folders.json` file. For optional extracted data, use `SWG_CLIENT_DATA` or the `clientdata` field. Saved paths take precedence. Restart the gateway after editing the file.
+## Play
 
-## Server selection and sign-in
+1. Select **Choose client folder**, open your game folder and select **Use folder**. Wait for **Game files ready**.
+2. Enter the server address and login port. With the original client you can leave both empty; it then uses the server in your game folder's `login.cfg`.
+3. Enter your account name and password and select **Sign in**. The original client opens and signs you in, so you do this only once. The web client shows your characters instead; it works only with accounts that have no password.
 
-Use a trusted test server. The prototype relies on the server to restrict access and cannot verify a player's identity. Ask the operator to confirm compatibility before signing in. Keep sensitive information out of the form.
+The game folder can be any folder the original client can start from. No archive is required by name: the client uses the ones your game's own settings files list, and separate files in the folder too. The web client is stricter: it needs `sku0_client.toc` and the archives it names.
 
-1. Ask the operator for the current connection settings. If you run the server, start its login and world services and use the settings from your deployment.
-2. Review the settings on the sign-in screen. Enter the supplied values or correct any prefilled ones.
-3. Select the server indicator and choose **Check connection**. You can run this check before choosing game files. A successful check confirms that the login service responded. The galaxy may still be starting.
-4. Once your game files are ready, choose **Sign in** using the test account assigned to you. Select an available character on an online galaxy and choose **Enter world**. This can interrupt an existing session. Movement during live play changes the character’s saved position.
-5. To finish, choose **Leave world** and keep the tab open until logout completes. Choose **Sign out** at the roster before switching servers. If you used the Windows launcher, run [Stop Web Client.cmd](Stop%20Web%20Client.cmd) to stop the gateway.
+## HD packs (optional)
 
-### Troubleshooting
+You can play without them. Stop the gateway, run **Install HD.cmd** or `npm run hd -- starter`, and start again. The packs go into their own folder, the HD library, and are used from there. Your game folder is not changed. Starter is 376 MiB; Core (53 GiB) and Full (72 GiB) are much larger.
 
-- **No reply** — Check the values with the operator, confirm the login service is running and try **Check connection** again.
-- **Login responds but world entry fails** — Check galaxy status and ask the operator to confirm that both services are reachable on the same host. A successful login check does not test world entry.
-- **Session interrupted** — Confirm that your character has logged out before trying again. Closing the tab during play can interrupt logout.
+## Guides
 
-### Local settings and packaging
+- [Playing and settings](docs/PLAYING.md): controls, servers, HD packs, settings and troubleshooting
+- [Original client in the browser](docs/NATIVE.md) and its [C++ source](native/README.md)
+- [What the web client still lacks](docs/PARITY.md) and its [early plan](IMPLEMENTATION-PLAN.md)
+- [How it fits together](docs/ARCHITECTURE-64BIT.md), [security](docs/SECURITY-ISOLATION.md) and [tests](docs/TESTING-AND-BENCH.md)
+- [Why the game was built this way](docs/design-decisions/README.md)
 
-You can enter the settings each time you start the client. To reuse them, run `node check.js --setup` in the project folder and follow the prompts. In the Windows package, run `runtime\node.exe check.js --setup` instead. Restart the gateway after changing saved settings.
+Run `npm test` before you send a change. The tests need no game files and no server.
 
-| Setting | Where to manage it |
-| --- | --- |
-| Default server | The setup command creates `server-address.json`. Move that file aside to choose a new default. A saved server takes precedence over deployment detection. |
-| Game files | The folder picker saves your choice in `game-folders.json`. Use **Change folder** to switch installations. |
-| Optional local deployment | Set `SWG_DEPLOYMENT` to the folder containing the generated server configuration before launch. |
-| Browser link already in use | Set `SWG_WEB_PORT` before launch and follow the link printed by the gateway. |
+## Third-party licenses and notices
 
-Git ignores the two local settings files. Keep them private and leave them out of shared packages.
-
-To build a Windows package, install the source dependencies on Windows x64 and run [PackageClient.ps1](host/PackageClient.ps1) with a new output filename. By default, the package contains no server settings. Only include a preset when preparing a private package for a specific group.
-
-## Explore the scene
-
-| Control | Action |
-| --- | --- |
-| W / A / S / D | Run forward, left, backward or right relative to the camera. Combine keys to move diagonally. The first direction key activates mouse look. |
-| Move the mouse | Turn the camera and guide the character. The view stops turning as soon as the mouse stops. No mouse button is needed. |
-| Alt | Switch between mouse look and a free cursor for the interface. Press Alt from the scene to look around while standing still. |
-| Hold Shift while moving | Walk |
-| Release the last direction, click Stop or press Esc | Stop immediately. Esc also releases the cursor. |
-| Left-drag in cursor mode | Orbit your character in third person or look around in first person |
-| Right-drag in cursor mode | Turn with the camera. The browser context menu stays available in text fields. |
-| V or the camera button | Switch between the default third-person camera and first person |
-| Scroll wheel in third person | Adjust camera distance |
-| Click / tap | Select under the center reticle while the mouse is captured, or under the pointer in cursor mode. Click empty floor to clear. |
-| Right-click / R / Menu | Open the target’s radial menu. Use arrow keys and Enter, or click an action. |
-| Tab / Shift+Tab | Cycle visible targets while the 3D view has focus |
-| E / Examine | Inspect the selected target |
-| I / Inventory | Show your character, worn equipment and bags. Press I or Esc to close. |
-| N / eye button | Show or hide nearby names |
-| Enter | Open nearby chat |
-| Esc | Back out of a submenu, close the open panel or chat, then clear the target |
-
-On touch screens, tap a target and use its Menu or Examine button. The crosshair button under the radar cycles targets. Hold the directional buttons and drag the scene to look around. Starting a conversation, typing, losing focus or hiding the tab stops movement. The keyboard has a two-second safety timeout that renews on key repeat. With repeat disabled, a long hold may need a fresh press. The map shows nearby floor triangles, your heading and nearby actors. The live coordinates are in world X/Y/Z order. The preview uses coordinates relative to the building.
-
-Walking requires an indoor cell with a matching portal layout and walkable floor. The gateway checks connected rooms, slopes and floor boundaries. Furniture and moving actors have no separate collision model here. The server can correct a move. Outdoor terrain, interactive doors, specialized terminal screens, combat and live item changes remain unfinished.
-
-## Targeting, radial menus and Examine
-
-When the browser allows mouse capture, you can keep turning without reaching the screen edge. If capture is unavailable, move over the scene to turn or use Alt and right-drag.
-
-Select a guard and watch the gold ring, distance and radar marker follow the displayed pose. **Center view** points the camera at the selection once. **Track** keeps it in view until you move, drag the camera, switch targets or choose **Stop tracking**. These are local camera controls. They never start movement or combat.
-
-**Examine** shows the available name, description, type, level or condition, location and current range. The client requests extra attributes from the game server. An empty list is a valid response. **Refresh** requests a fresh list and **Retry** is available when the server does not respond. Object names and labels use English strings from the local installation when available.
-
-A **Live menu** shows the server’s combined actions. A lock marks an unsupported, disabled or out-of-range action. Hover or focus it to see why. A timeout falls back to Examine. Static scenery and interactive objects can look alike. Only the latter supply a target and menu.
-
-### Conversations and terminals
-
-- Approach within six metres. Right-click a speaker and choose **Converse**, or choose **Use** on a terminal. The menu must offer that action. Some guards only allow Examine.
-- The speech bubble follows the speaker’s head. Available replies appear beside the speaker or stack on small screens. Click or tap a reply, press **1–9**, or use **↑** and **↓** followed by **Enter**. If the speaker offers no replies, only the speech bubble appears. Closing lines linger briefly.
-- You can move with **WASD** and turn the camera while talking. The bubbles hide when the speaker is out of view. Press **Esc**, click **×** or move beyond six metres to end the conversation.
-- Standard scripted messages, confirmations, lists and text entry are supported. Check the prompt before submitting. **Live choices and even Use itself can change game state.** Some terminals respond through game messages. Unsupported windows can be dismissed locally without submitting a choice. Custom interfaces such as banking and transfers are outside this release.
-- In **Explore in 3D**, talk to Kara Sen. Use the Station Terminal, choose **Request a visitor pass**, then **Continue**. Enter a callsign, choose **Review**, **Issue pass** and **Done**. Talk to Kara again. That sample pass lasts only for the preview.
-
-
-Selection works on rendered character and object geometry. Walls and closed surfaces block clicks where their meshes are present. Static furnishings without an interactive object ID are scenery. Unloaded models, missing surfaces, unsupported template types and some special appearances can affect picking.
-
-## Inventory, equipment and status
-
-Open **Inventory** with **I** or the backpack button. Drag the character to rotate it, or use the arrow buttons. Choose **Equipped** to inspect worn items. Search and sort within a bag, open a container and use the path above the list to return. The up and down arrows navigate items.
-
-**During live play**, this panel is read only. It uses the current character’s replicated inventory, worn items, names, condition and counts. The client reads slots and volume limits from local shared templates. A capacity is a template limit. Contents and volume totals reflect only items received so far. Unreported values appear as a dash or are omitted. A bag with no reported items might still contain items that require a server open request. This version sends no such request. Live coverage has not been checked on a character.
-
-**In Explore in 3D**, choose **Long Formal Jacket** and **Equip**. Inspect the model, then choose **Restore outfit**. The **Field Pack** holds a second jacket and a **Supply Pouch**. Try moving the rations between bags, splitting or combining stacks, and reading the **Transit Datacard**. The sample trousers and boots stay equipped. The preview uses sample balances, status, item descriptions and counts. All changes stay in that preview session.
-
-## Character appearance and movement
-
-The gateway reads the actor template, directly equipped clothing and hair, and supported appearance values from the game stream. It combines those with local body shapes, clothing layers and dyes. NPC outfits can also come from their client data files. Missing outfits and unsupported appearances fall back to fitted clothing or another model from the installation. Some specialized shaders, facial details, accessories and live appearance changes are still approximate. The client does not edit the saved appearance.
-
-Each actor has a separate skeleton. Idle, walk and run animations blend according to rendered speed when matching clips are available. Nearby actors and their radar dots follow buffered server positions. This adds a small visual delay to smooth uneven packets. Long gaps can still cause a pause or correction. Only the server determines where a live NPC goes.
-
-## Communication
-
-- **Chat** sends nearby speech and displays incoming speech, room messages and plain-text system notices. The server echoes your speech. The browser does not run slash commands.
-- **Tells** uses a single character’s first name on this galaxy. Select a sender to address a reply. A server acknowledgment confirms acceptance, not that the recipient read it.
-- **Mail** lists headers as the server sends them. Opening a letter requests its contents and may mark it read in game. Write or reply to a single character by first name. Attachments, mass mail and deletion are outside this version.
-- If a message times out, check before resending. The client does not automatically resubmit it. Chat history and mail are held in memory for the session.
-
-To try these controls without entering the game, choose **Sample roster**, pick a sample character and choose **Preview session**. Preview messages stay in the tab.
-
-## Checks
-
-Run `npm test` from the source directory. The suite uses synthetic game files and simulated services for automated checks. It also covers movement, targeting, inventory, conversations and session cleanup.
-
-Use **Check Server.cmd** or `node check.js` to test a configured default. Use **Check connection** in the browser to test the current form values. Neither check signs you in.
-
-## Protocol notes
-
-The gateway uses version 2 SOE transport. The browser uses `POST /api/enter` for a newline-delimited JSON event stream. Actions use `POST /api/action` with a temporary session key from that stream's response header. The key stops working when the stream closes.
-
-The game channel handles reliable sequences, acknowledgments, packet retries, fragments, clock replies and idle traffic. The client waits for the matching scene, the character's baseline data and the server's ready response before enabling chat. An explicit `LogoutMessage` is required for a successful logout notice.
-
-The gateway reads scene transforms, containment and cell baselines. The browser supplies direction, heading and the run modifier. The gateway computes each step on the matching floor and uses the synchronized game clock for movement updates. It sends a stop when input expires and acknowledges server repositioning. A negative resynchronization sequence is acknowledged without moving the camera to the origin.
-
-The entity index retains signed network IDs and assigns each creation a unique lifetime across scenes. The gateway checks the requested lifetime, readiness, containment and current authoritative range against the visible set. Menu requests and replies use controller messages 326 and 327. The server returns the combined menu. Attribute requests use the fixed `getattributesbatch` command and `AttributeListMessage` replies. The gateway coalesces requests per object, keeps short-lived revisioned results and clears outstanding work on scene reset or logout. The browser discards replies for superseded panels.
-
-NPC controller messages 221–224 supply the speaker, closing line, dialogue and choices. A response belongs to a single revision of the current conversation. For a server-notified menu selection the gateway returns only the approved item type and target. Standard scripted pages use the server’s ordered event subscriptions. The gateway validates the current page, distance, text bounds and row, then assembles the requested properties itself. The client never evaluates a script or automatically retries a choice.
-
-The roster reader supports two galaxy status layouts. One ends with player limits and the other includes two extra flags. Unknown species keep their numeric identifiers.
+- [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists third-party copyrights, licenses, and modification notices for components used by this repository and the optional native WebAssembly client (FFmpeg, libxml2, PCRE, modified STLport, Emscripten runtime, zlib, and Three.js).
+- [COPYING.LGPLv2.1](COPYING.LGPLv2.1) contains the full verbatim GNU Lesser General Public License v2.1 text applicable to FFmpeg.
+- `node_modules/three/LICENSE` contains the Three.js MIT license (installed by `npm ci` and included in the Windows portable package).
+- `runtime/LICENSE` contains the bundled Node.js license inside the Windows portable package.

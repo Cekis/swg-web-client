@@ -1,5 +1,7 @@
 # SWG browser client implementation plan
 
+> **Early plan, kept for reference.** Written on 11 December 2026 for the WebGL 2 client on `/`. It does not cover the native WebAssembly client on `/native/`. Work since then, such as outdoor ground and sky, live item menus and slash commands, is not reflected here. The offline walkthrough and preview it describes have been removed. The time estimates were never revised. See the [README](README.md) for how to use the client and [docs/PARITY.md](docs/PARITY.md) for what is missing.
+
 **Baseline** · v0.7.0-preview.1 · 11 December 2026 · Compatible test deployment
 
 **In progress** · v0.7 · Inventory, equipment and character status.
@@ -79,7 +81,7 @@ The gateway currently tracks up to 50,000 objects and sends at most 80 nearby en
 - **Actions.** Separate a request being sent, a server accepting it and a resulting state change. Track the expected response per action. If the outcome is uncertain, refresh the affected state before offering a retry. Never automatically repeat a purchase, transfer, response, quest reward, mail or other state-changing request.
 - **Preview.** Use the same display events and panel code with a deterministic simulator. Keep preview clearly labeled and route its actions locally. Real sessions must never receive synthetic patrols, rewards or responses.
 - **Configuration.** Use the configured deployment or the server selected in the browser. Read the supplied game files in place. Only registered resource keys cross the browser boundary. Keep the gateway on loopback and retain same-origin checks. Keep credentials, tokens, chat, mail and raw session traffic out of fixtures and logs.
-- **Scope.** All planned client work belongs under `web-client`. Use the matching server sources as read-only protocol references. Any server rebuild, data regeneration, new authentication service, deployment change or publication is a separate decision.
+- **Scope.** All planned client work belongs in this repository. Use the matching server sources as read-only protocol references. Any server rebuild, data regeneration, new authentication service, deployment change or publication is a separate decision.
 
 ## 0.5 Targeting and Examine
 
@@ -123,7 +125,7 @@ A read-only structural check found 11 local snapshot files with matching terrain
 | Corellia | 395 | 7,150 | Its terrain reaches nesting depth 27 and the current IFF reader rejects it |
 | Naboo | 404 | 6,532 | Exercise a second terrain composition after the pilot |
 
-The [existing buildout check](../review/web-client-buildout-check-20261211.json) found no missing template references across 793 tables and 89,379 rows. That check covers the server catalog and file presence. It does not prove that browser geometry, object placement or terrain height is correct.
+An earlier buildout check (its report is not in this repository) found no missing template references across 793 tables and 89,379 rows. That check covers the server catalog and file presence. It does not prove that browser geometry, object placement or terrain height is correct.
 
 - [ ] Add a read-only asset survey with counts, format versions, unsupported records and a reproducible report. Use a bounded iterative traversal for deep terrain with limits on nesting, lengths, record counts and expansion. Preserve malformed-file tests for the existing reader.
 - [ ] Trace `TerrainGenerator`, `ProceduralTerrainAppearance`, `ClientProceduralTerrainAppearance`, `WorldSnapshot` and `SharedBuildoutAreaManager` in the matching checkout. Inventory the boundaries, height effects, filters, noise, roads, water and terrain modifications used by the pilot.
@@ -268,7 +270,7 @@ Record the strongest evidence available for each acceptance check. Mark unverifi
 
 | Level | Evidence | What it can establish |
 | --- | --- | --- |
-| Automated | `npm test` from `web-client` with synthetic binary fixtures and the local UDP simulator | Packet layouts, state transitions, rejection paths, geometry math, cleanup and deterministic motion |
+| Automated | `npm test` from the repository root with synthetic binary fixtures and the local UDP simulator | Packet layouts, state transitions, rejection paths, geometry math, cleanup and deterministic motion |
 | Asset | Read-only checks against both supplied folders | Parsed models, joint weights, textures, clips, terrain data, unsupported formats and coverage counts |
 | Browser | **Explore in 3D** plus scenario-specific input tests | Actual drawing, camera behavior, selection, motion, HUD focus, access by keyboard and touch, console errors and visual regressions |
 | Live | Authorized action on the matching Docker deployment | A real server response, correct state and confirmed logout. Check re-entry for changes expected to persist. |
