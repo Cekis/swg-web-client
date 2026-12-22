@@ -245,6 +245,12 @@ the switch and a published catalog, nothing below is served and every other resp
   up while writing (`ENOSPC`, `EFBIG`, `EDQUOT`) gives a plain message; the work so far is kept. The settings file is
   fetched the same way, written to the pack folder, and served as `GET /native/cfg/remaster_gfx.cfg` only while the
   game folder has none and our copy matches its pin.
+
+**Shipped graphics settings.** With the HD edition and no `remaster_gfx.cfg` in the game folder,
+`GET /native/cfg/remaster_gfx.cfg` serves `hd/remaster_gfx.cfg` of this client (or the copy in the pack folder above).
+The game reads that file last, so every line whose section and key the player's `client.cfg`, `custom.cfg` or a file
+they include also names is left out (`settingsBelow` in `lib/player-archives.js`). Saved options are not touched; the
+game lets them win over any settings file. The original edition neither lists nor serves it.
 - HD packs downloaded with `npm run hd -- <tier> --use` stay in the player's HD library folder (the folder its
   receipt names). The archive manifest serves a pinned HD pack from there, read only and by the same pins, when the
   game folder does not have a matching copy (a copy in the game folder wins). When the game folder has no `custom.cfg`

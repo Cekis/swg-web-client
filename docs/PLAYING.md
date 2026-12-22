@@ -143,7 +143,12 @@ and the installed file stays where it is. If a listed pack is later deleted or c
 says so, and the HD packs page offers to build it again. If the disk fills up while a pack is being written, the page
 says so plainly; the work so far is kept, and Start continues it once there is space.
 
-**Graphics settings for new players.** When the release includes them, Start also downloads the remaster's graphics
+**Graphics settings with HD.** The client comes with the remaster's graphics settings (`hd/remaster_gfx.cfg`) and uses
+them whenever the game runs with HD and your game folder has no `remaster_gfx.cfg` of its own. Later in this list wins:
+the game's built-in values, our file, your own settings files (`client.cfg`, `custom.cfg` and the files they include),
+what you saved in the options. **Default** in the options gives the values of the settings files, so ours unless your
+files say otherwise. The original edition does not use our file, also after you switch back. The game folder is not
+written to. When the release includes them, Start also downloads the remaster's graphics
 settings (`remaster_gfx.cfg`, a few KB, checked against its pinned SHA-256) into the HD pack folder, and the game is
 given them from there as `remaster_gfx.cfg`, the name its start line already uses. If your game folder already has a
 `remaster_gfx.cfg`, yours is used, unchanged, and ours is not downloaded. Without screen size settings the window size
