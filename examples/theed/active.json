@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "tag": "akilleez-hd-web-preview.1",
+  "files": [
+    {
+      "name": "texture/thed_column_2tone.dds",
+      "archive": "akilleez_hd_core_tex_14.tre",
+      "bytes": 699192,
+      "method": 2,
+      "offset": 1748894861,
+      "packed": 546012,
+      "sha256": "3d5df4c89fd31f4b475878ac798e65443a86d99cf4432a700e64b97d5aafe665"
+    }
+  ]
+}
