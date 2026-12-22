@@ -940,7 +940,7 @@ Object::~Object(void)
 	{
 		if (!m_dpvsObjects->empty())
 		{
-			WARNING(true, ("Object still has %d DPVS objects attached", static_cast<int>(m_dpvsObjects->size())));
+			WARNING(true, ("Object still has %d visibility objects attached", static_cast<int>(m_dpvsObjects->size())));
 
 			if (ms_leakedDpvsObjectHookFunction)
 			{

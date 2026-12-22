@@ -63,6 +63,9 @@ INC="-I$R/wasm/include -I$R/wasm/win32/include $INC"
 # not global: it carries queue.h/misc.h/config.h that would shadow other headers; add per-library if needed).
 E=$R/external/ours/library
 INC="$INC -I$E/archive/include -I$E/fileInterface/include/public -I$E/localization/include -I$E/localizationArchive/include/public -I$E/unicode/include -I$E/unicodeArchive/include/public -I$E/singleton/include"
+# Visibility: our own declarations and code (sdk-replacements/visibility) replace dPVS. The engine still writes the old namespace name;
+# the define renames it, so the name is in no object. dPVS's own folder is dropped below and must never be on the include path.
+INC="-DDPVS=SwgVis -I$R/sdk-replacements/visibility/include $INC"
 # Per-library include directories from the native project (build/win32/<lib>.vcxproj, first
 # AdditionalIncludeDirectories = Debug|Win32), resolved against src/. stlport453 is replaced by our
 # port (already first); absolute Windows paths (C:\swg-src\...) are dropped.
@@ -107,6 +110,7 @@ for d in (m.group(1).split(';') if m else []):
     d = d.strip().replace('\\', '/')
     if not d or d.startswith('%(') or re.match(r'^[A-Za-z]:', d) or 'stlport' in d.lower() or '$(' in d: continue
     p = os.path.normpath(os.path.join(b, d))
+    if re.search(r'/3rd/library/dpvs(/|$)', p, re.I): continue
     # SDK burn-down: drop vcxproj include dirs of SDKs that sdk-replacements/ now covers (vivox, lcdui, trackIR,
     # libMozilla), so a header we did not write fails to compile instead of being read from the vendor tree.
     # Checked before the src/win32 -> src/linux rewrite, so lcdui_src's own win32 dir is dropped too.

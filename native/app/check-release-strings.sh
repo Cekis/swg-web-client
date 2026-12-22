@@ -13,8 +13,8 @@ done
 for s in "/m""nt/" "/h""ome/"; do   # split so the fork scrubber does not read them as private paths
   n=$(grep -caF "$s" "$w"); echo "release strings: $s=$n"; [ "$n" = 0 ] || { bad=1; grep -aoE "$s[[:print:]]{0,120}" "$w" | head -5 | sed 's/^/  /'; }
 done
-# With SWG_RELEASE_NO_DPVS=1 fail if any dPVS library string or symbol is left.
-if [ "${SWG_RELEASE_NO_DPVS:-0}" = 1 ]; then
+# Fail if any dPVS library string or symbol is left (SWG_RELEASE_NO_DPVS=0 only for an older build that still links it).
+if [ "${SWG_RELEASE_NO_DPVS:-1}" = 1 ]; then
   for s in N4DPVS "dPVS %d" "dpvs@hybrid" "Hybrid Graphics" "hybrid.fi"; do
     n=$(grep -caF "$s" "$w"); echo "release strings (no dPVS): $s=$n"; [ "$n" = 0 ] || bad=1
   done

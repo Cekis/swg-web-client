@@ -26,7 +26,7 @@ below). The scripts check for them first and stop with one sentence that names t
 | `patches/` | Whole-file replacements of upstream engine files, laid over the upstream tree; each is a compile fix that must not change native behaviour (original notices kept). |
 | `replacement/` | Replacement subsystems: `clientAudio` (miniaudio/WebAudio in place of Miles), `clientGraphics` Bink movie path (FFmpeg), their tests and parity rigs, and the overlay script that lays them in. |
 | `flags.sh` | Every compiler and linker flag, with the reason for each. Pinned into each freeze as `FLAGS.sh`. |
-| `overlay.sh`, `freeze64.sh`, `build.sh`, `build-all.sh`, `build3rd.sh`, `check.sh` | Overlay, freeze, per-library and whole-set builds. |
+| `overlay.sh`, `freeze64.sh`, `build.sh`, `build-all.sh`, `build3rd.sh`, `build-visibility.sh`, `check.sh` | Overlay, freeze, per-library and whole-set builds. |
 | `check-format64.sh`, `format64-*.txt` | The wasm64 printf/scanf gate and its reviewed allow-lists. |
 | `run-row-checks.sh`, `tools/hd-parity/` | Parity rows and the parity ratchet (compile, config and divergence censuses). |
 | `tools/wasm64-audit/` | Helpers the format gate runs. |
@@ -67,7 +67,7 @@ published.
 | Vivox voice | Not available on native x64 either; the wrapper compiles, no voice service |
 | EverQuest TCG launcher, Qt, Mozilla/Gecko | Not shipped with the native client |
 | Maya, Oracle, Perforce, alienbrain | Tools and server only; not part of the client build |
-| dPVS (visibility culling) | Still used at run time: the renderer culls with it, linked from the graphics set. Not included in this repository. Being replaced by the 32-bit branch's own scene code (portals, clipping, occlusion), not yet in the build |
+| dPVS (visibility culling) | `platform/sdk-replacements/visibility`, our own code: view, doorways, and hiding behind buildings and terrain. Built on Russ Andrews' work, see Credits |
 | Logitech LCD, TrackIR, VTune, DejaInsight | Unused at run time; their remaining headers are listed below |
 
 ### Still to be replaced
@@ -77,15 +77,12 @@ wasm64-20261221-124137): the proprietary SDK files the build still includes. Eac
 clean header that declares only what the port uses, written from documented APIs (no vendor text). The lab tracks
 this list as a census that must reach 0.
 
-- `dpvs` (4): `dpvsDefs.hpp`, `dpvsModel.hpp`, `dpvsObject.hpp`, `dpvsReferenceCount.hpp`
 - `lcdui` (1): `lglcd.h`
 - `lcdui_src` (34): `EZ_LCD.cpp`, `EZ_LCD_Defines.h`, `EZ_LCD.h`, `EZ_LCD_Page.cpp`, `EZ_LCD_Page.h`, `LCDAnimatedBitmap.cpp`, `LCDAnimatedBitmap.h`, `LCDBase.cpp` …
 - `trackIR` (1): `NPClient.h`
 - `vivox` (5): `VxcEvents.h`, `VxcExports.h`, `Vxc.h`, `VxcRequests.h`, `VxcResponses.h`
 
 Also open: `libMozilla` (2 SOE wrapper headers, `libMozilla.h`, inside a Gecko SDK directory): licence to be classified.
-
-Link level: the app also links the `dpvs.a` helper from the graphics set; it is outside this header census.
 
 ## Prerequisites
 
@@ -129,6 +126,7 @@ SWG_WASM64=1 SWG_SRC_TREE=$PWD/.src-trees/wasm64-<stamp> ./build-all.sh
                                               # build/sets64/<stamp> only if all of it built and the gates passed
 SWG_SRC_TREE=$PWD/.src-trees/wasm64-<stamp> graphics/webgl/build.sh graphics/webgl <out>
                                               # the WebGL renderer and shader translator archives
+SWG_SRC_TREE=$PWD/.src-trees/wasm64-<stamp> ./build-visibility.sh <graphics set>/visibility/libswgvisibility.a
 SWG_WASM64=1 TERRAIN_SET=<graphics set> app/build-app.sh
                                               # link SwgClient (.mjs + .wasm) from build/current64 and the graphics set
 ```
@@ -189,6 +187,9 @@ sync unless they are made in the lab as well; the files listed as fork-owned in 
 The miniaudio/WebAudio replacement for Miles (`replacement/clientAudio`, including `GameAudio.cpp`/`GameAudio.h` and
 `heron-tools/`) and the FFmpeg Bink movie path build on Heron's work in SWG-Source/client-tools
 (`feature/win32-audio`). Those files keep Heron's original headers and attribution.
+
+`platform/sdk-replacements/visibility` adapts the doorway traversal, handle lifetime and cell membership of the scene code by Russ
+Andrews in SWG-Source/client-tools (`feature/win32-release-candidate`, ba8a0ed3); each file names its source.
 
 ## Licences
 

@@ -50,8 +50,8 @@ for f in $srcs; do
   fi
 done
 
-# Codex's graphics/terrain set and its WebGL, shader and DPVS helper archives.
-HELPER_LIBS=${HELPER_LIBS:-"$T/screen1/libswg_webgl.a $T/shader1/libswg_shader.a $T/dpvs5/dpvs.a"}
+# The graphics and terrain set, its WebGL and shader helper archives, and our visibility library (build-visibility.sh).
+HELPER_LIBS=${HELPER_LIBS:-"$T/screen1/libswg_webgl.a $T/shader1/libswg_shader.a $T/visibility/libswgvisibility.a"}
 GFX_LIBS="$T/clientGraphics.a $T/clientTerrain.a $T/sharedTerrain.a $T/clientTextureRenderer.a $T/clientParticle.a $HELPER_LIBS"
 [ -n "${GRAPHICS_STUB:-}" ] && GFX_LIBS="$GRAPHICS_STUB"
 libs="$SET/*.a $DI_LIB $GFX_LIBS \
