@@ -1,5 +1,5 @@
 // ======================================================================
-// WasmCrt.h - MSVC CRT names the client uses (win32 worker, 2026-12-21)
+// WasmCrt.h - MSVC CRT names the client uses
 // MSVC x64 semantics; implemented in sharedFoundation/src/linux/WasmCrt.cpp.
 // Paths may be Win32 (Z:\..., backslashes) or POSIX; they go through the
 // same path mapping as CreateFileA.

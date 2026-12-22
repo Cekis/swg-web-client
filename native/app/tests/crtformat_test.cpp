@@ -1,4 +1,4 @@
-// crtformat_test (wasm64 integrator): MSVC x64 length modifiers in the narrow printf/scanf family
+// crtformat_test: MSVC x64 length modifiers in the narrow printf/scanf family
 // (WasmCrtFormat.cpp + $SWG_CRT_WRAP). Expected strings are what the native x64 CRT produces.
 #include "sharedFoundation/FirstSharedFoundation.h"
 #include <stdio.h>

@@ -1,4 +1,4 @@
-// R2-AV-01 (Claude SHARED lane, for Codex, paused, per the owner): GameAudio decodes in 512-frame blocks; the point after
+// R2-AV-01: GameAudio decodes in 512-frame blocks; the point after
 // a block's last frame must be the next frame of the sound, not a copy of the last one, or every pitched voice
 // clicks at each block edge (~43-50 per second). Offline mixer, nothing played. Writes 48 kHz float WAVs that
 // audio_block_edge_meter.py measures against the committed mss32.dll capture (mileslab dopR.wav).

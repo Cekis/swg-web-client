@@ -1,4 +1,4 @@
-// input_lane_pre.js (Claude INPUT lane, 21 Dec 2026): fake DOM for input_lane_test (node). A superset of
+// input_lane_pre.js: fake DOM for input_lane_test (node). A superset of
 // clientDirectInput/test/test_pre.js: requestPointerLock records its options and, while swgTest.grant is set,
 // grants the lock at once (as a browser does inside a user gesture); exitPointerLock is counted; mouse events
 // report defaultPrevented so the default-action rows (INP-08) can be checked.

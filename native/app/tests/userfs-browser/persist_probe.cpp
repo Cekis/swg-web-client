@@ -1,4 +1,4 @@
-// persist_probe (P12 worker): the client's own write/read code across a real page reload.
+// persist_probe (worker): the client's own write/read code across a real page reload.
 // argv[1] == "write": OptionManager-style Iff::write of local_machine_options.iff, a profiles/ settings file via
 // Os::writeFile, a screenshot-named file via fopen, and a rewrite of the staged nextgen.cfg (as SwgCuiOpt does).
 // Otherwise: read them back through TreeFile (SearchAbsolute -> OsFile) and print one JSON line.

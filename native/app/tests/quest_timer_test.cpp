@@ -1,4 +1,4 @@
-// quest_timer_test (Claude UB lane, 22 Dec 2026): R2-W32-07. The seconds shown by the quest helper when the played time has
+// quest_timer_test: R2-W32-07. The seconds shown by the quest helper when the played time has
 // passed the end of the timer. Native (SwgClient_r.exe 0x140fc39ba): cvttss2si rdx, then the low 32 bits.
 // Argument "old" uses the cast without the fix (must fail).
 #include <cstdio>

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# R2-AV-01 (Claude SHARED lane, for Codex, paused, per the owner): pitched voices must not click at GameAudio's 512-frame
+# R2-AV-01: pitched voices must not click at GameAudio's 512-frame
 # decode-block edges or at a loop wrap. Renders the mileslab dopR scene (Doppler-pitched 1 kHz tone) and two 2D
 # tones at rate 19328 through the tree's GameAudio (host x64, offline mixer, nothing played) and compares the
 # residual-after-tone-fit with the committed mss32.dll capture (mileslab/captures-20261221/dopR.wav).

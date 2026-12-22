@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rows/FU-files/run-check.sh <frozen wasm64 tree> (files + unowned sweep, 2026-12-21). Recomputes every FU row verdict
+# rows/FU-files/run-check.sh <frozen wasm64 tree>. Recomputes every FU row verdict
 # from the tree, the private HD base (8ceea362), upstream nextgen src, the native x64 build log/link line, the shipped
 # x64 SwgClient_r.exe, the fork gateway, and the files-lane test logs. Writes check.log next to this script:
 # one `ok <id> <class>: <evidence>` or `FAIL <id> ...` line per row, last line `fu_check: N checks, M failures`.

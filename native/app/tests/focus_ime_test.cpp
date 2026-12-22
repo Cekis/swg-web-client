@@ -1,4 +1,4 @@
-// focus_ime_test.cpp (Claude TRIAGE lane, 22 Dec 2026): R2-INP-06 (keys held over a focus change) and R2-INP-10 (a
+// focus_ime_test.cpp: R2-INP-06 (keys held over a focus change) and R2-INP-10 (a
 // click must leave the focus on the text box of the IME). The tree's Win32User.cpp and library_swg_win32.js over the
 // fake DOM input_lane_pre.js, wasm64.
 #include "sharedFoundation/WasmWin32Types.h"

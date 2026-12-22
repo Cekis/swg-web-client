@@ -1,4 +1,4 @@
-// drive.mjs (Claude FILES lane, R2-FILES-01): save_checkpoint_test in a real, headless, software-rendered, muted
+// drive.mjs: save_checkpoint_test in a real, headless, software-rendered, muted
 // Chromium through the guarded launcher: Stay, then Leave by reload, a tab close, and a reload without any click.
 import {chromium} from '${SWG_LAB}/evidence/cekis-web/node_modules/playwright-core/index.mjs';
 import {createServer} from 'node:http';

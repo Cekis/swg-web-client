@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P2 audio: the build-plumbing divergence rows in clientAudio/Vivox are include paths and type spellings with no
+"""The build-plumbing divergence rows in clientAudio/Vivox are include paths and type spellings with no
 behaviour difference. Checks on the frozen tree:
   1. each clientAudio include/public header that picks src/linux/X.h under !PLATFORM_WIN32 gets a one-line
      forwarder to ../win32/X.h (the native header, unchanged);

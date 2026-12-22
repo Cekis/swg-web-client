@@ -1,8 +1,8 @@
-// stlport_mt_test (STLport/CRT lane, Claude, 2026-12-21). Exit 0 = pass. Runs under node, PROXY_TO_PTHREAD.
+// stlport_mt_test. Exit 0 = pass. Runs under node, PROXY_TO_PTHREAD.
 // Native x64 SwgClient links STLport 4.5.3 built /MT: _MT -> _REENTRANT -> _STLP_THREADS + _STLP_WIN32THREADS, so
 // _STLP_mutex_base::_M_acquire_lock is a real InterlockedExchange spin lock, _Refcount_Base uses
 // InterlockedIncrement/Decrement, and the node allocator (__node_alloc<true,0>) locks every free-list operation.
-// The empty _M_acquire_lock/_M_release_lock/_M_initialize/_M_destroy bodies the P15 census flagged
+// The empty _M_acquire_lock/_M_release_lock/_M_initialize/_M_destroy bodies the census flagged
 // (stl/_threads.h:330-333, 387-390) are STLport's "No threads" branch, which neither build compiles
 // (logs/hd-parity/rows/STLport-CRT/check.log). wasm64 compiles the _STLP_PTHREADS branch instead. This test proves
 // that branch really excludes, across real pthreads, for every lock the client reaches:

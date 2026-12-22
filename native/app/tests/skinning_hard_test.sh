@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# skinning_hard_test.sh (Claude TOWN-CPU lane, 22 Dec 2026): GU-34, hard skinning with one flush-to-zero check per vertex.
+# skinning_hard_test.sh: GU-34, hard skinning with one flush-to-zero check per vertex.
 # Judges SoftwareBlendSkeletalShaderPrimitive.cpp of SWG_SRC_TREE: (1) both browser entry points call the new loop,
 # (2) every byte equals the old loop's, on 3 real body meshes and 120,000 made-up ones aimed at the flush limit.
 # Must-fail case: SKINNING_NO_REDO=1 judges a copy whose safety redo is switched off. Exit 0 = pass.

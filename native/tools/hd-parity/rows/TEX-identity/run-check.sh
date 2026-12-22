@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rows/TEX-identity/run-check.sh <frozen tree> (wasm64 integrator, 21 Dec 2026; Codex 19:31): identity proof for the 8
+# rows/TEX-identity/run-check.sh <frozen tree>: identity proof for the 8
 # divergence hunks of clientGraphics Texture.cpp that are native HD text (the divergence census diffs patches/ against
 # nextgen, not HD). Proof: the tree's Texture.cpp with the c14dae84 lock hunk reverse-applied is byte-identical to
 # native HD hd-cut-f53d6ec7 Texture.cpp, so every hunk outside the lock is HD's own text. The 4 lock hunks keep

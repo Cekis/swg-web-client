@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude AUDIO lane, AV-23 (stereo retry) + R2-AV-03 (no movies without an audio driver, as native PipeBinkVideo.cpp): runs the tree's real Audio.cpp
+# AV-23 (stereo retry) + R2-AV-03 (no movies without an audio driver, as native PipeBinkVideo.cpp): runs the tree's real Audio.cpp
 # SWG_MINIAUDIO open block, getMilesDigitalDriver and the FFmpeg BinkVideo install against recording stubs (wasm64 under
 # node, plus host x64). Source: SWG_SRC_TREE when set, else master/platform. Silent: no device. Writes
 # logs/wasm64-tests/audio_device_fallback_test.out.

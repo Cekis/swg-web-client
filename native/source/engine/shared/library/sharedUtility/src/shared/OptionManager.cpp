@@ -18,6 +18,7 @@
 #include "UnicodeUtils.h"
 
 #include <algorithm>
+#include <map>
 #include <vector>
 #include <string>
 
@@ -35,9 +36,47 @@ namespace OptionManagerNamespace
 	const Tag TAG_UNIS = TAG (U,N,I,S);
 
 	bool ms_optionManagersEnabled = true;
+
+	// Does a line in a settings file (remaster_gfx.cfg and the others) name this option?
+	// Asked before the option is looked up the first time, because looking up an option
+	// that no file names adds a line for it (ConfigFile::getKeyFloat, overrideLazyAdds).
+	bool namedInSettingsFile (char const * const section, char const * const name)
+	{
+		typedef std::map<std::string, bool> Named;
+		static Named named;
+
+		if (!section || !name || !ConfigFile::isInstalled ())
+			return false;
+
+		std::string const key = std::string (section) + '\n' + name;
+		Named::const_iterator const known = named.find (key);
+		if (known != named.end ())
+			return known->second;
+
+		ConfigFile::Section * const lines = ConfigFile::getSection (section);
+		ConfigFile::Key * const line = lines ? lines->findKey (name) : 0;
+		return named [key] = line && !line->getLazyAdd ();
+	}
 }
 
 using namespace OptionManagerNamespace;
+
+// The shipped value of an option: the line in the settings file, or the original
+// game's default when no file names it. Never what the player saved.
+bool akhdShippedOption (char const * const section, char const * const name, bool const original)
+{
+	return namedInSettingsFile (section, name) ? ConfigFile::getKeyBool (section, name, original) : original;
+}
+
+int akhdShippedOption (char const * const section, char const * const name, int const original)
+{
+	return namedInSettingsFile (section, name) ? ConfigFile::getKeyInt (section, name, original) : original;
+}
+
+float akhdShippedOption (char const * const section, char const * const name, float const original)
+{
+	return namedInSettingsFile (section, name) ? ConfigFile::getKeyFloat (section, name, original) : original;
+}
 
 //===================================================================
 // PUBLIC Option
@@ -328,6 +367,8 @@ bool OptionManager::findBool (char const * const section, char const * const nam
 {
 	bool value = defaultValue;
 
+	bool saved = false;
+	bool const shipped = namedInSettingsFile (section, name);
 	OptionList::iterator iter = m_savedOptionList->begin ();
 	for (; iter != m_savedOptionList->end (); ++iter)
 	{
@@ -335,9 +376,14 @@ bool OptionManager::findBool (char const * const section, char const * const nam
 		if (option.getType () == Option::T_bool && strcmp (section, option.m_section) == 0 && strcmp (name, option.m_name) == 0 && option.m_version == version)
 		{
 			value = *option.m_bool;
+			saved = true;
 			break;
 		}
 	}
+
+	// The settings file is only the default: what the player saved wins over it.
+	if (saved && shipped)
+		return value;
 
 	if (section && name && ConfigFile::isInstalled ())
 		return ConfigFile::getKeyBool (section, name, value, true);
@@ -351,6 +397,8 @@ float OptionManager::findFloat (char const * const section, char const * const n
 {
 	float value = defaultValue;
 
+	bool saved = false;
+	bool const shipped = namedInSettingsFile (section, name);
 	OptionList::iterator iter = m_savedOptionList->begin ();
 	for (; iter != m_savedOptionList->end (); ++iter)
 	{
@@ -358,9 +406,14 @@ float OptionManager::findFloat (char const * const section, char const * const n
 		if (option.getType () == Option::T_float && strcmp (section, option.m_section) == 0 && strcmp (name, option.m_name) == 0 && option.m_version == version)
 		{
 			value = *option.m_float;
+			saved = true;
 			break;
 		}
 	}
+
+	// The settings file is only the default: what the player saved wins over it.
+	if (saved && shipped)
+		return value;
 
 	if (section && name && ConfigFile::isInstalled ())
 		return ConfigFile::getKeyFloat (section, name, value, true);
@@ -374,6 +427,8 @@ int OptionManager::findInt (char const * const section, char const * const name,
 {
 	int value = defaultValue;
 
+	bool saved = false;
+	bool const shipped = namedInSettingsFile (section, name);
 	OptionList::iterator iter = m_savedOptionList->begin ();
 	for (; iter != m_savedOptionList->end (); ++iter)
 	{
@@ -381,9 +436,14 @@ int OptionManager::findInt (char const * const section, char const * const name,
 		if (option.getType () == Option::T_int && strcmp (section, option.m_section) == 0 && strcmp (name, option.m_name) == 0 && option.m_version == version)
 		{
 			value = *option.m_int;
+			saved = true;
 			break;
 		}
 	}
+
+	// The settings file is only the default: what the player saved wins over it.
+	if (saved && shipped)
+		return value;
 
 	if (section && name && ConfigFile::isInstalled ())
 		return ConfigFile::getKeyInt (section, name, value, true);
@@ -397,6 +457,8 @@ std::string OptionManager::findStdString (char const * const section, char const
 {
 	std::string value = defaultValue;
 
+	bool saved = false;
+	bool const shipped = namedInSettingsFile (section, name);
 	OptionList::iterator iter = m_savedOptionList->begin ();
 	for (; iter != m_savedOptionList->end (); ++iter)
 	{
@@ -405,9 +467,14 @@ std::string OptionManager::findStdString (char const * const section, char const
 		{
 			NOT_NULL (option.m_stdString);
 			value = *option.m_stdString;
+			saved = true;
 			break;
 		}
 	}
+
+	// The settings file is only the default: what the player saved wins over it.
+	if (saved && shipped)
+		return value;
 
 	if (section && name && ConfigFile::isInstalled ())
 	{
@@ -498,6 +565,14 @@ void OptionManager::save (Iff & iff)
 			for (; iter != m_registeredOptionList->end (); ++iter)
 			{
 				const Option& option = *iter;
+
+				// The shipped value is not a choice of the player. It is left out, so that a
+				// later version can ship another one.
+				if (namedInSettingsFile (option.m_section, option.m_name) &&
+					((option.getType () == Option::T_bool && *option.m_bool == akhdShippedOption (option.m_section, option.m_name, false)) ||
+					 (option.getType () == Option::T_float && *option.m_float == akhdShippedOption (option.m_section, option.m_name, 0.f)) ||
+					 (option.getType () == Option::T_int && *option.m_int == akhdShippedOption (option.m_section, option.m_name, 0))))
+					continue;
 
 				switch (option.getType ())
 				{

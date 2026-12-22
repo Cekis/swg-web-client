@@ -1,5 +1,5 @@
 // R3-LINK: ${SWG_PORT_ROOT}/build/current64/sharedObject.a ${SWG_PORT_ROOT}/build/current64/sharedMath.a ${SWG_PORT_ROOT}/build/current64/sharedMessageDispatch.a -sERROR_ON_UNDEFINED_SYMBOLS=0 -Wl,--unresolved-symbols=ignore-all
-// customization_mount_test (online-connect lane, 21 Dec 2026): the CustomizationData path that logs
+// customization_mount_test: the CustomizationData path that logs
 // "designer bug: /shared_owner/ customization data missing" (shared_player_transport, right before the ~100 s
 // silent game thread in online runs 1 and 3). CreatureObject_ContainerChange.cpp:145 mounts the owner's
 // "/shared_owner/" into each wearable; when the owner has no /shared_owner directory the mount fails with that

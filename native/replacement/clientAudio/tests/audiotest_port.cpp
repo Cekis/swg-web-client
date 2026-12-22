@@ -5,7 +5,7 @@
 #include <vector>
 // Port of Heron's tools/build-vs2026/audiotest.cpp to x64 Linux and Emscripten/node.
 // Changes: platform headers, binary stdin, and the 20 ms wait in the device test.
-// Miles parity (2026-12-21): the mixer now follows Miles' stereo 3D model, so the spatial checks
+// Miles parity: the mixer now follows Miles' stereo 3D model, so the spatial checks
 // expect Miles' measured levels (90 degrees off-axis is 0.272387 on the far side, not 0; obstruction
 // is gain, occlusion a low-pass that passes this DC test signal), read on the last frame of each mix
 // because the 22050 Hz bus and its output filter delay the signal by about 1 ms. Rolloff is set to 0

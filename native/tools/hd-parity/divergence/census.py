@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P15 divergence census: wasm64 build vs native x64 HD client.
+"""Divergence census: wasm64 build vs native x64 HD client.
 
 Usage: census.py FROZEN_TREE OUTDIR
 Deterministic: same inputs -> byte-identical rows.tsv. Hand classifications come from OUTDIR/overrides.tsv

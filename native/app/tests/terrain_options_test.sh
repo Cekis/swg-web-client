@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# terrain_options_test.sh (Claude GAME-UI lane, 22 Dec 2026): GU-39. Compiles SwgCuiOptTerrain.cpp ($1, default the
+# terrain_options_test.sh: GU-39. Compiles SwgCuiOptTerrain.cpp ($1, default the
 # tree's) unchanged against stub/all.h, builds the page as shipped (no "area" text) and checks what the grass and bush
 # sliders can reach and what Defaults gives, with the shipped remaster settings and with stock ones. Exit 0 = pass.
 set -u

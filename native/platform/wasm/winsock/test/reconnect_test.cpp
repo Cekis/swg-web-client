@@ -1,4 +1,4 @@
-// reconnect_test.cpp (Claude SYS lane, NET-03): a dropped relay WebSocket must not kill the UDP socket.
+// reconnect_test.cpp: a dropped relay WebSocket must not kill the UDP socket.
 // Native: a UDP socket has no transport that can drop; sendto keeps succeeding and the UdpConnection survives a
 // gateway hiccup. Red (before): the WebSocket close marks the socket N_CLOSED for good, sendto/recvfrom fail
 // WSAENETDOWN. Green: the shim reopens the WebSocket with backoff, holds datagrams meanwhile and keeps the socket.

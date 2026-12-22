@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rt_sys2_test.sh (Claude SYS2 lane, 21 Dec 2026): red/green proofs for the red-team rows RT-05-01
+# rt_sys2_test.sh: red/green proofs for the red-team rows RT-05-01
 # and RT-06-01 in Win32Kernel.cpp / Win32User.cpp / WasmWin32Api.h. Built like sys2_lane_test.sh against the TREE's
 # own Win32User.cpp, Win32Kernel.cpp, Win32Registry.cpp (SWG_SRC_TREE; default the live src).
 # Output: $OUT/rt_sys2_test.out ("rt_sys2_test: N checks, F failures"). Exit 0 = pass.

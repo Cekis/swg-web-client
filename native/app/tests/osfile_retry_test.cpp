@@ -1,4 +1,4 @@
-// osfile_retry_test (Claude FILES lane, FILES-03, 2026-12-21): a transient archive transport failure must not be a
+// osfile_retry_test: a transient archive transport failure must not be a
 // failed ReadFile. Native OsFile::read FATALs only when ReadFile fails on the local disk; the port turned any dropped
 // connection, non-206 reply or short body of the archive Range request into that FATAL at once. Now the request is
 // retried with backoff, and only a failure that persists through the whole schedule takes the native FATAL path.

@@ -345,9 +345,49 @@ var LibrarySwgDInput = {
       _swg_dinput_web_key(0x01, 0, t);
       if (win32 && win32.sendEscape) win32.sendEscape();
     }
+    // R2-INP-13: Escape held in a keyboard-locked fullscreen. The page got the press, but once the browser takes the key to
+    // leave fullscreen it keeps the release (measured, Chromium 159), and Escape stayed down for the game, which then
+    // missed the next press. The way out ends the hold: the release is delivered to both layers there, once.
+    function releaseEscape() {
+      if (!alive() || !held[0x01] || !SWGDI.foreground()) return;
+      held[0x01] = false;
+      SWGDI.escapeTaken = ++SWGDI.escapes;
+      if (wasLocked) lockEndAt = performance.now();   // fullscreen went first: the lock ends with the same Escape
+      _swg_dinput_web_key(0x01, 0, _swg_win32_tick_at(performance.timeOrigin + performance.now()) >>> 0);
+      if (typeof SWGWIN32 != 'undefined' && SWGWIN32.releaseEscape) SWGWIN32.releaseEscape();
+    }
+    var lockEndAt = -1e9, wasFull = false;
+    // After an Escape the browser took, a keydown marked as a repeat is one of two things (measured, Chromium 159). On X11:
+    // the next press. On Wayland: the rest of the same hold, repeats at the keyboard's rate and then the release. So a lone
+    // repeat waits a moment: another one right behind it makes it the hold, a release or nothing makes it a press.
+    var escapeAt = -1e9, pressTimer = 0, lastEvent = null, lastAnswer = false;
+    function pressEscape() {
+      if (!pressTimer) return;
+      clearTimeout(pressTimer); pressTimer = 0;
+      if (!alive() || !SWGDI.foreground()) return;
+      held[0x01] = true;
+      _swg_dinput_web_key(0x01, 1, _swg_win32_tick_at(performance.timeOrigin + performance.now()) >>> 0);
+      if (typeof SWGWIN32 != 'undefined' && SWGWIN32.pressEscape) SWGWIN32.pressEscape();
+    }
+    SWGDI.keepsEscape = function(e, down) {   // true: not for the game now. Both layers ask; one answer per event
+      if (e === lastEvent) return lastAnswer;
+      lastEvent = e;
+      if (!down) {
+        pressEscape();
+        lastAnswer = !held[0x01] && !!(SWGDI.escapeTaken || escapeTimer);   // delivered with the press or at the way out
+        SWGDI.escapeTaken = 0;
+        return lastAnswer;
+      }
+      var now = performance.now(), close = now - escapeAt < 150;
+      escapeAt = now;
+      lastAnswer = !!(e.repeat && SWGDI.escapeTaken && !held[0x01]);
+      if (pressTimer) { clearTimeout(pressTimer); pressTimer = 0; }
+      if (lastAnswer && !close) pressTimer = setTimeout(pressEscape, 120);
+      return lastAnswer;
+    };
     on(document, 'pointerlockchange', function() {
       if (SWGDI.locked()) {
-        wasLocked = true;
+        wasLocked = true; lockEndAt = -1e9;
         cancelEscape();
         SWGDI.cancelRelock();
         if (!SWGDI.wantLock || SWGDI.boxHas()) SWGDI.releaseLock();   // granted after the clip was dropped or a box came up
@@ -361,7 +401,13 @@ var LibrarySwgDInput = {
         if (SWGDI.wantLock && SWGDI.foreground()) SWGDI.requestLock();   // clipped again while the exit was under way
         return;
       }
-      if (!SWGDI.wantLock || !SWGDI.foreground() || held[0x01] || chord()) return;
+      if (held[0x01]) { releaseEscape(); return; }
+      // The browser reports the two ends of one Escape in either order (Chromium 159 does both). With fullscreen first the
+      // game has its press and release already; the end of the lock is not a second Escape.
+      var same = now - lockEndAt < 1000;
+      lockEndAt = -1e9;
+      if (same) return;
+      if (!SWGDI.wantLock || !SWGDI.foreground() || chord()) return;
       SWGDI.playerUnlockAt = now;
       cancelEscape();
       escapeTimer = setTimeout(deliverEscape, 100);
@@ -371,6 +417,9 @@ var LibrarySwgDInput = {
       // requestFullscreen uses up the click's activation, so a lock asked for by the same click is refused; a
       // fullscreen page needs none
       if (document.fullscreenElement && SWGDI.wantLock) SWGDI.requestLock();
+      // out while the game still wants fullscreen: the player's Escape, not our own exit
+      if (wasFull && !document.fullscreenElement && typeof SWGWIN32 != 'undefined' && SWGWIN32.fullscreenWanted) releaseEscape();
+      wasFull = !!document.fullscreenElement;
     });
 
     // R2-INP-09: a key press takes the pointer again, like a click. Not Escape and the modifiers (the way out), and
@@ -383,7 +432,9 @@ var LibrarySwgDInput = {
     }
 
     on(window, 'keydown', function(e) {
-      if ((e.repeat && !(e.code === 'Escape' && SWGDI.escapeTaken && !held[0x01])) || SWGDI.boxHas(e)) return;
+      if (SWGDI.boxHas(e)) return;
+      if (e.code === 'Escape' && SWGDI.keepsEscape(e, true)) { cancelEscape(); SWGDI.cancelRelock(); return; }
+      if (e.repeat) return;
       if (e.code === 'Escape') { cancelEscape(); SWGDI.cancelRelock(); }
       else if (SWGDI.wantLock && !SWGDI.locked() && takesPointer(e)) SWGDI.requestLock();
       var k = SWGDI.dik[e.code];
@@ -392,7 +443,7 @@ var LibrarySwgDInput = {
       _swg_dinput_web_key(k, 1, SWGDI.time(e));
     }, true);
     on(window, 'keyup', function(e) {
-      if (e.code === 'Escape') SWGDI.escapeTaken = 0;
+      if (e.code === 'Escape' && SWGDI.keepsEscape(e, false)) return;
       if (SWGDI.boxHas(e)) return;
       var k = SWGDI.dik[e.code];
       if (!k) return;
@@ -404,15 +455,23 @@ var LibrarySwgDInput = {
 
     // mouse movement: a foreground window receives relative motion wherever the
     // cursor is, so listen on the document. Only DirectInput's relative mouse
-    // data is produced here (raw movementX/Y, no devicePixelRatio scaling: these
-    // are device counts, not cursor pixels). The system cursor (GetCursorPos)
-    // is moved by library_swg_win32.js alone.
+    // data is produced here. The system cursor (GetCursorPos) is moved by library_swg_win32.js alone.
+    // R2-INP-03: movementX/Y is in page pixels, and the browser gives no device counts. Natively one count is one
+    // cursor pixel (default pointer speed), and GroundScene turns the camera by counts / viewport width, so a count is
+    // one client pixel here too: the same scale the cursor uses (Win32User.cpp swg_win32_input_mouse_scale). Without
+    // it the camera turned slower than the cursor moved whenever the frame is larger than its CSS box (a scaled display).
     // INP-07: movementX/Y may be fractional (high-DPI pointers); DirectInput reports whole counts, so the
     // fraction carries into the next event instead of being dropped (the win32 cursor path carries the same way).
     var restX = 0, restY = 0;
+    function mouseScale(axis) {   // looked up, not linked: older win32 layers lack it
+      var f = (typeof wasmExports != 'undefined' && wasmExports) ? wasmExports['swg_win32_input_mouse_scale'] : null;
+      return f ? f(axis) : 1;
+    }
     on(document, 'mousemove', function(e) {
       if (SWGDI.boxHas()) return;
-      var fx = (+e.movementX || 0) + restX, fy = (+e.movementY || 0) + restY;
+      var mx = +e.movementX || 0, my = +e.movementY || 0;
+      if (!mx && !my) return;
+      var fx = mx * mouseScale(0) + restX, fy = my * mouseScale(1) + restY;
       var dx = Math.trunc(fx), dy = Math.trunc(fy);
       restX = fx - dx; restY = fy - dy;
       if (dx || dy) _swg_dinput_web_mouse_move(dx, dy, SWGDI.time(e));
@@ -445,7 +504,7 @@ var LibrarySwgDInput = {
       var fg = SWGDI.foreground() ? 1 : 0;
       if (fg === lastFg) return;
       lastFg = fg;
-      if (!fg) { held = {}; cancelEscape(); SWGDI.cancelRelock(); }   // keys are released elsewhere; no Escape on Alt+Tab
+      if (!fg) { held = {}; cancelEscape(); if (pressTimer) { clearTimeout(pressTimer); pressTimer = 0; } SWGDI.cancelRelock(); }   // keys are released elsewhere; no Escape on Alt+Tab
       _swg_dinput_web_focus(fg);
     }
     SWGDI.updateForeground = function() { if (alive()) updateForeground(); };

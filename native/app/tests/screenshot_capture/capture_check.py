@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# capture_check.py WORKDIR: judges the files capture_main wrote (GU-26/27, Claude ENGINE lane).
+# capture_check.py WORKDIR: judges the files capture_main wrote.
 # Oracles: native x64 HD WriteTga.cpp output (byte-identical TGA); the source pixels (lossless BMP);
 # host libjpeg (cjpeg, same jpeg_set_quality tables, 4:2:0) for the JPEG quant tables and quality.
 import sys, os, subprocess, math, io

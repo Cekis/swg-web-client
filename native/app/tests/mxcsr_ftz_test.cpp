@@ -1,4 +1,4 @@
-// mxcsr_ftz_test (R2-game, 2026-12-21): SwgWasmMxcsr.h against real x86-64 MXCSR results.
+// mxcsr_ftz_test: SwgWasmMxcsr.h against real x86-64 MXCSR results.
 // Row: clientSkeletalAnimation SoftwareBlendSkeletalShaderPrimitive.cpp. Native fillHardX64 sets MXCSR FTZ|PM|UM|OM|DM
 // around its _mm_mul_ps/_mm_add_ps skinning loop; the wasm patch maps those calls (and _mm_getcsr/_mm_setcsr) to the
 // emulation in SwgWasmMxcsr.h. mxcsr_ftz_test.vectors.h holds 7,0xx input pairs with the MULPS/ADDPS bits a real

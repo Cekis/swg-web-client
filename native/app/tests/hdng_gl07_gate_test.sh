@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hdng_gl07_gate_test.sh (Claude HD-NEXTGEN lane, 21 Dec 2026): builds hdng_gl07_gate_test as wasm64 (flags.sh,
+# hdng_gl07_gate_test.sh: builds hdng_gl07_gate_test as wasm64 (flags.sh,
 # SWG_WASM64=1) and runs it under node. Inputs, all read-only: native hd-cut Direct3d9.cpp, the gate header
 # graphics/gfx-claude-hd/src/Gl07ParityGate.h, the FROZEN tree's NextGenOptionsBridge.cpp (SWG_SRC_TREE, default
 # master/src) and the shipped HD v2.9 cfgs (app/cfg/hd-v29). Output: $OUT/hdng_gl07_gate_test.{js,out,build.log}.

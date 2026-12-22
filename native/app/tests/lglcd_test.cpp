@@ -1,4 +1,4 @@
-// lglcd_test (P11, 2026-12-21): div-stub-const-return-6d698dbd7a6e (Logitech G-series LCD).
+// lglcd_test: div-stub-const-return-6d698dbd7a6e (Logitech G-series LCD).
 // Native: SwgCuiG15Lcd drives lcdui's CLCDOutput; on a Windows machine without the Logitech LCD Manager,
 // lgLcdInit fails (RPC_S_SERVER_UNAVAILABLE) and CLCDOutput::Initialize returns E_FAIL (LCDOutput.cpp:95-100),
 // the "no G15" path. The browser has no LCD Manager, so the published wasm64 lcdui_src.a must take that same path.

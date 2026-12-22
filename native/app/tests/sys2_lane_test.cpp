@@ -1,4 +1,4 @@
-// sys2_lane_test.cpp (Claude SYS2 lane; R2-W32-01 page zoom added, 21 Dec 2026): code-deficiency rows of the Win32 shim, red/green.
+// sys2_lane_test.cpp: code-deficiency rows of the Win32 shim, red/green.
 // Built by sys2_lane_test.sh against the tree's own Win32User.cpp, Win32Kernel.cpp, Win32Registry.cpp and
 // library_swg_win32.js, with the fake DOM win32input_dom.js. Exit 0 = pass.
 //  W32-05  a timed wait ends on the first clock interrupt at or after its due time (as Sleep), not mid-period

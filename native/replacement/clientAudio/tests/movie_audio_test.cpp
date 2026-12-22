@@ -1,5 +1,5 @@
 // Offline test of the wasm movie-audio hooks in GameAudio (no device; GameAudio::start(true)).
-// Reference (corrected 21 Dec 2026, R2-AV-04): native x64 HD plays Bink through Miles (miles-host.exe:
+// Reference: native x64 HD plays Bink through Miles (miles-host.exe:
 // BinkSetSoundSystem(BinkOpenMiles, driver), bink_owner.cpp:65,74; PipeBinkVideo.cpp in the shipped build), so the
 // soundtrack is a 2D sample on the 22050 Hz digital driver: it renders on GameAudio's bus (AV-10) and reaches the
 // device through the bus resampler. The earlier waveOut premise (Heron's player) is not in the shipped exe.

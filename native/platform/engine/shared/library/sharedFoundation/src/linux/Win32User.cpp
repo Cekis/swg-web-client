@@ -154,6 +154,7 @@ namespace
 	// onto it. Reported with every pointer event.
 	int    s_canvasCssWidth  = 1;
 	int    s_canvasCssHeight = 1;
+	double s_pageZoom        = 1.0;   // CSS pixels are this many times larger than movementX/Y's unit (R2-INP-12)
 
 	Window *windowOf(HWND hwnd)
 	{
@@ -3917,20 +3918,37 @@ extern "C" EMSCRIPTEN_KEEPALIVE void swg_win32_input_mouse_move(double cssX, dou
 // is, so the cursor moves the same on-screen distance locked and unlocked;
 // fractions carry over to the next event (Windows moves whole pixels).
 namespace { double s_relativeRestX, s_relativeRestY; }
+
+// R2-INP-12: the browser's page zoom (library_swg_win32.js pageZoom), without the display scale.
+extern "C" EMSCRIPTEN_KEEPALIVE void swg_win32_input_page_zoom(double zoom)
+{
+	Guard g;
+	s_pageZoom = zoom > 0.0 ? zoom : 1.0;
+}
+
+// Client pixels per unit of movementX/Y for the shown frame (vertical != 0: the other axis). The browser counts movement
+// in page pixels without the page zoom, while the CSS box includes it (R2-INP-12). R2-INP-03: the DirectInput layer
+// (library_swg_dinput.js) scales its counts by the same value. Natively one mickey moves the cursor one pixel at the
+// default pointer speed, so a hand movement that crosses the screen turns the camera by the same angle at any size.
+extern "C" EMSCRIPTEN_KEEPALIVE double swg_win32_input_mouse_scale(int vertical)
+{
+	Guard g;
+	Window const *const w = windowOf(s_mainWindow);
+	if (!w)
+		return 1.0;
+	RECT c;
+	clientRectScreen(w, c);
+	double const scale = vertical ? static_cast<double>(c.bottom - c.top) / static_cast<double>(s_canvasCssHeight)
+	                              : static_cast<double>(c.right - c.left) / static_cast<double>(s_canvasCssWidth);
+	return scale > 0.0 ? scale / s_pageZoom : 1.0;
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE void swg_win32_input_mouse_relative(double cssDx, double cssDy)
 {
+	double const sx = swg_win32_input_mouse_scale(0);
+	double const sy = swg_win32_input_mouse_scale(1);
 	{
 		Guard g;
-		Window const *const w = windowOf(s_mainWindow);
-		double sx = 1.0;
-		double sy = 1.0;
-		if (w)
-		{
-			RECT c;
-			clientRectScreen(w, c);
-			sx = static_cast<double>(c.right - c.left) / static_cast<double>(s_canvasCssWidth);
-			sy = static_cast<double>(c.bottom - c.top) / static_cast<double>(s_canvasCssHeight);
-		}
 		double const fx = cssDx * sx + s_relativeRestX;
 		double const fy = cssDy * sy + s_relativeRestY;
 		LONG const dx = static_cast<LONG>(fx);   // toward zero

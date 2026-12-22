@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P3 sweep row checks (Claude, 21 Dec 2026). Read-only; no compiles (run-tests.sh does those in one heavy-run job).
+"""Sweep row checks. Read-only; no compiles (run-tests.sh does those in one heavy-run job).
 
 Recomputes a verdict for every row in rows-in.tsv (id, severity, path) from the frozen tree, the HD cut base, the
 published set's archives, the published app's link map and wasm, the two native x64 exes (shipped game/client-x64 and

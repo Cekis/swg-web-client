@@ -3,7 +3,7 @@
 // VivoxUnavailable.cpp  (Emscripten platform layer; owner: client-libraries worker)
 //
 // Replaces vivoxSharedWrapper/Vivox.cpp (the x64 client's vivoxSharedWrapper.lib) in the browser build.
-// User decision (2026-12-21): no voice chat in the browser. Known difference, see NOTES-client.md.
+// User decision: no voice chat in the browser. Known difference, see NOTES-client.md.
 //
 // Native behaviour reproduced: Vivox.cpp's sLoadVivoxDLL() calls LoadLibraryA("vivoxsdk.dll"); when the DLL is
 // absent it returns false and every vx_* import stays null, so the Vivox<> template (Vivox.inl) never issues a

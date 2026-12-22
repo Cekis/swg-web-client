@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P15 divergence census. Usage: run.sh [FROZEN_TREE] [OUTDIR]
+# Divergence census. Usage: run.sh [FROZEN_TREE] [OUTDIR]
 #   FROZEN_TREE defaults to the newest master/.src-trees/wasm64-* that has a FROZEN.sha256.
 #   OUTDIR defaults to this directory. Regenerates rows.tsv, summary.md, counts.txt, branches-equal.tsv,
 #   patch-type-only.tsv, gfxstub-classes.tsv and gfxstub-unresolved.txt deterministically. overrides.tsv is read, never written.

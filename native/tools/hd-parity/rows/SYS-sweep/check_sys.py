@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SYS sweep row checks (P13 system, network, files, gateway, unowned; Claude, 21 Dec 2026).
+"""SYS sweep row checks.
 
 Usage: check_sys.py <frozen wasm64 tree>   (run-check.sh writes check.log next to this file)
 Reads rows.tsv here: id <TAB> class <TAB> checks <TAB> note. `checks` is a ` ;; `-joined list of `kind:arg`; a row

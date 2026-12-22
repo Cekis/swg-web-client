@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P2 audio: SoundObject3d.cpp row. Native HD SoundObject3d (same content as upstream, sha 115eea78) sets the listener
+"""SoundObject3d.cpp row. Native HD SoundObject3d (same content as upstream, sha 115eea78) sets the listener
 velocity from the AudioNextGen bridge only when the bridge is active and doppler is on; otherwise velocity is 0.
 As native ships (audioBackend legacy, no OpenAL DLL: check audio-nextgen-native-unreachable) the bridge is never active,
 so native sets velocity 0 every frame. The wasm listener (GameAudio) keeps listener velocity 0: nothing in the wasm

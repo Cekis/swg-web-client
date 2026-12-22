@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude AUDIO lane, AV-10/AV-11: movie audio renders on the 22050 Hz bus as a 2D voice (bandwidth, mono rule) (wasm64 under node, plus host x64).
+# AV-10/AV-11: movie audio renders on the 22050 Hz bus as a 2D voice (bandwidth, mono rule) (wasm64 under node, plus host x64).
 # Source: SWG_SRC_TREE's clientAudio when set, else the live replacement. Silent: offline mixer, no device.
 # Writes logs/wasm64-tests/audio_movie_bus_test.out.
 set -uo pipefail

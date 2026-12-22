@@ -1,4 +1,4 @@
-// osfile_errors_test (files lane, 2026-12-21): OsFile failure paths against native win32/OsFile.cpp (HD 8ceea362).
+// osfile_errors_test: OsFile failure paths against native win32/OsFile.cpp (HD 8ceea362).
 // Native read: ReadFile failure with error 998 (ERROR_NOACCESS: bad destination buffer) -> WARNING, return 0, offset
 // unchanged; any other failure -> FATAL "FileStreamerThread::processRead ReadFile failed to read '%d' bytes with
 // error '%d'". Native seek: only when m_offset differs, SetFilePointer(FILE_BEGIN); the DEBUG_FATAL on failure is

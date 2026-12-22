@@ -1,4 +1,4 @@
-// voicechat_npos_test (P11 r3, 21 Dec 2026): the CuiVoiceChat display-name parse on wasm64.
+// voicechat_npos_test: the CuiVoiceChat display-name parse on wasm64.
 // CuiVoiceChatEventHandler.cpp (ConvertParticipantToActiveSpeaker) and CuiVoiceChatManager.h (VoiceChatChannelData)
 // do `uint32 pos = name.find_last_of('.'); if (pos != npos && pos + 1 < name.size()) name = name.substr(pos + 1);`.
 // Native x64 STLport (MSVC config) has enum { npos = -1 }: the comparison is in 32 bits and a name without '.' is kept.

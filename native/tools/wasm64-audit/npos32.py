@@ -1,4 +1,4 @@
-# npos32.py <compile-list> <tree> <out> (online-connect lane, 21 Dec 2026): find comparisons of basic_string::npos with
+# npos32.py <compile-list> <tree> <out>: find comparisons of basic_string::npos with
 # an unsigned type of <= 4 bytes (unsigned int/short/char, uint32...), in either spelling: T::npos, s.npos, p->npos.
 # Native x64 STLport (MSVC config, _STLP_STATIC_CONST_INIT_BUG) has enum { npos = -1 }, which equals a 32-bit unsigned -1;
 # ours is size_t 2^64-1, so on wasm64 such a compare has the opposite result (TextManager abort, RemoteDebug hang).

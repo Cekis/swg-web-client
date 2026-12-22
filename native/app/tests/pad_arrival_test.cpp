@@ -1,4 +1,4 @@
-// pad_arrival_test (INPUT2, 22 Dec 2026), R2-INP-07: a browser shows an attached stick only after the player presses something
+// pad_arrival_test, R2-INP-07: a browser shows an attached stick only after the player presses something
 // on it, so DirectInput::install finds none. Real code: the tree's DirectInput.cpp, dinput_web.cpp, library_swg_dinput.js and
 // the win32 layer; the game side (IoWinManager, config) is recorded here. pilot_mode.inc holds the pilot mouse mode functions
 // cut out of the tree's CuiPreferences.cpp by pad_arrival_test.sh.

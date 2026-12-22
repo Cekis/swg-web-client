@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# save_checkpoint_reload.sh (R2-FILES-01, by the UB lane as reload_test.sh; called by save_checkpoint_test.sh): SWG_SRC_TREE and LIBDIR = tree and set under test, OUT = output folder. Exit 0 = pass.
+# save_checkpoint_reload.sh: SWG_SRC_TREE and LIBDIR = tree and set under test, OUT = output folder. Exit 0 = pass.
 set -u
 export SWG_WASM64=1; source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1
 source ${SWG_PORT_ROOT}/flags.sh

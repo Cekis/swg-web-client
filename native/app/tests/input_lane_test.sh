@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# input_lane_test.sh (Claude INPUT lane, 21 Dec 2026): red/green proofs for the INPUT deficiency rows
+# input_lane_test.sh: red/green proofs for the INPUT deficiency rows
 # (logs/code-deficiency/input.tsv). Builds input_lane_test.cpp as wasm64 (MEMORY64, -pthread, PROXY_TO_PTHREAD: events
 # produced on the main thread, consumed on the game pthread) against the TREE's own Win32User.cpp, Win32Kernel.cpp,
 # dinput_web.cpp, library_swg_win32.js and library_swg_dinput.js (SWG_SRC_TREE; default the live src), with the fake
 # DOM input_lane_pre.js. Also rebuilds the tree's clientDirectInput/test/dinput_test.cpp the same way (regression).
-# Output: $OUT/input_lane_test.out ("input_lane_test: N checks, F failures"). Exit 0 = pass.
+# Output: $OUT/input_lane_test.out. Exit 0 = pass.
 set -u
 M=${SWG_PORT_ROOT}
 T=$(readlink -f ${SWG_SRC_TREE:-$M/src}); OUT=${OUT:-$M/logs/wasm64-tests}; mkdir -p $OUT

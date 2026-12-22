@@ -13,7 +13,7 @@ set -uo pipefail
 # repointed build/current). First logic: no overlay, lock, build or publish happens without SWG_WASM64=1, and nothing
 # below may write build/sets or build/current (wasm32; not ours). Exit 2 = refused.
 [ "${SWG_WASM64:-}" = 1 ] || { echo "build-all: refused: wasm64 only, set SWG_WASM64=1 (build/sets and build/current are wasm32 and never touched)" >&2; exit 2; }
-M=${SWG_PORT_ROOT}; cd $M
+set +u; M=${SWG_PORT_ROOT}; set -u; M=${M:-$(cd "$(dirname "$0")" && pwd)}; cd $M
 W=64
 exec 9>$M/.build-all$W.lock; flock 9
 if [ -n "$W" ] && [ -n "${SWG_SRC_TREE:-}" ]; then tree=$(readlink -f "$SWG_SRC_TREE"); else ./overlay.sh || exit 1; tree=$(readlink -f src); fi
@@ -22,6 +22,19 @@ export SWG_SRC_TREE=$tree; fail=0
 source ./flags.sh
 ONLY=""; [ -n "$W" ] && ONLY=${SWG_ONLY_LIBS:-}
 want() { [ -z "$ONLY" ] || [[ " $ONLY " == *" $1 "* ]]; }
+# Withheld sources (published copy only): HELD.md, written by the sync, lists files kept out of the public repository.
+# If a library this script compiles would need one of them, stop now with the reason instead of deep inside a compile.
+# The lab has no HELD.md, so this never runs there.
+if [ -f $M/HELD.md ]; then
+  held=$(sed -n 's/^| `\(source\|platform\|patches\)\/\([^`]*\/library\/\([A-Za-z0-9_]*\)\/src\/\(shared\|linux\)\/[^`]*\.cpp\)` | \(.*\) |$/\3\t\2\t\5/p' $M/HELD.md |
+    while IFS=$'\t' read -r lib p why; do
+      grep -qE "^ *for l in .*[ ]$lib( |;)|want $lib " "$M/build-all.sh" && want $lib && [ ! -e "$tree/$p" ] && printf '%s\t%s\t%s\n' "$lib" "${p##*/}" "$why"
+    done | sort -u)
+  if [ -n "$held" ]; then
+    echo "build-all: stopped: source files withheld from this repository ($(echo "$held" | cut -f3 | sort -u | paste -sd';' - | sed 's/;/; /g'); see HELD.md) are needed by $(echo "$held" | cut -f1 | sort -u | paste -sd, - | sed 's/,/, /g'): $(echo "$held" | cut -f2 | paste -sd, - | sed 's/,/, /g')." >&2
+    exit 1
+  fi
+fi
 # SWG_REPUBLISH=1 (wasm64): the archives in build64/lib were built from this same tree by the last build-all and are
 # unchanged since (build64/lib/.built: tree + archive shas); skip compiling and rerun only the gates and publish.
 # Used after a gate needed a board-justified RATCHET_ACCEPT. Anything else fails.
@@ -66,7 +79,9 @@ if [ -n "$W" ] && [ "${SWG_FORMAT_GATE:-1}" != 0 ]; then
   else ./check-format64.sh "$tree" || { echo "format gate failed; not publishing"; exit 1; }; gate="format gate: passed"; echo "$tree" > $SWG_BLD/lib/.format-pass; fi
 fi
 # P17 parity ratchet (wasm64 only): census the frozen tree once the build and format gate have passed. Recorded in
-# BUILDINFO; it blocks publishing only with SWG_PARITY_GATE=1 (exit 2 = a census generator is missing or failed).
+# BUILDINFO; with SWG_PARITY_GATE=1 (the default) any result but "ok" blocks publishing (exit 2 = a census generator is
+# missing or failed). Outside the lab the native comparison (logs/hd-parity/pair.py and the native reference build it
+# reads) is not published: there a missing census is reported as skipped and does not block. In the lab it blocks.
 parity="parity ratchet: not run"
 if [ -n "$W" ] && [ "${SWG_PARITY:-1}" != 0 ]; then
   rows=$(./run-row-checks.sh "$tree" "$SWG_BLD/lib")   # per-row checks first: the ratchet reads their check.log
@@ -86,6 +101,9 @@ if [ -n "$W" ] && [ "${SWG_PARITY:-1}" != 0 ]; then
   ${rset:+env RATCHET_SET=$rset} logs/hd-parity/ratchet.sh "$tree" ${SWG_PARITY_INSTALL:+"$SWG_PARITY_INSTALL"} > logs/hd-parity/last-build-all.log 2>&1; prc=$?
   case $prc in 0) parity="parity ratchet: ok";; 1) parity="parity ratchet: FAIL (open player-visible rows rose or an owner was lost)";;
     2) parity="parity ratchet: census unavailable";; *) parity="parity ratchet: error $prc";; esac
+  if [ $prc = 2 ] && [ ! -f logs/hd-parity/pair.py ]; then
+    parity="parity ratchet: skipped outside the lab (the native comparison logs/hd-parity/pair.py and its reference build are not published)"; prc=0
+  fi
   [ -f logs/hd-parity/counts.json ] && [ $prc -le 1 ] && parity="$parity; $rows; $(jq -c '{freeze,totals,open_by_census,gate:.gate.ok}' logs/hd-parity/counts.json)"
   echo "$parity"
   # closed rows that reopen also break the gate (ratchet.py records them in diff_vs_baseline.reopened), unless accepted

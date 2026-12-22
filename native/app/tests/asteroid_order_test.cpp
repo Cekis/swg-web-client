@@ -1,4 +1,4 @@
-// asteroid_order_test.cpp (Claude UB lane, 21 Dec 2026): R2-GU-04. The tree's AsteroidGenerationManager.cpp against the
+// asteroid_order_test.cpp: R2-GU-04. The tree's AsteroidGenerationManager.cpp against the
 // values the native x64 code itself produces (asteroid_native.txt, from asteroid_native.py: SwgClient_r.exe under unicorn).
 #include "sharedGame/FirstSharedGame.h"
 #include <vector>

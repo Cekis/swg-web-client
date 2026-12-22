@@ -1,4 +1,4 @@
-/* Generates mxcsr_ftz_test.vectors.h on a real x86-64 CPU (R2-game, 2026-12-21).
+/* Generates mxcsr_ftz_test.vectors.h on a real x86-64 CPU.
    gcc -O0 -msse2 mxcsr_ftz_test.gen.c -o gen -lm && ./gen > mxcsr_ftz_test.vectors.h
    For each (a, b): MULPS and ADDPS results with MXCSR = 0x1F80 | the bits SoftwareBlendSkeletalShaderPrimitive's
    fillHardX64 sets (FTZ | PM | UM | OM | DM), and with plain 0x1F80. Inputs are biased to land near FLT_MIN:

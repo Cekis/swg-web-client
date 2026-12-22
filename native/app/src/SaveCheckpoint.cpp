@@ -1,6 +1,6 @@
 // ======================================================================
 //
-// SaveCheckpoint.cpp  (Claude FILES lane, R2-FILES-01; browser only)
+// SaveCheckpoint.cpp 
 //
 // Natively the window's X ends Game::run and ClientMain.cpp:500-515 then
 // saves the player's settings, chat history and options. A browser tab is

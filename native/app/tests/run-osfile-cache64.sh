@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run-osfile-cache64.sh (SYS sweep, 2026-12-21; Claude FILES lane FILES-01): osfile_cache_test as wasm64 under node, 2 pthreads.
+# run-osfile-cache64.sh: osfile_cache_test as wasm64 under node, 2 pthreads.
 # OsFile.cpp from OSFILE_SRC (default the tree's src/linux copy) built with SWG_ARCHIVE_OFFLINE; the archive reader
 # and its pull counter come from osfile_cache_reader.pre.js. LIBDIR = archive set (default build/current64). Exit 0 = pass.
 # Output: $OUT/osfile_cache_test.out (default logs/wasm64-tests/osfile_cache).

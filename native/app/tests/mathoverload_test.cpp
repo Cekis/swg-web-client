@@ -1,4 +1,4 @@
-// mathoverload_test (wasm64 integrator): MSVC <math.h> C++ overloads in the global namespace. Native x64 (UCRT)
+// mathoverload_test: MSVC <math.h> C++ overloads in the global namespace. Native x64 (UCRT)
 // gives abs/fabs/floor/... a float overload, so abs(0.87f) is 0.87f, not 0 (Codex 11:42: integer abs on floats turned
 // the sun off). FirstPlatform.h (wasm64) brings the STLport std:: overloads into the global namespace.
 #include "sharedFoundation/FirstSharedFoundation.h"

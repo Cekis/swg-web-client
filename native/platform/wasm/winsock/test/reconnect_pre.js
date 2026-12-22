@@ -1,4 +1,4 @@
-// reconnect_pre.js (Claude SYS lane, NET-03): fake gateway relay whose WebSockets can be dropped from the server
+// reconnect_pre.js: fake gateway relay whose WebSockets can be dropped from the server
 // side (gateway restart, proxy hiccup). One WebSocket = one relay UDP port; an echo peer at 127.0.0.1:9000
 // answers every datagram with "re:" + payload. Control frames (destination 0.0.0.0:0) are recorded, not routed.
 var relay = {

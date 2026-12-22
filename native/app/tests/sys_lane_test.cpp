@@ -1,4 +1,4 @@
-// sys_lane_test.cpp (Claude SYS lane, 21 Dec 2026): code-deficiency rows of the Win32 shim, red/green.
+// sys_lane_test.cpp: code-deficiency rows of the Win32 shim, red/green.
 // Exit 0 = pass. Runs under node (run-wasm64.sh) with the fake DOM win32input_dom.js plus a window.screen.
 //  W32-01  EnumDisplaySettingsA lists the monitor's modes (every Graphics.cpp resolutionSupported tier the monitor
 //          can show: 1280x720 .. 3840x2160 on a 4K screen), not only the canvas size; ChangeDisplaySettingsA accepts

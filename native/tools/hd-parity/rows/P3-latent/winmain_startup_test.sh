@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P3 latent: build winmain_startup_test.cpp as wasm64 against a frozen tree (app/src/WinMainStartup.cpp from
+# Latent: build winmain_startup_test.cpp as wasm64 against a frozen tree (app/src/WinMainStartup.cpp from
 # <tree>/../.. is not frozen; the master copy is used, its sha256 is logged) and a published set, run under node.
 # Usage: winmain_startup_test.sh [set]   Output: winmain_startup_test.log here (WINMAIN_LOG=<path>: there instead,
 # used by the flywheel p3s prove runner so a prove never reads a log another run is writing).
@@ -7,7 +7,7 @@ set -u
 H=$(cd "$(dirname "$0")" && pwd); M=${SWG_PORT_ROOT}
 WS=${WINMAIN_SRC_DIR:-$M/app/src}   # directory holding the WinMainStartup.cpp under test
 L=$(readlink -f "${1:-$M/build/current64}"); export SWG_SRC_TREE=$M/.src-trees/$(sed -n 's/^tree=//p' $L/BUILDINFO)
-W=$(mktemp -d /tmp/claude-1000/p3l-winmain.XXXXXX)
+W=$(mktemp -d "${TMPDIR:-/tmp}/p3l-winmain.XXXXXX")
 (
 echo "winmain_startup_test: $(date -Is) tree=$(basename $SWG_SRC_TREE) set=$L WinMainStartup.cpp=$WS sha256=$(sha256sum $WS/WinMainStartup.cpp | cut -c1-16)"
 source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1; export SWG_WASM64=1; source $M/flags.sh

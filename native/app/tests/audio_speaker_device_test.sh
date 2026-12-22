@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P2 audio: speaker configurations on the main-thread ScriptProcessor device path (#ifdef __EMSCRIPTEN__ branch of
+# Speaker configurations on the main-thread ScriptProcessor device path (#ifdef __EMSCRIPTEN__ branch of
 # GameAudio::start) built as wasm64 under node with tests/silent_webaudio.js (fake destination maxChannelCount), plus
 # the host x64 null-device path. Writes logs/wasm64-tests/audio_speaker_device_test.out.
 set -uo pipefail

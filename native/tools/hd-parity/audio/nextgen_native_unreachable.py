@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P2 audio: native HD never runs AudioNextGen (OpenAL Soft / Steam Audio) as shipped, so its keys and TUs are
+"""Native HD never runs AudioNextGen (OpenAL Soft / Steam Audio) as shipped, so its keys and TUs are
 native-unreachable; the wasm64 client reproduces the native no-DLL fallback (audio_nextgen_fallback_test).
 Read-only over the native install, the release zip, upstream src and the gateway. Run:
   python3 -I nextgen_native_unreachable.py > nextgen_native_unreachable.log

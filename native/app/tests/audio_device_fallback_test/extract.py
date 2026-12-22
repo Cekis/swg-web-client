@@ -1,4 +1,4 @@
-# Claude AUDIO lane, AV-23/AV-12: pull the code under test out of the tree's real sources (not copies) so the
+# AV-23/AV-12: pull the code under test out of the tree's real sources (not copies) so the
 # harness executes exactly what the client compiles:
 #   install.inc : Audio::install's SWG_MINIAUDIO device-open block (from "#ifdef SWG_MINIAUDIO" + s_maxDigitalMixerChannels
 #                 up to the "#else" that starts the Miles path), wrapped as bool installBlock()

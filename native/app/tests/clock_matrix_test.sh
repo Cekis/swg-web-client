@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# clock_matrix_test.sh (wasm64 integrator, 21 Dec 2026): Codex's input clock matrices (planet/input-resume185, board
+# clock_matrix_test.sh: the input clock matrices (planet/input-resume185, board
 # 19:43 boot-origin.patch) as a flywheel runner, so the event-clock fix stays locked. Builds clock_matrix_test/mapping.cpp
 # (GetTickCount vs swg_win32_tick_at(emscripten_get_now()) over 32 reads, rc 1 on any disagreement beyond 16 ms) with
 # run-wasm64.sh's own flags and link against LIBDIR + the tree (SWG_SRC_TREE), then runs it under node with

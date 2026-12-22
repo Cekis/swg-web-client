@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# userfs_persist_grant_test.sh (Claude FILES lane, FILES-13): node check of SWGUSERFS persist() re-asking in the tree's
+# userfs_persist_grant_test.sh: node check of SWGUSERFS persist() re-asking in the tree's
 # (SWG_SRC_TREE, else platform/) library_swg_userfs.js. Output: $OUT/userfs_persist_grant_test.out. Exit 0 = pass.
 set -u
 M=${SWG_PORT_ROOT}

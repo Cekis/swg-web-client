@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# crt_textmode_test.sh (Claude SHARED lane for the FILES lane, 21 Dec 2026): flywheel runner for FILES-20 (MSVC text-mode CRLF translation in WasmCrtPath.cpp/WasmCrt.cpp).
+# crt_textmode_test.sh: flywheel runner for FILES-20 (MSVC text-mode CRLF translation in WasmCrtPath.cpp/WasmCrt.cpp).
 # Builds the FROZEN tree's sources (SWG_SRC_TREE) with LIBDIR's archives via the proposal's runner; writes $OUT/crt_textmode_test.out.
 set -u
 M=${SWG_PORT_ROOT}

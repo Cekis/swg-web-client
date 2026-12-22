@@ -1,4 +1,4 @@
-// Claude AUDIO lane, AV-10/AV-11: native Bink plays its soundtrack as a Miles 2D sample on the 22050 Hz digital driver,
+// AV-10/AV-11: native Bink plays its soundtrack as a Miles 2D sample on the 22050 Hz digital driver,
 // so movie audio is mixed exactly like any 2D sample at its rate: resampled onto the 22050 Hz bus (a 44.1 kHz track
 // keeps no content above the bus Nyquist; what the sample resampler folds, it folds for game sounds too), a stereo
 // track on FL/FR and a mono track on every speaker by the 2D mono rule. The wasm movie stream must render like a 2D

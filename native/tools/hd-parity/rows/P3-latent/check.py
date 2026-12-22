@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P3 latent compile rows: recompute, from inputs on disk, that each P3-wasm64 latent compile row is at native x64 HD
+"""Latent compile rows: recompute, from inputs on disk, that each P3-wasm64 latent compile row is at native x64 HD
 parity. One line per row: "PASS <id> <class>: <evidence>" or "FAIL <id> <class>: <reason>". checks.tsv registers one
 check per row (pass_regex "^PASS <id> "), so a change to either side reopens only that row.
 

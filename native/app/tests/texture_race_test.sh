@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# texture_race_test.sh (wasm64 integrator, 21 Dec 2026): flywheel runner for the 09d72bdb4 texture reference-race port
+# texture_race_test.sh: flywheel runner for the 09d72bdb4 texture reference-race port
 # (proposed/win32-align/texture-race, Codex OK 18:47). Same build as that proposal's test/run.sh, but it compiles the
 # FROZEN tree's Texture.cpp, TextureList.cpp and TextureFormatInfo.cpp (SWG_SRC_TREE) and links LIBDIR's archives, so it
 # judges exactly the tree+set being proven. Runs: TR_RUNS (3) x 1 game thread + TR_RUNS x 4 game threads, plus the

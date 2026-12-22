@@ -1,4 +1,4 @@
-// acp_test.cpp (Claude SYS lane, W32-20): the ANSI code page follows the system locale, as natively. A page whose
+// acp_test.cpp: the ANSI code page follows the system locale, as natively. A page whose
 // browser language is Polish gets ACP 1250 (OEM 852, LANGID 0x0415): Os.cpp WM_CHAR converts the typed byte with
 // MultiByteToWideChar(CP_ACP), so U+0142 'l with stroke' survives the WM_CHAR round trip instead of becoming '?'.
 // Explicit code pages still convert as themselves; the en-US default stays 1252 (checked by sysparity/win32add).

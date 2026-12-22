@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# winsock_select_reuse_test.sh (integrator, from SYS sweep's e5497.sh): links app/tests/winsock_select_reuse_test.cpp
+# winsock_select_reuse_test.sh: links app/tests/winsock_select_reuse_test.cpp
 # against LIBDIR's winsock.a (WasmWinsock.o) + the tree's library_swg_winsock.js and test_user32_stubs.cpp, runs it
 # under node. Output: $OUT/winsock_select_reuse_test.out. Exit 0 = pass. Called by run-wasm64.sh (script list).
 set -u

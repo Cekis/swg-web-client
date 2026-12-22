@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nebula_order_test.sh (Claude UB lane, 22 Dec 2026): UB-02, the seeded draw order of nebula quads (shared patch
+# nebula_order_test.sh: UB-02, the seeded draw order of nebula quads (shared patch
 # proposed/native-shared/nebula-draw-order). Judges the frozen tree's ClientNebula.cpp against 60 rotations made by the
 # native x64 instructions (tolerance 1e-5: the native CRT's cosf/sinf are not emulated). Exit 0 = pass.
 set -u

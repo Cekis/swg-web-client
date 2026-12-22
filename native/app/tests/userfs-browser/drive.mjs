@@ -1,4 +1,4 @@
-// drive.mjs (P12 worker): persist_probe across real page reloads in headless Chromium (guarded launcher).
+// drive.mjs (worker): persist_probe across real page reloads in headless Chromium (guarded launcher).
 import {chromium} from '${SWG_LAB}/evidence/cekis-web/node_modules/playwright-core/index.mjs';
 import {createServer} from 'node:http';
 import {readFileSync, writeFileSync} from 'node:fs';

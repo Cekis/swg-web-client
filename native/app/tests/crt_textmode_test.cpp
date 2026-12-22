@@ -1,4 +1,4 @@
-// crt_textmode_test (Claude FILES lane, FILES-20 proposal, 2026-12-21): MSVC text-mode streams. msvcr120 fopen without
+// crt_textmode_test: MSVC text-mode streams. msvcr120 fopen without
 // 'b' translates '\n' <-> "\r\n" and stops reads at Ctrl-Z; binary mode is byte-exact. Checks: "w"/"wt"/"a" write
 // CRLF on disk (read back with "rb"); "rt"/"r" read CRLF as LF, keep a lone '\r', stop at Ctrl-Z; fgets/fprintf/fputs/
 // fputc; ftell is the physical offset and fseek to it resumes; _filelength(_fileno(fp)) works on a text "a" stream

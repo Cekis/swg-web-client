@@ -1,4 +1,4 @@
-// Claude AUDIO lane, AV-06/AV-07: a browser device that is open but not rendering (AudioContext suspended until the
+// AV-06/AV-07: a browser device that is open but not rendering (AudioContext suspended until the
 // first gesture) must not freeze the game's sound clock. Native plays from launch: voices advance, EOS fires on
 // time, and movie PCM is consumed in real time so the soundtrack stays on the picture's wall clock. Here the
 // offline mixer stands in for a suspended device (it never renders by itself); GameAudio.cpp builds that expose the

@@ -102,10 +102,10 @@ void ConfigClientGraphics::install (const Defaults &defaults)
 
 	KEY_BOOL(logBadCustomizationData,             false);
 
-	KEY_FLOAT(dpvsMinimumObjectWidth,             8.0f);
-	KEY_FLOAT(dpvsMinimumObjectHeight,            8.0f);
-	KEY_FLOAT(dpvsMinimumObjectOpacity,           1.0f);
-	KEY_FLOAT(dpvsImageScale,                     0.5f);
+	ms_dpvsMinimumObjectWidth = 8.0f;
+	ms_dpvsMinimumObjectHeight = 8.0f;
+	ms_dpvsMinimumObjectOpacity = 1.0f;
+	ms_dpvsImageScale = 0.5f;
 
 	KEY_BOOL(useHardwareMouseCursor,              true);
 	KEY_BOOL(hardwareMouseCursorUseOriginalAlpha, false);

@@ -8,7 +8,7 @@ set -euo pipefail
 M=${SWG_PORT_ROOT}
 BK=$M/replacement/clientGraphics/src/Bink; T=$M/replacement/tests
 FF=$M/third_party/prefix-ffmpeg8
-HOSTFF=${HOSTFF:-/tmp/claude-1000/s/701360851382/scratchpad/video/host-ffmpeg8/prefix}
+HOSTFF=${HOSTFF:-${TMPDIR:-/tmp}/host-ffmpeg8/prefix}
 SRC="$BK/MovieDecoder.cpp $BK/MoviePlayer.cpp $BK/MovieAudioStream.cpp"
 # movietest.cpp is Heron's file; only MSVC's _fseeki64 is mapped to POSIX fseeko.
 PORT="-D_fseeki64=fseeko"

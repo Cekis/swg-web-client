@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run-userfs-persist64.sh (Claude FILES lane, FILES-10/14): userfs_persist_test as wasm64 under node with an in-memory
+# run-userfs-persist64.sh: userfs_persist_test as wasm64 under node with an in-memory
 # IndexedDB (userfs_persist_pre.js). USERFS_JS = library under test (default the tree's). Exit 0 = pass.
 set -u
 export SWG_WASM64=${SWG_WASM64:-1}

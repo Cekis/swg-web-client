@@ -1,4 +1,4 @@
-// library_swg_userfs.js (P12 worker): the writable game folder of the browser client.
+// library_swg_userfs.js (worker): the writable game folder of the browser client.
 //
 // Native SwgClient runs with the game folder as its current directory and writes into it with
 // CreateFile/fopen (Os::writeFile, Iff::write, StdioFile, ChatLogManager, ScreenShotHelper, ...):

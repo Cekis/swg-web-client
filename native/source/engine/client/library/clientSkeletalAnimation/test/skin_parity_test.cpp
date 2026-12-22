@@ -1,4 +1,4 @@
-// Scalar vs SSE skinning parity on real archive data (client-libraries worker, 2026-12-21).
+// Scalar vs SSE skinning parity on real archive data.
 // Compiles the overlay's SoftwareBlendSkeletalShaderPrimitive.cpp unchanged into this TU and drives its two "Hard"
 // skinning implementations, fill_vb_work::fillVertexBufferHard / fillDot3VertexBufferHard (scalar, what wasm ran
 // before) and _fillVertexBufferHard_sse / _fillDot3VertexBufferHard_sse (the native x64 intrinsic path), over the same

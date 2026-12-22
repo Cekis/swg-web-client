@@ -1,4 +1,4 @@
-// Claude AUDIO lane, AV-01: an MP3 voice looping back to a nonzero loop start must not re-decode the file from
+// AV-01: an MP3 voice looping back to a nonzero loop start must not re-decode the file from
 // frame 0 inside the mixer (under the mixer lock). Includes GameAudio.cpp to reach the voice's decoder.
 // Input: argv[1] = an MP3 (the .sh encodes a 150 s tone with lame), so the wrap distance is ~2.2 MB like
 // mus_title_lp.mp3 (loop start byte 2579397).

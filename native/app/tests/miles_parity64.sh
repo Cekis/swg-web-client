@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P2 audio: GameAudio (clientAudio's replacement for Miles/mss32 + the dev facade) against the game's own mss32.dll
+# GameAudio (clientAudio's replacement for Miles/mss32 + the dev facade) against the game's own mss32.dll
 # captures (tests/mileslab, Wine, audio to file; nothing played): 2D/3D/reverb scenes and every speaker configuration,
 # rendered on host x64 and wasm64 (node), renders bit-identical, then miles_parity.py tolerances.
 # Writes logs/wasm64-tests/miles_parity64.log.

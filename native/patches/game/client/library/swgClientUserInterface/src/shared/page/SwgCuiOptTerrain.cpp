@@ -22,6 +22,8 @@
 
 //======================================================================
 
+extern float akhdShippedOption(char const *section, char const *name, float original);
+
 namespace
 {
 	bool rangeMenu()
@@ -60,6 +62,22 @@ namespace
 		return rangeMenu() || findArea(slider);
 	}
 
+	// A slider that ends below the shipped value would lower it at the first touch.
+	float atLeast (float const end, float const shipped)
+	{
+		return shipped > end ? shipped : end;
+	}
+
+	float shippedHighThreshold ()
+	{
+		return akhdShippedOption ("ClientProceduralTerrainAppearance_LevelOfDetail", "forceHighThreshold", ConfigClientTerrain::getHighLevelOfDetailThreshold ());
+	}
+
+	float shippedThreshold ()
+	{
+		return akhdShippedOption ("ClientProceduralTerrainAppearance_LevelOfDetail", "threshold", ConfigClientTerrain::getThreshold ());
+	}
+
 	// Show the area of the requested disk, not a frame-rate prediction.
 	void updateRange(SwgCuiOptBase const &, UISliderbar const & slider)
 	{
@@ -86,10 +104,10 @@ SwgCuiOptBase ("SwgCuiOptTerrain", page)
 	UICheckbox * checkbox = 0;
 
 	getCodeDataObject (TUISliderbar, slider, "sliderTerrainThresholdHigh");
-	registerSlider (*slider, TerrainObject::setHighLevelOfDetailThreshold, TerrainObject::getHighLevelOfDetailThreshold, ConfigClientTerrain::getHighLevelOfDetailThreshold, 1.f, ClientProceduralTerrainAppearance::getMaximumThresholdHigh (), 30.0f);
+	registerSlider (*slider, TerrainObject::setHighLevelOfDetailThreshold, TerrainObject::getHighLevelOfDetailThreshold, shippedHighThreshold, 1.f, atLeast (ClientProceduralTerrainAppearance::getMaximumThresholdHigh (), shippedHighThreshold ()), atLeast (30.0f, shippedHighThreshold ()));
 
 	getCodeDataObject (TUISliderbar, slider, "sliderTerrainThreshold");
-	registerSlider (*slider, TerrainObject::setLevelOfDetailThreshold, TerrainObject::getLevelOfDetailThreshold, ConfigClientTerrain::getThreshold, 1.f, ClientProceduralTerrainAppearance::getMaximumThreshold (), 8.0f);
+	registerSlider (*slider, TerrainObject::setLevelOfDetailThreshold, TerrainObject::getLevelOfDetailThreshold, shippedThreshold, 1.f, atLeast (ClientProceduralTerrainAppearance::getMaximumThreshold (), shippedThreshold ()), atLeast (8.0f, shippedThreshold ()));
 
 	getCodeDataObject (TUICheckbox, checkbox, "checkFloraFarRadial");
 	registerCheckbox (*checkbox, ClientProceduralTerrainAppearance::setDynamicFarFloraEnabled, ClientProceduralTerrainAppearance::getDynamicFarFloraEnabled, ConfigClientTerrain::getDynamicFarFloraEnabled);

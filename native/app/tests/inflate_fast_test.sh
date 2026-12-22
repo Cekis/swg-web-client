@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# inflate_fast_test.sh (PERF-STREAM, 22 Dec 2026): the tree's inffast.c against stock zlib 1.2.3 (native HD cut).
+# inflate_fast_test.sh: the tree's inffast.c against stock zlib 1.2.3 (native HD cut).
 # Same return code, bytes consumed, bytes produced, adler and output bytes for intact, bit-damaged and cut-off streams,
 # decoded in one go and in random pieces. Every input and output piece is its own exact-size heap block.
 #   wasm64 node: 3 seeds, results compared (the code the browser runs)

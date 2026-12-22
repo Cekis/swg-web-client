@@ -1,4 +1,4 @@
-// ffe_parity_test (P11, 2026-12-21): DirectInput force feedback with the shipped data.
+// ffe_parity_test: DirectInput force feedback with the shipped data.
 // Native path: ForceFeedbackEffectTemplateList::fetch -> TreeFile::getPathName(file) -> new
 // ForceFeedbackEffectTemplate(path) -> DirectInput::enumForceFeedbackEffectIntoTemplate -> (joystick only)
 // IDirectInputDevice8::EnumEffectsInFile(path) -> callback -> CreateEffect (DirectInput.cpp:1573-1584, 1667-1686,

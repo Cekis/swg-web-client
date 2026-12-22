@@ -1,4 +1,4 @@
-// sysparity_test.cpp (P13 worker): kernel32/winmm/advapi32 values the native x64 client sees.
+// sysparity_test.cpp (worker): kernel32/winmm/advapi32 values the native x64 client sees.
 // Exit 0 = pass. Runs under node (run-wasm64.sh). Covers:
 //  1. Clocks count from boot (not the Unix epoch): QPF 10 MHz; QPC, GetTickCount and timeGetTime
 //     agree on the same boot; uptime is about one hour at process start.

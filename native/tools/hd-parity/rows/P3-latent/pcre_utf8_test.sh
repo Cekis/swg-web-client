@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P3 latent: build PCRE 4.1 exactly as <build3rd.sh> builds it (default: the proposed copy in
+# Latent: build PCRE 4.1 exactly as <build3rd.sh> builds it (default: the proposed copy in
 # master/proposed/p3latent) into a scratch dir, then run pcre_utf8_test.c under node as wasm64 against it
 # (EXPECT_UTF8=1) and against the published set's pcre.a (EXPECT_UTF8=$PUBLISHED_EXPECT, default 0: negative control
 # while the set predates the fix; after the integrator rebuilds pcre with the fix run PUBLISHED_EXPECT=1 <live build3rd.sh>).
@@ -9,7 +9,7 @@ set -u
 H=$(cd "$(dirname "$0")" && pwd)
 M=${SWG_PORT_ROOT}
 B3=${1:-$M/proposed/p3latent/build3rd.sh}; SET=$(readlink -f "${2:-$M/build/current64}")
-W=$(mktemp -d /tmp/claude-1000/p3l-pcre.XXXXXX 2>/dev/null || mktemp -d)
+W=$(mktemp -d "${TMPDIR:-/tmp}/p3l-pcre.XXXXXX")
 LOG=${PCRE_LOG:-$H/pcre_utf8_test.log}   # PCRE_LOG: the flywheel p3s prove runner's private copy
 (
 echo "pcre_utf8_test: $(date -Is) build3rd=$B3 sha256=$(sha256sum "$B3" | cut -c1-16) set=$SET"

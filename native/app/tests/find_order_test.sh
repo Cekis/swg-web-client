@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# find_order_test.sh (Claude SHARED lane for the FILES lane, 21 Dec 2026): flywheel runner for FILES-26 (FindFirstFile NTFS name order, READONLY attribute, access time in Win32Kernel.cpp).
+# find_order_test.sh: flywheel runner for FILES-26 (FindFirstFile NTFS name order, READONLY attribute, access time in Win32Kernel.cpp).
 # Builds the FROZEN tree's sources (SWG_SRC_TREE) with LIBDIR's archives via the proposal's runner; writes $OUT/find_order_test.out.
 set -u
 M=${SWG_PORT_ROOT}

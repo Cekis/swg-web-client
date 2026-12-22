@@ -1,4 +1,4 @@
-// ui_scripts_test.cpp (Claude UB lane, 21 Dec 2026): R2-GU-01/02/03. The real ui.a, headless (no renderer).
+// ui_scripts_test.cpp: R2-GU-01/02/03. The real ui.a, headless (no renderer).
 //   unit <native_hash.tsv>    hash equals the native x64 instructions' value; scripts, effectors, attribute order, fonts
 //   load <ui dir>             load the shipped ui_root.ui like CuiManager::install, then fire every event on every widget
 #include "_precompile.h"

@@ -1,4 +1,4 @@
-// rt_sys2_test.cpp (Claude SYS2 lane, 21 Dec 2026): red/green proofs for the ds9 red-team bulletin rows in the
+// rt_sys2_test.cpp: red/green proofs for the red-team review rows in the
 // SYS2 files (logs/code-deficiency/ALL.tsv):
 //  RT-05-01  a wait keeps its objects: CloseHandle of a handle another thread waits on must not free the object
 //            under the wait. Red: the freed object's memory is reused by the next CreateEvent, the waiter wakes on

@@ -1,4 +1,4 @@
-// hdng_gl07_gate_test (Claude HD-NEXTGEN lane, 21 Dec 2026). Run: app/tests/hdng_gl07_gate_test.sh
+// hdng_gl07_gate_test. Run: app/tests/hdng_gl07_gate_test.sh
 //
 // 1. Source identity: graphics/gfx-claude-hd/src/Gl07ParityGate.h against native hd-cut Direct3d9.cpp (read-only):
 //    the preset-name hashes, each preset block, every nextgen.cfg key the renderer reads, the ConfigFile overrides,

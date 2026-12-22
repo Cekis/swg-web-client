@@ -1,4 +1,4 @@
-// RegexServices.cpp  (WASM platform layer; R3-engine row worker, 2026-12-21)
+// RegexServices.cpp 
 // Compiles the native client's win32 RegexServices.cpp unchanged, x64 branch: PCRE memory goes through
 // MemoryManager::allocate(size, owner, false, true) / MemoryManager::free(pointer, false), as natively.
 // _ReturnAddress (an MSVC intrinsic) is the owner; the wasm Release allocator does not capture owners

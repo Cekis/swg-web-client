@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P2 audio: Audio.cpp row. Which Audio.cpp ships, and does wasm follow it?
+"""Audio.cpp row. Which Audio.cpp ships, and does wasm follow it?
 
 Two native Audio.cpp versions exist:
   036c9e1d  reference/src.sha; byte-identical to upstream swg-nextgen/src

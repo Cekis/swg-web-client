@@ -1,6 +1,6 @@
 // ======================================================================
 //
-// library_swg_win32.js  (Emscripten --js-library; owner: P11 input/window worker)
+// library_swg_win32.js  (Emscripten --js-library; owner: input/window worker)
 //
 // DOM side of the Win32 emulation (sharedFoundation/src/linux/Win32User.cpp).
 // Listeners run on the browser main thread and call the non-blocking C entry
@@ -512,19 +512,49 @@ var LibrarySwgWin32 = {
     // R2-W32-01: device pixels per window.screen unit, without the page zoom (native metrics ignore it). The page
     // may state it (SWG_DISPLAY_SCALE). Otherwise: devicePixelRatio is OS scale x page zoom; Chromium keeps
     // window.screen and outerWidth in zoom-free units while innerWidth shrinks with zoom, so outerWidth / innerWidth
-    // is the zoom (Firefox zooms window.screen too: the ratio is 1 and dpr alone is right). The ratio is accepted
-    // only near a browser zoom step that leaves a whole-quarter OS scale; anything else (a docked side panel) keeps
-    // devicePixelRatio as before.
+    // is the zoom (Firefox zooms window.screen too: the ratio is 1 and dpr alone is right). A docked side panel also
+    // narrows the page, so a ratio above 1 is accepted only near a browser zoom step that leaves a whole-quarter OS
+    // scale, or in fullscreen, which has no panel. Below 1 it can only be zoom.
+    // R2-INP-12: OS scales such as 1.95 or 2.4 are not whole quarters. The mouse settles those: while it is free,
+    // screenX/Y counts in the unit of movementX/Y and clientX/Y in CSS pixels, so the ratio of the two travels is
+    // the zoom, whatever the OS scale is and whatever stands beside the page. Before the mouse has moved, a ratio above 1
+    // also counts when only with it window.screen comes out as a monitor's width in device pixels (1599 x 3 / 1.25 = 3840).
+    // No desktop is scaled beyond 4, so there a second fit (1599 x 4.8 = 7680) does not count.
+    var panels = [1280, 1366, 1440, 1600, 1680, 1920, 2048, 2160, 2256, 2304, 2560, 2736, 2880, 3000, 3200, 3440, 3456, 3840, 5120, 6016, 7680];
+    function isPanel(k) { var s = window.screen, w = s && s.width > 0 ? s.width * k : 0; return panels.some(function(p) { return Math.abs(w - p) < 1.5 * k; }); }   // screen.width is cut to whole pixels, 1600 to 1599 at 2.4
+    var zoomSteps = [0.25, 1 / 3, 0.5, 2 / 3, 0.75, 0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.33, 1.5, 1.7, 1.75, 2, 2.4, 2.5, 3, 4, 5];
+    var seenZoom = 0, seenDpr = 0, zoomFrom = null, zoomVote = 0;
+    function watchZoom(e) {
+      var dpr = window.devicePixelRatio || 1, v = window.visualViewport, now = Date.now(), p = zoomFrom;
+      if (SWGWIN32.locked() || (v && v.scale && v.scale !== 1)) { zoomFrom = null; return; }
+      var x = e.screenX, y = e.screenY;
+      if (typeof x != 'number' || typeof y != 'number') return;
+      // a pause may hide a moved window: start again
+      if (!p || p.dpr !== dpr || now - p.at > 250) { zoomFrom = { x: x, y: y, cx: e.clientX, cy: e.clientY, at: now, dpr: dpr }; return; }
+      p.at = now;
+      var wide = Math.abs(x - p.x) >= Math.abs(y - p.y), far = Math.abs(wide ? x - p.x : y - p.y);
+      if (far < 150) return;   // whole pixels: 150 tell the steps apart
+      var ratio = far / Math.abs(wide ? e.clientX - p.cx : e.clientY - p.cy);
+      var z = zoomSteps.reduce(function(a, b) { return Math.abs(b - ratio) < Math.abs(a - ratio) ? b : a; });
+      zoomFrom = null;
+      if (!(Math.abs(ratio - z) / z < 0.02)) { zoomVote = 0; return; }
+      if (zoomVote !== z) { zoomVote = z; return; }   // twice the same
+      if (seenZoom === z && seenDpr === dpr) return;
+      seenZoom = z; seenDpr = dpr;
+      geometry();
+    }
+    function pageZoom(dpr) { return seenZoom && seenDpr === dpr ? seenZoom : dpr / screenScale(dpr); }
     function screenScale(dpr) {
       var page = SWGWIN32.config('SWG_DISPLAY_SCALE', null);
       if (typeof page == 'function') { try { page = page(); } catch (e) { page = null; } }
       if (typeof page == 'number' && page > 0) return page;
+      if (seenZoom && seenDpr === dpr) return dpr / seenZoom;
       var ow = window.outerWidth, iw = window.innerWidth;
       if (!(ow > 0) || !(iw > 0)) return dpr;
       var ratio = ow / iw, best = 1, err = 1e9;
-      [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.33, 1.5, 1.7, 1.75, 2, 2.4, 2.5, 3, 4, 5].forEach(function(z) {
+      zoomSteps.forEach(function(z) {
         var os = dpr / z, e = Math.abs(ratio - z) / z;
-        if (e < 0.03 && Math.abs(os * 4 - Math.round(os * 4)) < 0.02 && e < err) { best = z; err = e; }
+        if (e < 0.03 && (z < 1 || document.fullscreenElement || Math.abs(os * 4 - Math.round(os * 4)) < 0.02 || (isPanel(os) && !(dpr <= 4 && isPanel(dpr)))) && e < err) { best = z; err = e; }
       });
       return dpr / best;
     }
@@ -537,6 +567,8 @@ var LibrarySwgWin32 = {
       var s = window.screen, mw = Math.round(w * dpr), mh = Math.round(h * dpr);
       if (s && s.width > 0 && s.height > 0) { var k = screenScale(dpr); mw = Math.round(s.width * k); mh = Math.round(s.height * k); }
       _swg_win32_input_geometry(w, h, mw, mh);
+      var f = (typeof wasmExports != 'undefined' && wasmExports) ? wasmExports['swg_win32_input_page_zoom'] : null;
+      if (f) f(pageZoom(dpr));
     }
     geometry();
     if (canvas && typeof ResizeObserver != 'undefined') {
@@ -597,6 +629,10 @@ var LibrarySwgWin32 = {
       post(1, 0x1B, 0x01, [27], false, false);
       post(0, 0x1B, 0x01, [], false, false);
     };
+    // R2-INP-13: the release of an Escape the page saw go down, when the browser keeps it (releaseEscape there)
+    var escapeReleased = false;
+    SWGWIN32.releaseEscape = function() { post(0, 0x1B, 0x01, [], false, false); escapeReleased = true; };
+    SWGWIN32.pressEscape = function() { escapeReleased = false; escapeSeen = SWGDI.escapeTaken; post(1, 0x1B, 0x01, [27], false, false); };
     function isPasteShortcut(e) {
       var code = e.code || '', k = (e.key || '').toLowerCase();
       return ((e.ctrlKey || e.metaKey) && !e.altKey && (code === 'KeyV' || k === 'v')) ||
@@ -625,20 +661,27 @@ var LibrarySwgWin32 = {
       if (SWGWIN32.pendingUrls.length) SWGWIN32.flushUrls();
       if (SWGWIN32.clipboardOut !== null) SWGWIN32.flushClipboard();
       if (Date.now() - layoutCheckedAt >= 1000) refreshLayoutMap();
+      if (e.code === 'Escape') {
+        if (typeof SWGDI != 'undefined' && SWGDI.keepsEscape && SWGDI.keepsEscape(e, true)) { e.preventDefault(); return; }
+        escapeReleased = false;
+      }
       key(e, true);
       if (!wantsDefault(e)) e.preventDefault();
     }, true);
     listen(window, 'keyup', function(e) {
       if (SWGWIN32.messageBoxOpen) { SWGWIN32.boxKey(e, false); return; }
-      key(e, false);
+      var kept = e.code === 'Escape' && typeof SWGDI != 'undefined' && !!SWGDI.keepsEscape && SWGDI.keepsEscape(e, false);
+      if (e.code === 'Escape' && (escapeReleased || kept)) escapeReleased = false;   // the game has it already
+      else key(e, false);
       if (!wantsDefault(e)) e.preventDefault();
     }, true);
 
     // ---------------------------------------------------------------- mouse
     listen(document, 'mousemove', function(e) {
+      watchZoom(e);
       if (SWGWIN32.messageBoxOpen) return;
       if (SWGWIN32.locked()) {
-        // CSS-pixel motion; the C side scales it like an absolute move
+        // unzoomed page pixels; the C side scales them to the client like an absolute move
         var dx = e.movementX || 0, dy = e.movementY || 0;
         if (dx || dy) _swg_win32_input_mouse_relative(dx, dy);
       } else if (canvas) {

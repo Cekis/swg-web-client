@@ -1,4 +1,4 @@
-// resolve_pre.js (Claude SYS lane, NET-02): a fake gateway resolver for resolve_test. Names are test-only
+// resolve_pre.js: a fake gateway resolver for resolve_test. Names are test-only
 // (.test TLD); answers arrive asynchronously, as a fetch to the gateway would.
 Module.swgResolveCalls = [];
 Module.SWG_UDP_RESOLVE = function(name) {

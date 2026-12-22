@@ -1,4 +1,4 @@
-// imm32_test.cpp (P3 sweep, 21 Dec 2026): the direct wasm64 test of clientUserInterface WasmImm32.cpp.
+// imm32_test.cpp: the direct wasm64 test of clientUserInterface WasmImm32.cpp.
 // run-wasm64.sh links the set's tree copy of WasmImm32.cpp into this test (no stand-in swg_imm32_get_proc),
 // and the test reaches imm32 exactly as native IMEManager.cpp InitializeImm does (IMEManager.cpp:419-458):
 // LoadLibraryA("<system dir>\imm32.dll") + GetProcAddress for each of the 19 names, then calls through those

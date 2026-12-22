@@ -1,4 +1,4 @@
-// playerobject_baseline_test (online-connect lane, 21 Dec 2026): PlayerObject ('PLAY') baselines/deltas on wasm64.
+// playerobject_baseline_test: PlayerObject ('PLAY') baselines/deltas on wasm64.
 // The loading screen waits for Game::getPlayerObject(); this checks that every PLAY package the server sends can be
 // unpacked to the last byte by the wasm64 (LP64) archive codecs, as it is on native x64 Windows (LLP64).
 //

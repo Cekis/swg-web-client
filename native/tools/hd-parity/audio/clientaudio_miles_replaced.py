@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P2 audio: the native audio link inputs (Mss32/mss32.lib, the Miles dev facade miles-pipe.lib and
+"""The native audio link inputs (Mss32/mss32.lib, the Miles dev facade miles-pipe.lib and
 miles-engine-worker.lib, dsound.lib, libsndfile-1.lib) are replaced by GameAudio inside clientAudio.a.
 Checks, on the built wasm64 archive and the proof logs:
   1. every AIL_* symbol clientAudio.a references is defined in clientAudio.a (no Miles import left);

@@ -4,7 +4,7 @@
 # (used: abyssin_m_body_l0 + all_b, hum_m_body_l0 + all_b, at_at_l0 + at_at; serverdata = extracted client TREs).
 set -e
 # TREE: overlay tree; LIBS: dir with the client archives (clientSkeletalAnimation.a etc.); OUT: work dir with skin_*.bin.
-H=/tmp/claude-1000/s/701360851382/scratchpad; TREE=${TREE:-$H/tree}; LIBS=${LIBS:-$H/build/lib}; T=${OUT:-$H/ssetest}; SRC=$(cd "$(dirname "$0")" && pwd); M=${SWG_PORT_ROOT}
+H=${SSE_WORK:-${TMPDIR:-/tmp}/ssetest-work}; TREE=${TREE:-$H/tree}; LIBS=${LIBS:-$H/build/lib}; T=${OUT:-$H/ssetest}; SRC=$(cd "$(dirname "$0")" && pwd); M=${SWG_PORT_ROOT}
 W=${SWG_LAB}/evidence/akhd-stack/pass44/wasm
 source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1
 export SWG_SRC_TREE=$TREE; source $M/flags.sh

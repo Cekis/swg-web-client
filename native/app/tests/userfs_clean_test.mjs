@@ -1,4 +1,4 @@
-// userfs_clean_test (SYS sweep, 21 Dec 2026; F5-444): SWGUSERFS.clean() of the tree's library_swg_userfs.js
+// userfs_clean_test: SWGUSERFS.clean() of the tree's library_swg_userfs.js
 // (argv[2]) follows the native Windows path rules OsFile.cpp's userfs key() uses: '\' and '/' both separate,
 // '.' segments drop, '..' / absolute / drive paths are refused. attach() drops a stored row unless
 // clean(row.path) === row.path, so a non-canonical row ('.\user.cfg') can no longer dodge ignoredRootNames.

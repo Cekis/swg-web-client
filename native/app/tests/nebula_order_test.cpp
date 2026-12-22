@@ -1,4 +1,4 @@
-// nebula_order_test.cpp (Claude UB lane, 22 Dec 2026): UB-02. The tree's own statement(s) that rotate a world-oriented nebula
+// nebula_order_test.cpp: UB-02. The tree's own statement(s) that rotate a world-oriented nebula
 // quad (cut out of ClientNebula.cpp by the .sh) against the native x64 instructions (nebula_native.txt).
 #include "clientGame/FirstClientGame.h"
 #include "sharedMath/Vector.h"

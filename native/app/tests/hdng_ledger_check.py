@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hdng_ledger_check (Claude HD-NEXTGEN lane, 21 Dec 2026): every nextgen.cfg key that native hd-cut Direct3d9.cpp's
+"""hdng_ledger_check: every nextgen.cfg key that native hd-cut Direct3d9.cpp's
 own reader (loadGl07ParityConfig) parses must not be described as "no consumer in native" in the P16 config ledger
 (logs/hd-parity/config/keys.tsv) or the merged backlog (logs/hd-parity/backlog.tsv), and must cite its Direct3d9 line.
 Usage: hdng_ledger_check.py [keys.tsv] [backlog.tsv]"""

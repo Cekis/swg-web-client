@@ -1,6 +1,6 @@
 // ======================================================================
 //
-// WasmLgLcd.cpp  (Emscripten platform layer; owner: client-libraries worker; SDK burn-down 2026-12-21)
+// WasmLgLcd.cpp 
 //
 // Provider of the Logitech legacy LCD Manager entry points (sdk-replacements/lcdui/lglcd.h) that the native
 // client links from the vendor import library lgLcd.lib. The browser has no Logitech LCD Manager, so every entry

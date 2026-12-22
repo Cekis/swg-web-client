@@ -1,4 +1,4 @@
-// Claude AUDIO lane, AV-09 (wasm64): a looping movie must wrap like Bink. Native Bink (genuine, via the bridge) wraps the
+// AV-09 (wasm64): a looping movie must wrap like Bink. Native Bink (genuine, via the bridge) wraps the
 // frame counter with its soundtrack still queued and its timeline continuous. The FFmpeg player used to reset the
 // output at every wrap (cutting the queued tail, a gap at each loop) and restart its clock at the tick that noticed the
 // wrap (dropping the frames already due). Includes the tree's MoviePlayer.cpp (Player internals drive the clock), links

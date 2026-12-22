@@ -1,4 +1,4 @@
-// nextgen_save_test (files lane, 2026-12-21): div-branch-alter-6b137374562a. NextGenOptionsBridge::saveToFile writes
+// nextgen_save_test: div-branch-alter-6b137374562a. NextGenOptionsBridge::saveToFile writes
 // <path>.tmp and moves it over <path>: natively MoveFileExA(REPLACE_EXISTING | WRITE_THROUGH), in the port
 // std::rename into the writable game folder (SWGUSERFS at /swg, library_swg_userfs.js). This runs the native HD unit
 // test nextgen/UiNextGenHooks/tests/test_options_persistence.cpp unchanged inside that folder, then checks the

@@ -1,4 +1,4 @@
-// collision_twist_test (files lane, 2026-12-21): sharedCollision TestLineTwist4 / TestLineLineTwist against the native
+// collision_twist_test: sharedCollision TestLineTwist4 / TestLineLineTwist against the native
 // x64 Release code path (div-branch-alter-b7cd2345a3fc, div-branch-build-plumbing-064f10234fc8).
 // Native (MSVC, _M_X64) normalises both line directions with faster_normalize: t = x*x + y*y + z*z (left to right),
 // t = sqrtss(t), t = 1.0f / t, then multiplies each component by t. The portable branch wasm used to take calls

@@ -1,7 +1,7 @@
 // movie_playback_test (R4-nextgen row worker, owner "video"): wasm64 movie playback integration at the Movie API level.
 // Native x64 HD plays .bik movies through Heron's FFmpeg replacement (BinkVideo -> Movie::Player -> Movie::Decoder ->
 // waveOut). wasm64 links the same player/decoder (published libswgmovie.a) with the game mixer as the PCM sink
-// (swg_movie_audio_* hooks, implemented by clientAudio's GameAudio; P2 tests that side). This test replaces the sink
+// (swg_movie_audio_* hooks, implemented by clientAudio's GameAudio; tests that side). This test replaces the sink
 // with a recorder and checks, for all 13 shipped sku0 movies, what BinkVideo::service/pause/setVolume/setSoundOnOff
 // rely on:
 //   1. audio sync: after the player has shown N frames, the sink holds exactly the decoder's PCM for frames 0..N-1,

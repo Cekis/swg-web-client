@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rows/P3-sweep/npf-redgreen.sh [set] (P3 sweep, 21 Dec 2026). ONE heavy-run job: the num_put_float fix red/green.
+# rows/P3-sweep/npf-redgreen.sh [set]. ONE heavy-run job: the num_put_float fix red/green.
 #  candidate = the set's libstlport.a with num_put_float.o rebuilt from M/stlport/src (stlport/build.sh flags, wasm64)
 #  red   : p3s_port_test against the published libstlport.a  -> npf_red.log
 #  green : p3s_port_test against the candidate libstlport.a   -> npf_green.log  (candidate kept as npf-candidate/libstlport.a)

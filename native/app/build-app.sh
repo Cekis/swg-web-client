@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # build-app.sh: the wasm SwgClient (win32 worker). Compiles the unchanged SwgClient
 # win32 sources (WinMain, ClientMain, FirstSwgClient) plus the client pieces not yet in
-# a published set, and links them with build/current and Codex's graphics/terrain set.
+# a published set, and links them with build/current and the graphics/terrain set.
 # Output: app/web/SwgClient.mjs (+ .wasm). Missing libraries are left undefined
 # (-sERROR_ON_UNDEFINED_SYMBOLS=0): a call into one aborts with "missing function".
 #   EXTRA_OBJ_SOURCES="a.cpp b.cpp"  more translation units (until they are in a set)
 set -eo pipefail
-EMSDK_QUIET=1 source ${EMSDK}/emsdk_env.sh
+EMSDK_QUIET=1 source "${EMSDK:-$HOME/emsdk}/emsdk_env.sh"
 source ${SWG_PORT_ROOT}/flags.sh
 W=${SWG_LAB}/evidence/akhd-stack/pass44/wasm
-SET=$(readlink -f $M/build/current)
+SET=$(readlink -f $M/build/current || true)
 T=${TERRAIN_SET:-$W/terrain/build/sets/20261221-070504}   # Codex graphics set 070504 (4K leak fix; never older sets)
 OUT=$M/app/build/app; WEB=$M/app/web
 FFP=$M/third_party/prefix-ffmpeg8; MAXMEM=4GB; W64LINK=""
@@ -18,10 +18,11 @@ FFP=$M/third_party/prefix-ffmpeg8; MAXMEM=4GB; W64LINK=""
 # link-only stub (not runnable for graphics). The heap limit is Chrome's Memory64 maximum (16 GiB), not 4 GiB.
 # SIGNATURE_CONVERSIONS: the page/boot code calls these exports with Number pointers, as on wasm32.
 if [ "${SWG_WASM64:-0}" = 1 ]; then
+  [ -n "${GRAPHICS_STUB:-}" ] || [ -n "${TERRAIN_SET:-}" ] || { echo "build-app: stopped: no graphics set; set TERRAIN_SET to a folder with clientGraphics.a, clientTerrain.a, sharedTerrain.a, clientTextureRenderer.a, clientParticle.a, screen1/libswg_webgl.a and shader1/libswg_shader.a (or HELPER_LIBS for the last two), or GRAPHICS_STUB=<archive> to link a client that does not draw; the public repository cannot build that set yet, because graphics/webgl needs files that are withheld (see HELD.md)" >&2; exit 2; }
+  [ -d "${SWG_SET:-$M/build/current64}" ] || { echo "build-app: stopped: no published archive set (${SWG_SET:-build/current64}); run build-all.sh first" >&2; exit 2; }
   SET=$(readlink -f ${SWG_SET:-$M/build/current64}); OUT=${SWG_APP_OUT:-$M/app/build64/app}; WEB=${SWG_APP_WEB:-$M/app/web64}   # SWG_SET=<sets64 dir>: link a given set (with its tree as SWG_SRC_TREE)
   FFP=$M/third_party/prefix-ffmpeg8-w64; MAXMEM=16GB
   W64LINK="-sSIGNATURE_CONVERSIONS=swg_archive_add:_pp_,swg_win32_set_command_line:_p,swg_win32_set_identity:_ppp,swg_win32_pump_diag:p"
-  [ -n "${GRAPHICS_STUB:-}" ] || [ -n "${TERRAIN_SET:-}" ] || { echo "wasm64: set TERRAIN_SET (Codex wasm64 set) or GRAPHICS_STUB"; exit 2; }
 fi
 mkdir -p $OUT/obj $WEB
 export TMPDIR=$OUT/tmp; mkdir -p $TMPDIR
@@ -93,5 +94,5 @@ ls -la $WEB/SwgClient.mjs $WEB/SwgClient.wasm
 # Release byte-scan gate (wasm64): strings the owner ruled out (Rori lab / portrait preview). Record-only until the
 # release-cut patch is in the frozen tree; SWG_RELEASE_STRINGS_GATE=1 makes it blocking.
 if [ "${SWG_WASM64:-0}" = 1 ]; then
-  $M/app/check-release-strings.sh $WEB/SwgClient.wasm | tee $OUT/release-strings.txt || { [ "${SWG_RELEASE_STRINGS_GATE:-0}" = 1 ] && { echo "release strings gate failed"; exit 1; }; true; }
+  SWG_RELEASE_LINK_ARCHIVES=${SWG_RELEASE_LINK_ARCHIVES:-$(echo $libs)} $M/app/check-release-strings.sh $WEB/SwgClient.wasm | tee $OUT/release-strings.txt || { [ "${SWG_RELEASE_STRINGS_GATE:-0}" = 1 ] && { echo "release strings gate failed"; exit 1; }; true; }
 fi

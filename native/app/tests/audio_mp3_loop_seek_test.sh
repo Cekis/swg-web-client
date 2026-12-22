@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude AUDIO lane, AV-01: MP3 loop wrap must not re-decode from frame 0 in the mixer (wasm64 under node, plus host x64).
+# AV-01: MP3 loop wrap must not re-decode from frame 0 in the mixer (wasm64 under node, plus host x64).
 # Source: SWG_SRC_TREE's clientAudio when set, else the live replacement. Silent: offline mixer, no device.
 # Writes logs/wasm64-tests/audio_mp3_loop_seek_test.out.
 set -uo pipefail

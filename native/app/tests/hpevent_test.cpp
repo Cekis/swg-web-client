@@ -1,4 +1,4 @@
-// hpevent_test.cpp (Claude UB lane, 22 Dec 2026): "hpevent_<hardpoint>_<event>" animation messages must play the event at
+// hpevent_test.cpp: "hpevent_<hardpoint>_<event>" animation messages must play the event at
 // the named hardpoint. Compiles the tree's GameAnimationMessageCallback.cpp and records what reaches playEvent. The
 // messages are the ones in the shipped .ans files.
 #include "clientGame/FirstClientGame.h"

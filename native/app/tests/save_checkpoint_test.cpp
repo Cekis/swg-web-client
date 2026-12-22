@@ -1,4 +1,4 @@
-// save_checkpoint_test (Claude FILES lane, R2-FILES-01): leaving the page must keep what native's window X keeps, and
+// save_checkpoint_test: leaving the page must keep what native's window X keeps, and
 // must not close the client. Real parts: Win32User.cpp, library_swg_win32.js, library_swg_userfs.js. The save chain is
 // a stand-in with the same shape as app/src/SaveCheckpoint.cpp (hold, several whole-file rewrites, release); that file
 // itself is checked by save_checkpoint_app_test.cpp. argv "play": a window and a frame loop, the page side

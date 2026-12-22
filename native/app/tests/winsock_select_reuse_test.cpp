@@ -1,4 +1,4 @@
-// winsock_select_reuse_test (SYS sweep, 2026-12-21; E5-497 claim 2): select() must not report a socket that was
+// winsock_select_reuse_test: select() must not report a socket that was
 // closed while it waited and whose handle socket() then reused. swg_ws_select releases s_lock in waitChange();
 // it re-looked the handle up by value only, so a replacement socket in the same slot was taken for the original
 // (here: the replacement's refused non-blocking connect appeared in exceptfds of the original handle).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pad_arrival_test.sh (INPUT2, 22 Dec 2026): R2-INP-07. Builds pad_arrival_test.cpp as wasm64 against the tree's DirectInput.cpp,
+# pad_arrival_test.sh: R2-INP-07. Builds pad_arrival_test.cpp as wasm64 against the tree's DirectInput.cpp,
 # dinput_web.cpp, input JS libraries, Win32User.cpp and Win32Kernel.cpp (SWG_SRC_TREE; default the live src), with the test DOM
 # and the mocked pads. Output: $OUT/pad_arrival_test.out. Exit 0 = pass.
 set -u

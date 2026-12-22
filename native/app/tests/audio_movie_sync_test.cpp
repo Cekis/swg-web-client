@@ -1,4 +1,4 @@
-// AUDIO2 lane, R2-AV-02 / R2-AV-06: after a game-thread stall or a suspended device, movie sound must return to the
+// R2-AV-02 / R2-AV-06: after a game-thread stall or a suspended device, movie sound must return to the
 // picture's clock. Real MoviePlayer.cpp, MovieAudioStream.cpp and GameAudio.cpp; a stub decoder with 0.75 s of audio
 // lead (as the shipped movies) whose PCM carries its own frame number, so the lag is read from the content. Silent.
 #include "GameAudio.cpp"

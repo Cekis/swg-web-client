@@ -1,4 +1,4 @@
-// userfs_persist_test (Claude FILES lane, FILES-10 + FILES-14, 2026-12-21): what reaches IndexedDB, and how much.
+// userfs_persist_test: what reaches IndexedDB, and how much.
 // FILES-10: native data is in the OS cache once WriteFile returns and survives a crash of the process; the port
 //   persisted a file only at close, so a long-open file (a log) was lost with the tab. Check: bytes written and
 //   flushed to a still-open file are in the store within a few turns.

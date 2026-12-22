@@ -1,4 +1,4 @@
-// Mutex.cpp  (WASM platform layer; R3-engine row worker, 2026-12-21)
+// Mutex.cpp 
 // Compiles the native client's win32 sharedSynchronization Mutex.cpp unchanged over the Win32 emulation.
 // See app/tests/r3_sync_test.cpp.
 #include "../win32/Mutex.cpp"

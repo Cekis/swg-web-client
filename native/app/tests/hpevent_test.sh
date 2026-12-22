@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hpevent_test.sh (Claude UB lane, 22 Dec 2026): hardpoint of "hpevent_" animation events (shared patch
+# hpevent_test.sh: hardpoint of "hpevent_" animation events (shared patch
 # proposed/native-shared/hpevent-hardpoint-name). Judges the frozen tree's GameAnimationMessageCallback.cpp. Exit 0 = pass.
 set -u
 M=${SWG_PORT_ROOT}

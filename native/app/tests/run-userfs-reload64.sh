@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run-userfs-reload64.sh (Claude FILES lane, FILES-27): userfs_reload_test as wasm64 under node, two page loads over one IndexedDB file.
+# run-userfs-reload64.sh: userfs_reload_test as wasm64 under node, two page loads over one IndexedDB file.
 # writable-folder pieces (OsFile.cpp from OSFILE_SRC, library_swg_userfs.js from USERFS_JS) and a pre-js that
 # attaches the folder like the page. LIBDIR as in run-wasm64.sh. Exit 0 = pass. Output: logs/wasm64-tests/userfs.
 set -u

@@ -1,4 +1,4 @@
-// pipe_close_race_test (SYS sweep, 2026-12-21; E5-497 claim 3): anonymous pipes when another thread closes handles.
+// pipe_close_race_test: anonymous pipes when another thread closes handles.
 // Natively a pending ReadFile holds a reference on the kernel pipe object: CloseHandle of the read end (and then
 // the write end) from another thread does not free anything under the waiting call, which then fails with
 // ERROR_BROKEN_PIPE. The port's ReadFile slept in pthread_cond_wait on a Pipe it held no reference to, so the two

@@ -5,12 +5,12 @@
 # Upstream links point at the read-only nextgen / SWG Source trees, so the result is frozen.
 # Pins master/flags.sh as <tree>/FLAGS.sh (flags.sh then sources it for SWG_SRC_TREE=<tree>).
 # Writes FROZEN.sha256 (sha256 of every materialized layer file and FLAGS.sh) and prints the path and its digest.
-# Then runs the P17 parity ratchet on the frozen tree, record-only (same as build-all.sh): the result goes into
+# Then runs the parity ratchet on the frozen tree, record-only (same as build-all.sh): the result goes into
 # <tree>/FROZEN.parity (not part of FROZEN.sha256) and the ratchet's own history. SWG_PARITY=0 skips it;
 # Record-only at freeze time (publishing is gated in build-all.sh, after the row tests ran on the new archives);
 # SWG_FREEZE_PARITY_GATE=1 makes a broken ratchet fail the freeze (the tree is kept, marked FROZEN.parity FAIL).
 set -euo pipefail
-M=${SWG_PORT_ROOT}; cd $M
+set +u; M=${SWG_PORT_ROOT}; set -u; M=${M:-$(cd "$(dirname "$0")" && pwd)}; cd $M
 # stray-file gate: patch/editor leftovers (*.orig, *.rej, *~) in the mutable layers would be frozen and shipped.
 stray=$(find platform patches \( -name '*.orig' -o -name '*.rej' -o -name '*~' \) -print)
 [ -z "$stray" ] || { echo "freeze refused: stray patch/editor files under platform/ or patches/ (move them to logs/):"; echo "$stray"; exit 1; }
@@ -38,6 +38,8 @@ if [ "${SWG_PARITY:-1}" != 0 ]; then
   prc=0; logs/hd-parity/ratchet.sh "$F" ${SWG_PARITY_INSTALL:+"$SWG_PARITY_INSTALL"} > logs/hd-parity/last-freeze.log 2>&1 || prc=$?
   case $prc in 0) parity="parity ratchet: ok";; 1) parity="parity ratchet: FAIL (open player-visible rows rose or an owner was lost)";;
     2) parity="parity ratchet: census unavailable";; *) parity="parity ratchet: error $prc";; esac
+  # outside the lab the native comparison is not published (see build-all.sh): say so; in the lab nothing changes
+  [ $prc = 2 ] && [ ! -f logs/hd-parity/pair.py ] && { parity="parity ratchet: skipped outside the lab (the native comparison logs/hd-parity/pair.py and its reference build are not published)"; prc=0; }
   [ -f logs/hd-parity/counts.json ] && [ $prc -le 1 ] && parity="$parity; $rows; $(jq -c '{freeze,totals,open_by_census,gate:.gate.ok}' logs/hd-parity/counts.json || echo counts-unreadable)"
 fi
 echo "$parity" > "$F/FROZEN.parity"; echo "$parity"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude AUDIO lane, AV-19: native delivers EOS on Miles' own timer (through the bridge's engine worker), so every
+# AV-19: native delivers EOS on Miles' own timer (through the bridge's engine worker), so every
 # sample that ended before a frame starts is already flagged when Audio::alter queues and restarts sounds that frame.
 # wasm delivers EOS from GameAudio::service(); it must run at the START of Audio::alter (before "queue existing"),
 # not only at its end, or an EOS raised between frames waits one extra frame. Two parts:

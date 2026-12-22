@@ -1,5 +1,5 @@
 // ======================================================================
-// input_lane_test.cpp (Claude INPUT lane, 21 Dec 2026): red/green proofs for the INPUT deficiency rows
+// input_lane_test.cpp: red/green proofs for the INPUT deficiency rows
 // (logs/code-deficiency/input.tsv), run by input_lane_test.sh as wasm64 with the tree's real win32 layer
 // (Win32User.cpp + library_swg_win32.js) and DirectInput (dinput_web.cpp + library_swg_dinput.js) over the
 // fake DOM input_lane_pre.js. Each section names its row; the client calls are the ones native code makes

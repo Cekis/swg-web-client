@@ -1,5 +1,5 @@
 // ======================================================================
-// WasmCrtSnprintf.h (STLport/CRT lane, 2026-12-21): snprintf/vsnprintf with the native client's semantics, for SWG
+// WasmCrtSnprintf.h: snprintf/vsnprintf with the native client's semantics, for SWG
 // C++ TUs only. Native x64 is built with VS2013 (v120, msvcr120), which has no C99 snprintf: PlatformGlue.h declares
 // `int snprintf(char*, size_t, const char*, ...)` and PlatformGlue.cpp implements it as _vsnprintf, and msvcr120's
 // vsnprintf is identical to _vsnprintf (the C99 change came with the UCRT in VS2015). MSVC _vsnprintf:

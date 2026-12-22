@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and run mainthread_alloc_test (P6/P7 worker) under node, wasm64 by default (SWG_WASM64=0 for wasm32):
+# Build and run mainthread_alloc_test (P6/worker) under node, wasm64 by default (SWG_WASM64=0 for wasm32):
 #   after  = platform/wasm/winsock (outgoing shared ring)           -> must PASS
 #   before = logs/*.before-p6 (proxied send + main-thread _free)    -> must FAIL the main-thread allocator check
 # The "before" run is the instrument's own control: it shows the probe sees the main-thread free() it is

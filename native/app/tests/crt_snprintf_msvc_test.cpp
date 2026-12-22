@@ -1,4 +1,4 @@
-// crt_snprintf_msvc_test (STLport/CRT lane, 2026-12-21; row com-tu-diff-9a04eae0e3d0). Exit 0 = pass.
+// crt_snprintf_msvc_test. Exit 0 = pass.
 // SWG code's snprintf/vsnprintf must behave as native's: PlatformGlue snprintf = msvcr120 _vsnprintf, and msvcr120
 // vsnprintf = _vsnprintf. MSDN (_vsnprintf): len < count -> stored + terminator, len; len == count -> stored, no
 // terminator, len; len > count -> count chars, no terminator, negative (-1). Built against the staged

@@ -1,5 +1,5 @@
 // ======================================================================
-// joystick_test (P11, 2026-12-21): DirectInput 8 game controllers from the Gamepad API.
+// joystick_test: DirectInput 8 game controllers from the Gamepad API.
 // Native (clientDirectInput/src/win32/DirectInput.cpp): installJoystickDevices enumerates
 // DI8DEVCLASS_GAMECTRL / DIEDFL_ATTACHEDONLY; each JoystickDevice is created with DIPROP_BUFFERSIZE 512,
 // c_dfDIJoystick, GetCapabilities (DIDC_POLLEDDATAFORMAT decides Poll), DIPROP_RANGE by offset for X Y Z Rx Ry Rz

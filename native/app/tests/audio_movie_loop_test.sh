@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude AUDIO lane, AV-09: looping movies wrap like Bink (no output reset, continuous timeline). wasm64 under node.
+# AV-09: looping movies wrap like Bink (no output reset, continuous timeline). wasm64 under node.
 # Source: SWG_SRC_TREE's clientGraphics/src/Bink when set, else master/platform. Movie: the shortest sku0 row of
 # replacement/tests/rows-sku0.txt, read in place. Silent (recording sink). Writes logs/wasm64-tests/audio_movie_loop_test.out.
 set -uo pipefail

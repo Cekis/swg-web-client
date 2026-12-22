@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run-nextgen-save64.sh (files lane, 2026-12-21): nextgen_save_test as wasm64 under node, in the SWGUSERFS game
+# run-nextgen-save64.sh: nextgen_save_test as wasm64 under node, in the SWGUSERFS game
 # folder (same link as run-userfs64.sh) with NextGenOptionsBridge.cpp from the tree under test. LIBDIR = archive set.
 # Output: $OUT/nextgen_save_test.out (default logs/wasm64-tests/nextgen_save). Exit 0 = pass.
 set -u

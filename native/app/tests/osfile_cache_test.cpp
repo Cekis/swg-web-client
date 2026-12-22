@@ -1,4 +1,4 @@
-// osfile_cache_test (SYS sweep, 2026-12-21): the archive read path must behave like cached local-disk reads.
+// osfile_cache_test: the archive read path must behave like cached local-disk reads.
 // Native OsFile reads TRE/TOC files from the local disk through the OS page cache; the port turns every miss into a
 // synchronous HTTP Range request (online run 5: 11,173 pulls / 25.8 s in one 46.6 s frame). This replays a modelled
 // loading pattern: 2 threads interleave object loads across 4 archives (template, mesh, shader and texture

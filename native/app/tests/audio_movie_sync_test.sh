@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AUDIO2 lane, R2-AV-02 / R2-AV-06: movie sound returns to the picture's clock (host x64 and wasm64 under node). Silent.
+# R2-AV-02 / R2-AV-06: movie sound returns to the picture's clock (host x64 and wasm64 under node). Silent.
 # Source: SWG_SRC_TREE when set, else master/platform; or AUDIO2_DIR (GameAudio.cpp with a Bink/ folder beside it).
 set -uo pipefail
 M=${SWG_PORT_ROOT}; MA=$M/third_party/miniaudio-0.11.23

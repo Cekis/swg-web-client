@@ -1,4 +1,4 @@
-// resolve_test.cpp (Claude SYS lane, NET-02): gethostbyname of a host name (loginServerAddress / a cluster address
+// resolve_test.cpp: gethostbyname of a host name (loginServerAddress / a cluster address
 // given as a name) resolves through the page's gateway resolver hook SWG_UDP_RESOLVE and blocks for the answer, as
 // the Windows resolver does. Red (before): any name that is not dotted IPv4/"localhost" fails WSAHOST_NOT_FOUND at
 // once, so UdpManager::EstablishConnection returns NULL. Literals and localhost never reach the hook.

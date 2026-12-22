@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rows/CX-assist/run-check.sh <frozen wasm64 tree> [<set dir>] (Codex-assist lane, Claude, 2026-12-21). Recomputes every
+# rows/CX-assist/run-check.sh <frozen wasm64 tree> [<set dir>]. Recomputes every
 # CX row verdict from the tree, the HD cut base, the native x64 cut2 exe/log, shipped cfgs, the set archives and the
 # wasm linked from that set. Writes check.log next to this script; last line `cx_check: N checks, M failures`.
 set -uo pipefail

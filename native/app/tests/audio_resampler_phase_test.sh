@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P2 audio, E5-419: GameAudio output resampler row bounds, and non-finite 3D geometry silent as in Miles (wasm64 under node, plus host x64). Source: SWG_SRC_TREE's
+# E5-419: GameAudio output resampler row bounds, and non-finite 3D geometry silent as in Miles (wasm64 under node, plus host x64). Source: SWG_SRC_TREE's
 # clientAudio when set, else the live replacement. Writes logs/wasm64-tests/audio_resampler_phase_test.out.
 set -uo pipefail
 M=${SWG_PORT_ROOT}

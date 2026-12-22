@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rows/SYS-sweep/run-tests.sh <frozen wasm64 tree> [set dir] (SYS sweep, 21 Dec 2026). Heavy: run it through heavy-run.
+# rows/SYS-sweep/run-tests.sh <frozen wasm64 tree> [set dir]. Heavy: run it through heavy-run.
 # Builds and runs, against exactly this tree and set, the wasm64 tests the SYS rows rest on, the same way
 # app/tests/run-wasm64.sh does (single-file tests: its run(); script tests: its SYS loop):
 #   debughelp_test remotedebug_npos_test sysparity_test win32add_test crt_test crtlong_test wide_test snprintf_test crtformat_test

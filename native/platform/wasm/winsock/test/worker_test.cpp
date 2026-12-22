@@ -1,4 +1,4 @@
-// worker_test.cpp (Claude SYS2 lane): the relay WebSockets run on a dedicated network thread (NET-07/08) and the
+// worker_test.cpp: the relay WebSockets run on a dedicated network thread (NET-07/08) and the
 // outgoing ring is the socket send buffer (NET-09). Driven by worker_pre.js (echo relay defined in every thread).
 //  NET-07/08  the echo comes from a WebSocket owned by a Worker, not the browser main thread; with the browser
 //             main thread busy for 1.5 s (render/proxy load), a datagram still makes the round trip at once.

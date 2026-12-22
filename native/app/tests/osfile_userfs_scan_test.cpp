@@ -1,4 +1,4 @@
-// osfile_userfs_scan_test (Claude FILES lane, FILES-17, 2026-12-21): a change of the writable folder's names must not
+// osfile_userfs_scan_test: a change of the writable folder's names must not
 // cost a full rescan. Native CreateFile looks up one path; the port rescanned the whole folder recursively (lstat per
 // entry) under one global mutex after every create, remove or rename, blocking every loader thread. Now
 // library_swg_userfs.js journals each file add/remove and OsFile applies it to its index incrementally.

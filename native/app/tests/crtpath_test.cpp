@@ -1,4 +1,4 @@
-// crtpath_test (P13, SYS sweep 21 Dec 2026): the CRT's POSIX-spelled file entry points take Windows paths as the
+// crtpath_test: the CRT's POSIX-spelled file entry points take Windows paths as the
 // native MSVC CRT does ('\' and '/' both separate; NTFS case-insensitive lookup; C:/Z: only). Native: fopen("a\\b")
 // opens a/b. Red on a set without WasmCrtPath.cpp (link: undefined __wrap_fopen; or, linked without the wrap, a
 // file literally named "a\b"); green with it. The wrap flags below match flags.sh SWG_CRT_WRAP (proposed).

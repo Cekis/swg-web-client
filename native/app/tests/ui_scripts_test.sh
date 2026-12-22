@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# ui_scripts_test.sh (Claude UB lane, 21 Dec 2026): R2-GU-01/02/03, UILowerString::calculateHashQuick (shared patch
+# ui_scripts_test.sh: R2-GU-01/02/03, UILowerString::calculateHashQuick (shared patch
 # proposed/native-shared/uilowerstring-hash). LIBDIR's ui.a, headless, in node:
 #  unit  hash of 5565 shipped .ui names equals the value the native x64 instructions give (ui_scripts_native_hash.tsv,
 #        made by ui_scripts_native_hash.py: SwgClient_r.exe 0x14120e0c0/0x14120e130 under unicorn); attribute order;
 #        ScrollExtent after Size; OnShow/OnHide/OnPress/OnSet/OnEnable/OnDisable scripts and an effector run.
 #  load  the shipped ui_root.ui with its 47 pages: every event on every widget, frames in between (no crash, no script
-#        recursion, no event or frame over 250 ms). Needs UI_DATA (default: this lane's extract) and an ui.a without
+#        recursion, no event or frame over 250 ms). Needs UI_DATA and an ui.a without
 #        live asserts: native Release has NDEBUG; an ui.a with asserts aborts on a table sort, so load is then skipped.
 set -u
 M=${SWG_PORT_ROOT}

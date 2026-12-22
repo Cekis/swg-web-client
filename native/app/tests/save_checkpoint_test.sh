@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# save_checkpoint_test.sh (Claude FILES lane, R2-FILES-01): see save_checkpoint_test.cpp and save_checkpoint_app_test.cpp. Tree under test:
+# save_checkpoint_test.sh: see save_checkpoint_test.cpp and save_checkpoint_app_test.cpp. Tree under test:
 # SWG_SRC_TREE (else live src). LIBDIR as run-wasm64.sh. Output $OUT/save_checkpoint_test.out. Exit 0 = pass.
 set -u
 export SWG_WASM64=1; source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1

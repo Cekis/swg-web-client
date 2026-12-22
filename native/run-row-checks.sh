@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# run-row-checks.sh <frozen tree> [libdir] (wasm64 integrator): run every logs/hd-parity/rows/*/run-check.sh (or
+# run-row-checks.sh <frozen tree> [libdir]: run every logs/hd-parity/rows/*/run-check.sh (or
 # run-checks.sh, run.sh) on the tree before
-# the P17 ratchet, so code changes can reopen or close rows (the ratchet only reads each check.log). Generic: any row
+# the ratchet, so code changes can reopen or close rows (the ratchet only reads each check.log). Generic: any row
 # worker directory with a run-check.sh. Each result goes to logs/hd-parity/rows-last.tsv (worker, exit, last line);
 # output to rows/<worker>/run-check.out. Never fatal (record-only); prints a one-line summary; exits 0.
 # With [libdir] (build-all: the archives about to be published), the row workers' test runners listed in ROW_TESTS run
 # first against those archives (LIBDIR=libdir, SWG_SRC_TREE=tree), because their checks read the test results.
 set -uo pipefail
-M=${SWG_PORT_ROOT}; T=$(readlink -f "$1"); LD=${2:-}; H=$M/logs/hd-parity
+set +u; M=${SWG_PORT_ROOT}; set -u; M=${M:-$(cd "$(dirname "$0")" && pwd)}
+T=$(readlink -f "$1"); LD=${2:-}; H=$M/logs/hd-parity
+# Outside the lab: the rows read stamped test results through flywheel/ (proof slots and runners), which is lab tooling
+# and not published. Say so and run nothing; in the lab flywheel/slot.py exists and nothing changes.
+[ -f $M/flywheel/slot.py ] || { echo "row checks: skipped outside the lab (they read test results through flywheel/, which is not published)"; exit 0; }
 ROW_TESTS=${ROW_TESTS:-"R3-engine R4-nextgen"}
 # Every check reads the stamped test logs of THIS tree from its proof slot (flywheel/slot.py: FLYWHEEL_SET when given,
 # e.g. by flywheel/prove.sh; else the published set's slot when built from this tree; else the tree's newest slot).

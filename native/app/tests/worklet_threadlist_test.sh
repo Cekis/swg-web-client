@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P2 audio, E5-304 regression (browser, muted chromium-automation): a failed AudioWorklet start (addModule rejected)
+# E5-304 regression (browser, muted chromium-automation): a failed AudioWorklet start (addModule rejected)
 # leaves musl's thread list intact after heap reuse, keeps one entry per failed open, and a later open works.
 # Compiles GameAudio from TREE (default master/src). Writes logs/wasm64-tests/worklet_threadlist_test.log.
 set -uo pipefail

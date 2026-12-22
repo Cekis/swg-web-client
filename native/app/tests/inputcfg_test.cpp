@@ -1,4 +1,4 @@
-// inputcfg_test (P11, 2026-12-21): the 27 input/mouse/keyboard/joystick config keys owned by P11-input-window reach
+// inputcfg_test: the 27 input/mouse/keyboard/joystick config keys owned by P11-input-window reach
 // their native readers in the wasm64 build. The reader translation units are byte-identical to the native spec
 // (logs/p11/inputcfg.sh checks that with cmp before running this), and this test runs them from the published
 // wasm64 archives against one cfg text:

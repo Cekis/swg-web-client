@@ -1,4 +1,4 @@
-// userfs_persist_grant_test (Claude FILES lane, FILES-13, 21 Dec 2026): native files persist on disk; IndexedDB
+// userfs_persist_grant_test: native files persist on disk; IndexedDB
 // without navigator.storage.persist() is evictable best-effort storage. The library asked once at attach and only
 // reported the answer. Browsers grant persist() later, after engagement, so it must ask again: after successful
 // saves, rate-limited (PERSIST_MS), until granted, then stop and tell the page (state.persistent, onPersistChange).

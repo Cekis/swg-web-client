@@ -1,4 +1,4 @@
-// debughelp_test (SYS sweep, 21 Dec 2026): com-tu-diff-ea4effddd0ef, sharedDebug DebugHelp.
+// debughelp_test: com-tu-diff-ea4effddd0ef, sharedDebug DebugHelp.
 // Native x64 (HD cut sharedDebug/src/win32/DebugHelp.cpp) walks the stack with dbghelp StackWalk64 and resolves
 // file/line through SymGetLineFromAddr64. The wasm64 unit (src/linux/DebugHelp.cpp) walks with Emscripten's stack
 // trace library. This checks the contract every caller relies on (Fatal.cpp, CallStack.cpp, CallStackCollector.cpp,

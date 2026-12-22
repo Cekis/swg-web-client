@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# P14 compile-list + link-level diff, native x64 HD vs wasm64. Rerun for every freeze:
+# Compile-list + link-level diff, native x64 HD vs wasm64. Rerun for every freeze:
 #   bash run.sh <frozen wasm64 tree> [set dir] [link dir]
-# Defaults: set = the tree's own set, link = app/build64-live133-<that set>/app, graphics = Codex live133/set1.
+# Defaults: set = the tree's own set, link = app/build64-live133-<that set>/app, graphics = live133/set1.
 # Writes tu-diff.tsv, wasm-only.tsv, link-diff.tsv, stub-symbols.tsv and counts.txt next to this script.
 # Read-only on all inputs. Needs python3 and the emsdk llvm-ar/llvm-nm.
 set -euo pipefail

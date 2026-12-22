@@ -1,4 +1,4 @@
-// hang_probe_test.mjs (online-connect lane): offline check of app/online/dbg-loading/hang-probe.mjs in chromium-automation.
+// hang_probe_test.mjs: offline check of app/online/dbg-loading/hang-probe.mjs in chromium-automation.
 // A page starts two workers: one spins in spinForever(), one blocks in Atomics.wait. The probe must report the
 // first paused in spinForever and the second paused in blockedWait (V8 services the pause inside Atomics.wait, so
 // blocked threads report their stacks too). v2: each worker must be held under 1 s. Exit 0 = pass.

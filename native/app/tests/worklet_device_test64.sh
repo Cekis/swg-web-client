@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P2 audio: the shipped browser device (wasm64, main on a pthread, AudioWorklet) in muted headless
+# The shipped browser device (wasm64, main on a pthread, AudioWorklet) in muted headless
 # chromium-automation under the default autoplay policy: the context waits for a gesture, the first KEY (not only
 # click/touch, which is all miniaudio listens for) starts it, so a keyboard-first player hears the game as natively;
 # output reaches the tap; shutdown closes the context. Runs replacement/clientAudio/tests/worklet_test.sh and writes

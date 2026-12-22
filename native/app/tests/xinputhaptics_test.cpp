@@ -1,4 +1,4 @@
-// xinputhaptics_test (P11, 2026-12-21): div-branch-alter-9b737464d6f1 (controller rumble).
+// xinputhaptics_test: div-branch-alter-9b737464d6f1 (controller rumble).
 // Native fact (checked statically by logs/p11/xinputhaptics.sh against the upstream spec): no SwgClient TU calls
 // GameFeelNextGenWireBridge::initialize() or XInputHaptics::initialize(), so XInputHaptics::m_setStateFn stays 0 and
 // pushMotorState() returns before XInputSetState on native x64; the HD client never rumbles a controller.

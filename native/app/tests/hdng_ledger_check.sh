@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hdng_ledger_check.sh (wasm64 integrator, 21 Dec 2026): flywheel wrapper for the HD-NEXTGEN lane's ledger check
+# hdng_ledger_check.sh: flywheel wrapper for the HD-NEXTGEN lane's ledger check
 # (app/tests/hdng_ledger_check.py: the ngcfg config-census rows vs Direct3d9's own nextgen.cfg reader in native HD).
 # Output: $OUT/hdng_ledger_check.out. Exit 0 = pass.
 set -u

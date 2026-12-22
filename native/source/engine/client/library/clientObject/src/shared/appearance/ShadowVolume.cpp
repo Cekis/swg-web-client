@@ -35,6 +35,8 @@
 #include "sharedObject/Appearance.h"
 #include "sharedMath/Sphere.h"
 
+#include "SwgVisibility.h"
+
 #include <vector>
 #include <algorithm>
 
@@ -920,6 +922,19 @@ void ShadowVolume::remove ()
 
 //-------------------------------------------------------------------
 
+// An object behind a wall is drawn while its shadow can still be seen. Told again with every light update, so changed
+// distance settings arrive as well. 10/800: the size below which ShadowManager casts none.
+static void informVisibility ()
+{
+	if (ms_viewer)
+		return;
+
+	Vector const reach = ShadowVolume::getEnabled () ? -ShadowVolume::getDirectionToLight () * ms_shadowVolumeExtrudeDistance : Vector::zero;
+	SwgVisibility::setShadowReach (reach.x, reach.y, reach.z, ShadowManager::getVolumetricShadowDistance (), 10.f / 800.f);
+}
+
+//-------------------------------------------------------------------
+
 bool ShadowVolume::getEnabled ()
 {
 	return ms_enabled && (ms_viewer || !ms_permanentlyDisableShadowVolumes);
@@ -930,6 +945,7 @@ bool ShadowVolume::getEnabled ()
 void ShadowVolume::setEnabled (bool const enabled)
 {
 	ms_enabled = enabled;
+	informVisibility ();
 }
 
 //-------------------------------------------------------------------
@@ -966,6 +982,7 @@ void ShadowVolume::setDirectionToLight (const Vector& directionToLight, bool vie
 {
 	ms_viewer = viewer;
 	ms_directionToLight = directionToLight;
+	informVisibility ();
 }
 
 //-------------------------------------------------------------------

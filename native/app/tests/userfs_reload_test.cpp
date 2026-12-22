@@ -1,5 +1,5 @@
-// userfs_reload_test (Claude FILES lane, FILES-27, 2026-12-21): a saved option file must survive a page reload.
-// Codex's live Rori run (200516): OK stored the new local_machine_options.iff, a refresh of the same origin and
+// userfs_reload_test: a saved option file must survive a page reload.
+// The live Rori run (200516): OK stored the new local_machine_options.iff, a refresh of the same origin and
 // namespace brought back the original bytes. A reopen in the same instance does not catch that; this runs the client
 // path across two page loads (two processes over one IndexedDB file, userfs_reload_pre.js):
 //   load 1 (argv "write"): the file does not exist; write defaults (Os::writeFile, as Iff::write), then the "OK"

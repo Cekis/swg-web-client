@@ -1,7 +1,7 @@
 #define SWG_CRT_C99_SNPRINTF 1  // platform emulation written for C99 snprintf results (win32api/WasmCrtSnprintf.h)
 // ======================================================================
 //
-// Win32Gdi.cpp  (Win32 emulation layer, gdi32 subset; author: gap-audit worker, 2026-12-21)
+// Win32Gdi.cpp 
 //
 // Hooked in 2026-12-21 (P5). It replaced the WASM_GDI_FAIL block (CreateCompatibleDC .. GdiFlush) and
 // DeleteObject in sharedFoundation/src/linux/Win32User.cpp. Hook-in (see NOTES.md "runtime gap audit"):

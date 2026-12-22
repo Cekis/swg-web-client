@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# run-osfile-opfs64.sh (SYS sweep, P12): osfile_opfs_test as wasm64 under node. OSFILE_SRC = OsFile.cpp under test
-# (default: the tree's src/linux copy; Claude FILES lane FILES-02 moved it to app/tests). Writes the mock OPFS copies, builds with SWG_ARCHIVE_OFFLINE, runs. Exit 0 = pass.
+# run-osfile-opfs64.sh: osfile_opfs_test as wasm64 under node. OSFILE_SRC = OsFile.cpp under test
+#. Writes the mock OPFS copies, builds with SWG_ARCHIVE_OFFLINE, runs. Exit 0 = pass.
 set -u
 export SWG_WASM64=${SWG_WASM64:-1}
 source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1

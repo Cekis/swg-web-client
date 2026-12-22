@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# perf_state_hook_test.sh (GFX-PRESENT, 22 Dec 2026): gate for the PERF-REC game-state hook in Game.cpp (census rows
+# perf_state_hook_test.sh: gate for the PERF-REC game-state hook in Game.cpp (census rows
 # div-branch-build-plumbing-956c7b324ce5, div-branch-wasm-only-3f20cc164aea, div-patch-wasm-gated-31fe6efe47a2).
 # Reads Game.cpp from $SWG_SRC_TREE, extracts the weak swg_perf_state declaration and the __EMSCRIPTEN__ hook block
 # from Game::runGameLoopOnce verbatim, and runs that block natively against fakes plus the real counter-block writer

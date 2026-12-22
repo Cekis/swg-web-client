@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P2 audio: speaker configurations on the shipped browser device (wasm64, AudioWorklet, main on a pthread), in muted
+# Speaker configurations on the shipped browser device (wasm64, AudioWorklet, main on a pthread), in muted
 # headless chromium-automation. Runs replacement/clientAudio/tests/worklet_speaker_test.sh and writes
 # logs/wasm64-tests/worklet_speaker_test.log. Compiles GameAudio from TREE (default: master/src).
 set -uo pipefail

@@ -1,4 +1,4 @@
-/* SwgWasmWchar.h (shared-libs worker, 2026-12-21): native wchar_t layout for every TU.
+/* SwgWasmWchar.h: native wchar_t layout for every TU.
  *
  * The native x64 client and its STLport are built with /Zc:wchar_t- (SwgClient.vcxproj Release|x64
  * TreatWChar_tAsBuiltInType=false): wchar_t is a typedef of unsigned short, L"..." is an unsigned short

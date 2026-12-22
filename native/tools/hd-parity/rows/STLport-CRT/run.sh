@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# STLport/CRT lane (Claude, 2026-12-21): rerunnable proof for the P13-system STLport/CRT backlog rows.
+# STLport/CRT lane: rerunnable proof for the P13-system STLport/CRT backlog rows.
 # usage: run.sh [frozen-tree]     (default: newest master/.src-trees/wasm64-* with FROZEN.sha256)
 # Run it through heavy-run. CPU only: preprocessing plus a few -fsyntax-only compiles; no link, no browser.
 #

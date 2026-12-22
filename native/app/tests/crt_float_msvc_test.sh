@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# crt_float_msvc_test.sh (Claude GAME-UI lane, 22 Dec 2026): R2-W32-02. PATCHED=<platform dir> links the staged
+# crt_float_msvc_test.sh: R2-W32-02. PATCHED=<platform dir> links the staged
 # WasmCrtFormat.cpp/WasmWide.cpp ahead of LIBDIR's archives; unset = the archives as they are. Exit 0 = pass.
 set -u
 M=${SWG_PORT_ROOT}; H=$(dirname "$(readlink -f "$0")")

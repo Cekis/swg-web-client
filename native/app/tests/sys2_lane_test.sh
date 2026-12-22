@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# sys2_lane_test.sh (Claude SYS2 lane, 21 Dec 2026): red/green proofs for the SYS2 Win32 rows (W32-05/10/11/21/23/
+# sys2_lane_test.sh: red/green proofs for the SYS2 Win32 rows (W32-05/10/11/21/23/
 # 34/35/36/38, logs/code-deficiency/ALL.tsv). Builds sys2_lane_test.cpp as wasm64 (MEMORY64, PROXY_TO_PTHREAD)
 # against the TREE's own Win32User.cpp, Win32Kernel.cpp, Win32Registry.cpp and library_swg_win32.js (SWG_SRC_TREE;
 # default the live src), with the fake DOM win32input_dom.js. lstat is wrapped to count path syscalls (W32-11).
-# Output: $OUT/sys2_lane_test.out ("sys2_lane_test: N checks, F failures"). Exit 0 = pass.
+# Output: $OUT/sys2_lane_test.out. Exit 0 = pass.
 set -u
 M=${SWG_PORT_ROOT}
 T=$(readlink -f ${SWG_SRC_TREE:-$M/src}); OUT=${OUT:-$M/logs/wasm64-tests}; mkdir -p $OUT

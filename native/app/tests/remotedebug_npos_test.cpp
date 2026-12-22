@@ -1,4 +1,4 @@
-// remotedebug_npos_test (online connect lane, 21 Dec 2026): RemoteDebug channel/variable names on wasm64.
+// remotedebug_npos_test: RemoteDebug channel/variable names on wasm64.
 // RemoteDebug.cpp keeps find()'s result in a uint32 and loops `while (restIndex != std::string::npos)`. Native x64
 // STLport (MSVC config) has enum { npos = -1 }: a uint32 -1 equals it and a name without '\\' is one plain channel.
 // On wasm64 (size_t npos 2^64-1) the compare was always true. Links the patched RemoteDebug.cpp (patches/ layer);

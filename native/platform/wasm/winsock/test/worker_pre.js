@@ -1,4 +1,4 @@
-// worker_pre.js (Claude SYS2 lane, NET-07/08/09): an in-process echo relay for worker_test, defined in every thread
+// worker_pre.js: an in-process echo relay for worker_test, defined in every thread
 // (a --pre-js runs on the browser main thread and in every pthread Worker), so the sockets work wherever the shim
 // puts them. Port 7 echoes the payload plus one byte naming the thread that owns the WebSocket ('W' a Worker,
 // 'M' the main thread); port 8 is a sink (port 10 answers how many reached it); a send to port 11 throws (RT-09-01); a frame "stall" to port 9 makes every socket report 8 MiB buffered for

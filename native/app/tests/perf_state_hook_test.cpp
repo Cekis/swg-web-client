@@ -1,4 +1,4 @@
-// perf_state_hook_test.cpp (GFX-PRESENT, 2026-12-22): runs the tree's own PERF-REC hook block from Game.cpp
+// perf_state_hook_test.cpp: runs the tree's own PERF-REC hook block from Game.cpp
 // (extracted verbatim by extract_hook.py into hook_body.inc) against fakes of the engine calls it makes, with the
 // real counter-block writer (PerfBlock.inc, the build E graphics set copy). Proves the hook writes loading,
 // moving, planet and speed into the block as the page recorder reads them. Native C++ (fake clock).

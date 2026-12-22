@@ -1,4 +1,4 @@
-// userfs_test (P12 worker, 2026-12-21): the client's writable game folder.
+// userfs_test: the client's writable game folder.
 // Native writes with Os::writeFile / Iff::write / fopen into the current directory and reads the result
 // back through TreeFile -> OsFile (CreateFile). This checks the same round trip in the port: OsFile sees
 // files written into the SWGUSERFS mount (library_swg_userfs.js) at /swg, case-insensitively, ahead of

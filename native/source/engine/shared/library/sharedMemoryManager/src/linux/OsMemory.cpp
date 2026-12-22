@@ -1,4 +1,4 @@
-// OsMemory.cpp  (WASM platform layer; R3-engine row worker, 2026-12-21)
+// OsMemory.cpp 
 // Compiles the native client's win32 OsMemory.cpp unchanged over P13's VirtualAlloc/VirtualFree
 // (Win32Kernel.cpp): reserve = VirtualAlloc(0, n, MEM_RESERVE, PAGE_READWRITE), commit =
 // VirtualAlloc(addr, n, MEM_COMMIT, PAGE_READWRITE), free = VirtualFree(addr, 0, MEM_RELEASE).

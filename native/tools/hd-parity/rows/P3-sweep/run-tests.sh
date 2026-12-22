@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rows/P3-sweep/run-tests.sh [set] (P3 sweep, 21 Dec 2026). ONE heavy-run job for every compile/run of the sweep:
+# rows/P3-sweep/run-tests.sh [set]. ONE heavy-run job for every compile/run of the sweep:
 #  1. p3s_port_test.cpp as wasm64 against the published set's libstlport.a -> p3s_port_test.log
 #     (P3S_STLPORT=<archive> P3S_LOG=<name>: same test against a candidate libstlport.a, e.g. the num_put_float fix)
 #  2. P3-latent winmain_startup_test.sh on the live app/src (fix landed 13:29) -> rows/P3-latent/winmain_startup_test.log
@@ -11,7 +11,7 @@ if ! grep -q heavy.slice /proc/self/cgroup 2>/dev/null && [ -z "${P3S_NO_HEAVY:-
 M=${SWG_PORT_ROOT}
 L=$(readlink -f "${1:-$M/build/current64}")
 TREE=$(sed -n 's/^tree=//p' $L/BUILDINFO)
-W=$(mktemp -d /tmp/claude-1000/p3s.XXXXXX 2>/dev/null || mktemp -d)
+W=$(mktemp -d "${TMPDIR:-/tmp}/p3s.XXXXXX")
 rc=0
 # P3S_OUT=<dir> (flywheel p3s prove runner): every log goes there instead of the lane dirs
 O=${P3S_OUT:-}; WL=${O:+$O/winmain_startup_test.log}; PL=${O:+$O/pcre_utf8_test.log}

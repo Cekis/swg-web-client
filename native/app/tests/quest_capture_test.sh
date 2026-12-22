@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# quest_capture_test.sh (Claude GAME-UI lane, 22 Dec 2026): R2-BH-04. Takes ms_requiredFlags, the label list and the
+# quest_capture_test.sh: R2-BH-04. Takes ms_requiredFlags, the label list and the
 # planet lines of captureLocation verbatim from SwgCuiQuestBuilder.cpp ($1, default the frozen tree's) and runs them
 # with bounds checking on. Mustafar from no flags must give the label "Mustafar" and nothing else. Exit 0 = pass.
 set -u

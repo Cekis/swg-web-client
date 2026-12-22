@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build rows.tsv for R2-game from the P14 census (compile/tu-diff.tsv), with ratchet row ids.
+"""Build rows.tsv for R2-game from the census (compile/tu-diff.tsv), with ratchet row ids.
 Classification: hd_delta=absent -> hd-rebase (coordinator 2026-12-21: closes when the freeze is rebased on 7e1a2185);
 PCH-only First*.cpp -> pch-only; otherwise portdiff.compare() decides identical / abi-only, and anything it
 rejects is behaviour. The port-delta of hd-rebase rows is also classified (evidence column) so the rebase can keep it.

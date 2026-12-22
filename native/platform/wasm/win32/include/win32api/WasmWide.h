@@ -1,6 +1,6 @@
 // ======================================================================
 // WasmWide.h - MSVC (msvcr120, x64) wide-character CRT on 16-bit wchar_t
-// (win32 worker, 2026-12-21). Active only when wchar_t is 16-bit
+//. Active only when wchar_t is 16-bit
 // (-fshort-wchar, the native /Zc:wchar_t- layout). Implemented in
 // sharedFoundation/src/linux/WasmWide.cpp; musl's 32-bit wide functions must
 // never be linked (app/check-wide-link.sh checks the link map).

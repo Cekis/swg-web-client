@@ -1,4 +1,4 @@
-// mainthread_alloc_pre.js (P6/P7 worker, TEST ONLY): capturing fake of the gateway relay WebSocket for
+// mainthread_alloc_pre.js (P6/worker, TEST ONLY): capturing fake of the gateway relay WebSocket for
 // mainthread_alloc_test.cpp. Records every frame each socket sends and checks bytes and order against the
 // test's generator (frameLen/fillFrame, mirrored here).
 var swgTest = {

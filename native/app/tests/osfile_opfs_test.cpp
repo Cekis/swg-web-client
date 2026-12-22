@@ -1,5 +1,5 @@
-// osfile_opfs_test (SYS sweep, P12, 2026-12-21): archive reads through the OPFS reader pthread, content-addressed
-// copies (swg-archives/v1-<sha256>, pinned per row by swg_archive_opfs_pin; Codex protocol, board 18:03).
+// osfile_opfs_test: archive reads through the OPFS reader pthread, content-addressed
+// copies (swg-archives/v1-<sha256>, pinned per row by swg_archive_opfs_pin; protocol, board 18:03).
 // Mock OPFS (pre-js, files from the runner, digests in $SWG_OPFS_PINS):
 //   a.tre        pinned to its digest; copy v1-<sha a>                         -> served from OPFS, no Range pull
 //   b.tre        not pinned; copies v1-<sha b> and raw "b.tre" exist           -> Range path (never opened)

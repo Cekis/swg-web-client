@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rows/P3-sweep/run-check.sh [frozen tree] (P3 sweep, 21 Dec 2026). Read-only verdicts for every rows-in.tsv row; no
+# rows/P3-sweep/run-check.sh [frozen tree]. Read-only verdicts for every rows-in.tsv row; no
 # compiles (~2 s). Called by run-row-checks.sh with the tree. The set is the published sets64 built from that tree, else
 # build/current64; the link map/wasm are that set's app/build64-live133-<stamp> (newest one if the set has no app yet).
 # Run run-tests.sh first (one heavy-run job) when the set or the tests change. Writes check.log here.

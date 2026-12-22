@@ -1,5 +1,5 @@
 // ======================================================================
-// WasmCrtSnprintf.cpp (STLport/CRT lane): native snprintf/vsnprintf for SWG C++ TUs. See win32api/WasmCrtSnprintf.h.
+// WasmCrtSnprintf.cpp: native snprintf/vsnprintf for SWG C++ TUs. See win32api/WasmCrtSnprintf.h.
 // Both are msvcr120 _vsnprintf (WasmCrt.cpp), which already has MSVC's truncation rules. Invalid parameters (NULL
 // format, NULL buffer with a nonzero count) call the invalid parameter handler natively; the release client has none
 // installed, so msvcr120 terminates (_invoke_watson). Here they are logged and return -1 with errno EINVAL, as the

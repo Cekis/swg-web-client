@@ -1,5 +1,5 @@
 // ======================================================================
-// SwgWasmMxcsr.h  (Emscripten platform layer for the WASM port; R2-game, 2026-12-21)
+// SwgWasmMxcsr.h 
 //
 // wasm has no MXCSR: wasm SIMD always rounds to nearest and keeps denormal results. Native x64
 // SoftwareBlendSkeletalShaderPrimitive::fillHardX64 sets MXCSR.FTZ (flush-to-zero, underflow masked) around its SSE

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# userfs_flush_retry_test.sh (SYS sweep): node check of SWGUSERFS queue/flushState retry in the tree's (SWG_SRC_TREE, else platform/)
+# userfs_flush_retry_test.sh: node check of SWGUSERFS queue/flushState retry in the tree's (SWG_SRC_TREE, else platform/)
 # library_swg_userfs.js. Output: $OUT/userfs_flush_retry_test.out (default logs/wasm64-tests). Exit 0 = pass. CPU-light.
 set -u
 M=${SWG_PORT_ROOT}

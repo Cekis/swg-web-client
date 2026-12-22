@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Render every scene in scenes.txt through Miles under the audio-isolated Wine sandbox.
-W=/tmp/claude-1000/s/701360851382/scratchpad/mileslab
+W=${MILESLAB_DIR:-${TMPDIR:-/tmp}/mileslab}
 mkdir -p $W/out/scenes
 while read -r name args; do
   [ -z "$name" ] && continue

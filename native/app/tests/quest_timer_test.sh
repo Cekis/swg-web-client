@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# quest_timer_test.sh (integrator runner for the Claude UB lane's quest_timer_test.cpp, 22 Dec 2026): R2-W32-07.
+# quest_timer_test.sh: R2-W32-07.
 # 1. The frozen tree's SwgCuiQuestHelper.cpp must convert timeLeft through 64 bits (native: cvttss2si r64, low 32 bits).
 # 2. Under wasm64 the 64-bit cast must match native for every expired/remaining value tested, and the old cast must not
 #    (the test's own red check, so a toolchain that happened to agree would be noticed). Exit 0 = pass.

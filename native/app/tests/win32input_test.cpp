@@ -1,5 +1,5 @@
-// P11 (input and window shell) checks for Win32User.cpp + library_swg_win32.js
-// (2026-12-21). Runs under node (run-wasm64.sh, PROXY_TO_PTHREAD): the fake
+// (input and window shell) checks for Win32User.cpp + library_swg_win32.js
+//. Runs under node (run-wasm64.sh, PROXY_TO_PTHREAD): the fake
 // DOM (win32input_dom.js, next to this file) lives on the browser main
 // thread, main() is the window thread. Exit 0 = pass. Native references are
 // in the comments (upstream file:line or the Windows behaviour checked).

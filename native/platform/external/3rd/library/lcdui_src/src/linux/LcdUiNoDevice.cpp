@@ -4,7 +4,7 @@
 //
 // Replaces the Logitech LCD UI library sources (lcdui_src/src/win32, compiled
 // unchanged until now) with the two classes the port uses: CEzLcd
-// (SwgCuiG15Lcd) and CLCDOutput (CEzLcd, P11 lglcd_test). Headers:
+// (SwgCuiG15Lcd) and CLCDOutput (CEzLcd, lglcd_test). Headers:
 // sdk-replacements/lcdui (EZ_LCD.h, LCDUI/LCDOutput.h, lglcd.h).
 //
 // Native path reproduced (a Windows PC without the Logitech LCD Manager):

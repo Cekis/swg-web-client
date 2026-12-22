@@ -1,4 +1,4 @@
-// mainthread_alloc_test.cpp (P6/P7 worker, TEST ONLY) - proves that sending datagrams never makes the browser
+// mainthread_alloc_test.cpp (P6/worker, TEST ONLY) - proves that sending datagrams never makes the browser
 // main thread call malloc/free, and that the bytes and order of every datagram reach the WebSocket unchanged.
 //
 // Why: on the browser main thread a contended allocator mutex is a busy-wait (emscripten_futex_wait), so a

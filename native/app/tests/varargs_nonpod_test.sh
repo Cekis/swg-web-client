@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# varargs_nonpod_test.sh (Claude SHARED lane, 21 Dec 2026): flywheel runner for the shared native+browser non-POD
+# varargs_nonpod_test.sh: flywheel runner for the shared native+browser non-POD
 # varargs fix (proposed/win32-align/varargs/varargs-nonpod.patch ca7b49c2, upstream client-tools b695767e6; landed by
 # Claude for Codex (paused) per the owner; native copy proposed/native-shared/varargs-nonpod/). Judges the FROZEN tree
 # (SWG_SRC_TREE) and LIBDIR's archives:

@@ -1,4 +1,4 @@
-// FloatingPointUnit.cpp  (WASM platform layer; R3-engine row worker, 2026-12-21)
+// FloatingPointUnit.cpp 
 // Compiles the native client's win32 FloatingPointUnit.cpp unchanged, x64 branch (MXCSR via _mm_getcsr/_mm_setcsr).
 // _M_X64 is defined only after every header the TU needs, so it selects the native x64 branch of this TU and nothing
 // else. wasm has no MXCSR: _mm_getcsr reports the x64 power-on value 0x1F80 and _mm_setcsr is a no-op

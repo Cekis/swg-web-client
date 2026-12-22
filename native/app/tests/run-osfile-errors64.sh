@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run-osfile-errors64.sh (files lane, 2026-12-21): osfile_errors_test as wasm64 under node. Same link as
+# run-osfile-errors64.sh: osfile_errors_test as wasm64 under node. Same link as
 # run-userfs64.sh (OsFile.cpp from OSFILE_SRC, default the tree's src/linux copy) without the userfs attach pre-js,
 # so the folder is node's MEMFS cwd. LIBDIR = archive set (default build/current64). Exit 0 = pass.
 # Output: $OUT/osfile_errors_test.out (default logs/wasm64-tests/osfile_errors).

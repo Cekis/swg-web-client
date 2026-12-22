@@ -1,4 +1,4 @@
-// find_order_test (Claude FILES lane, FILES-26 proposal, 2026-12-21): FindFirstFile/FindNextFile order and attributes
+// find_order_test: FindFirstFile/FindNextFile order and attributes
 // as NTFS. NTFS lists a directory in upcased-ordinal name order whatever order the names were created in; MEMFS
 // readdir gives insertion order. Also FILE_ATTRIBUTE_READONLY for a file without the owner write bit.
 // Files created as: zeta.txt, Beta.TXT, _under.txt, alpha.txt, gamma, A10.txt, a2.txt. Expected *.* order:

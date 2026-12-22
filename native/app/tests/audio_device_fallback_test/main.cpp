@@ -1,4 +1,4 @@
-// Claude AUDIO lane, AV-23 + AV-12 (wasm64 + host x64): the device-open fallback and the movie gate, executed from the
+// AV-23 + AV-12 (wasm64 + host x64): the device-open fallback and the movie gate, executed from the
 // tree's real Audio.cpp / BinkVideo.cpp text (extract.py) against recording stubs.
 //   AV-23: native Audio::install retries MSS_MC_STEREO when the configured provider fails to open, records
 //          soundProvider "2 Speakers", and only then disables audio. The wasm block must do the same.

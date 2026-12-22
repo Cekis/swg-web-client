@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rows/R3-engine/run-check.sh <frozen wasm64 tree> (STAGED by the P3 sweep, 21 Dec 2026; not active until the coordinator
+# rows/R3-engine/run-check.sh <frozen wasm64 tree> (STAGED by the sweep, 21 Dec 2026; not active until the coordinator
 # decides the 15 stale r3e-* checks). Recomputes check.log from the tree with R3's own r3check.py on every
 # run-row-checks.sh pass, so the 118 r3e-* checks in checks.tsv stop reading a log computed on wasm64-20261221-113144.
 set -uo pipefail

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# rows/P3-sweep/prove-runner.sh (flywheel prove runner "p3s"): runs the P3 sweep's stamped tests (run-tests.sh:
+# rows/P3-sweep/prove-runner.sh (flywheel prove runner "p3s"): runs the sweep's stamped tests (run-tests.sh:
 # p3s_port_test, winmain_startup_test, pcre_utf8_test; imm32-run.sh: imm32_test) against exactly the tree and archives
-# prove.sh is proving (SWG_SRC_TREE, LIBDIR), so P3 rows never go stale after a freeze. The P3 scripts read the tree
+# prove.sh is proving (SWG_SRC_TREE, LIBDIR), so rows never go stale after a freeze. The scripts read the tree
 # from <set>/BUILDINFO, so this builds a temporary set view: symlinks to LIBDIR's archives plus BUILDINFO tree=<tree>.
 set -uo pipefail
 H=$(cd "$(dirname "$0")" && pwd)
@@ -10,7 +10,7 @@ H=$(cd "$(dirname "$0")" && pwd)
 # published set's real path); otherwise (build-all's pre-publish snapshot) a temporary view stamped with the tree.
 if [ "$(sed -n 's/^tree=//p' "$LIBDIR/BUILDINFO" 2>/dev/null)" = "$(basename "$SWG_SRC_TREE")" ]; then V=$(readlink -f "$LIBDIR")
 else
-  V=$(mktemp -d /tmp/claude-1000/p3s-view.XXXXXX); trap 'rm -rf "$V"' EXIT
+  V=$(mktemp -d "${TMPDIR:-/tmp}/p3s-view.XXXXXX"); trap 'rm -rf "$V"' EXIT
   for a in "$LIBDIR"/*.a; do ln -s "$(readlink -f "$a")" "$V/$(basename "$a")"; done
   { echo "tree=$(basename "$SWG_SRC_TREE")"; [ -f "$LIBDIR/BUILDINFO" ] && grep -v '^tree=' "$LIBDIR/BUILDINFO"; } > "$V/BUILDINFO"
 fi

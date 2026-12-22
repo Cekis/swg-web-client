@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run-collision-twist64.sh (files lane, 2026-12-21): collision_twist_test as wasm64 under node. CollisionUtils.cpp is
+# run-collision-twist64.sh: collision_twist_test as wasm64 under node. CollisionUtils.cpp is
 # compiled from the tree under test (SWG_SRC_TREE, else live src) with sharedCollision's include dirs and linked ahead
 # of LIBDIR's archives. Output: $OUT/collision_twist_test.out (default logs/wasm64-tests/collision_twist). Exit 0 = pass.
 set -u

@@ -7,14 +7,18 @@ if [ -n "${SWG_SRC_TREE:-}" ] && [ -f "$SWG_SRC_TREE/FLAGS.sh" ] && \
   source "$SWG_SRC_TREE/FLAGS.sh"; return 0 2>/dev/null || exit 0
 fi
 SWG_FLAGS_FILE=$(readlink -f "${BASH_SOURCE[0]}")
-M=${SWG_PORT_ROOT}; R=${SWG_SRC_TREE:-$M/src}
+# (the published copy reads SWG_PORT_ROOT here; "set +u" lets the check below name it instead of a shell error)
+case $- in *u*) _swg_u=1; set +u;; *) _swg_u=;; esac
+M=${SWG_PORT_ROOT}; [ -n "$_swg_u" ] && set -u
+[ -n "$M" ] || { echo "flags.sh: set SWG_PORT_ROOT to the port root (the native/ folder; see README.md)" >&2; return 1 2>/dev/null || exit 1; }
+R=${SWG_SRC_TREE:-$M/src}
 # linux: the macro the native gcc Linux build had; upstream uses it for the same branches as LINUX.
 DEFS="-DLINUX=1 -Dlinux=1 -DPLATFORM_LINUX=1 -DPLATFORM_WASM=1"
 # Release allocator: no per-allocation owner capture (diagnostic-only with DO_TRACK 0; see NOTES.md).
 DEFS="$DEFS -DSWG_WASM_NO_OWNER_CAPTURE=1"
 # STLport 4.5.3 (master/stlport, ported) first on the include path, exactly like the native build's
 # includePaths.rsp. C headers come from the Emscripten sysroot; <new>/<exception>/<typeinfo> from libc++.
-EMSYSROOT=$HOME/emsdk/upstream/emscripten/cache/sysroot
+EMSYSROOT=${EMSDK:-$HOME/emsdk}/upstream/emscripten/cache/sysroot
 # win32/include goes first: its wchar.h/wctype.h shims (16-bit wide CRT, win32 worker) must win over STLport's
 # wchar.h/wctype.h (which they reach with #include_next). No other name exists in both directories, so
 # STLport's C++ headers still win. See NOTES.md "Native wchar_t".

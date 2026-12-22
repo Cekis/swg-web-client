@@ -1,5 +1,5 @@
 // ======================================================================
-// WasmCrtPath.cpp - Windows path rules for the CRT's POSIX-spelled file entry points (P13, SYS sweep 2026-12-21).
+// WasmCrtPath.cpp - Windows path rules for the CRT's POSIX-spelled file entry points.
 //
 // On native Windows every CRT file function (fopen, freopen, remove, rename, open/_open, access/_access, unlink,
 // mkdir, rmdir) goes through the Win32 path layer, where '\' and '/' both separate: fopen("a\\b") opens a/b.

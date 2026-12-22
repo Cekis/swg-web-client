@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P14 link-level diff: native SwgClient_r.exe link inputs against the wasm64 link.
+"""Link-level diff: native SwgClient_r.exe link inputs against the wasm64 link.
 
 link-diff.tsv   one row per native link library (from the SwgClient link.exe command line in the native MSBuild log):
                 native_lib, wasm64_status, wasm64_counterpart, linked_members (in the real wasm64 link map), feature, owner

@@ -1,4 +1,4 @@
-// tcp_test.cpp (shared-libs worker; network lane 2026-12-21): the browser has no TCP transport, so the win32
+// tcp_test.cpp: the browser has no TCP transport, so the win32
 // TcpClient/TcpServer are compiled unchanged over stream sockets that have Windows' local semantics and never
 // carry a segment. This test checks the Winsock 2 / IOCP entry points against the documented Windows results
 // (WSAConnect lpGQOS -> WSAEINVAL, refused attempt -> FD_CONNECT/exceptfds/SO_ERROR WSAECONNREFUSED, AcceptEx

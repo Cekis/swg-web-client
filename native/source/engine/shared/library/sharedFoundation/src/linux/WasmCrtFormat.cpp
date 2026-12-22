@@ -1,5 +1,5 @@
 // ======================================================================
-// WasmCrtFormat.cpp - MSVC x64 length modifiers for the narrow printf/scanf family (wasm64 integrator).
+// WasmCrtFormat.cpp - MSVC x64 length modifiers for the narrow printf/scanf family.
 // The client's own formats use MSVC syntax the musl CRT rejects: %I64d/%I64u/%I64X (64-bit), %I32d (32-bit),
 // %Id/%Iu (pointer size: 64-bit on x64), %wc/%ws (wide), %hs/%hc (narrow). musl stops at the first one, so e.g.
 // AutoDeltaPackedMap, Fatal/CallStack, WorldSnapshot and UIOutputStream text came out truncated. The link wraps

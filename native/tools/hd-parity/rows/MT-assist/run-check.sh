@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# rows/MT-assist/run-check.sh <frozen wasm64 tree> (material/terrain assist, Claude, 2026-12-21). Recomputes every
+# rows/MT-assist/run-check.sh <frozen wasm64 tree>. Recomputes every
 # MT-assist row verdict from the tree, the release-cut HD base (rebase/hd-cut-f53d6ec7, sha-checked against hd-cut.sha),
-# the pre-cut HD base, Codex's census-scanned graphics/terrain/WebGL sources and the HD install cfgs. Static, CPU-only,
+# the pre-cut HD base, the census-scanned graphics/terrain/WebGL sources and the HD install cfgs. Static, CPU-only,
 # ~2 s. Writes check.log next to this script: one `ok <id> <class>: <evidence>` or `FAIL <id> ...` line per row, last
 # line `mt_check: N checks, M failures`. checks.tsv registers one check per row (pass_regex "^ok <id> ").
 set -uo pipefail

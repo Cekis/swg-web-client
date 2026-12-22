@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P14 compile-list diff: every translation unit the native x64 HD client compiles, against what wasm64 compiles and links.
+"""Compile-list diff: every translation unit the native x64 HD client compiles, against what wasm64 compiles and links.
 
 Inputs (all passed by run.sh; nothing here is hard-wired to one freeze):
   --tree        frozen wasm64 source tree (master/.src-trees/wasm64-*)

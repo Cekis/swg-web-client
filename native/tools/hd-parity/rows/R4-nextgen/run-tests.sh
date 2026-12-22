@@ -13,7 +13,7 @@ export SWG_SRC_TREE=${SWG_SRC_TREE:-$M0/.src-trees/$(sed -n 's/^tree=//p' $L/BUI
 source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1
 source ${SWG_PORT_ROOT}/flags.sh
 OUT=${OUT:-$M/logs/wasm64-tests}; mkdir -p $OUT; T=$M/app/tests
-X=$(mktemp -d /tmp/claude-1000/s/701360851382/scratchpad/r4-XXXX 2>/dev/null || mktemp -d)
+X=$(mktemp -d "${TMPDIR:-/tmp}/r4-XXXX")
 LIBS="$L/sharedFoundation.a $L/sharedMemoryManager.a $L/sharedDebug.a $L/sharedSynchronization.a $L/sharedThread.a $L/sharedLog.a $L/sharedFile.a $L/fileInterface.a $L/sharedCompression.a $L/zlib.a $L/sharedFoundation.a"
 LINK="-O2 -sENVIRONMENT=node,worker -sEXIT_RUNTIME=1 -sPROXY_TO_PTHREAD=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sDEFAULT_PTHREAD_STACK_SIZE=1048576 --js-library $R/wasm/win32/js/library_swg_win32.js"
 member() { # archive name-fragment -> extracted .o path (the exact published object)

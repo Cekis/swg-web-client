@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run-osfile-retry64.sh (Claude FILES lane, FILES-03, 2026-12-21): osfile_retry_test as wasm64 under node.
+# run-osfile-retry64.sh: osfile_retry_test as wasm64 under node.
 # OsFile.cpp from OSFILE_SRC (default the tree's src/linux copy) built with SWG_ARCHIVE_OFFLINE; the archive reader
 # and its pull counter come from osfile_retry_reader.pre.js. LIBDIR = archive set (default build/current64). Exit 0 = pass.
 # Output: $OUT/osfile_retry_test.out (default logs/wasm64-tests/osfile_retry).

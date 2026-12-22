@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# settings_poll_test.sh (Claude TOWN-CPU lane, 22 Dec 2026): patch 60, the browser no longer checks nextgen.cfg twice a second
+# settings_poll_test.sh: patch 60, the browser no longer checks nextgen.cfg twice a second
 # (each check waits for the page). Judges updateCuiAndNextGenConfig cut from SWG_SRC_TREE's ClientMain.cpp, run with the
 # tree's real config watcher under node. Needs no LIBDIR. Exit 0 = pass.
 set -u

@@ -1,5 +1,5 @@
 // Thread handle and FileStreamerThread lifecycle over the Win32 emulation
-// (win32 worker; coordinator request 2026-12-21). Exit 0 = pass. Runs under node.
+//. Exit 0 = pass. Runs under node.
 //  1. Win32 handle rules: a thread handle is waited on, then closed once; a second
 //     CloseHandle fails with ERROR_INVALID_HANDLE; waits on finished threads succeed
 //     immediately; GetExitCodeThread reports the exit code.

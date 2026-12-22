@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# net_winsock64_test.sh (network lane): wasm64 proof for the Winsock emulation in platform/wasm/winsock.
+# net_winsock64_test.sh: wasm64 proof for the Winsock emulation in platform/wasm/winsock.
 # Compiles WasmWinsock.cpp from the frozen tree SWG_SRC_TREE (flywheel/prove.sh) or, without it, from platform/
 # (the file the next freeze takes), links it with the set's udplibrary/engine archives (LIBDIR, default
 # build/current64) and runs the tree's (or platform's) wasm/winsock/test suites under node:
@@ -25,7 +25,7 @@ rm -rf "$D"; mkdir -p "$D/lib" "$D/out"
 # The rows this test closes need the network-lane port (stream sockets, WSAConnect/WSAEventSelect/IOCP semantics);
 # a tree from before it would pass its own older tests without proving them.
 if ! grep -q 'lpGQOS -> WSAEINVAL' "$P/test/tcp_test.cpp" || ! grep -q 'settleConnect' "$P/WasmWinsock.cpp"; then
-  echo "net_winsock64_test: FAILED: $P predates the network-lane port (2026-12-21); nothing proved" > "$LOG"; tail -1 "$LOG"; exit 1
+  echo "net_winsock64_test: FAILED: $P predates the network port; nothing proved" > "$LOG"; tail -1 "$LOG"; exit 1
 fi
 (
   echo "net_winsock64_test: $(date -Is) tree=${SWG_SRC_TREE:-live platform/} set=$(readlink -f "$L") WasmWinsock.cpp sha256=$(sha256sum $P/WasmWinsock.cpp | cut -c1-16) library_swg_winsock.js sha256=$(sha256sum $P/library_swg_winsock.js | cut -c1-16)"

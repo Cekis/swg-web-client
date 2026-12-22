@@ -1,4 +1,4 @@
-// crt_float_msvc_test (Claude GAME-UI lane, 22 Dec 2026): R2-W32-02. Numbers in text must have the digits native shows.
+// crt_float_msvc_test: R2-W32-02. Numbers in text must have the digits native shows.
 // native.tsv: <format, ~ for space> <IEEE bits> <text>, written by Microsoft's msvcr120.dll 12.0.21005.1 (sha256
 // ad32240b...) through _snprintf; crt_float_msvc_gen.py makes the cases.
 #include "sharedFoundation/FirstSharedFoundation.h"

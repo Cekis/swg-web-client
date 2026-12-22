@@ -1,4 +1,4 @@
-// varargs_nonpod_test (win32-align proposal, 21 Dec 2026): red/green test for the non-POD varargs sites of
+// varargs_nonpod_test: red/green test for the non-POD varargs sites of
 // b695767e6. Each case #includes the statement copied verbatim from the tree (gen.sh), in a minimal environment
 // with the tree's types where they matter: STLport std::string (the client's string) and the exact WARNING
 // expansion of sharedFoundation Fatal.h:43 with a variadic Warning(). Before the patch clang compiles the

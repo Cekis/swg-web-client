@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P2 audio: the wasm movie-audio path (swg_movie_audio_* hooks). GameMovieStream renders on the 22050 Hz bus as a 2D Miles
+# The wasm movie-audio path (swg_movie_audio_* hooks). GameMovieStream renders on the 22050 Hz bus as a 2D Miles
 # sample (AV-10/R2-AV-04: native x64 HD plays Bink through Miles in miles-host.exe; corrected 21 Dec 23:3x from a waveOut
 # premise that is not in the shipped exe). Checks: rate/channel/limit validation, tone level, pause,
 # reset, the 128 x 4096-sample queue cap (waveOut buffer count) and mono. Built wasm64, run under node (no device).

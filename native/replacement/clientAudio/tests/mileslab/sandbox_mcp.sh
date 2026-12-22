@@ -2,7 +2,7 @@
 # Run a command under Wine with no access to real audio: no /dev/snd, an empty /run/user, no
 # network, no display, and a private ALSA config whose only PCM writes a WAV file via a null sink.
 # usage: sandbox.sh <capture.wav> <wine args...>
-W=/tmp/claude-1000/s/701360851382/scratchpad/mileslab
+W=${MILESLAB_DIR:-${TMPDIR:-/tmp}/mileslab}
 CAP=$1; shift
 # multichannel capture: CH output channels exposed to Wine (Wine uses the device maximum when <= 6)
 CH=${CH:-6}; TT=""; for ((i=0;i<CH;i++)); do TT="$TT $i.$i 1"; done

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Files + unowned sweep row checks (files lane, 2026-12-21). Run through run-check.sh <frozen tree>.
+"""Files + unowned sweep row checks. Run through run-check.sh <frozen tree>.
 
 Every verdict is recomputed here from: the frozen wasm64 tree (FU_TREE), the private HD base 8ceea362
 (.src-trees/hd-base-8ceea362/src, read-only), upstream nextgen src (read-only), the native x64 build log (SwgClient

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P17 parity ratchet: merge the compile / divergence / config censuses into one backlog, verify proofs,
+"""Parity ratchet: merge the compile / divergence / config censuses into one backlog, verify proofs,
 compare with the last passing freeze, render STATUS.md. Called by ratchet.sh; see README section in STATUS.md
 and the board post for the row/claim/proof rules.
 

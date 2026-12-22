@@ -1,4 +1,4 @@
-// P2 audio, E5-419/06 regression: GameAudio's output resampler must never index kernel[phases + 1]. float(frac) rounds
+// E5-419/06 regression: GameAudio's output resampler must never index kernel[phases + 1]. float(frac) rounds
 // up to 1.0f for frac in [1 - 2^-25, 1), so the old p = int(float(frac) * phases) reached phases and read one row past
 // the table. Includes GameAudio.cpp to reach OutputResampler::phaseOf (the helper the mixer now uses).
 #include "GameAudio.cpp"

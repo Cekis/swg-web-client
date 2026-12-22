@@ -2,7 +2,7 @@
 # Run a command under Wine with no access to real audio: no /dev/snd, an empty /run/user, no
 # network, no display, and a private ALSA config whose only PCM writes a WAV file via a null sink.
 # usage: sandbox.sh <capture.wav> <wine args...>
-W=/tmp/claude-1000/s/701360851382/scratchpad/mileslab
+W=${MILESLAB_DIR:-${TMPDIR:-/tmp}/mileslab}
 CAP=$1; shift
 cat > $W/out/asound.conf <<CONF
 pcm.!default { type file; slave.pcm "nullsink"; file "$CAP"; format "wav" }

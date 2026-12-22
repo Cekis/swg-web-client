@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P13-system row check (P13 worker, Claude): re-derive each P13 row's classification from a wasm64 source tree.
+"""P13-system row check: re-derive each row's classification from a wasm64 source tree.
 
 Usage: p13check.py [tree] [-o log]   (default tree: newest master/.src-trees/wasm64-*; default log: check.log here)
 Reads rows.tsv here (id, class, kind, arg, pin, note) and prints per row

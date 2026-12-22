@@ -1,5 +1,5 @@
 // windows.h / tchar.h / lmcons.h additions for the client libraries
-// (win32 worker, 2026-12-21). Exit 0 = pass. Runs under node.
+//. Exit 0 = pass. Runs under node.
 #include <windows.h>
 #include <tchar.h>
 #include <lmcons.h>

@@ -137,7 +137,7 @@ def main():
     arch = os.environ.get("FLYWHEEL_SET_DIR", M + "/build/current64").rstrip("/") + "/libswgmovie.a"
     em = os.path.expanduser(os.path.expandvars("${EMSDK}/upstream/emscripten"))
     env = dict(os.environ, PATH=os.path.expanduser(os.path.expandvars("${EMSDK}/upstream/bin")) + ":" + em + ":" + os.environ.get("PATH", ""))
-    with tempfile.TemporaryDirectory(dir="/tmp/claude-1000/s/701360851382/scratchpad" if os.path.isdir("/tmp/claude-1000/s/701360851382/scratchpad") else None) as d:
+    with tempfile.TemporaryDirectory() as d:
         subprocess.run(["llvm-ar", "x", arch], cwd=d, env=env, check=False)
         for u in ("MovieDecoder", "MoviePlayer", "MovieAudioStream"):
             o = f"{d}/fresh-{u}.o"

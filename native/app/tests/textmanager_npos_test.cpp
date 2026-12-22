@@ -1,4 +1,4 @@
-// textmanager_npos_test (online connect lane, 21 Dec 2026): TextManager::filterText on wasm64.
+// textmanager_npos_test: TextManager::filterText on wasm64.
 // Native x64 STLport (MSVC config, _STLP_STATIC_CONST_INIT_BUG) has enum { npos = -1 }, so the upstream
 // `static_cast<unsigned>(startIndex) == Unicode::String::npos` tests are true for startIndex -1. On wasm64 (size_t npos
 // 2^64-1) they were never true: filterText called checkText(-1, n) -> substr out_of_range -> STLport puts+abort, the

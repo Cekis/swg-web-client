@@ -1,9 +1,9 @@
-// userfs_flush_retry_test (SYS sweep, 21 Dec 2026; E5-497 claim 5): SWGUSERFS.queue()/flushState() of the tree's
+// userfs_flush_retry_test: SWGUSERFS.queue()/flushState() of the tree's
 // library_swg_userfs.js (argv[2]) with a fake IndexedDB. queue() starts no timer while a flush runs (the flush's
 // completion picks the new ops up); when that flush FAILED, the ops queued meanwhile were stranded until some later
 // unrelated write. Now the failure schedules their own flush. Also: success chains as before, and a timer-started
 // failure leaves no unhandled rejection.
-// Claude FILES lane, FILES-12 (21 Dec 2026): a failed batch is no longer dropped (the engine already saw its writes
+// FILES-12: a failed batch is no longer dropped (the engine already saw its writes
 // succeed; native WriteFile either lands or fails to the caller). It is kept at the head of the queue with the keys
 // its deletes removed, and replayed after a doubling backoff (no tight loop); an explicit flush() retries at once.
 // Exit 0 = pass.

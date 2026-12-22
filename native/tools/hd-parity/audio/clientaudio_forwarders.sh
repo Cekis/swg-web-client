@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P2 audio (Claude): classify the clientAudio TUs that wasm64 compiles through src/linux forwarders.
+# Classify the clientAudio TUs that wasm64 compiles through src/linux forwarders.
 # A row passes when (1) src/linux/<X>.cpp is exactly '#include "../win32/<X>.cpp"', (2) the win32 source in the frozen
 # wasm64 tree hashes equal to native HD (qualification/desktop/reference/enhanced/src.sha, overlay 7e1a2185), and
 # (3) the file has no CLIENT_MILES_DEV_FACADE / SWG_MINIAUDIO / AIL_ code, so the missing native define cannot change

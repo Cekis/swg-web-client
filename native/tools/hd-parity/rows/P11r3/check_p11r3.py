@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# rows/P11r3/check_p11r3.py (P11 r3, Claude, 2026-12-21). Recomputes every P11 r3 row verdict from the frozen tree
+# rows/P11r3/check_p11r3.py. Recomputes every r3 row verdict from the frozen tree
 # (P11_TREE), the native HD cut (rebase/hd-cut-f53d6ec7/src) and app/tests. Prints `ok <id> <reason>` or
 # `FAIL <id> <reason>`; last line `p11r3_check: N checks, M failures`. Static only (no compile, no browser).
 import os, re, sys

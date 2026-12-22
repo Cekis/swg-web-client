@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# screenshot_capture_test.sh (Claude ENGINE lane, 21 Dec 2026): proof for GU-26 (screenshot key, Options screenshot
+# screenshot_capture_test.sh: proof for GU-26 (screenshot key, Options screenshot
 # type) and GU-27 (ScreenShot360/Panorama/EnvironmentMapGenerator), which all reach Gl_api::screenShot.
 # Judges a graphics draw/ directory (GFX_DRAW; default the GFX-RENDER archive source, where pipeline ports merge):
 #  A. static (2): Api.inc routes screenShot to Capture::screenShot (no "host capture required" stub) and WebGL.cpp

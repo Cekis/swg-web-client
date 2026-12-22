@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build.sh (P12 worker): persist_probe for the browser (wasm64, PROXY_TO_PTHREAD like the client).
+# build.sh (worker): persist_probe for the browser (wasm64, PROXY_TO_PTHREAD like the client).
 set -eo pipefail
 export SWG_WASM64=1
 source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1

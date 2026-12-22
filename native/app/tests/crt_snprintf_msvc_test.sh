@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# crt_snprintf_msvc_test.sh (STLport/CRT lane): build/run crt_snprintf_msvc_test as wasm64 like run-wasm64.sh, with the
+# crt_snprintf_msvc_test.sh: build/run crt_snprintf_msvc_test as wasm64 like run-wasm64.sh, with the
 # staged WasmCrtSnprintf.{h,cpp} (logs/hd-parity/rows/STLport-CRT/staged) until the integrator installs them; after
 # that STAGED= (empty) uses the installed copies. Then -fsyntax-only compiles every native-origin SWG TU that calls
 # snprintf/vsnprintf with the mapping forced in, so the macro cannot break a call site. Run through heavy-run.

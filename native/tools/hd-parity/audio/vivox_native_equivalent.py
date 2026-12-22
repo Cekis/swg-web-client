@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P2 audio: Vivox voice chat is NATIVE-EQUIVALENT: the shipped x64 SwgClient_r.exe (PE machine 0x8664) imports no
+"""Vivox voice chat is NATIVE-EQUIVALENT: the shipped x64 SwgClient_r.exe (PE machine 0x8664) imports no
 Vivox DLL and loads vivoxsdk.dll at run time (LoadLibraryA, Vivox.cpp), but client-x64 ships only 32-bit (0x14c)
 vivoxsdk.dll/vivoxplatform.dll, which a 64-bit process cannot load (ERROR_BAD_EXE_FORMAT). So native x64 takes
 the 'vivoxsdk.dll failed to load' path, and voice chat is unavailable there too. Secondary note: the owner's decision
