@@ -5,7 +5,7 @@ import { exchange } from './lib/exchange.js';
 import { World } from './lib/world.js';
 
 const [, , username, fullName] = process.argv;
-if (!username || !fullName) throw new Error('Supply the local account and exact character name.');
+if (!username || !fullName) throw new Error('Supply the local account and exact character name: node check-world.js <account> <character>');
 const target = await dockerTarget();
 const credentials = { username };
 try {

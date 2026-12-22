@@ -22,7 +22,14 @@ async function setup() {
 
 async function check() {
   const selected = process.argv[2] === '--server' ? { host:process.argv[3], port:Number(process.argv[4]) } : undefined;
-  const defaults = await clientTarget();
+  let defaults;
+  try { defaults = await clientTarget(); }
+  catch (error) {
+    console.error(error.code === 'invalidServer' ? 'The server in server-address.json is not valid. Correct it, or delete the file and run check.js with --setup.'
+      : error.message);
+    process.exitCode = 1;
+    return;
+  }
   if (!selected && !defaults.host) {
     console.error('No saved server. Use Check connection in the browser or run check.js with --setup.');
     process.exitCode = 1;
