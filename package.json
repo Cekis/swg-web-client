@@ -1,6 +1,7 @@
 {
   "name": "swg-web-client",
   "version": "0.7.0-preview.1",
+  "description": "Play Star Wars Galaxies in a browser with your own game files, through a small gateway on your computer.",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,7 +10,18 @@
   "config": { "webPort": 8787 },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test --test-isolation=none test/*.test.js"
+    "hd": "node tools/hd-library.mjs",
+    "flywheel": "node tools/flywheel-eval.mjs",
+    "flywheel:ship": "node tools/flywheel-ship.mjs",
+    "flywheel:doctor": "node tools/flywheel-doctor.mjs",
+    "flywheel:summary": "node tools/flywheel-summary.mjs",
+    "pins": "node tools/generate-native-pins.mjs",
+    "native:diag": "node tools/native-diag.mjs",
+    "native:bench": "node tools/native-bench.mjs",
+    "native:modules": "node tools/native-modules-check.mjs --strict",
+    "native:graph": "node tools/native-render-graph-summary.mjs --check",
+    "native:summary": "node tools/native-repo-summary.mjs --check",
+    "test": "node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-concurrency=6 test/*.test.js"
   },
   "dependencies": {
     "three": "0.180.0"
