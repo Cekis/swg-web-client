@@ -8,9 +8,9 @@ export function serve({ dir, tag, port = 0, mbit = 0, delay = 0, log, hook }) {
   const stats = { requests: 0, bytes: 0, status: {} }; let free = 0; const rate = mbit * 1e6 / 8 / 1000;
   const server = createServer(async (req, res) => {
     const done = (s, h = {}, b) => { stats.status[s] = (stats.status[s] ?? 0) + 1; res.writeHead(s, h); res.end(b); };
-    stats.requests++; const m = /^\/([\w.-]+)\/(akilleez_hd_\w+\.tre)$/.exec(req.url), r = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
+    stats.requests++; const m = /^\/([\w.-]+)\/(akilleez_hd_\w+\.(?:tre|recipe))$/.exec(req.url), r = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
     if (hook && await hook(req, res, stats, done)) return;
-    if (!m || m[1] !== tag) return done(404);
+    if (!m || ![tag].flat().includes(m[1])) return done(404);
     let size; try { size = statSync(join(dir, m[2])).size; } catch { return done(404); }
     if (!r || +r[1] > +r[2] || +r[1] >= size) return done(416);
     const a = +r[1], b = Math.min(+r[2], size - 1);

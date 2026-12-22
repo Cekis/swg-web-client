@@ -1,5 +1,5 @@
-// HD model packs (wave2_geom 01-04): all there, one missing, one changed, none.
-// The gateway mounts all four or none; a player without them still plays with HD textures on
+// HD model packs (wave2_geom 01-06): all there, one missing, one changed, none.
+// The gateway mounts all six or none; a player without them still plays with HD textures on
 // the original models, and the page says which packs are missing or changed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,18 +40,18 @@ function folder(t, { skip = [], change = [] } = {}) {
 }
 const rows = [
   { name: 'stock_00.tre', role: 'stock', priority: 0, bytes: HEAD, head: HEAD, sha256: zeroHeadSha },
-  ...geometry.packs.map((pack, i) => ({ name: pack.name, role: 'hd', priority: 95 + i, bytes: pack.bytes, head: HEAD,
+  ...geometry.packs.map((pack, i) => ({ name: pack.name, role: 'hd', priority: 87 + i, bytes: pack.bytes, head: HEAD,
     sha256: zeroHeadSha, fileSha256: pack.sha256 })),
 ];
 const names = catalog => catalog.files.map(f => f.name);
 const headers = value => new Headers(value === undefined ? {} : { 'X-SWG-HD-Models': value });
 const hd = { edition: 'hd' };
-const [g1, g2, g3, g4] = geometry.packs.map(p => p.name);
+const [g1, g2, g3, g4, g5, g6] = geometry.packs.map(p => p.name);
 
-test('the four packs are pinned with the board sizes and digests and have no download entry yet', () => {
+test('the six packs are pinned with their sizes and digests and have no download entry yet', () => {
   assert.deepEqual(geometry.packs.map(p => [p.name, p.bytes, p.files]), [
-    [g1, 2113381266, 17271], [g2, 2116986368, 8955], [g3, 2117540810, 7435], [g4, 501368338, 9595]]);
-  assert.deepEqual(geometry.packs.map(p => p.sha256.slice(0, 8)), ['5f2ab4e7', '650a19e5', '38e6dafc', '98c87930']);
+    [g1, 1999264028, 10758], [g2, 1999412371, 8578], [g3, 1999725447, 5240], [g4, 1998013442, 4849], [g5, 1999216103, 6701], [g6, 568512247, 6719]]);
+  assert.deepEqual(geometry.packs.map(p => p.sha256.slice(0, 8)), ['9ad86a04', '514c860c', '249d0640', 'd59e7fb2', '4f206c4f', '0aab04ad']);
   assert.equal(geometry.published, false);
   for (const tier of ['starter', 'core', 'full'])
     assert.ok(!selection(tier).rows.some(row => /wave2_geom/.test(row.name)), tier);
@@ -63,40 +63,40 @@ test('the four packs are pinned with the board sizes and digests and have no dow
     assert.throws(() => selection('core', { tag: 't', core: [{ ...row, name: bad }] }), /HD library changed/);
 });
 
-test('all four present: every pack mounts and the page says nothing', t => {
+test('all six present: every pack mounts and the page says nothing', t => {
   const catalog = buildCatalog(folder(t), 'hd', rows, undefined, mint);
-  assert.deepEqual(names(catalog), ['stock_00.tre', g1, g2, g3, g4]);
-  assert.deepEqual(catalog.geometry, { state: 'complete', missing: [], changed: [], of: 4 });
+  assert.deepEqual(names(catalog), ['stock_00.tre', g1, g2, g3, g4, g5, g6]);
+  assert.deepEqual(catalog.geometry, { state: 'complete', missing: [], changed: [], of: 6 });
   assert.equal(modelsNotice(hd, headers('complete')), '');
   const report = checkGeometry(folder(t), { full: false });
   assert.equal(report.state, 'complete');
-  assert.match(report.message, /^All 4 HD model packs are present and match the release\.$/);
+  assert.match(report.message, /^All 6 HD model packs are present and match the release\.$/);
 });
 
 test('one missing: no pack mounts, the game still starts, and the page names the missing pack', t => {
   const dir = folder(t, { skip: [g2] });
   const catalog = buildCatalog(dir, 'hd', rows, undefined, mint);
   assert.deepEqual(names(catalog), ['stock_00.tre']);
-  assert.deepEqual(catalog.geometry, { state: 'partial', missing: [g2], changed: [], of: 4 });
+  assert.deepEqual(catalog.geometry, { state: 'partial', missing: [g2], changed: [], of: 6 });
   assert.equal(modelsNotice(hd, headers('missing=02;changed=')),
     ' Missing HD model pack: akilleez_hd_wave2_geom_02.tre. Using HD textures on the original models.');
   const report = checkGeometry(dir, { full: false });
   assert.deepEqual([report.state, report.missing], ['partial', [g2]]);
-  assert.match(report.message, /^akilleez_hd_wave2_geom_02\.tre is missing\. The game uses HD textures on the original models until all 4 packs are present\.$/);
+  assert.match(report.message, /^akilleez_hd_wave2_geom_02\.tre is missing\. The game uses HD textures on the original models until all 6 packs are present\.$/);
 });
 
 test('one changed: the changed pack is refused with the rest, and the page names it', t => {
   const dir = folder(t, { change: [g3] });
   const catalog = buildCatalog(dir, 'hd', rows, undefined, mint);
   assert.deepEqual(names(catalog), ['stock_00.tre']);
-  assert.deepEqual(catalog.geometry, { state: 'partial', missing: [], changed: [g3], of: 4 });
+  assert.deepEqual(catalog.geometry, { state: 'partial', missing: [], changed: [g3], of: 6 });
   assert.equal(modelsNotice(hd, headers('missing=;changed=03')),
     ' Not the released file: akilleez_hd_wave2_geom_03.tre. Using HD textures on the original models.');
   // hd-library: a wrong size is named with both sizes; a full check names a wrong digest.
   const short = folder(t, { skip: [g1] });
   sparse(join(short, g1), geometry.packs[0].bytes - 1);
   assert.match(checkGeometry(short, { full: false }).problems[0],
-    /^akilleez_hd_wave2_geom_01\.tre is not the released pack: 2,113,381,265 bytes, expected 2,113,381,266\.$/);
+    /^akilleez_hd_wave2_geom_01\.tre is not the released pack: 1,999,264,027 bytes, expected 1,999,264,028\.$/);
   const small = mkdtempSync(join(tmpdir(), 'swg-hd-models-small-'));
   t.after(() => rmSync(small, { recursive: true, force: true }));
   writeFileSync(join(small, 'a.tre'), 'released');
@@ -108,16 +108,16 @@ test('one changed: the changed pack is refused with the rest, and the page names
 });
 
 test('none installed: the game starts with HD textures on the original models and the page says so', t => {
-  const dir = folder(t, { skip: [g1, g2, g3, g4] });
+  const dir = folder(t, { skip: [g1, g2, g3, g4, g5, g6] });
   const catalog = buildCatalog(dir, 'hd', rows, undefined, mint);
   assert.deepEqual(names(catalog), ['stock_00.tre']);
-  assert.deepEqual(catalog.geometry, { state: 'none', missing: [g1, g2, g3, g4], changed: [], of: 4 });
+  assert.deepEqual(catalog.geometry, { state: 'none', missing: [g1, g2, g3, g4, g5, g6], changed: [], of: 6 });
   assert.equal(modelsNotice(hd, headers('missing=01,02,03,04;changed=')),
     ' The HD model packs are not installed (akilleez_hd_wave2_geom_01.tre, akilleez_hd_wave2_geom_02.tre, ' +
     'akilleez_hd_wave2_geom_03.tre, akilleez_hd_wave2_geom_04.tre). Using HD textures on the original models.');
   const report = checkGeometry(dir, { full: false });
   assert.equal(report.state, 'none');
-  assert.equal(report.message, 'The HD model packs are not installed. The game uses HD textures on the original models until all 4 packs are present.');
+  assert.equal(report.message, 'The HD model packs are not installed. The game uses HD textures on the original models until all 6 packs are present.');
   // Historical never looks at them; a package without geometry pins reports nothing.
   assert.equal(buildCatalog(dir, 'historical', rows, undefined, mint).geometry, undefined);
   assert.equal(buildCatalog(dir, 'hd', rows.slice(0, 1), undefined, mint).geometry, undefined);

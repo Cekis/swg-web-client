@@ -204,6 +204,14 @@ checked. Files go to `runtime/hd-files/` (or `SWG_HD_CACHE`), never to the game 
 (`lib/hd-build-worker.js`) happen off the main thread, which carries the running game's network traffic.
 The archive manifest names the packs in `mount`; the page's `hd_packs.cfg` adds them, so no settings file changes.
 
+Large packs that need the player's own files (`recipes` in `lib/hd-release.js`) join this download once the catalog says
+`published: true`; until then `hd/list.bin` is used and nothing asks for them. `hd/list-recipes.bin` also lists every
+recipe with a checksum per 4 MiB piece. The pieces are downloaded like the other files, a worker thread builds each pack
+when its recipe is complete, and the finished files are checked against the list. Then the built pack and the recipe are
+deleted. If one of the player's originals differs, the file made from it and every HD file that needs it stay original;
+only then the recipe is kept, and the pack is built again when the game's archives have changed. `bytesTotal` is the
+download; the space check also counts the files still to be built.
+
 - `GET /native/hd-choice.json`: `hd` (the choice), `installed` (the next start can use HD), `state` (`none`, `downloading`, `paused`, `complete`), `bytesDone`, `bytesTotal`, `bytesLeft`, `bytesPerSecond`, `freeBytes`, `enoughSpace` (what is missing and 10 GB more), `leftOut` (HD files that stay original because the player's own files differ, with the files that need them), and `reasonCode` with `reason` when something is wrong.
 - `POST /native/hd-choice.json` (header `X-SWG-HD: 1` required, else `403`) with one of: `{ "hd": true }` starts or continues, `{ "hd": false }` ends it and keeps the finished files, `{ "paused": true | false }`. Too little space: `409`, nothing is kept. A running game keeps the edition it started with.
 
