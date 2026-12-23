@@ -29,6 +29,8 @@ public:
 	int  tell() const;
 	void seek(int newFilePosition);
 	int  read(void *destinationBuffer, int numberOfBytes);
+	void willRead(int numberOfBytes);   // the caller reads this much from here on, in pieces: fetch it ahead
+	bool prefetch(int offset, int numberOfBytes) const;   // somebody reads this soon; false: not taken, nothing is lost
 
 private:
 

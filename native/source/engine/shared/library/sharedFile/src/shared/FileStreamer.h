@@ -82,6 +82,9 @@ public:
 	bool isOpen() const;
 	int  length() const;
 	int  read(int offset, void *destinationBuffer, int numberOfBytes, AbstractFile::PriorityType priority);
+#ifdef __EMSCRIPTEN__
+	bool prefetch(int offset, int numberOfBytes) const; // any thread, returns at once; see OsFile::prefetch
+#endif
 	void close();
 
 private:

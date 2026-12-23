@@ -10,6 +10,7 @@
 
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFile/Iff.h"
+#include "sharedFile/TreeFile.h"
 #include "clientGraphics/ConfigClientGraphics.h"
 #include "clientGraphics/Material.h"
 #include "clientGraphics/ShaderEffect.h"
@@ -307,6 +308,53 @@ static void skipOptionalForm(Iff &iff, Tag tag)
 
 // ----------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+static bool usesTexture(ShaderImplementation const *implementation, Tag tag)
+{
+	return (implementation && implementation->usesTexture(tag)) || ConfigClientGraphics::getLoadAllAssetsRegardlessOfShaderCapability();
+}
+
+// ----------------------------------------------------------------------
+// At the top of the texture form: name all textures that load_texture() is about to load one after the other.
+
+static void prefetchTextures(Iff &iff, ShaderImplementation const *implementation)
+{
+	if (!TreeFile::isPrefetching())
+		return;
+
+	while (iff.enterForm(TAG_TXM, true))
+	{
+		Tag const version = iff.getCurrentName();
+		if ((version == TAG_0000 || version == TAG_0001 || version == TAG_0002) && iff.enterForm(version, true))
+		{
+			if (iff.enterChunk(TAG_DATA, true))
+			{
+				bool placeholder = version == TAG_0000 && iff.read_bool8();
+				Tag const tag = iff.read_uint32();
+				if (version != TAG_0000)
+					placeholder = iff.read_bool8();
+				iff.exitChunk(TAG_DATA, true);
+
+				if (!placeholder && tag != TAG_ENVM && usesTexture(implementation, tag) && iff.enterChunk(TAG_NAME, true))
+				{
+					char fileName[256];
+					iff.read_string(fileName, sizeof(fileName));
+					iff.exitChunk(TAG_NAME, true);
+					TextureList::prefetch(fileName);
+				}
+			}
+			iff.exitForm(version, true);
+		}
+		iff.exitForm(TAG_TXM, true);
+	}
+
+	iff.allowNonlinearFunctions();
+	iff.goToTopOfForm();
+}
+
+// ----------------------------------------------------------------------
+
+#endif
 void StaticShaderTemplate::load_0000(Iff &iff)
 {
 	iff.enterForm(TAG_0000);
@@ -353,6 +401,9 @@ void StaticShaderTemplate::load_0000(Iff &iff)
 
 		if (iff.enterForm(TAG_TXMS, true))
 		{
+#ifdef __EMSCRIPTEN__
+			prefetchTextures(iff, implementation);
+#endif
 			while (!iff.atEndOfForm())
 				load_texture(iff);
 
@@ -515,6 +566,9 @@ void StaticShaderTemplate::load_0001(Iff &iff)
 
 		if (iff.enterForm(TAG_TXMS, true))
 		{
+#ifdef __EMSCRIPTEN__
+			prefetchTextures(iff, implementation);
+#endif
 			while (!iff.atEndOfForm())
 				load_texture(iff);
 

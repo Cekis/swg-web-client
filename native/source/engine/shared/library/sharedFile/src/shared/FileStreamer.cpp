@@ -317,6 +317,21 @@ int FileStreamer::File::read(int offset, void *destinationBuffer, int numberOfBy
 
 // ----------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+/**
+ * Somebody will read these bytes soon: have them fetched beside the reads that run now.
+ *
+ * @return False if too much is on its way already. Nothing is lost then: read as usual, or offer it again later.
+ */
+
+bool FileStreamer::File::prefetch(int offset, int numberOfBytes) const
+{
+	return isOpen() && m_osFile->prefetch(offset, numberOfBytes);
+}
+
+// ----------------------------------------------------------------------
+
+#endif
 void FileStreamer::File::close()
 {
 	if (isOpen())

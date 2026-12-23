@@ -41,6 +41,10 @@ public:
 	virtual int           getFileSize(const char *fileName, bool &deleted) const = 0;
 	virtual void          getPathName(const char *fileName, char *pathName, int pathNameLength) const = 0;
 	virtual AbstractFile *open(const char *fileName, AbstractFile::PriorityType priority, bool &deleted) = 0;
+#ifdef __EMSCRIPTEN__
+	// See TreeFile::prefetch. found is set when open() would find the file here. This one is for files that are local.
+	virtual int           prefetch(const char *fileName, bool &found, bool &deleted) const;
+#endif
 
 private:
 
@@ -145,6 +149,9 @@ public:
 	virtual int           getFileSize(const char *fileName, bool &deleted) const;
 	virtual void          getPathName(const char *fileName, char *pathName, int pathNameLength) const;
 	virtual AbstractFile *open(const char *fileName, AbstractFile::PriorityType priority, bool &deleted);
+#ifdef __EMSCRIPTEN__
+	virtual int           prefetch(const char *fileName, bool &found, bool &deleted) const;
+#endif
 
 private:
 
@@ -233,6 +240,9 @@ public:
 	virtual int           getFileSize(const char *fileName, bool &deleted) const;
 	virtual void          getPathName(const char *fileName, char *pathName, int pathNameLength) const;
 	virtual AbstractFile *open(const char *fileName, AbstractFile::PriorityType priority, bool &deleted);
+#ifdef __EMSCRIPTEN__
+	virtual int           prefetch(const char *fileName, bool &found, bool &deleted) const;
+#endif
 
 private:
 

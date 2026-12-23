@@ -67,6 +67,10 @@ namespace TreeFileNamespace
 	typedef std::map<const char *, AbstractFile *, CachedFilesComparator> CachedFilesMap;
 	static CachedFilesMap cachedFilesMap;
 
+#ifdef __EMSCRIPTEN__
+	bool ms_prefetchFiles;
+#endif
+
 #if PRODUCTION == 0
 	bool ms_debugLogSynchronousOnly;
 	bool ms_warnTreeFileOpens;
@@ -85,6 +89,10 @@ void TreeFile::install(uint32 skuBits)
 {
 	DEBUG_FATAL(ms_installed, ("already installed"));
 	ms_installed            = true;
+
+#ifdef __EMSCRIPTEN__
+	ms_prefetchFiles = ConfigFile::getKeyBool("SharedFile", "prefetchFiles", false);
+#endif
 
 #if PRODUCTION == 0
 	ms_numberOfFilesOpened[0].bindToCounter("TreeFileLowOpenCount");
@@ -766,6 +774,51 @@ AbstractFile* TreeFile::open(const char *fileName, AbstractFile::PriorityType pr
 
 // ----------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+
+bool TreeFile::isPrefetching()
+{
+	return ms_prefetchFiles;
+}
+
+// ----------------------------------------------------------------------
+/**
+ * This file will be opened soon: have its stored bytes fetched beside the reads that run now.
+ *
+ * Finds the file as open() does, but opens, unpacks and logs nothing. May be called from any thread and returns at once.
+ *
+ * @return The number of stored bytes that open() and read() will want, 0 if there is nothing to fetch (switched off, no
+ * such file, a loose file or one already in memory), -1 if too much is on its way already: offer it again later.
+ */
+
+int TreeFile::prefetch(const char *fileName)
+{
+	if (!ms_prefetchFiles)
+		return 0;
+
+	char fixedFileName[Os::MAX_PATH_LENGTH];
+	fixUpFileName(fileName, fixedFileName);
+
+	ms_criticalSection.enter();
+		CachedFilesMap::const_iterator const cachedIterator = cachedFilesMap.find(fixedFileName);
+		bool const cached = cachedIterator != cachedFilesMap.end() && cachedIterator->second;
+	ms_criticalSection.leave();
+	if (cached)
+		return 0;
+
+	bool found = false;
+	bool deleted = false;
+	int bytes = 0;
+	const SearchNodes::iterator iEnd = ms_searchNodes.end();
+	for (SearchNodes::iterator i = ms_searchNodes.begin(); !found && !deleted && i != iEnd; ++i)
+		bytes = (*i)->prefetch(fixedFileName, found, deleted);
+
+	return bytes;
+}
+
+// ----------------------------------------------------------------------
+
+#endif
 int TreeFile::getNumberOfSearchPaths(void)
 {
 	int count = 0;

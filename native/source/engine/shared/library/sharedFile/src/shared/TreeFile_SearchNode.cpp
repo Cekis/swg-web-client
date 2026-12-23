@@ -49,6 +49,17 @@ TreeFile::SearchNode::SearchNode(int priority)
 TreeFile::SearchNode::~SearchNode(void)
 {
 }
+
+#ifdef __EMSCRIPTEN__
+// ----------------------------------------------------------------------
+
+int TreeFile::SearchNode::prefetch(const char *fileName, bool &found, bool &deleted) const
+{
+	found = exists(fileName, deleted);
+	return 0;
+}
+
+#endif
 // ======================================================================
 
 TreeFile::SearchPath::SearchPath(int priority, const char *path)
@@ -475,6 +486,22 @@ void TreeFile::SearchTree::getPathName(const char *fileName, char *pathName, int
 
 // ----------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+int TreeFile::SearchTree::prefetch(const char *fileName, bool &found, bool &deleted) const
+{
+	int tableOfContentsIndex = -1;
+	found = localExists(fileName, &tableOfContentsIndex, deleted);
+	if (!found)
+		return 0;
+
+	const TableOfContentsEntry &entry = m_tableOfContents[tableOfContentsIndex];
+	int const bytes = isCompressed(entry.compressor) ? entry.compressedLength : entry.length;
+	return m_treeFile->prefetch(entry.offset, bytes) ? bytes : -1;
+}
+
+// ----------------------------------------------------------------------
+
+#endif
 AbstractFile *TreeFile::SearchTree::open(const char *fileName, AbstractFile::PriorityType priority, bool &deleted)
 {
 	NOT_NULL(fileName);
@@ -839,6 +866,23 @@ void TreeFile::SearchTOC::getPathName(const char *fileName, char *pathName, int 
 
 // ----------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+int TreeFile::SearchTOC::prefetch(const char *fileName, bool &found, bool &deleted) const
+{
+	deleted = false;
+	int tableOfContentsIndex = -1;
+	found = localExists(fileName, &tableOfContentsIndex);
+	if (!found)
+		return 0;
+
+	const TableOfContentsEntry &entry = m_tableOfContents[tableOfContentsIndex];
+	int const bytes = isCompressed(entry.compressor) ? entry.compressedLength : entry.length;
+	return m_treeFiles[entry.treeFileIndex]->prefetch(entry.offset, bytes) ? bytes : -1;
+}
+
+// ----------------------------------------------------------------------
+
+#endif
 AbstractFile *TreeFile::SearchTOC::open(const char *fileName, AbstractFile::PriorityType priority, bool &deleted)
 {
 	NOT_NULL(fileName);

@@ -172,6 +172,12 @@ void FileStreamerThread::processRead(volatile Request *request)
 	// seek to the requested offset
 	osFile->seek(request->offset);
 
+#ifdef __EMSCRIPTEN__
+	// The pieces below are requests to the player's own web server there, so it is told the whole size at the start.
+	if (request->bytesToBeRead > cms_maxReadSize && request->bytesRead == 0)
+		osFile->willRead(request->bytesToBeRead);
+#endif
+
 	// read the data
 	if (request->bytesToBeRead > cms_maxReadSize)
 	{

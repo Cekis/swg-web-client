@@ -31,8 +31,15 @@
 #include <vector>
 #include <map>
 
-#ifdef _DEBUG
+#if defined(_DEBUG) || defined(__EMSCRIPTEN__)
 #include <algorithm>
+#include <math.h>
+#endif
+#ifdef __EMSCRIPTEN__
+#include <string.h>
+#include <strings.h>
+#include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/FrameBudget.h"
 #endif
 
 // ======================================================================
@@ -89,12 +96,61 @@ namespace AsynchronousLoaderNamespace
 		AsynchronousLoader::Callback    callback;
 		void                           *data;
 		CachedFiles                    *cachedFiles;
+#ifdef __EMSCRIPTEN__
+		double                          completedAt;
+		float                           urgency;
+		float                           reach;      // see AsynchronousLoader::setDistanceFunction
+#endif
 	};
 	typedef stddeque<Request *>::fwd  Requests;
 
 	void remove();
 	void submitRequest(Request *request);
 	void threadRoutine();
+
+#ifdef __EMSCRIPTEN__
+	// Browser build: the list was built from the stock files, so it misses the shaders and textures that a replaced
+	// mesh or shader names. The loader thread reads those names from the file itself, loads what they name, and hands
+	// every file over unpacked. The game thread then neither reads nor inflates them.
+	typedef std::map<const char *, FileRecord *, FileMapComparison> NamedRecords;
+	NamedRecords                                ms_namedRecords;       // loader thread only, until it has exited
+	std::vector<char *>                         ms_addedRecords;
+	bool                                        ms_loadNamedFiles = false;
+	bool                                        ms_unpackFiles = false;
+	int                                         ms_shaderExtension = -1;
+	int                                         ms_textureExtension = -1;
+
+	bool                                        ms_removing = false;
+	bool                                        ms_reading = false;     // the loader thread works on the first pending request
+	double                                      ms_waitLimitMs = 500.0;
+
+	AsynchronousLoader::Callback                ms_distanceCallback = NULL;
+	AsynchronousLoader::DistanceFunction        ms_distanceFunction = NULL;
+
+	Request *takeCompletedRequest();
+	float distanceOf(Request const *request, bool loaded);
+	float reachOfMesh(byte const *data, int size);
+	bool goesFirst(Request const *a, Request const *b);
+	void sortPending();
+	bool readerIsBlocked();
+	// [SharedFile] prefetchFiles: while one file is read, the next ones are already on their way, up to a bound: what was
+	// fetched has to stay in the block cache (96 MB, shared with everything else) until it is read.
+	struct Ahead
+	{
+		FileRecord *fileRecord;
+		void const *resource;    // in memory already, with a reference for this request
+		int         bytes;       // on their way
+	};
+	typedef std::vector<Ahead> AheadList;
+	int const                                   cms_prefetchBytes = 16 * 1024 * 1024;     // start nothing more above this
+	int const                                   cms_prefetchRequests = 4;
+	AheadList                                   ms_firstFiles;         // loader thread only: of the next requests
+
+	void prefetchNextFiles(std::vector<FileRecord *> const &records, size_t current, AheadList &ahead);
+
+	void indexRecords();
+	void addNamedFiles(byte const *data, int length, std::vector<FileRecord *> &records);
+#endif
 
 #ifdef _DEBUG
 	static void debugReport();
@@ -138,6 +194,304 @@ bool AsynchronousLoaderNamespace::FileMapComparison::operator()(const char *lhs,
 {
 	return strcmp(lhs, rhs) < 0;
 }
+
+// ======================================================================
+
+#ifdef __EMSCRIPTEN__
+
+// Game thread only: the owners belong to it. 0 for requests that can't tell a distance. A mesh brings its collision shape
+// along, so a loaded one counts from its edge, and one whose size isn't known counts as near: it never waits.
+float AsynchronousLoaderNamespace::distanceOf(Request const * const request, bool const loaded)
+{
+	if (!request->callback || !ms_distanceFunction || request->callback != ms_distanceCallback || (loaded && request->reach < 0.0f))
+		return 0.0f;
+	return (*ms_distanceFunction)(request->data, loaded ? request->reach : 0.0f);
+}
+
+// ----------------------------------------------------------------------
+// How far a mesh file's bounds and collision shape reach from the origin, or -1 when they aren't plain boxes or spheres.
+
+namespace AsynchronousLoaderNamespace
+{
+	struct Block
+	{
+		byte const *p, *end;     // contents
+		char const *name;        // form type or chunk name
+		byte const *next;
+	};
+
+	bool readBlock(byte const *p, byte const *end, Block &b)
+	{
+		if (end - p < 8)
+			return false;
+		unsigned const size = (unsigned(p[0 + 4]) << 24) | (p[5] << 16) | (p[6] << 8) | p[7];
+		if (size > static_cast<size_t>(end - p - 8))
+			return false;
+		bool const form = memcmp(p, "FORM", 4) == 0;
+		if (form && size < 4)
+			return false;
+		b.name = reinterpret_cast<char const *>(form ? p + 8 : p);
+		b.p = p + (form ? 12 : 8);
+		b.next = b.end = p + 8 + size;
+		return true;
+	}
+
+	bool isNamed(Block const &b, char const *name) { return memcmp(b.name, name, 4) == 0; }
+
+	float length(float const *v) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
+
+	float reachOfExtent(Block const &extent)
+	{
+		if (isNamed(extent, "NULL"))
+			return 0.0f;
+		bool const box = isNamed(extent, "EXBX");
+		Block version, b;
+		if ((!box && !isNamed(extent, "EXSP")) || !readBlock(extent.p, extent.end, version))
+			return -1.0f;
+		for (byte const *p = version.p; readBlock(p, version.end, b); p = b.next)
+		{
+			float v[6];
+			if (box && isNamed(b, "BOX ") && b.end - b.p >= 24)
+			{
+				memcpy(v, b.p, 24);
+				float corner[3];
+				for (int i = 0; i < 3; ++i)
+				{
+					if (!(v[i] >= v[i + 3]))
+						return -1.0f;
+					corner[i] = std::max(fabsf(v[i]), fabsf(v[i + 3]));
+				}
+				return length(corner);
+			}
+			if (!box && isNamed(b, "SPHR") && b.end - b.p >= 16)
+			{
+				memcpy(v, b.p, 16);
+				return length(v) + v[3];
+			}
+		}
+		return -1.0f;
+	}
+}
+
+float AsynchronousLoaderNamespace::reachOfMesh(byte const * const data, int const size)
+{
+	Block mesh, version, appearance, contents, extent, collision;
+	if (!readBlock(data, data + size, mesh) || !isNamed(mesh, "MESH") || !readBlock(mesh.p, mesh.end, version) || (!isNamed(version, "0004") && !isNamed(version, "0005")))
+		return -1.0f;
+	if (!readBlock(version.p, version.end, appearance) || !isNamed(appearance, "APPR") || !readBlock(appearance.p, appearance.end, contents) || !isNamed(contents, "0003"))
+		return -1.0f;
+	if (!readBlock(contents.p, contents.end, extent) || isNamed(extent, "NULL") || !readBlock(extent.next, contents.end, collision))
+		return -1.0f;
+	float const a = reachOfExtent(extent), b = reachOfExtent(collision);
+	return a < 0.0f || b < 0.0f ? -1.0f : std::max(a, b);
+}
+
+// ----------------------------------------------------------------------
+
+bool AsynchronousLoaderNamespace::goesFirst(Request const * const a, Request const * const b)
+{
+	return FrameBudget::isNear(a->urgency) && !FrameBudget::isNear(b->urgency);
+}
+
+// ----------------------------------------------------------------------
+// Read near things first; the rest keeps the native order, because a mesh that seems far may be a large one that reaches
+// the player: its size isn't known before it is read. Call with ms_mutex held. The request being read stays first; the one
+// that ends the thread, last.
+
+void AsynchronousLoaderNamespace::sortPending()
+{
+	Requests::iterator const first = ms_pendingRequests.begin() + (ms_reading && !ms_pendingRequests.empty() ? 1 : 0);
+	Requests::iterator last = first;
+	for (; last != ms_pendingRequests.end() && (*last)->fileRecordList; ++last)
+		(*last)->urgency = distanceOf(*last, false);
+	std::stable_sort(first, last, goesFirst);
+}
+
+// ----------------------------------------------------------------------
+// Finished loads that wait must not keep the next files from being read: one of those may be something the player can touch.
+// So when their memory stops the reader, they run at once, as they do without a budget. Call with ms_mutex held.
+
+bool AsynchronousLoaderNamespace::readerIsBlocked()
+{
+	return ms_numberOfPostponedRequests > 0 && ms_numberOfCachedBytes > cms_postponeThreshold;
+}
+
+// ----------------------------------------------------------------------
+// Frame budget (off by default): the next request to finish now, or NULL. Call with ms_mutex held and
+// ms_completedRequests not empty. Requests whose owner can't tell a distance (skinned meshes of players and creatures),
+// cancelled ones and everything near the player go first and never wait. The rest: nearest first, within the budget.
+
+AsynchronousLoaderNamespace::Request *AsynchronousLoaderNamespace::takeCompletedRequest()
+{
+	Requests::iterator best = ms_completedRequests.begin();
+	if (!ms_removing && FrameBudget::isOn())
+	{
+		Requests::iterator const end = ms_completedRequests.end();
+		Requests::iterator oldest = best;
+		for (Requests::iterator i = best; i != end; ++i)
+		{
+			Request * const request = *i;
+			if (request->urgency < 0.0f)
+				request->urgency = distanceOf(request, true);
+			if (!request->callback || FrameBudget::isNear(request->urgency))
+			{
+				best = i;
+				oldest = end;
+				break;
+			}
+			if (request->urgency < (*best)->urgency)
+				best = i;
+			if (request->completedAt < (*oldest)->completedAt)
+				oldest = i;
+		}
+		if (oldest != end)
+		{
+			double const waited = FrameBudget::clock() - (*oldest)->completedAt;
+			if (!readerIsBlocked() && !FrameBudget::allow(FrameBudget::K_finishedLoad, static_cast<int>(ms_completedRequests.size()), waited, ms_waitLimitMs))
+				return NULL;
+			if (FrameBudget::mustRun(waited, ms_waitLimitMs))
+				best = oldest;
+		}
+	}
+	Request * const request = *best;
+	ms_completedRequests.erase(best);
+	return request;
+}
+
+// ----------------------------------------------------------------------
+// One record per file name, as in the list: alreadyCached must be shared by every request that wants the file.
+void AsynchronousLoaderNamespace::indexRecords()
+{
+	for (FileMap::iterator i = ms_fileMap.begin(); i != ms_fileMap.end(); ++i)
+		for (FileRecordList::iterator j = i->second->begin(); j != i->second->end(); ++j)
+			ms_namedRecords.insert(NamedRecords::value_type((*j)->fileName, *j));
+
+	for (size_t i = 0; i < ms_extensionFunctionsList.size(); ++i)
+	{
+		if (strcmp(ms_extensionFunctionsList[i].extension, "sht") == 0)
+			ms_shaderExtension = static_cast<int>(i);
+		else if (strcmp(ms_extensionFunctionsList[i].extension, "dds") == 0)
+			ms_textureExtension = static_cast<int>(i);
+	}
+}
+
+// ----------------------------------------------------------------------
+// Append the records of the shaders and textures named in an unpacked .msh, .mgn or .sht file.
+// A name that is not a file costs one failed lookup; one that is missed loads on the game thread as before.
+
+void AsynchronousLoaderNamespace::addNamedFiles(byte const * const data, int const length, std::vector<FileRecord *> &records)
+{
+	static char const * const roots[2] = { "shader", "texture" };
+	int const extensions[2] = { ms_shaderExtension, ms_textureExtension };
+
+	for (int end = 5; end < length; ++end)
+	{
+		if (data[end] != '\0' || data[end - 4] != '.')
+			continue;
+
+		char const * const suffix = reinterpret_cast<char const *>(data + end - 3);
+		int const kind = strcasecmp(suffix, "sht") == 0 ? 0 : strcasecmp(suffix, "dds") == 0 ? 1 : -1;
+		if (kind < 0 || extensions[kind] < 0)
+			continue;
+
+		int const rootLength = static_cast<int>(strlen(roots[kind]));
+		int first = end;
+		while (first > 0 && data[first - 1] > ' ' && data[first - 1] < 127 && end - first < Os::MAX_PATH_LENGTH - 1)
+			--first;
+		// the byte before a name can be a printable part of the chunk length
+		while (first < end && !(strncasecmp(reinterpret_cast<char const *>(data + first), roots[kind], rootLength) == 0 && (data[first + rootLength] == '/' || data[first + rootLength] == '\\')))
+			++first;
+		if (first == end)
+			continue;
+
+		char name[Os::MAX_PATH_LENGTH];
+		TreeFile::fixUpFileName(reinterpret_cast<char const *>(data + first), name);
+
+		NamedRecords::iterator found = ms_namedRecords.find(name);
+		if (found == ms_namedRecords.end())
+		{
+			// same layout as the records in the list
+			char * const memory = new char[2 + strlen(name) + 1];
+			memory[0] = 0;
+			memory[1] = static_cast<char>(extensions[kind]);
+			strcpy(memory + 2, name);
+			ms_addedRecords.push_back(memory);
+			FileRecord * const record = reinterpret_cast<FileRecord *>(memory);
+			found = ms_namedRecords.insert(NamedRecords::value_type(record->fileName, record)).first;
+		}
+		if (std::find(records.begin(), records.end(), found->second) == records.end())
+			records.push_back(found->second);
+	}
+}
+
+// ----------------------------------------------------------------------
+// The file at current is about to be read: name the ones after it, then the first file of the next requests.
+// ahead[i] belongs to records[i]. Which files are read, in which order and by whom stays as it is.
+
+void AsynchronousLoaderNamespace::prefetchNextFiles(std::vector<FileRecord *> const &records, size_t const current, AheadList &ahead)
+{
+	Ahead const nothing = { NULL, NULL, 0 };
+	if (ahead.size() <= current)
+		ahead.resize(current + 1, nothing);
+
+	int bytes = 0;
+	for (size_t i = current + 1; i < ahead.size(); ++i)
+		bytes += ahead[i].bytes;
+
+	while (ahead.size() < records.size())
+	{
+		if (bytes >= cms_prefetchBytes)
+			return;
+
+		Ahead next = nothing;
+		next.fileRecord = records[ahead.size()];
+		if (!next.fileRecord->alreadyCached)
+		{
+			AsynchronousLoader::FetchFunction const fetchFunction = ms_extensionFunctionsList[next.fileRecord->extensionFunctionsIndex].fetchFunction;
+			if (fetchFunction)
+				next.resource = fetchFunction(next.fileRecord->fileName);
+			if (!next.resource)
+				next.bytes = TreeFile::prefetch(next.fileRecord->fileName);
+			if (next.bytes < 0)
+				return;
+		}
+		bytes += next.bytes;
+		ahead.push_back(next);
+	}
+
+	AheadList first;
+	ms_mutex.enter();
+		for (size_t i = 1; i < ms_pendingRequests.size() && static_cast<int>(first.size()) < cms_prefetchRequests && ms_pendingRequests[i]->fileRecordList; ++i)
+			if (ms_pendingRequests[i]->callback)
+			{
+				Ahead next = nothing;
+				next.fileRecord = ms_pendingRequests[i]->fileRecordList->front();
+				first.push_back(next);
+			}
+	ms_mutex.leave();
+
+	size_t kept = 0;
+	for (; kept < first.size(); ++kept)
+	{
+		Ahead &next = first[kept];
+		size_t i = 0;
+		while (i < ms_firstFiles.size() && ms_firstFiles[i].fileRecord != next.fileRecord)
+			++i;
+		if (i < ms_firstFiles.size())
+			next.bytes = ms_firstFiles[i].bytes;
+		else if (bytes >= cms_prefetchBytes)
+			break;
+		else if (!next.fileRecord->alreadyCached && !ms_extensionFunctionsList[next.fileRecord->extensionFunctionsIndex].fetchFunction)
+			next.bytes = TreeFile::prefetch(next.fileRecord->fileName);
+		if (next.bytes < 0)
+			break;
+		bytes += next.bytes;
+	}
+	first.resize(kept, nothing);
+	ms_firstFiles.swap(first);
+}
+
+#endif
 
 // ======================================================================
 
@@ -208,6 +562,13 @@ void AsynchronousLoader::install(const char *fileName)
 		iff.exitForm(TAG_0001);
 	iff.exitForm(TAG_ASYN);
 
+#ifdef __EMSCRIPTEN__
+	// Both are off unless set. Off: load exactly the listed files and leave them packed, as the native client does
+	ms_loadNamedFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderNamedFiles", false);
+	ms_unpackFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderUnpack", false);
+	ms_waitLimitMs = ConfigFile::getKeyInt("SharedFile", "asynchronousLoaderWaitLimitMs", 500);
+#endif
+
 	ms_requestMemoryBlockManager = new MemoryBlockManager("AsynchronousLoader::Request", true, sizeof(Request), 0, 0, 0);
 
 	ms_threadHandle = runNamedThread("AsynchronousLoader", threadRoutine);
@@ -237,6 +598,9 @@ void AsynchronousLoader::install(const char *fileName)
 void AsynchronousLoaderNamespace::remove()
 {
 	DEBUG_FATAL(!ms_installed, ("not installed"));
+#ifdef __EMSCRIPTEN__
+	ms_removing = true;
+#endif
 	Request *request = reinterpret_cast<Request*>(ms_requestMemoryBlockManager->allocate());
 	request->fileRecordList = NULL;
 	request->callback = NULL;
@@ -259,6 +623,13 @@ void AsynchronousLoaderNamespace::remove()
 
 	// make sure the thread is dead
 	ms_threadHandle->wait();
+
+#ifdef __EMSCRIPTEN__
+	ms_namedRecords.clear();
+	for (size_t i = 0; i < ms_addedRecords.size(); ++i)
+		delete [] ms_addedRecords[i];
+	ms_addedRecords.clear();
+#endif
 
 	delete [] ms_fileData;
 
@@ -373,6 +744,10 @@ void AsynchronousLoader::add(const char *fileName, Callback callback, void *data
 		request->callback = callback;
 		request->data = data;
 		request->cachedFiles = NULL;
+#ifdef __EMSCRIPTEN__
+		request->urgency = -1.0f;
+		request->reach = -1.0f;
+#endif
 		submitRequest(request);
 	}
 	else
@@ -431,6 +806,11 @@ void AsynchronousLoaderNamespace::submitRequest(Request *request)
 
 void AsynchronousLoaderNamespace::threadRoutine()
 {
+#ifdef __EMSCRIPTEN__
+	if (ms_loadNamedFiles)
+		indexRecords();
+#endif
+
 	// loop until a quit request is processed
 	for (;;)
 	{
@@ -445,11 +825,20 @@ void AsynchronousLoaderNamespace::threadRoutine()
 			Request *request = ms_pendingRequests.front();
 			const FileRecordList *fileRecordList = request->fileRecordList;
 
+#ifdef __EMSCRIPTEN__
+			// Stops starting new reads at 128 MB, with a frame budget at 256 MB (finished loads may wait then; see readerIsBlocked()).
+			// Not a ceiling: the mesh being read is still finished with all its files, so more than this can be held.
+			if (fileRecordList && ms_numberOfCachedBytes > (FrameBudget::isOn() ? 2 : 1) * cms_postponeThreshold)
+#else
 			if (fileRecordList && ms_numberOfCachedBytes > cms_postponeThreshold)
+#endif
 			{
 				postpone = true;
 				ms_numberOfPostponedRequests += 1;
 			}
+#ifdef __EMSCRIPTEN__
+			ms_reading = !postpone;
+#endif
 
 		ms_mutex.leave();
 
@@ -462,22 +851,36 @@ void AsynchronousLoaderNamespace::threadRoutine()
 		if (fileRecordList && request->callback)
 		{
 			// load all the resource
+#ifdef __EMSCRIPTEN__
+			std::vector<FileRecord *> records(fileRecordList->begin(), fileRecordList->end());
+			AheadList ahead;
+			for (size_t j = 0; j < records.size(); ++j)
+			{
+				FileRecord *fileRecord = records[j];
+				if (TreeFile::isPrefetching())
+					prefetchNextFiles(records, j, ahead);
+#else
 			const FileRecordList::const_iterator jEnd = fileRecordList->end();
 			for (FileRecordList::const_iterator j = fileRecordList->begin(); j != jEnd; ++j)
 			{
 				FileRecord *fileRecord = *j;
+#endif
 
 				CachedFile cachedFile;
 				cachedFile.fileRecord = fileRecord;
 				cachedFile.file = NULL;
 				cachedFile.resource = NULL;
+#ifdef __EMSCRIPTEN__
+				if (j < ahead.size())
+					cachedFile.resource = ahead[j].resource;
+#endif
 
 				// check if the resource is already loaded
-				if (!fileRecord->alreadyCached)
+				if (cachedFile.resource || !fileRecord->alreadyCached)
 				{
 					// try to increase the reference count on the resource
 					const ExtensionFunctions &extensionFunctions = ms_extensionFunctionsList[fileRecord->extensionFunctionsIndex];
-					if (extensionFunctions.fetchFunction)
+					if (!cachedFile.resource && extensionFunctions.fetchFunction)
 					{
 						cachedFile.resource = extensionFunctions.fetchFunction(fileRecord->fileName);
 #ifdef _DEBUG
@@ -491,6 +894,23 @@ void AsynchronousLoaderNamespace::threadRoutine()
 						AbstractFile *file = TreeFile::open(fileRecord->fileName, AbstractFile::PriorityLow, true);
 						if (file)
 						{
+#ifdef __EMSCRIPTEN__
+							char const * const extension = extensionFunctions.extension;
+							bool const namesFiles = ms_loadNamedFiles && (strcmp(extension, "msh") == 0 || strcmp(extension, "mgn") == 0 || strcmp(extension, "sht") == 0);
+							if (namesFiles || ms_unpackFiles)
+							{
+								int const length = file->length();
+								byte * const data = file->readEntireFileAndClose();
+								delete file;
+								if (request->reach < 0.0f && strcmp(extension, "msh") == 0)
+									request->reach = reachOfMesh(data, length);
+								if (namesFiles)
+									addNamedFiles(data, length, records);
+								bytes += length;
+								cachedFile.file = new MemoryFile(data, length);
+							}
+							else
+#endif
 							if (file->isZlibCompressed())
 							{
 								bytes += file->getZlibCompressedLength();
@@ -553,6 +973,11 @@ void AsynchronousLoaderNamespace::threadRoutine()
 		ms_mutex.enter();
 
 			ms_pendingRequests.pop_front();
+#ifdef __EMSCRIPTEN__
+			ms_reading = false;
+			request->completedAt = FrameBudget::clock();
+			request->urgency = -1.0f;
+#endif
 			ms_completedRequests.push_back(request);
 
 #ifdef _DEBUG
@@ -571,6 +996,16 @@ void AsynchronousLoaderNamespace::threadRoutine()
 
 // ----------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+void AsynchronousLoader::setDistanceFunction(Callback const callback, DistanceFunction const function)
+{
+	ms_distanceCallback = callback;
+	ms_distanceFunction = function;
+}
+
+// ----------------------------------------------------------------------
+
+#endif
 void AsynchronousLoader::processCallbacks()
 {
 #if defined(_DEBUG) && defined(_WIN32)
@@ -591,6 +1026,18 @@ void AsynchronousLoader::processCallbacks()
 	{
 		int callbacksAllowed = ConfigSharedFile::getAsynchronousLoaderCallbacksPerFrame();
 
+#ifdef __EMSCRIPTEN__
+		// the player and the objects have moved since the last frame
+		if (FrameBudget::isOn())
+		{
+			ms_mutex.enter();
+				for (Requests::iterator i = ms_completedRequests.begin(); i != ms_completedRequests.end(); ++i)
+					(*i)->urgency = distanceOf(*i, true);
+				sortPending();
+			ms_mutex.leave();
+		}
+#endif
+
 		// look for completed requests to service
 		for (;;)
 		{
@@ -602,12 +1049,26 @@ void AsynchronousLoader::processCallbacks()
 					break;
 				}
 
+#ifdef __EMSCRIPTEN__
+				Request *request = takeCompletedRequest();
+				if (!request)
+				{
+					ms_mutex.leave();
+					break;
+				}
+#else
 				Request *request = ms_completedRequests.front();
 				ms_completedRequests.pop_front();
+#endif
 
 			ms_mutex.leave();
 
 			int bytes = 0;
+#ifdef __EMSCRIPTEN__
+			bool const timed = FrameBudget::isOn() && request->callback;
+			double const start = timed ? FrameBudget::now() : 0.0;
+			double const waited = timed ? FrameBudget::clock() - request->completedAt : 0.0;
+#endif
 
 			if (request->callback)
 			{
@@ -685,6 +1146,11 @@ void AsynchronousLoader::processCallbacks()
 	#endif
 				ms_numberOfCachedBytes -= bytes;
 			ms_mutex.leave();
+
+#ifdef __EMSCRIPTEN__
+			if (timed)
+				FrameBudget::done(FrameBudget::K_finishedLoad, FrameBudget::now() - start, waited, ms_waitLimitMs);
+#endif
 
 			// free the request
 			ms_requestMemoryBlockManager->free(request);

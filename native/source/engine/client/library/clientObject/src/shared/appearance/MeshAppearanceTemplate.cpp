@@ -35,6 +35,10 @@
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/ExitChain.h"
+#ifdef __EMSCRIPTEN__
+#include "sharedFoundation/FrameBudget.h"
+#include "sharedObject/Object.h"
+#endif
 #include "sharedMath/IndexedTriangleList.h"
 #include "sharedObject/AppearanceTemplateList.h"
 #include "sharedObject/ContainedByProperty.h"
@@ -85,6 +89,35 @@ void MeshAppearanceTemplate::install()
 
 	ms_maximumNumberOfShaders = ConfigFile::getKeyInt ("ClientObject", "maximumNumberOfShaders", 10);
 	ms_disableShadowVolumeStreamerDetector = ConfigFile::getKeyBool("ClientObject", "disableShadowVolumeStreamerDetector", false);
+
+#ifdef __EMSCRIPTEN__
+	//-- nearest first; an appearance without an owner counts as near
+	struct Waiting
+	{
+		static float distance(void const *data, float const reach)
+		{
+			MeshAppearances const * const waiting = static_cast<MeshAppearanceTemplate const *>(data)->m_uninitializedMeshAppearances;
+			if (!waiting || waiting->empty())
+				return 0.0f;
+			float nearest = -1.0f;
+			for (MeshAppearances::const_iterator i = waiting->begin(); i != waiting->end(); ++i)
+			{
+				Object const * const owner = (*i)->getOwner();
+				if (!owner)
+					return 0.0f;
+				if (FrameBudget::isImportant(owner->getRootParent()))
+					return 0.0f;
+				Vector const position_w = owner->getPosition_w();
+				Vector const & scale = owner->getScale();
+				float const d = FrameBudget::urgency(position_w.x, position_w.y, position_w.z, reach * std::max(1.0f, std::max(scale.x, std::max(scale.y, scale.z))));
+				if (nearest < 0.0f || d < nearest)
+					nearest = d;
+			}
+			return nearest;
+		}
+	};
+	AsynchronousLoader::setDistanceFunction(asynchronousLoadCallback, Waiting::distance);
+#endif
 
 	ExitChain::add(MeshAppearanceTemplateNamespace::remove, "MeshAppearanceTemplate");
 }

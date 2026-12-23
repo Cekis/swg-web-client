@@ -26,6 +26,10 @@ class TextureList
 
 public:
 
+#ifdef __EMSCRIPTEN__
+	static void           prefetch(const char *fileName);     // fetch() of this texture follows; see TreeFile::prefetch
+#endif
+
 	static void install(void);
 	static void assignAsynchronousLoaderFunctions();
 

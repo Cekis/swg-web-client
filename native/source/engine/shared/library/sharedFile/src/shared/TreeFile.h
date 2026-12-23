@@ -84,6 +84,12 @@ public:
 	static int                     getFileSize(const char *fileName);
 	static DLLEXPORT AbstractFile *open(const char *filename, AbstractFile::PriorityType, bool allowFail);
 
+#ifdef __EMSCRIPTEN__
+	// Files come over a connection that carries several requests at once. Whoever knows the next files can name them here.
+	static bool          isPrefetching();                   // [SharedFile] prefetchFiles
+	static int           prefetch(const char *fileName);
+#endif
+
 	static void          fixUpFileName(const char *fileName, char *outName);
 	static bool          getPathName(const char *fileName, char *pathName, int pathNameLength);
 	static const char   *getShortestExistingPath(const char *fileName);
