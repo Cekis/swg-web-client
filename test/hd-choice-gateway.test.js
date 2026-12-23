@@ -46,6 +46,7 @@ async function setup(t, { game: makeGame, free = () => 1e12, own = false } = {})
     // A page start, and the running game's reads.
     const start = async () => {
       const cfg = await (await fetch(at + '/native/config.json')).json(), h = { 'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': cfg.bootId };
+      assert.equal(cfg.archives, true); assert.equal((await (await fetch(at + '/native/config.json', { headers: h })).json()).archives, true, 'the running game gets the same answer');
       const load = async () => { const r = await fetch(at + '/native/archive/manifest', { headers: h }); return r.status === 200 ? r.json() : { status: r.status }; }, manifest = await load();
       const read = async name => {
         const f = manifest.files.find(x => x.name === name), parts = [];
