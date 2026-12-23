@@ -12,7 +12,7 @@ import { digest, readTable, writeIndex } from '../lib/hd-index.js';
 import { buildFromRecipe } from '../lib/hd-recipe.js';
 import { createHd } from '../lib/hd-setup.js';
 import { createNativeApp } from '../lib/native-app.js';
-import { recipe, released, tre } from './hd-recipe-fixture.mjs';
+import { recipeBytes, released, tre } from './hd-recipe-fixture.mjs';
 import { serve } from './hd-range-server.mjs';
 
 const MAIN = 'akilleez_hd_test_01.tre', LOCAL = 'akilleez_hd_test_02.tre';
@@ -31,12 +31,13 @@ async function setup(t) {
   const items = Object.entries({ 'effect/one.eft': 'program/one.vsh', 'effect/two.eft': 'program/two.vsh', 'appearance/c.msh': 'appearance/c.msh' }).map(([path, from]) => {
     const own = randomBytes(300); return { path, src: [[from, usual[from]]], ops: [[0, 0, 0, 500], [1, 300]], own, data: Buffer.concat([usual[from].subarray(0, 500), own]) }; });
   const here = items.map(x => x.path), main = ALL.filter(n => !here.includes(n)).map(path => ({ path, data: randomBytes(90000) }));
-  const packs = [[MAIN, released(main), 60], [LOCAL, recipe(join(d, 'list', LOCAL.replace('.tre', '.recipe')), items, { name: LOCAL, pack: 'test' }), 61]].map(([name, data, priority]) => {
+  const made = recipeBytes(items, { name: LOCAL, pack: 'test' }), file = LOCAL.replace('.tre', '.recipe'); writeFileSync(join(d, 'rel', file), made.recipe);
+  const packs = [[MAIN, released(main), 60], [LOCAL, made.archive, 61]].map(([name, data, priority]) => {
     const head = data.subarray(0, 36), at = head.readUInt32LE(12), n = head.readUInt32LE(8), table = data.subarray(at, data.length - 16 * n), { files } = readTable(head, table, data.length);
     return { name, data, bytes: data.length, priority, head, table, files, checks: Buffer.concat(files.map(f => digest(data.subarray(f.offset, f.offset + f.stored)))) }; });
   const number = n => { for (const [p, k] of packs.entries()) { const f = k.files.findIndex(x => x.name === n); if (f >= 0) return p * 0x100000 + f; } };
   for (const p of packs) p.deps = Buffer.concat(p.files.flatMap((f, i) => (NEEDS[f.name] ?? []).map(g => { const b = Buffer.alloc(8); b.writeUInt32LE(i); b.writeUInt32LE(number(g), 4); return b; })));
-  writeFileSync(join(d, 'list/list.bin'), writeIndex({ tag: 'x.1', packs })); writeFileSync(join(d, 'rel', MAIN), packs[0].data);
+  writeFileSync(join(d, 'list/list-recipes.bin'), writeIndex({ tag: 'x.1', packs, recipes: { tag: 'x.1', files: [{ name: file, bytes: made.recipe.length, head: made.recipe.subarray(0, 36), checks: digest(made.recipe) }] } })); writeFileSync(join(d, 'rel', MAIN), packs[0].data);
   const host = await serve({ dir: join(d, 'rel'), tag: 'x.1' }); stops.push(() => host.close());
   async function gateway({ build = buildFromRecipe } = {}) {
     const { hdStream } = createHd({ dir: join(d, 'list'), cacheDir: join(d, 'cache'), base: host.base, trustedHosts: new Set(['127.0.0.1']), allowHttp: true, freeBytes: () => 1e12,

@@ -48,9 +48,10 @@ This repository is code only. It ships no game assets.
 
 - **Stock client:** you supply your own SWG client installation. Nothing from it (`.tre`, `.toc`, `.iff`, textures,
   sounds) is ever committed here.
-- **HD Remaster assets:** these come from this fork's GitHub releases, not from the repository tree:
-  `akilleez-hd-starter.1` (Starter), `akilleez-hd-web-preview.1` (Core and Full) and `akilleez-hd-web-preview.2`
-  (Windows web client preview). See the repository's Releases page.
+- **HD Remaster assets:** these come from this fork's GitHub release `akilleez-hd-web-preview.1`, not from the
+  repository tree. The client downloads them itself: 62.1 GB, from which it makes 8 of the 35 packs on the player's
+  computer; 67.9 GB on disk when finished, 90 GB free to begin. See [HD packs](../docs/PLAYING.md#hd-packs). No release
+  contains the built client.
 
 ## Third-party SDKs and their replacements
 

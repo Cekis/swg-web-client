@@ -48,11 +48,11 @@ async function setup(t, { mbit = 0 } = {}) {
   const number = n => { for (const [p, k] of packs.entries()) { const f = k.files.findIndex(x => x.name === n); if (f >= 0) return p * 0x100000 + f; } };
   for (const p of packs) p.deps = Buffer.concat(p.files.flatMap((f, i) => (NEEDS[f.name] ?? []).map(g => { const b = Buffer.alloc(8); b.writeUInt32LE(i); b.writeUInt32LE(number(g), 4); return b; })));
   writeFileSync(join(d, 'list/list-recipes.bin'), writeIndex({ tag: 'x.1', packs, recipes: { tag: 'r.1', files } }));
-  writeFileSync(join(d, 'list/list.bin'), writeIndex({ tag: 'x.1', packs: packs.slice(0, 1) })); writeFileSync(join(d, 'rel', MAIN), make[MAIN]);
+  writeFileSync(join(d, 'rel', MAIN), make[MAIN]);
   const asked = [], host = await serve({ dir: join(d, 'rel'), tag: ['x.1', 'r.1'], mbit, hook: req => { asked.push(req.url); } }); stops.push(() => host.close());
   const cached = () => existsSync(join(d, 'cache')) ? readdirSync(join(d, 'cache'), { recursive: true }).filter(f => /[0-9a-f]{32}$/.test(f)).reduce((n, f) => n + statSync(join(d, 'cache', f)).size, 0) : 0;
-  async function gateway({ published = true, build = buildAside, freeBytes = () => 1e12 } = {}) {
-    const { hdStream } = createHd({ dir: join(d, 'list'), cacheDir: join(d, 'cache'), recipes: { published }, base: host.base, trustedHosts: new Set(['127.0.0.1']), allowHttp: true, retry: [5], freeBytes,
+  async function gateway({ build = buildAside, freeBytes = () => 1e12 } = {}) {
+    const { hdStream } = createHd({ dir: join(d, 'list'), cacheDir: join(d, 'cache'), base: host.base, trustedHosts: new Set(['127.0.0.1']), allowHttp: true, retry: [5], freeBytes,
       warn: m => said.push(m), build: async o => { const made = await build(o); built.push(made.path); return made; } });
     const app = createNativeApp({ appDir: join(d, 'app'), followGame: true, hdStream, game: new GameFiles({ file: join(d, 'settings.json'), client: folder, native: true }) });
     const srv = createServer(async (q, r) => { if (!await app(q, r)) { r.writeHead(404); r.end(); } });
@@ -125,14 +125,9 @@ test('the space check counts the download and the packs that are built from it',
   const h = await s.gateway({ freeBytes: () => need }); assert.equal((await h.choice({ hd: true })).enoughSpace, true);
 });
 
-test('recipes that are not published are never asked for', async t => {
-  const s = await setup(t), g = await s.gateway({ published: false }); await g.choice({ hd: true }); assert.equal((await g.settled()).state, 'complete');
-  assert.deepEqual((await g.start()).names, ['texture/a.dds', 'texture/shared.dds']); assert.ok(s.asked.length && s.asked.every(u => u.startsWith('/x.1/' + MAIN)), s.asked.join());
-});
-
 test('the shipped recipe list and the catalog name the same packs and recipes', () => {
   const list = readIndex(readFileSync(new URL('../hd/list-recipes.bin', import.meta.url)));
-  checkCatalog(recipes); assert.equal(recipes.published, false); assert.equal(list.tag, release.tag);
+  checkCatalog(recipes); assert.equal(recipes.published, true); assert.equal(recipes.tag, release.tag); assert.equal(list.tag, release.tag);
   assert.deepEqual(list.recipes.map(r => { const p = list.packs[r.builds]; return [p.name, p.priority, p.files.length, p.bytes, r.tag, r.name, r.bytes]; }),
     recipes.packs.map(p => [p.name, p.priority, p.files, p.bytes, recipes.tag, p.recipe.name, p.recipe.bytes]));
   const online = new Map(release.core.map(p => [p.name, p.bytes])), here = new Set(list.recipes.map(r => r.builds));

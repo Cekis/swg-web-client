@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { downloadSpace, install, remoteFor } from '../tools/hd-library.mjs';
-import { release } from '../lib/hd-release.js';
+import { earlierRelease, release } from '../lib/hd-release.js';
 import { openLibrary, selection, isOrmSheet, verifyArchive } from '../lib/hd-library.js';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -47,7 +47,7 @@ async function lab(t, body = tiny(item), maps = tiny(mask,bc3())) {
 
 test('published library tiers have exact totals and disjoint deployment sets',()=>{
   for (const [tier,count,bytes,files] of [
-    ['starter',1,394439898,378],['core',30,56780111505,56190],['full',40,77779705498,74810]
+    ['starter',1,394439898,378],['core',30,56780111505,56187],['full',40,77779705498,74807]
   ]) {
     const s=selection(tier);
     assert.deepEqual([s.rows.length,s.bytes,s.files],[count,bytes,files]);
@@ -61,6 +61,23 @@ test('published library tiers have exact totals and disjoint deployment sets',()
   assert.deepEqual(selection('full').rows.slice(0,30),selection('core').rows);
   assert(!selection('full').rows.some(r=>r.name===selection('starter').rows[0].name));
   for (const tier of ['__proto__','toString','beta','',null]) assert.throws(()=>selection(tier));
+  // Libraries checked before two packs were replaced: the receipts of that time carry these ids.
+  assert.deepEqual(['core','full'].map(tier=>selection(tier,earlierRelease).id),['dea172cab0af294cceb8cf5a4ebcb38ab81e26bb1f28cd9d669da356148eafda','3face4028ca4e790b073435cc3b1dff8a397a81a7bb6821e93a7a33be1ef4fbf']);
+  assert.equal(selection('starter',earlierRelease).id,selection('starter').id);
+});
+
+test('a pack that is no longer online is refused before anything is downloaded, and a Core folder from before two packs were replaced stays valid',async t=>{
+  const l=await lab(t),run=options=>l.run({catalog:release,...options});
+  for (const [tier,missing,said] of [['starter',/starter/,/starter pack is no longer online as a whole \(akilleez_hd_web_starter\.tre\)/],['full',/pbr_orm/,/\(akilleez_hd_pbr_orm_01\.tre and 9 more\)/],['core',/web_/,/web_shaders_01\.tre and 2 more\)/]]) {
+    const asked=[]; await assert.rejects(run({tier,fetcher:async(url,{headers})=>{asked.push(headers.Range);return new Response('x',{status:missing.test(url)?404:206});}}),said);
+    assert.equal(asked.length,selection(tier).rows.length); assert(asked.every(r=>/^bytes=[1-9]\d*-$/.test(r)));
+  }
+  assert.deepEqual(await readdir(l.root),[]);
+  await assert.rejects(run({tier:'starter',local:true}),/Missing local archive akilleez_hd_web_starter/);
+  await writeFile(join(l.root,'akilleez_hd_core_tex_10.tre'),'x');   // alone: the current packs are wanted
+  await assert.rejects(run({tier:'core',local:true}),/Missing local archive/);
+  await writeFile(join(l.root,'akilleez_hd_core_tex_12.tre'),'x');
+  await assert.rejects(run({tier:'core',local:true}),/Move akilleez_hd_core_tex_10\.tre aside/);
 });
 
 test('direct sources reject insecure, unlisted and credential-bearing URLs',()=>{

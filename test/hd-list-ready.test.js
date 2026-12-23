@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { readIndex } from '../lib/hd-index.js';
 import { createHdStream } from '../lib/hd-stream.js';
 
-const index = readIndex(readFileSync(new URL('../hd/list.bin', import.meta.url))), at = new Map();
+const index = readIndex(readFileSync(new URL('../hd/list-recipes.bin', import.meta.url))), at = new Map();
 index.packs.forEach((p, i) => p.files.forEach((f, j) => { const old = at.get(f.name.toLowerCase()); if (old === undefined || index.packs[old >>> 20].priority < p.priority) at.set(f.name.toLowerCase(), i * 2 ** 20 + j); }));
 for (const [file, texture, how] of [
   ['shader/dirt_coolmud_a1.sht', 'texture/dirt_coolmud_a1.dds', 'a material and the texture that replaces an original'],

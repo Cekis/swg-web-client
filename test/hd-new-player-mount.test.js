@@ -1,4 +1,4 @@
-// A new player: HD packs downloaded into the HD library folder (npm run hd -- <tier> --use), not the game
+// A new player: HD packs in the HD library folder (tools/hd-library.mjs), not the game
 // folder, and no custom.cfg in the game folder. Before this the gateway looked for HD packs only in the game
 // folder and no settings file named them, so the client read none. Now each pinned HD pack is admitted from
 // the library by its own pins, and every HD pack is listed in hd_packs.cfg with maxSearchPriority=99.

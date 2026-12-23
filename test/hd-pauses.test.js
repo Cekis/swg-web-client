@@ -1,5 +1,5 @@
 // The gateway's thread carries the running game's network traffic. With a disk that takes 60 ms per write or flush, the
-// download, the effects pack and the reads of HD files must not hold it up.
+// download, the built packs and the reads of HD files must not hold it up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -41,6 +41,12 @@ test('a download to a slow disk, and reading it back, never hold up the gateway'
   assert.ok(got.bytes.equals(data)); assert.ok(back === 0, 'reading held up the gateway for ' + back + ' ms');
 });
 
+test('taking files from a pack that is already on this computer does not hold up the gateway', async t => {
+  const { d, data, index } = release(t), asked = [], s = createHdStream({ index, cacheDir: join(d, 'cache'), fetcher: async url => { asked.push(url); throw Error('not asked'); }, freeBytes: () => 1e12 });
+  const held = await longest(async () => { s.start('full', [join(d, 'rel', NAME)]); await s.idle(); });
+  assert.ok(s.complete()); assert.deepEqual(asked, []); assert.ok(held === 0, 'the copy held up the gateway for ' + held + ' ms'); assert.ok((await s.read(0, 0, data.length)).bytes.equals(data));
+});
+
 test('stopping while a file is written: nothing is counted twice, and the rest is fetched again', async t => {
   const { d, data, index } = release(t), host = await serve({ dir: join(d, 'rel'), tag: 'x.1' }); t.after(() => host.close());
   const make = () => createHdStream({ index, cacheDir: join(d, 'cache'), base: host.base, trustedHosts: new Set(['127.0.0.1']), allowHttp: true, freeBytes: () => 1e12 }), s = make();
@@ -50,13 +56,6 @@ test('stopping while a file is written: nothing is counted twice, and the rest i
   s.start('full'); while (!s.complete()) await new Promise(f => setTimeout(f, 5));
   assert.deepEqual([s.progress().bytesDone, s.progress().bytesLeft, s.state().filesDone], [240000, 0, 12]); assert.ok((await s.read(0, 0, data.length)).bytes.equals(data));
   assert.equal(fs.readdirSync(join(d, 'cache'), { recursive: true }).filter(f => f.endsWith('.part')).length, 0);
-});
-
-test('building the effects pack does not hold up the gateway', async t => {
-  const d = fs.mkdtempSync(join(tmpdir(), 'hdpause-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); fs.mkdirSync(join(d, 'game'));
-  const said = [], { hdStream } = createHd({ cacheDir: join(d, 'cache'), warn: m => said.push(m) });
-  const held = await longest(() => hdStream.prepare(join(d, 'game')));
-  assert.ok(held === 0, 'the effects pack held up the gateway for ' + held + ' ms'); assert.ok(said.length);
 });
 
 test('asking for the progress stays quick after a download that came in very many small pieces', async t => {
@@ -74,7 +73,7 @@ test('asking for the progress stays quick after a download that came in very man
   const used = process.cpuUsage(cpu).user / 1000; assert.ok(used < 200, 'one question took ' + Math.round(used) + ' ms');
 });
 
-test('a large pack: downloading its recipe, building it and storing its files do not hold up the gateway', async t => {
+test('a built pack: downloading its recipe, building it and storing its files do not hold up the gateway', async t => {
   const { recipeBytes, tre } = await import('./hd-recipe-fixture.mjs'), { readTable } = await import('../lib/hd-index.js');
   const d = fs.mkdtempSync(join(tmpdir(), 'hdpause-')), game = join(d, 'game'); t.after(() => fs.rmSync(d, { recursive: true, force: true })); for (const x of ['rel', 'game', 'list']) fs.mkdirSync(join(d, x));
   const originals = Array.from({ length: 8 }, (_, i) => ['mesh/' + i + '.msh', randomBytes(900)]); tre(join(game, 'stock.tre'), originals);
@@ -83,7 +82,7 @@ test('a large pack: downloading its recipe, building it and storing its files do
   fs.writeFileSync(join(d, 'rel', file), recipe); fs.writeFileSync(join(d, 'list/list-recipes.bin'), writeIndex({ tag: 'x.1', recipes: { tag: 'x.1', files: [{ name: file, bytes: recipe.length, head: recipe.subarray(0, 36), checks: Buffer.concat([digest(recipe.subarray(0, size)), digest(recipe.subarray(size))]) }] },
     packs: [{ name: NAME, bytes: archive.length, priority: 60, head, table, checks: Buffer.concat(files.map(f => digest(archive.subarray(f.offset, f.offset + f.stored)))), deps: Buffer.alloc(0) }] }));
   const host = await serve({ dir: join(d, 'rel'), tag: 'x.1' }); t.after(() => host.close());
-  const { hdStream } = createHd({ dir: join(d, 'list'), recipes: { published: true }, cacheDir: join(d, 'cache'), base: host.base, trustedHosts: new Set(['127.0.0.1']), allowHttp: true, freeBytes: () => 1e12 });
+  const { hdStream } = createHd({ dir: join(d, 'list'), cacheDir: join(d, 'cache'), base: host.base, trustedHosts: new Set(['127.0.0.1']), allowHttp: true, freeBytes: () => 1e12 });
   hdStream.choice('on'); hdStream.prepare(game);
   const held = await longest(async () => { hdStream.start('full'); for (let i = 0; i < 2000 && !hdStream.complete(); i++) await new Promise(f => setTimeout(f, 5)); });
   assert.ok(hdStream.complete()); assert.equal(hdStream.leftOut(), 0); assert.ok(held === 0, 'the pack held up the gateway for ' + held + ' ms');

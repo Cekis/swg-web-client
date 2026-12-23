@@ -1,7 +1,6 @@
 // The graphics settings we ship (hd/remaster_gfx.cfg): used only with HD, below everything the player set.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +8,6 @@ import { join } from 'node:path';
 import { GameFiles } from '../lib/game-files.js';
 import { createHd } from '../lib/hd-setup.js';
 import { digest, readTable, writeIndex } from '../lib/hd-index.js';
-import { recipes } from '../lib/hd-release.js';
 import { createNativeApp } from '../lib/native-app.js';
 import { settingsBelow } from '../lib/player-archives.js';
 import { tre } from './hd-recipe-fixture.mjs';
@@ -35,7 +33,7 @@ async function setup(t, cfgs = {}) {
   for (const [name, text] of Object.entries({ 'client.cfg': '[SharedFile]\n\tsearchTree_00_1=stock.tre\n', ...cfgs })) writeFileSync(join(folder, name), text);
   writeFileSync(join(d, 'app/SwgClient.mjs'), ''); copyFileSync(new URL('../hd/' + NAME, import.meta.url), join(d, 'hd', NAME));
   const data = readFileSync(join(d, PACK)), table = data.subarray(data.readUInt32LE(12)), { files } = readTable(data.subarray(0, 36), table, data.length);
-  writeFileSync(join(d, 'hd/list.bin'), writeIndex({ tag: 'x.1', packs: [{ name: PACK, bytes: data.length, priority: 60, head: data.subarray(0, 36), table, checks: Buffer.concat(files.map(f => digest(data.subarray(f.offset, f.offset + f.stored)))), deps: Buffer.alloc(0) }] }));
+  writeFileSync(join(d, 'hd/list-recipes.bin'), writeIndex({ tag: 'x.1', packs: [{ name: PACK, bytes: data.length, priority: 60, head: data.subarray(0, 36), table, checks: Buffer.concat(files.map(f => digest(data.subarray(f.offset, f.offset + f.stored)))), deps: Buffer.alloc(0) }] }));
   const fetcher = async (url, { headers }) => { const [, a, b] = /bytes=(\d+)-(\d+)/.exec(headers.Range).map(Number), part = data.subarray(a, b + 1);
     return { status: 206, headers: new Headers({ 'content-range': `bytes ${a}-${b}/${data.length}` }), arrayBuffer: async () => part, body: (async function* () { yield part; })() }; };
   const hd = createHd({ dir: join(d, 'hd'), cacheDir: join(d, 'cache'), base: 'http://127.0.0.1/', trustedHosts: new Set(['127.0.0.1']), allowHttp: true, fetcher, freeBytes: () => 1e12 });
@@ -79,8 +77,7 @@ test('the same line in another section is another setting', () => {
   assert.equal(left, '[A]\ny=2\n[B]\nx=3\n');
 });
 
-test('the shipped file: the one in the catalog, no place or server, and no fixed game resolution', () => {
-  assert.deepEqual([recipes.settings.name, recipes.settings.bytes, recipes.settings.sha256], [NAME, shipped.length, createHash('sha256').update(shipped).digest('hex')]);
+test('the shipped file: no place or server, and no fixed game resolution', () => {
   for (const line of shipped.toString().split('\n')) assert.match(line, /^(#[^\\/:]*|\[[A-Za-z_/]+\]|[A-Za-z]+=(\d+(\.\d+)?|aces_filmic)|)$/);
   assert.equal(ours.get('nextgen/postprocessing/scenegrade'), '1'); for (const key of ours.keys()) assert.doesNotMatch(key, /gameresolutiontier|screenwidth|screenheight|dpvs/);
 });

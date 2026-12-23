@@ -47,7 +47,9 @@ The game folder can be any folder the original client can start from. No archive
 
 ## HD packs (optional)
 
-You can play without them. Stop the gateway, run **Install HD.cmd** or `npm run hd -- starter`, and start again. The packs go into their own folder, the HD library, and are used from there. Your game folder is not changed. Starter is 376 MiB; Core (53 GiB) and Full (72 GiB) are much larger.
+You can play without them. To get them, turn on **HD models and textures** in the game's graphics options. The client downloads 62 GB in the background, finishes some of the files from your own game files, and uses HD from the next start after everything is complete. It needs 90 GB of free disk space to begin and keeps 68 GB. Your game folder is not changed. See [HD packs](docs/PLAYING.md#hd-packs).
+
+The first browser client uses packs from its installer instead: stop the gateway and run **Install HD.cmd** or `npm run hd -- core` (53 GiB). If a pack is no longer online, the installer says so before it downloads anything.
 
 ## Guides
 

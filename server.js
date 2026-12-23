@@ -1,6 +1,7 @@
 import manifest from './package.json' with { type: 'json' };
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { homedir } from 'node:os';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { clientTarget } from './lib/deployment.js';
@@ -15,7 +16,7 @@ import { attachUdpRelay, parseRelayAllowList, relayPolicy } from './lib/udp-rela
 import { createServerNamed } from './lib/server-named.js';
 import { DEFAULT_NATIVE_PRESENT, createNativeApp, loadArchiveIdSecret, hasDuplicateHost, nativeHeaders, readConfinedFile } from './lib/native-app.js';
 import { GameFiles, installationFolder, listFolders } from './lib/game-files.js';
-import { recipes as recipeCatalog } from './lib/hd-release.js';
+import { recipes as recipeCatalog, release as hdRelease } from './lib/hd-release.js';
 import { libraryRoot } from './lib/hd-library.js';
 import { createHdPacks } from './lib/hd-recipe-packs.js';
 import { createHd } from './lib/hd-setup.js';
@@ -1004,7 +1005,7 @@ if (isMain) {
       throw Object.assign(new Error(`Invalid --native-app directory (${code}). Check --native-app or SWG_NATIVE_APP: it must be the folder that contains SwgClient.mjs and SwgClient.wasm.`), { code });
     }
   }
-  // HD on demand: only the list, our option rows and a small recipe ship with the app. SWG_HD_STREAM=0 turns it off.
+  // HD on demand: only the list, our option rows and the graphics settings ship with the app. SWG_HD_STREAM=0 turns it off.
   const hd = nativeApp && process.env.SWG_HD_STREAM !== '0'
     ? createHd({ cacheDir: process.env.SWG_HD_CACHE || fileURLToPath(new URL('./runtime/hd-files/', import.meta.url)) }) : {};
   const native = nativeApp ? {
@@ -1022,12 +1023,12 @@ if (isMain) {
           fileURLToPath(new URL('./runtime/hd-recipes/', import.meta.url)),
         packDir: process.env.SWG_HD_PACK_DIR || fileURLToPath(new URL('./runtime/hd-packs/', import.meta.url)) })
       : null,
-    // The HD packs a player downloaded (npm run hd -- <tier> --use) stay in their HD library folder.
-    hdLibrary: () => libraryRoot(),
+    // HD packs from the installer: the folder it noted, or its usual one when it never finished.
+    hdLibrary: () => libraryRoot() ?? join(homedir(), '.swg-web-client', hdRelease.tag),
   } : undefined;
   // Without indices.json the client uses what the player's settings files name; only the HD packs need the list.
   if (native && !existsSync(join(native.appDir, 'indices.json')))
-    console.error('Native client: the native app folder has no indices.json. The game starts without HD packs.');
+    console.error('Native client: the native app folder has no indices.json. HD packs already on this computer are not used where they are; the HD download in the game works and takes files from them.');
   const watch = process.argv.indexOf('--native-coverage');
   if (watch > 0) {
     if (!native || watch !== process.argv.lastIndexOf('--native-coverage'))

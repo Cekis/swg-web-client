@@ -2,7 +2,7 @@
 // and only a later start uses it. With the real GameFiles; a small made-up release comes from a local server.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,7 @@ import { createHd } from '../lib/hd-setup.js';
 import { createNativeApp } from '../lib/native-app.js';
 import { serve } from './hd-range-server.mjs';
 
+const sha = b => createHash('sha256').update(b).digest('hex');
 const PACK = 'akilleez_hd_test_01.tre', wait = ms => new Promise(f => setTimeout(f, ms));
 function tre(files, magic = 'EERT4000') {
   let at = 36, n = 0;
@@ -28,10 +29,13 @@ async function setup(t, { game: makeGame, free = () => 1e12, own = false } = {})
   for (const x of ['game', 'app', 'rel', 'list']) mkdirSync(join(d, x));
   const stock = tre([['a.dds', Buffer.from('original')]]), files = [['a.dds', randomBytes(400000)], ['b.dds', randomBytes(300000)]], data = tre(files);
   writeFileSync(join(folder, 'stock.tre'), stock); writeFileSync(join(folder, 'client.cfg'), '[SharedFile]\n\tsearchTree_00_1=stock.tre\n');
-  if (own) writeFileSync(join(folder, PACK), data);
+  if (own) {   // used where it is: the archive list of the built game names it
+    writeFileSync(join(folder, PACK), data);
+    writeFileSync(join(d, 'app/indices.json'), JSON.stringify([['stock.tre', 'stock', 1, stock], [PACK, 'hd', 60, data]].map(([name, role, priority, b]) => ({ name, role, priority, bytes: b.length, head: 36, sha256: sha(b.subarray(0, 36)) }))));
+  }
   writeFileSync(join(d, 'app/SwgClient.mjs'), ''); writeFileSync(join(d, 'rel', PACK), data);
   const list = writeIndex({ tag: 'x.1', packs: [{ name: PACK, bytes: data.length, priority: 60, head: data.subarray(0, 36), table: data.subarray(data.readUInt32LE(12)), checks: Buffer.concat(files.map(f => digest(f[1]))), deps: Buffer.alloc(0) }] });
-  assert.equal(readIndex(list).packs.length, 1); writeFileSync(join(d, 'list/list.bin'), list);
+  assert.equal(readIndex(list).packs.length, 1); writeFileSync(join(d, 'list/list-recipes.bin'), list);
   const host = await serve({ dir: join(d, 'rel'), tag: 'x.1' }); stops.push(() => host.close());
   const snapshot = () => readdirSync(folder).map(f => f + readFileSync(join(folder, f)).toString('hex')).join();
   const before = snapshot(), game = makeGame?.(folder) ?? new GameFiles({ file: join(d, 'settings.json'), client: folder, native: true });
@@ -117,7 +121,7 @@ test('own HD packs: a choice made during play leaves the running game alone', as
     assert.deepEqual([(await g.choice({ hd })).hd, state.edition], [hd, hd ? 'hd' : 'historical']);
     assert.deepEqual(await run.load(), run.manifest); assert.ok((await run.read('stock.tre')).equals(s.stock));
   }
-  assert.equal((await g.start()).edition, 'hd'); assert.deepEqual(asked, ['hd', 'historical', 'hd']); assert.equal(g.hdStream.state().mode, null);
+  const hd = await g.start(); assert.equal(hd.edition, 'hd'); assert.ok(hd.names.includes(PACK)); assert.ok((await hd.read(PACK)).equals(s.data)); assert.deepEqual(asked, ['hd', 'historical', 'hd']); assert.equal(g.hdStream.state().mode, null);
   s.unchanged();
 });
 

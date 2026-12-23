@@ -291,7 +291,7 @@ oversized input. This check measures delivery only. Inspect the actual frames fo
 ### `tools/hd-library.mjs`
 
 - **Alias:** `npm run hd`
-- **Purpose:** Offline and HTTPS installer, verifier, status inspector, and detach utility for optional Akilleez HD artwork packs (`starter`, `core`, `full`). Downloads resume digest-named `.part` files with `Range`, `redirect: 'manual'`, `credentials: 'omit'`, up to 3 retries, strict HTTPS validation (no username, password, or fragment), free-space checks (accounting for drives without hard links via `COPYFILE_EXCL`), and SHA-256 verification before atomic activation of the settings JSON (`hd-library.json` or `SWG_HD_LIBRARY`).
+- **Purpose:** Offline and HTTPS installer, verifier, status inspector, and detach utility for optional Akilleez HD artwork packs (`starter`, `core`, `full`). If a pack is no longer online as a whole, it says so before it downloads anything. Downloads resume digest-named `.part` files with `Range`, `redirect: 'manual'`, `credentials: 'omit'`, up to 3 retries, strict HTTPS validation (no username, password, or fragment), free-space checks (accounting for drives without hard links via `COPYFILE_EXCL`), and SHA-256 verification before atomic activation of the settings JSON (`hd-library.json` or `SWG_HD_LIBRARY`).
 - **Subcommands & Flags:**
   - `starter | core | full` — Install or switch pack using one source mode:
     - `--to <folder>` — Download/reuse destination (default: profile `.swg-web-client/<tag>`).

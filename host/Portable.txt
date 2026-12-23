@@ -48,29 +48,28 @@ Optional HD artwork
 
 You can play without it.
 
-1. Close the gateway. Run Install HD.cmd and choose one artwork pack.
-   1   Starter   376 MiB     A small sample
-   2   Core       52.88 GiB  Expanded textures and models
-   3   Full       72.44 GiB  Core and the complete material archive set
+Turn on "HD models and textures" in the game's graphics options. The client
+downloads 62 GB in the background while you play. It needs 90 GB of free disk
+space to begin and keeps 68 GB in runtime\hd-files. HD is used from the next
+start after everything is complete. You can pause the download, and an
+interrupted one continues at the next start.
 
-   For a new download, press Enter and choose a folder separate from your
-   game installation. Allow 75 GiB free for Full. Run the installer again
-   with the same folder to resume. For an existing library, choose the new
-   pack and press A to reuse the current folder. Upgrading Core to Full
-   downloads another 19.56 GiB. Starter is separate and stays on disk.
-2. If you already have the TRE files, put them in one folder, choose the
-   matching pack, then U to use that folder without downloading. I shows
-   status and V verifies files.
-3. Run Start Web Client.cmd, open the link and choose your game folder.
-   The client uses the HD artwork when a pack is installed and the
-   original artwork otherwise.
-   If Start Web Client.cmd is unavailable, Start Web Client Direct.cmd runs
-   the same gateway directly with the bundled Node runtime. Press Ctrl+C in
-   its command window to stop it.
+HD files from an earlier version are used again: move its runtime\hd-files
+folder into this one's runtime folder before you turn HD on.
 
-The installer checks the archives and saves a local selection. Run it
-again to resume a transfer or D to detach and keep the downloaded files.
+The first browser client ("Web client") uses packs from the installer
+instead: run Install HD.cmd and choose Core (52.88 GiB). The game's download
+then takes its files from there. The installer says so at once when a pack is
+no longer online. If you have its files, choose the pack, then U.
+
+If Start Web Client.cmd is unavailable, Start Web Client Direct.cmd runs the
+same gateway directly with the bundled Node runtime. Press Ctrl+C in its
+command window to stop it.
 Read docs/PLAYING.md for details. Keep this prototype on your own computer.
+
+If Start Web Client.cmd is unavailable, Start Web Client Direct.cmd runs the
+same gateway directly with the bundled Node runtime. Press Ctrl+C in its
+command window to stop it.
 
 Third-party licenses and notices:
 - THIRD-PARTY-NOTICES.txt — notices for Three.js and optional /native/ components

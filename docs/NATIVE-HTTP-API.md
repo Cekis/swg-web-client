@@ -197,20 +197,24 @@ Optional local frame-telemetry sink backed by [native-perf-log.js](../lib/native
 
 ### HD for players without HD packs (`lib/hd-setup.js`, `lib/hd-stream.js`)
 
-For players who have only their own game. The app ships a file list (`hd/list.bin`) with the size, place and SHA-256
+For players who have only their own game. The app ships a file list (`hd/list-recipes.bin`) with the size, place and SHA-256
 prefix of every HD file. The player chooses HD in the game's graphics options; the whole set is then downloaded in the
 background while the game runs on the original files. It is used from the next start, once every file is complete and
 checked. Files go to `runtime/hd-files/` (or `SWG_HD_CACHE`), never to the game folder. `SWG_HD_STREAM=0` turns it off. Writing, reading back and building
 (`lib/hd-build-worker.js`) happen off the main thread, which carries the running game's network traffic.
 The archive manifest names the packs in `mount`; the page's `hd_packs.cfg` adds them, so no settings file changes.
 
-Large packs that need the player's own files (`recipes` in `lib/hd-release.js`) join this download once the catalog says
-`published: true`; until then `hd/list.bin` is used and nothing asks for them. `hd/list-recipes.bin` also lists every
-recipe with a checksum per 4 MiB piece. The pieces are downloaded like the other files, a worker thread builds each pack
+Eight of the 35 packs need the player's own files (`recipes` in `lib/hd-release.js`). The list names every recipe with a
+checksum per 4 MiB piece. The pieces are downloaded like the other files, a worker thread builds each pack
 when its recipe is complete, and the finished files are checked against the list. Then the built pack and the recipe are
 deleted. If one of the player's originals differs, the file made from it and every HD file that needs it stay original;
 only then the recipe is kept, and the pack is built again when the game's archives have changed. `bytesTotal` is the
 download; the space check also counts the files still to be built.
+
+Before the download, complete `akilleez_hd_*.tre` packs in the game folder and in the HD library folder (the one in
+`hd-library.json` or `SWG_HD_LIBRARY`, otherwise the installer's usual folder) are read once:
+a file whose name and checksum fit the list is copied, so it is not downloaded. The player's packs are used where they
+are only when `indices.json` lists HD packs and all of them are there; then nothing is downloaded or copied.
 
 - `GET /native/hd-choice.json`: `hd` (the choice), `installed` (the next start can use HD), `state` (`none`, `downloading`, `paused`, `complete`), `bytesDone`, `bytesTotal`, `bytesLeft`, `bytesPerSecond`, `freeBytes`, `enoughSpace` (what is missing and 10 GB more), `leftOut` (HD files that stay original because the player's own files differ, with the files that need them), and `reasonCode` with `reason` when something is wrong.
 - `POST /native/hd-choice.json` (header `X-SWG-HD: 1` required, else `403`) with one of: `{ "hd": true }` starts or continues, `{ "hd": false }` ends it and keeps the finished files, `{ "paused": true | false }`. Too little space: `409`, nothing is kept. A running game keeps the edition it started with.
@@ -220,17 +224,15 @@ client swaps whole objects (`hdWhilePlaying`, tests only).
 
 ### HD packs built from recipes (`SWG_HD_RECIPES=1` only)
 
-Off by default, and the catalog (`recipes` in `lib/hd-release.js`) stays unpublished until the release decides. Without
-the switch and a published catalog, nothing below is served and every other response is unchanged.
+An older page for the same eight packs, for tests; players use the download above. Off unless `SWG_HD_RECIPES=1`. Without
+the switch nothing below is served and every other response is unchanged.
 
 - `GET /native/` serves the HD pack page (`public/hd-packs/index.html`) instead of the game while an HD pack is not built
   for the chosen HD folder. `GET /native/?hd=later` always serves the game.
 - `GET /native/hd-packs.mjs`, `GET /native/hd-packs.css`: the page's own script and style.
 - `GET /native/hd-packs.json`: per pack its state (`ready`, `partial`, `missing`, `interrupted`, `other`, `downloading`,
   `building`, `checking`), download and build progress, the download still needed, the disk space needed (packs plus
-  recipes plus 1 GiB) and the free space, and a plain message. When the catalog has new-player graphics settings,
-  `settings` is `missing`, `ready` (our verified copy in the pack folder) or `yours` (the game folder has its own
-  `remaster_gfx.cfg`, which is used unchanged; ours is not fetched). `409 {"error":"selection"}` without an HD folder.
+  recipes plus 1 GiB) and the free space, and a plain message. `409 {"error":"selection"}` without an HD folder.
 - `POST /native/hd-packs/start`, `POST /native/hd-packs/pause` (header `X-SWG-HD: 1` required, else `403`): start or
   continue the work, or pause it. Nothing is downloaded before the first start. Recipes come only from
   `https://github.com/Akilleez-QA/swg-web-client/releases/download/<tag>/`, following redirects only to GitHub's own
@@ -241,22 +243,20 @@ the switch and a published catalog, nothing below is served and every other resp
   installed pack of the same name, or as a new archive listed in `manifest.mount`, for which the page writes
   `hd_packs.cfg` (`[SharedFile] searchTree_00_<priority>=<name>`). A listed pack that is gone or changed is left out
   and named in `X-SWG-HD-Built: missing=…;changed=…`; the page says the game starts without it. A file whose original game file is missing or modified is left
-  out and named; the rest of the pack is built (see [PLAYING.md](PLAYING.md) for how such a pack is checked). A disk that fills
-  up while writing (`ENOSPC`, `EFBIG`, `EDQUOT`) gives a plain message; the work so far is kept. The settings file is
-  fetched the same way, written to the pack folder, and served as `GET /native/cfg/remaster_gfx.cfg` only while the
-  game folder has none and our copy matches its pin.
+  out and named; the rest of the pack is built, checked file by file. A disk that fills
+  up while writing (`ENOSPC`, `EFBIG`, `EDQUOT`) gives a plain message; the work so far is kept.
 
 **Shipped graphics settings.** With the HD edition and no `remaster_gfx.cfg` in the game folder,
-`GET /native/cfg/remaster_gfx.cfg` serves `hd/remaster_gfx.cfg` of this client (or the copy in the pack folder above).
+`GET /native/cfg/remaster_gfx.cfg` serves `hd/remaster_gfx.cfg` of this client.
 The game reads that file last, so every line whose section and key the player's `client.cfg`, `custom.cfg` or a file
 they include also names is left out (`settingsBelow` in `lib/player-archives.js`). Saved options are not touched; the
 game lets them win over any settings file. The original edition neither lists nor serves it.
-- HD packs downloaded with `npm run hd -- <tier> --use` stay in the player's HD library folder (the folder its
-  receipt names). The archive manifest serves a pinned HD pack from there, read only and by the same pins, when the
-  game folder does not have a matching copy (a copy in the game folder wins). When the game folder has no `custom.cfg`
-  (a new player), no settings file names the HD packs, so `manifest.mount` lists every HD pack served at its pinned
-  priority and `manifest.maxSearchPriority` is 99; the page writes both into `hd_packs.cfg`. With the player's own
-  `custom.cfg`, neither is added.
+
+**HD library.** `tools/hd-library.mjs` downloads or checks packs and notes their folder. The archive
+manifest serves a pinned HD pack from there, read only and by the same pins, when the game folder does not have a matching copy (a copy in the game folder wins). When the game folder has no `custom.cfg`
+(a new player), no settings file names the HD packs, so `manifest.mount` lists every HD pack served at its pinned
+priority and `manifest.maxSearchPriority` is 99; the page writes both into `hd_packs.cfg`. With the player's own
+`custom.cfg`, neither is added.
 
 ## One-launch graphics settings
 

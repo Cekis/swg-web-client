@@ -18,7 +18,7 @@ node server.js --native-app /path/to/app
 ```
 
 The app directory holds the Emscripten output (`SwgClient.mjs`, `SwgClient.wasm` and any other `.mjs`/`.js`/`.wasm`
-files it loads) and the archive pin list `indices.json`, which you [create from your game folder](#create-the-archive-list). Without the
+files it loads) and, to use HD packs from a folder without the HD download, the archive pin list `indices.json`, which you [create from your game folder](#create-the-archive-list). Without the
 variable or flag, `/native` returns the gateway's normal 404 and nothing else changes. Duplicate `--native-app` flags are rejected at startup. `SWG_NATIVE_PRESENT` selects the display contract:
 
 - `canvas`, as in the boot harness: Module `canvas` is `#canvas`, and `mainScriptUrlOrBlob` is set.
@@ -322,15 +322,15 @@ A real game scene is still needed to judge the lighting.
 
 ### Select artwork from an installed HD release
 
-To use existing release files, provide the absolute path to the **HD
-installer receipt** and the exact lowercase names to include. For example,
+To use existing release files, provide the absolute path to the
+**settings file** that [`tools/hd-library.mjs`](TOOLS-CLI-REFERENCE.md#toolshd-librarymjs) wrote for them and the exact lowercase names to include. For example,
 this selects one Core or Full texture in Theed.
 
 ```sh
 node tools/stage-release-artwork.mjs --app ./native-app --library "$SWG_HD_LIBRARY" texture/thed_column_2tone.dds
 ```
 
-Use the receipt made by the installer on this machine. The selector only
+Use the settings file made on this machine. The selector only
 reads that HD library. It never searches the stock folder or adds files
 that were not named. Check dependencies first. A replacement mesh may need
 HD shaders on the destination client. Missing members, invalid libraries
@@ -340,7 +340,7 @@ command replaces the whole selection. Reload the HD game tab to use it.
 ### Index existing GitHub release files
 
 Use `tools/index-release-artwork.mjs` to describe selected files by
-archive name and byte range. It reads the same installed HD receipt.
+archive name and byte range. It reads the same settings file.
 The result contains release metadata and per-file digests. It includes
 no artwork bytes, local paths or download links.
 
@@ -350,7 +350,7 @@ node tools/index-release-artwork.mjs --library "$SWG_HD_LIBRARY" texture/thed_co
 
 Keep the last working index until the command succeeds. Generate the
 candidate separately and check the tag and selected paths before publishing.
-A Starter receipt can only select Starter files.
+A checked Starter set can only select Starter files.
 
 On your HTTPS update host, publish the successful candidate as
 `active.json`. This version 2 index replaces the entire update selection.

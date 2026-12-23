@@ -116,7 +116,7 @@ foreach ($name in @(
     'Stop Web Client.cmd','Set Game Folder.cmd','Check Server.cmd',
     'Install HD.cmd','tools/launcher.mjs','tools/hd-library.mjs','tools/generate-native-pins.mjs',
     'tools/check-native-presentation.mjs',
-    'hd/list.bin','hd/list-recipes.bin','hd/options.inc','hd/remaster_gfx.cfg','hd/akilleez_hd_web_effects_01.recipe',
+    'hd/list-recipes.bin','hd/options.inc','hd/remaster_gfx.cfg',
     'node_modules/three/LICENSE','node_modules/three/build/three.core.js','node_modules/three/build/three.module.js'
 )) {
     $files[$name] = Assert-ConfinedPath $root (Join-Path $root $name) $name

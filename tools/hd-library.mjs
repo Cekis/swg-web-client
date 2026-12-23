@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { release } from '../lib/hd-release.js';
+import { earlierRelease, release } from '../lib/hd-release.js';
 import { libraryFile, openLibrary, sameRealPath, selection, stamp, verifyArchive } from '../lib/hd-library.js';
 import { parseUniqueJson } from '../lib/native-artwork.js';
 
@@ -434,7 +434,7 @@ export async function install(options) {
   const {tier, root: rawRoot, file = libraryFile, local = false, mirror, links,
     fetcher = fetch, log = console.log, retry = delay, catalog = release} = options;
   let root = rawRoot;
-  const {rows, bytes, files, id} = selection(tier,catalog);
+  let wanted = selection(tier,catalog);
   if (typeof file !== 'string' || file.includes('\0') || !isAbsolute(file) ||
       typeof root !== 'string' || root.includes('\0') || !isAbsolute(root)) throw Error('Use absolute local paths.');
   if (Number(local)+Number(mirror!==undefined)+Number(links!==undefined)>1)
@@ -466,6 +466,11 @@ export async function install(options) {
   if (!local && !await stat(root)) await mkdir(root,{recursive:true,mode:0o700});
   root = await realpath(root);
   if (!(await stat(root))?.isDirectory()) throw Error('Library folder not found.');
+  // Core as it was before two packs were replaced is as good.
+  if (catalog === release && !await stat(join(root,'akilleez_hd_core_tex_30.tre')) &&
+      await stat(join(root,'akilleez_hd_core_tex_10.tre')) && await stat(join(root,'akilleez_hd_core_tex_12.tre')))
+    wanted = selection(tier,earlierRelease);
+  const {rows, bytes, files, id} = wanted;
   const pending = [];
   for (const row of rows) {
     const present = await stat(join(root,row.name));
@@ -478,7 +483,19 @@ export async function install(options) {
     const partial = await stat(join(root,'.swg-hd-'+row.sha256+'.part'));
     if (partial && (!regular(partial,row.bytes) || partial.nlink !== 1n))
       throw Error('Check partial download .swg-hd-'+row.sha256+'.part');
-    pending.push({bytes:row.bytes,offset:Number(partial?.size ?? 0)});
+    pending.push({bytes:row.bytes,offset:Number(partial?.size ?? 0),row});
+  }
+  // Ask for the last byte of each file first: some packs are no longer online, and that should show before 50 GB are here.
+  if (!local && !mirror && !links && catalog === release) {
+    const gone = (await Promise.all(pending.map(async ({row}) => {
+      try {
+        const response = await responseFor(remoteFor({tier,catalog},row.name),row.bytes-1,fetcher,AbortSignal.timeout(30000));
+        await response.body?.cancel().catch(() => {});
+        return [404,410].includes(response.status) && row.name;
+      } catch { return false; }   // reported by the download itself
+    }))).filter(Boolean);
+    if (gone.length) throw Error('The '+tier+' pack is no longer online as a whole ('+gone[0]+(gone.length>1?' and '+(gone.length-1)+' more':'')+
+      '). Turn on HD in the graphics options of the game, or use files you already have with --use FOLDER.');
   }
   log('Akilleez HD '+tier+' · '+formatArchives(rows.length)+' · '+files+' items · '+formatSize(bytes));
   if (!local && pending.length) {

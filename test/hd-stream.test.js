@@ -99,12 +99,12 @@ test('a wrong or cut index is refused', async t => {
   const { index } = await setup(t); assert.throws(() => readIndex(Buffer.from('nonsense nonsense'))); assert.equal(index.packs.length, 2);
 });
 test('a pack built on this computer: never downloaded, checked, and what needs it waits for it', async t => {
-  const { make, dir, index, srv, made } = await setup(t), name = index.packs[0].name; index.packs[1].needs.set(0, [1]); const s = make({ localPacks: [name] }); s.want([1 << 20]); s.start();
+  const { make, dir, index, srv, made } = await setup(t), name = index.packs[0].name; index.packs[1].needs.set(0, [1]); index.recipes.push({ name: 'akilleez_hd_test_01.recipe', bytes: 100, builds: 0, head: Buffer.alloc(36), checks: Buffer.alloc(16) }); const s = make(); s.want([1 << 20]); s.start();
   await until(() => s.state().filesDone === 0 && !s.state().filesWaiting && s.state().bytesDone === 900); assert.equal(s.isReady(1, 0), false);
   const bad = readFileSync(join(dir, name)), at = index.packs[0].files[1].offset; bad[at] ^= 1; writeFileSync(join(dir, 'bad.tre'), bad);
   assert.equal(await s.addLocal(name, join(dir, 'bad.tre')), 3); assert.equal(s.isReady(1, 0), false);
   assert.equal(await s.addLocal(name, join(dir, name)), 4); assert.ok(s.isReady(1, 0)); assert.ok((await s.read(0, at, at + 200)).bytes.equals(made[0][1][1]));
-  assert.equal(s.size().fullLeft, 70000); await assert.rejects(s.addLocal(index.packs[1].name, join(dir, name))); assert.equal(srv.stats.requests, 2);
+  assert.equal(s.size().fullLeft, 70100); await assert.rejects(s.addLocal(index.packs[1].name, join(dir, name))); assert.equal(srv.stats.requests, 2);
 });
 test('colour comes before relief, unless a model waits for the relief', async t => {
   const { make, index } = await setup(t), f = index.packs[0].files; f[0].name = 'a_n.dds'; f[2].name = 'c_n.dds'; index.packs[1].needs.set(0, [2]); const s = make({ parallel: 1 });
