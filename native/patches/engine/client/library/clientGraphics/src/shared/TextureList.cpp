@@ -321,6 +321,23 @@ Texture const * TextureList::create(CrcString const & filename, bool const creat
 
 // ----------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+void TextureList::prefetch(const char *fileName)
+{
+	TemporaryCrcString const name(fileName, true);
+	if (name.isEmpty() || ms_buildingAsynchronousLoaderData)
+		return;
+	{
+		TextureLock lock;
+		if (ms_namedTextures->find(&name) != ms_namedTextures->end())
+			return;
+	}
+	TreeFile::prefetch(name.getString());
+}
+
+// ----------------------------------------------------------------------
+
+#endif
 const Texture *TextureList::fetch(const char *filename)
 {
 	TemporaryCrcString cfn(filename, true);
