@@ -91,7 +91,7 @@ void TreeFile::install(uint32 skuBits)
 	ms_installed            = true;
 
 #ifdef __EMSCRIPTEN__
-	ms_prefetchFiles = ConfigFile::getKeyBool("SharedFile", "prefetchFiles", false);
+	ms_prefetchFiles = ConfigFile::getKeyBool("SharedFile", "prefetchFiles", true);
 #endif
 
 #if PRODUCTION == 0

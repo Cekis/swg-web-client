@@ -564,8 +564,8 @@ void AsynchronousLoader::install(const char *fileName)
 
 #ifdef __EMSCRIPTEN__
 	// Both are off unless set. Off: load exactly the listed files and leave them packed, as the native client does
-	ms_loadNamedFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderNamedFiles", false);
-	ms_unpackFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderUnpack", false);
+	ms_loadNamedFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderNamedFiles", true);
+	ms_unpackFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderUnpack", true);
 	ms_waitLimitMs = ConfigFile::getKeyInt("SharedFile", "asynchronousLoaderWaitLimitMs", 500);
 #endif
 
