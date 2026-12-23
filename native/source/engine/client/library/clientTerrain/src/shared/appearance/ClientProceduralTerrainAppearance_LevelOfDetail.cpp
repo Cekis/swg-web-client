@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 
 // ======================================================================
 
@@ -1020,15 +1021,22 @@ void ClientProceduralTerrainAppearance::retrieveCompletedChunkCreationRequests (
 
 //-----------------------------------------------------------------
 
-struct MapFinder : public std::unary_function <ClientProceduralTerrainAppearance::ChunkRequestInfoMap::value_type, bool>
+// The HD settings ask for thousands of chunks each frame while the scene loads. Finding each one by walking all waiting requests
+// took longer than making the chunks, and the generator thread had to wait for the lock meanwhile.
+struct ChunkRequestOrder
 {
-	const ClientProceduralTerrainAppearance::ChunkRequestInfo * m;
-
-	inline result_type operator () (const argument_type & rhs) const
+	bool operator () (const ClientProceduralTerrainAppearance::ChunkRequestInfo & lhs, const ClientProceduralTerrainAppearance::ChunkRequestInfo & rhs) const
 	{
-		return *m == (rhs.second);
+		if (lhs.m_x != rhs.m_x)
+			return lhs.m_x < rhs.m_x;
+		if (lhs.m_z != rhs.m_z)
+			return lhs.m_z < rhs.m_z;
+		return lhs.m_size < rhs.m_size;
 	}
 };
+
+typedef std::map<ClientProceduralTerrainAppearance::ChunkRequestInfo, ClientProceduralTerrainAppearance::ChunkRequestInfoMap::iterator, ChunkRequestOrder> PendingChunkRequests;
+typedef std::set<ClientProceduralTerrainAppearance::ChunkRequestInfo, ChunkRequestOrder> CompletedChunkRequests;
 
 //-----------------------------------------------------------------
 
@@ -1043,14 +1051,17 @@ void ClientProceduralTerrainAppearance::insertChunkCreationRequests (const Chunk
 	{
 		int lowPriority = 9999999;
 
+		CompletedChunkRequests const completed (m_completedChunkRequestInfoList->begin (), m_completedChunkRequestInfoList->end ());
+		PendingChunkRequests pending;
+		for (ChunkRequestInfoMap::iterator i = m_pendingChunkRequestInfoMap->begin (); i != m_pendingChunkRequestInfoMap->end (); ++i)
+			IGNORE_RETURN (pending.insert (std::make_pair (i->second, i)));
+
 		ChunkRequestInfoList::const_iterator iter = requestInfoList.begin ();
 		for (; iter != requestInfoList.end (); ++iter)
 		{
 			const ChunkRequestInfo& requestInfo = (*iter);
-			const ChunkRequestInfoList::iterator completed_iter = std::find (m_completedChunkRequestInfoList->begin (), m_completedChunkRequestInfoList->end (), requestInfo);
-
 			//-- if it is already on the completed set, skip it
-			if (completed_iter != m_completedChunkRequestInfoList->end ())
+			if (completed.find (requestInfo) != completed.end ())
 			{
 				continue;
 			}
@@ -1059,28 +1070,25 @@ void ClientProceduralTerrainAppearance::insertChunkCreationRequests (const Chunk
 			if (getChunkTree ()->findChunk (requestInfo.m_x, requestInfo.m_z, requestInfo.m_size) != 0)
 				continue;
 
-			MapFinder mf;
-			mf.m = &requestInfo;
-
-			const ChunkRequestInfoMap::iterator piter = std::find_if (m_pendingChunkRequestInfoMap->begin (), m_pendingChunkRequestInfoMap->end (), mf);
+			const PendingChunkRequests::iterator piter = pending.find (requestInfo);
 
 			//-- request is already on the pending map.  bump up the priority
-			if (piter != m_pendingChunkRequestInfoMap->end ())
+			if (piter != pending.end ())
 			{
-				m_pendingChunkRequestInfoMap->erase (piter);
+				m_pendingChunkRequestInfoMap->erase (piter->second);
 
 				//-- make a copy
 				ChunkRequestInfo newChunkRequestInfo = requestInfo;
 				++newChunkRequestInfo.m_priority;
 				lowPriority = std::min (lowPriority, newChunkRequestInfo.m_priority);
-				IGNORE_RETURN (m_pendingChunkRequestInfoMap->insert (std::make_pair (newChunkRequestInfo.m_priority, newChunkRequestInfo)));
+				piter->second = m_pendingChunkRequestInfoMap->insert (std::make_pair (newChunkRequestInfo.m_priority, newChunkRequestInfo));
 			}
 
 			//-- simply add it to the pending set
 			else
 			{
 				lowPriority = std::min (lowPriority, requestInfo.m_priority);
-				IGNORE_RETURN (m_pendingChunkRequestInfoMap->insert (std::make_pair (requestInfo.m_priority, requestInfo)));
+				IGNORE_RETURN (pending.insert (std::make_pair (requestInfo, m_pendingChunkRequestInfoMap->insert (std::make_pair (requestInfo.m_priority, requestInfo)))));
 				++numberOfRequests;
 			}
 		}
