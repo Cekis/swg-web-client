@@ -45,7 +45,13 @@ namespace FatalNamespace { extern char ms_buffer[32 * 1024]; }
 #define P13_STR2(x) #x
 #define P13_STR(x) P13_STR2(x)
 static_assert(sizeof(P13_STR(PROFILER_BLOCK_DEFINE(a, "b"))) == 1, "PROFILER_BLOCK_DEFINE is empty in the native release client");
+#ifdef SWGPERF_XPASTE
+// Since the part timers (PERF-REC) the browser build sends the automatic blocks to its own recorder, and only there.
+constexpr bool p13Starts(char const *a, char const *b) { return !*b || (*a == *b && p13Starts(a + 1, b + 1)); }
+static_assert(p13Starts(P13_STR(PROFILER_AUTO_BLOCK_DEFINE("b")), "SwgPerf::Auto<"), "PROFILER_AUTO_BLOCK_DEFINE is the recorder's block");
+#else
 static_assert(sizeof(P13_STR(PROFILER_AUTO_BLOCK_DEFINE("b"))) == sizeof(P13_STR(NOP)), "PROFILER_AUTO_BLOCK_DEFINE is NOP in the native release client");
+#endif
 
 // 14. Fatal(): native x64 __debugbreak()s after reporting; with no debugger that is EXCEPTION_BREAKPOINT to the
 // unhandled-exception filter, and the ExitChain/dialog lines after it never run. The test filter escapes by throwing.
