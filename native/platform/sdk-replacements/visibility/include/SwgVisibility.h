@@ -121,7 +121,8 @@ namespace DPVS
 		unsigned clock;                                                        // counts changes of boxes or membership
 		unsigned occluders;                                                    // counts changes of members that carry an occluder
 		unsigned hulls;                                                        // counts changes of occluder shapes and places, not of flags
-		mutable std::vector<unsigned char> housed;                             // does a member stand inside an occluder's hull? 0 unknown, 1 no, 2 yes
+		mutable std::vector<int> housed;                                       // inside which occluders' hulls does a member stand? 0 unknown, 1 none, -1 close to a side of one, else 2+number in homes
+		mutable std::vector<std::vector<Object const *> > homes;               // the different answers
 		mutable unsigned housedFor;                                            // value of hulls for which that holds
 		unsigned const serial;                                                 // names the cell; an address could be reused
 		static unsigned next() { static unsigned n = 0; return ++n; }

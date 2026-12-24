@@ -36,7 +36,9 @@ namespace SwgVisibility
 		std::vector<DPVS::Vector3> camera;
 		std::vector<signed char> facing;
 		DPVS::Frustum f;
+		double scaleX, scaleY, fromX, fromY;                 // from the frustum: grid position = scale*x/z-from
 		int remaining, pixelsX, pixelsY;
+		int rowL[Height], rowR[Height];                      // scratch: the columns the mesh touches in each row
 		int x0, x1, y0, y1;                                  // scratch: the part of the grid the mesh can touch, inclusive
 	public:
 		bool populated;
@@ -44,7 +46,8 @@ namespace SwgVisibility
 	private:
 		Point project(double x, double y, double z) const
 		{
-			Point p = {Width*(f.zNear*x/z-f.left)/(f.right-f.left),Height*(f.zNear*y/z-f.bottom)/(f.top-f.bottom),1/z};
+			double const w = 1/z;
+			Point p = {scaleX*x*w-fromX,scaleY*y*w-fromY,w};
 			return p;
 		}
 		// The two faces of a shared edge must compute the very same cut, so the ends are always taken in the same order.
@@ -104,6 +107,11 @@ namespace SwgVisibility
 			int const from = (std::max)(y0,int(std::floor((std::max)(low-slack,-1.0)))), to = (std::min)(y1,int(std::floor((std::min)(high+slack,double(Height)))));
 			for (int y = from; y <= to; ++y)
 			{
+				if (rowR[y] < 0)      // the first face in this row
+				{
+					std::fill(&reach[y][x0],&reach[y][x1]+1,FLT_MAX); std::fill(&state[y][x0],&state[y][x1]+1,(unsigned char)(0)); std::fill(&cover[y][x0],&cover[y][x1]+1,0.f);
+					rowR[y] = 0;
+				}
 				double lo = DBL_MAX, hi = -DBL_MAX, in = DBL_MAX, out = -DBL_MAX, wallL = -DBL_MAX, wallR = DBL_MAX;
 				for (int i = 0; i < n; ++i)
 				{
@@ -124,6 +132,7 @@ namespace SwgVisibility
 				float const start = float(row), step = float(gx);
 				float *const r = reach[y];
 				int const a = column(lo-slack), b = (std::min)(x1,column(hi+slack));
+				rowL[y] = (std::min)(rowL[y],a); rowR[y] = (std::max)(rowR[y],b);
 				#pragma clang loop vectorize(enable)
 				for (int x = a; x <= b; ++x)
 				{
@@ -147,12 +156,12 @@ namespace SwgVisibility
 		void reset(DPVS::Frustum const &frustum, int width, int height)
 		{
 			f = frustum; pixelsX = width; pixelsY = height; populated = false;
+			scaleX = double(Width)*f.zNear/double(f.right-f.left); fromX = double(Width)*f.left/double(f.right-f.left);
+			scaleY = double(Height)*f.zNear/double(f.top-f.bottom); fromY = double(Height)*f.bottom/double(f.top-f.bottom);
 			remaining = f.zNear > 0 && f.zFar > f.zNear && f.right > f.left && f.top > f.bottom ? int(FaceBudget) : 0;
 			std::fill(&grid[0][0],&grid[0][0]+Width*Height,0.f);
 			std::fill(&second[0][0],&second[0][0]+Width*Height,0.f);
-			std::fill(&owner[0][0],&owner[0][0]+Width*Height,-1);
-			std::fill(&secondOwner[0][0],&secondOwner[0][0]+Width*Height,-1);
-			meshes = 0;
+			meshes = 0;                                          // owners are only read where a value says that there is one
 		}
 		void off() { populated = false; remaining = 0; }
 		// Only faces seen from their front hide anything, as in the original: the wall drawn there is not visible from behind.
@@ -195,7 +204,7 @@ namespace SwgVisibility
 			if (any[side])
 			{
 				int const want = side ? -1 : 1;
-				for (int y = y0; y <= y1; ++y) { std::fill(&reach[y][x0],&reach[y][x1]+1,FLT_MAX); std::fill(&state[y][x0],&state[y][x1]+1,(unsigned char)(0)); std::fill(&cover[y][x0],&cover[y][x1]+1,0.f); }
+				for (int y = y0; y <= y1; ++y) { rowL[y] = Width; rowR[y] = -1; }
 				for (size_t i = 0; i < count; ++i)
 				{
 					if (facing[i] != want) continue;
@@ -210,7 +219,7 @@ namespace SwgVisibility
 					float *const g = grid[y], *const h = second[y]; float const *const r = reach[y], *const k = cover[y]; unsigned char const *const s = state[y];
 					int *const a = owner[y], *const b = secondOwner[y];
 					#pragma clang loop vectorize(enable)
-					for (int x = x0; x <= x1; ++x)
+					for (int x = rowL[y], end = rowR[y]; x <= end; ++x)
 					{
 						float const whole = s[x] == SWG_VIS_CLOSED(s[x]) ? r[x] : 0.f, v = whole > k[x] ? whole : k[x], g0 = g[x], h0 = h[x];
 						int const a0 = a[x], b0 = b[x];
@@ -231,6 +240,15 @@ namespace SwgVisibility
 				for (int y = by*Block, ey = (std::min)(int(Height),y+Block); y < ey; ++y) for (int x = bx*Block; x < (bx+1)*Block; ++x) m = m < grid[y][x] ? m : grid[y][x];
 				blocks[by][bx] = m;
 			}
+		}
+		// A quick "certainly not hidden" for a box, from the one cell its middle falls into. hidden() would look at that cell as well.
+		bool open(double x, double y, double z, double reach) const
+		{
+			if (!populated || !(z-reach > f.zNear*1.0001)) return true;
+			double const px = scaleX*x/z-fromX, py = scaleY*y/z-fromY;
+			if (!(px >= 0 && px < Width && py >= 0 && py < Height)) return false;
+			double const limit = (z-reach)*.9991-.009;             // a little farther than in hidden(), so that rounding never decides
+			return limit > 0 && !(grid[int(py)][int(px)]*limit > 1-1e-5);
 		}
 		// True only if every cell the bound can touch, padded by two pixels, lies behind an occluder.
 		// offScreen: the answer for a bound that lies wholly beside the picture.
