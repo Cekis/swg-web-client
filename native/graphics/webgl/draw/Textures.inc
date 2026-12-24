@@ -37,7 +37,8 @@ static bool readSmall(Gl08TextureData&,TextureGraphicsData::LockData&),readDone(
 static TextureGraphicsData*make(Texture const&,TextureFormat const*,int);
 }
 namespace Room { // Room.inc: what happens when the card has no room
-static unsigned frame=1;static bool careful=false;static int taken=0;static bool proved();
+static unsigned frame=1;static bool careful=false;static int taken=0,planning=0;static bool proved();
+static int planned(Gl08TextureData const&);static void composing(Gl08TextureData&,int),ingredient(bool,bool);
 static void leave(Gl08TextureData&),need(Gl08TextureData&),retry(Gl08TextureData&),colour(Gl08TextureData&,TextureFormat,unsigned char const*);
 static void keep(Gl08TextureData&,int,void const*,size_t);
 static TextureGraphicsData*create(Texture const&,TextureFormat const*,int,GLenum);
@@ -56,6 +57,7 @@ public:
  struct Copy{KeptGround::TextureClass kind;KeptGround::Place place;int written=0;bool wrong=false;};
  static inline Copy*copy=nullptr;Copy*into=nullptr;
  struct Later;Later*later=nullptr;static inline Later*making=nullptr; // Demand.inc: large levels come when it is drawn
+ bool composed=false,blurred=false;unsigned char again=0;unsigned poor=0;bool there=false; // there: the card has confirmed its storage; composed on the card; the frame from which it has to be composed again, 0: it is good
  LockData*active=nullptr;unsigned long long card=0;
  // Room.inc. cut: its storage starts at this level (levels and more: one colour). borrowed: the id is shared. missing: refused, no storage.
  int cut=0,changes=0,filed=-1,young=-1;unsigned order=0,seen=0,tried=0;bool room=false,borrowed=false,missing=false,suspect=false,whole=false;unsigned char tries=0;
@@ -95,6 +97,7 @@ public:
    return;
   }
   if(making){later=making;making=nullptr;valid=true;return;}
+  if(room&&Room::careful&&!cut)cut=Room::planned(*this);
   storage(room&&Room::careful);
  }
  // ask: is it really there? Without it only strict mode asks.
@@ -102,7 +105,8 @@ public:
   using namespace Web;ask=ask||g.strictGL;
   if(ask)glDrain("texture (earlier)"); // an older error must not cost this picture its storage
   int const w=mipDim(this->w,cut),h=mipDim(this->h,cut),d=type==GL_TEXTURE_3D?mipDim(this->d,cut):1,levels=this->levels-cut;
-  if(id)glDeleteTextures(1,&id);
+  there=false;if(card){cardBytes.now-=card;cardBytes.count--;card=0;}
+  if(id&&!borrowed)glDeleteTextures(1,&id);borrowed=false;fboKey=-1;
   glGenTextures(1,&id);
   glBindTexture(type,id);
   if(type==GL_TEXTURE_3D)glTexStorage3D(type,levels,internal,w,h,d);
@@ -110,7 +114,7 @@ public:
   glTexParameteri(type,GL_TEXTURE_MIN_FILTER,levels==1?GL_LINEAR:GL_LINEAR_MIPMAP_LINEAR);
   glTexParameteri(type,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
   glTexParameteri(type,GL_TEXTURE_MAX_LEVEL,levels-1);
-  valid=!ask||(room?Room::proved():glCheckAlways("allocate texture"));missing=!valid;
+  valid=!ask||(room?Room::proved():glCheckAlways("allocate texture"));missing=!valid;there=ask&&valid;
   if(valid){card=textureBytes(type,internal,format,compressed,w,h,d,levels);cardBytes.now+=card;cardBytes.count++;if(cardBytes.now>cardBytes.peak)cardBytes.peak=cardBytes.now;}
  }
  ~Gl08TextureData()override{
@@ -118,7 +122,7 @@ public:
   if(card){cardBytes.now-=card;cardBytes.count--;}
   if(wanted)keptReleased(*this);
   if(later)Demand::forget(*this);
-  if(filed>=0||young>=0||suspect)Room::leave(*this);
+  if(filed>=0||young>=0||suspect||poor)Room::leave(*this);
   for(auto &entry:g.globals)if(entry.tex==this)entry={};
   if(g.target==this)detachTarget();
   if(!g.handle||g.lost)return;

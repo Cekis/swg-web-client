@@ -10,6 +10,7 @@
 #include "clientTextureRenderer/TextureRendererManager.h"
 
 #include "clientGraphics/Graphics.h"
+#include "clientTextureRenderer/BlueprintSharedTextureRenderer.h"
 #include "clientTextureRenderer/ConfigClientTextureRenderer.h"
 #include "clientTextureRenderer/TextureRenderer.h"
 #include "sharedDebug/DebugFlags.h"
@@ -160,6 +161,7 @@ void TextureRendererManager::alter(float deltaTime)
 
 	ConfigClientTextureRenderer::refresh();
 	ms_sizeChanges = 0;
+	BlueprintSharedTextureRenderer::composeAgain();
 
 #if PRODUCTION == 0
 	//-- Record processing start time.

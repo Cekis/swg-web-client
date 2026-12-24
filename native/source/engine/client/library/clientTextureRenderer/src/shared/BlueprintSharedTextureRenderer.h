@@ -60,6 +60,7 @@ public:
 	bool                   isBakingComplete() const;
 
 	static int             getLargeCount();
+	static void            composeAgain();
 
 private:
 

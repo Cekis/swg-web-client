@@ -4,6 +4,7 @@
 //     levels also wait in the program's memory, so this reads no file.
 //  2. The refused one is tried again; still refused, it starts at a smaller level, in the worst case with one colour.
 //  3. Later, as soon as there is room, it is read again with all levels, one picture in a frame. Is there none, the largest in view give a level.
+//  4. A picture of a person, composed on the card, has no file: it is composed again (below, composing).
 // A question for errors stops the game until the graphics process has caught up. So before the first refusal nobody asks at each picture:
 // the check after a shown picture (Common.h) finds it, and everything made since the last good answer is made small at once and read again.
 #include <algorithm>
@@ -15,9 +16,13 @@ static std::vector<Tex*> files,young,suspects; // pictures that can be read agai
 static std::vector<Buffer*> emptied;
 static int reduced=0;static Tex*fresh=nullptr;static bool reading=false;static int readCut=0;
 static GLuint neutral[3]={};
-struct Counts{unsigned refused=0,given=0,back=0,blank=0,lines=0;double givenBytes=0,longest=0;bool told=false;} counts;
+struct Counts{unsigned refused=0,given=0,back=0,blank=0,lines=0;double givenBytes=0,longest=0;unsigned composed=0;bool told=false;} counts;
 static double bytesFrom(Tex const&t,int c){return c>=t.levels?0.:double(textureBytes(t.type,t.internal,t.format,t.compressed,mipDim(t.w,c),mipDim(t.h,c),mipDim(t.d,c),t.levels-c));}
+static std::vector<Tex*> poorOnes; // composed pictures that have to be composed again
+static double credit=0;static bool inVain=false; // more than the known limit that may be tried now: the refusal may have been a passing one. Doubled by each success, gone with a refusal
+static unsigned held=0,spent=0,lastBlurred=0; // held: no picture gets larger before this frame. spent: in this frame nobody had room to give
 static double onCard(){return double(cardBytes.now)+KeptGround::megabytes*1048576.;}
+static double limit(){return most+credit;}
 static bool untouched(Tex const&t){return t.writes==t.levels*(t.type==GL_TEXTURE_CUBE_MAP?6:1);} // still exactly the picture of its file
 static int baseOf(Tex const&t){
  int s=0;if(t.type==GL_TEXTURE_3D)return 0;
@@ -42,7 +47,7 @@ static bool proved(){ // no refusal among the calls since the last question
 static void note(){
  double const fits=onCard()*.95;if(most<=0||fits<most)most=fits;
  if(careful&&wait<14400)wait*=2; // asking for more every half minute was in vain: less often
- careful=cardFull=true;lastRefused=lastRaised=frame;++counts.refused;counts.told=false;
+ careful=cardFull=true;lastRefused=lastRaised=frame;if(credit>0)inVain=true;credit=0;++counts.refused;counts.told=false;
 }
 static void say(Tex const&t,char const*what){
  if(++counts.lines>40&&counts.lines%100)return;
@@ -53,8 +58,12 @@ static void say(Tex const&t,char const*what){
 static void setCut(Tex&t,int c){reduced+=(c>0)-(t.cut>0);counts.blank+=(c>=t.levels)-(t.cut>=t.levels);t.cut=c;}
 static void takeOut(std::vector<Tex*>&v,Tex*t){for(size_t i=0;i<v.size();i++)if(v[i]==t){v[i]=v.back();v.pop_back();return;}}
 static void grown(Tex&t){if(t.young<0){cardNew=true;t.young=int(young.size());young.push_back(&t);}}
+static void confirmed(){ // the card had room for all of this: it holds more than was known
+ double const have=onCard()*.97;if(have>most){most=have;if(credit>0)credit=credit<268435456.?credit*2:536870912.;}
+}
 static void leave(Tex&t){
  if(t.young>=0){young.back()->young=t.young;young[t.young]=young.back();young.pop_back();t.young=-1;}if(t.suspect)takeOut(suspects,&t);
+ if(t.poor){t.poor=0;takeOut(poorOnes,&t);}
  if(t.filed<0)return;
  setCut(t,0);files.back()->filed=t.filed;files[t.filed]=files.back();files.pop_back();t.filed=-1;
 }
@@ -75,7 +84,7 @@ static bool again(Tex&t,int const c){
  reading=true;readCut=c;fresh=nullptr;taken=0;
  Direct3d9::readAgain(t.file.c_str(),take,&t);
  reading=false;fresh=nullptr;
- if(taken==2)note();
+ if(taken==2){note();held=frame+60;}
  if(taken==0&&t.tries<100)++t.tries;
  return taken==1;
 }
@@ -111,7 +120,7 @@ static void shrink(Tex&t){
 static bool larger(Tex const*a,Tex const*b){return a->card>b->card;}
 // Unused pictures give room, the largest first: not drawn for ten seconds, then for two.
 static double giveRoom(double const need){
- if(!g.handle||g.lost)return 0;
+ if(!g.handle||g.lost||spent==frame)return 0;
  double got=0;int n=0;
  for(int unseen=600;unseen>=120&&got<need&&n<64;unseen-=480){
   std::vector<Tex*> some;
@@ -123,12 +132,68 @@ static double giveRoom(double const need){
    got+=had-double(some[i]->card);++counts.given;
   }
  }
+ if(got<=0)spent=frame; // it stays so all through this frame
  counts.givenBytes+=got;return got;
+}
+// For a person: what is in view gives too, the largest first. work() brings its levels back.
+static double giveRoomInView(double const need){
+ double got=giveRoom(need);if(got>=need||!g.handle||g.lost)return got;
+ std::vector<Tex*> some;
+ for(Tex*t:files)if(t->card>=65536&&t->seen<frame&&!t->suspect&&!t->active&&!t->whole&&t->cut<baseOf(*t)&&!t->small.empty()&&untouched(*t))some.push_back(t); // what was bound in this frame may be bound still
+ std::sort(some.begin(),some.end(),larger);
+ for(size_t i=0;i<some.size()&&got<need&&i<64;i++){
+  double const had=double(some[i]->card);shrink(*some[i]);double const gave=had-double(some[i]->card);
+  got+=gave;counts.givenBytes+=gave;++counts.given;
+ }
+ return got;
+}
+// The limit is known, so nobody has to be refused first: others give room, or a new picture starts at a smaller level. Called while it is made.
+static int planned(Tex const&t){
+ if(!planning||most<=0)return 0;
+ double const more=bytesFrom(t,0);if(onCard()+more<=limit())return 0;
+ bool const person=planning==2&&(Demand::now&255)>0;
+ if(person)giveRoomInView(more);else giveRoom(more);
+ if(planning==2)return 0; // no file, so no smaller one
+ int const base=baseOf(t);int c=0;while(c<base&&onCard()+bytesFrom(t,c)>limit())++c;
+ return c;
+}
+// Composing. What a person wears is drawn into a picture that stays (BlueprintTextureRendererTemplate::render). Had the card no storage for it, or
+// for a picture it is made of, it was empty or black for good, as nobody draws it again. So they are remembered here, and TextureRendererManager
+// composes them again when it is told to (swg_texture_compose_again): at once if they may be black, later if they are only blurred.
+static void poor(Tex&t,unsigned const when){if(!t.poor){poorOnes.push_back(&t);t.poor=when;}else if(when<t.poor)t.poor=when;}
+static void remake(Tex&t){ // new storage; what stood in it is lost
+ t.storage(true);
+ if(t.missing&&(t.composed?giveRoomInView(2*bytesFrom(t,0)):giveRoom(2*bytesFrom(t,0)))>0)t.storage(true);
+ ++t.changes;if(t.composed){t.blurred=false;poor(t,frame);}
+}
+static void composing(Tex&t,int const level){ // it is drawn into now
+ if(!t.composed){t.composed=true;t.again=0;}
+ if(!level){if(!t.blurred)t.again=0;if(t.poor){t.poor=0;takeOut(poorOnes,&t);}t.blurred=false;}
+ if(!suspects.empty()||!emptied.empty())poor(t,frame+1);
+ grown(t); // with all it is made of it counts as new until the next good answer
+}
+static void notComposed(Tex&t){ // it should be drawn into now and still has no storage: what is composed now is lost, also the first time
+ if((Demand::now&255)>0&&t.filed<0){t.composed=true;t.blurred=false;poor(t,frame+30);}
+}
+static void ingredient(bool const empty,bool const small){ // drawn into the picture that is being composed
+ if(!g.target||!g.target->composed)return;
+ Tex&to=*g.target;
+ if(empty)poor(to,frame+1);
+ else if(small&&!to.blurred){to.blurred=true;if(to.again<5)++to.again;poor(to,frame+(60u<<to.again));}
+}
+static bool composeAgain(Tex*t){
+ if(!t){for(Tex*x:poorOnes)if(x->poor<=frame)return true;return false;}
+ if(!t->poor||t->poor>frame)return false;
+ if(t->blurred){if(frame-lastBlurred<20)return false;lastBlurred=frame;} // one at a time: files may have to be read
+ static unsigned at=0,n=0;if(at!=frame){at=frame;n=0;}if(++n>16)return false; // the rest in the next frames
+ t->poor=frame+30; // composing clears it
+ ++counts.composed;return true;
 }
 // It has no storage: room first, then again, then smaller.
 static void help(Tex&t){
  note();
- if(giveRoom(2*bytesFrom(t,0))>0)t.storage(true);
+ double const room=2*bytesFrom(t,0);
+ if((t.filed<0&&(Demand::now&255)>0?giveRoomInView(room):giveRoom(room))>0)t.storage(true);
  if(!t.missing){say(t,"others gave room, it has");return;}
  if(t.filed>=0){
   int const base=baseOf(t);
@@ -139,14 +204,16 @@ static void help(Tex&t){
 }
 static TextureGraphicsData*create(Texture const&v,TextureFormat const*formats,int n,GLenum type){
  configure();
+ char const*const name=v.getName();bool const file=name&&*name&&!v.isDynamic()&&!v.isRenderTarget();
+ planning=reading?0:file?1:2;
  Tex*t=new Tex(v.getWidth(),v.getHeight(),v.getDepth(),v.getMipmapLevelCount(),type,v.isRenderTarget(),formats,n,reading?readCut:0,true);
+ planning=0;
  t->order=t->id;t->seen=frame;
  if(reading){fresh=t;return t;}
  if(!t->valid&&!t->missing)return t; // not a question of room
- char const*name=v.getName();
- if(name&&*name&&!v.isDynamic()&&!t->render){t->file=name;t->filed=int(files.size());files.push_back(t);}
+ if(file){t->file=name;t->filed=int(files.size());files.push_back(t);if(t->cut)++reduced;}
  if(t->missing){help(*t);t->order=t->id;}
- else if(careful&&onCard()*.97>most)most=onCard()*.97; // confirmed: it holds more than was known
+ else if(careful)confirmed();
  if(t->valid&&!t->borrowed)grown(*t);
  return t;
 }
@@ -154,7 +221,7 @@ static TextureGraphicsData*create(Texture const&v,TextureFormat const*formats,in
 static void need(Tex&t){
  if(!t.cut||reading||(t.tried&&frame-t.tried<120))return;
  t.tried=frame;double const more=bytesFrom(t,0)-double(t.card);
- if(most>0&&onCard()+more>most)giveRoom(more);
+ if(most>0&&onCard()+more>limit())giveRoom(more);
  if(!again(t,0)&&taken==2&&giveRoom(2*more)>0)again(t,0);
 }
 static void retry(Tex&t){ // no file: when it is written or drawn into next time
@@ -165,15 +232,15 @@ static void retry(Tex&t){ // no file: when it is written or drawn into next time
 static void asked(bool const full){
  cardNew=false;
  if(!full){
+  if(careful)confirmed();
   if(young.empty()&&youngBuffers.empty())return;
-  for(Tex*t:young)t->young=-1;for(Buffer*b:youngBuffers)b->young=-1;
+  for(Tex*t:young){t->young=-1;t->there=true;}for(Buffer*b:youngBuffers)b->young=-1;
  }else{
   note();int composed=0;
-  for(Tex*t:young){t->young=-1;if(t->writes>=1000)++composed;if(t->filed>=0&&untouched(*t)&&!t->suspect){t->suspect=true;suspects.push_back(t);}}
+  for(Tex*t:young){t->young=-1;if(t->composed)++composed;if(!t->suspect&&(t->filed>=0?untouched(*t):t->composed||t->render||!t->writes)){t->suspect=true;suspects.push_back(t);}}
   for(Buffer*b:youngBuffers){b->young=-1;if(!b->empty){b->empty=true;emptied.push_back(b);}}
   if(++counts.lines<=40||!(counts.lines%100))std::fprintf(stderr,"SWG WebGL: the card refused storage; %.0f MB are in use. %d pictures and %d shapes made since the last answer are sent again\n",onCard()/1048576.,int(suspects.size()),int(emptied.size()));
-  // Clothes and skin, composed on the card: no file to read. They are composed again when the person is seen at another size or changes clothes.
-  if(composed&&counts.lines<=40)std::fprintf(stderr,"SWG WebGL: %d composed pictures of people were made in this time and may be empty until they are composed again\n",composed);
+  if(composed&&counts.lines<=40)std::fprintf(stderr,"SWG WebGL: %d composed pictures of people were made in this time and are composed again\n",composed);
  }
  young.clear();youngBuffers.clear();
 }
@@ -188,19 +255,25 @@ static void work(double const start){
   double need=0;for(Tex*t:suspects)need+=double(t->card);giveRoom(need<64e6?need:64e6);
   std::vector<Buffer*> some;some.swap(emptied);
   for(Buffer*b:some){b->empty=false;if(b->bytes&&b->id&&b->count>0&&!b->dynamic)b->ownStorage(b->count);}
-  while(!suspects.empty()){Tex*t=suspects.back();suspects.pop_back();t->suspect=false;shrink(*t);say(*t,"for now it has");}
+  std::vector<Tex*> made; // no file: last, when the others have given room
+  while(!suspects.empty()){
+   Tex*t=suspects.back();suspects.pop_back();t->suspect=false;
+   if(t->filed<0){made.push_back(t);continue;}
+   shrink(*t);say(*t,"for now it has");
+  }
+  for(Tex*t:made)if(t->there&&t->composed){t->blurred=false;poor(*t,frame);}else remake(*t);
   return;
  }
+ if(credit<=0&&frame-lastRaised>=(inVain?wait:300u)){credit=33554432;lastRaised=frame;} // there may be more room by now
  if(!reduced){if(!counts.told&&frame-lastRefused>=120){counts.told=true;std::fprintf(stderr,"SWG WebGL: all pictures have all their levels again, %.0f MB are in use\n",onCard()/1048576.);}return;}
- if(frame-lastRefused<60||start<rest)return;
- if(frame-lastRaised>=wait){most*=1.1;lastRaised=frame;} // there may be more room by now
+ if(frame<held||start<rest)return;
  Tex*t=nullptr; // drawn and small, the smallest first
  for(Tex*x:files)if(x->cut&&x->seen+2>=frame&&x->tries<3&&(!x->tried||frame-x->tried>=120)&&(!t||sooner(*x,*t)))t=x;
  if(!t)return;
  double const more=bytesFrom(*t,0)-double(t->card);
- if(onCard()+more>most)giveRoom(more);
+ if(onCard()+more>limit())giveRoom(more);
  int const base=baseOf(*t);
- int c=0;while(c<t->cut&&onCard()+bytesFrom(*t,c)-double(t->card)>most)++c;
+ int c=0;while(c<t->cut&&onCard()+bytesFrom(*t,c)-double(t->card)>limit())++c;
  if(c>base)c=t->cut;
  if(c==t->cut){ // everything on the card is in view: the largest gives a level if it stays larger than this one becomes
   int const up=t->cut>base?base:t->cut-1;Tex*big=nullptr;
@@ -209,7 +282,7 @@ static void work(double const start){
   if(!again(*big,big->cut+1))t->tried=frame;
   return;
  }
- if(again(*t,c)){if(!t->cut){++counts.back;wait=1800;}t->tried=0;grown(*t);}else t->tried=frame;
+ if(again(*t,c)){confirmed();if(!t->cut){++counts.back;wait=1800;}t->tried=0;grown(*t);}else t->tried=frame;
 }
 static void step(){ // the picture has been handed over
  ++frame;
@@ -228,10 +301,16 @@ static void colour(Tex&t,TextureFormat const f,unsigned char const*data){
 }
 }}
 // 0 refusals, 1 unused pictures made small, 2 made whole again, 3 small now, 4 of them with one colour, 5 the limit in MB (0: not known), 6 MB given,
-// 7 longest work of one frame in ms, 8 drawn in the last picture with fewer levels than the file has.
+// 7 longest work of one frame in ms, 8 drawn in the last picture with fewer levels than the file has, 9 composed again, 10 waiting for it.
 extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_room(int what){
  using namespace Web::Room;
  switch(what){case 0:return counts.refused;case 1:return counts.given;case 2:return counts.back;case 3:return reduced;case 4:return counts.blank;case 5:return most/1048576.;case 6:return counts.givenBytes/1048576.;case 7:return counts.longest;
+  case 9:return counts.composed;case 10:return double(poorOnes.size());
   case 8:{int n=0;for(Web::Tex*t:files)if(t->cut&&t->seen+2>=frame)++n;return n;}}
  return 0;
+}
+// For TextureRendererManager, once a frame. Without a picture: is there any to compose again now? With one: this one?
+extern "C" int swg_texture_compose_again(TextureGraphicsData const*data){
+ using namespace Web;if(Room::poorOnes.empty()||!g.handle||g.lost)return 0;
+ return Room::composeAgain(const_cast<Tex*>(static_cast<Tex const*>(data)));
 }

@@ -174,7 +174,7 @@ void detachTarget(){
 void bindTarget(Tex *t,CubeFace face,int level){
  if(t&&t->later){Demand::settle(*t);if(t->later)return;}
  if(!t){detachTarget();return;}
- if(t->missing)Room::retry(*t);if(t->cut){Room::need(*t);if(t->cut)return;}
+ if(t->missing){Room::retry(*t);if(t->missing)Room::notComposed(*t);}if(t->cut){Room::need(*t);if(t->cut)return;}
  if(!t->valid||t->active||t->compressed||t->type==GL_TEXTURE_3D||level<0||level>=t->levels||
    (t->type==GL_TEXTURE_CUBE_MAP&&unsigned(face)>=6)){fail("bind target","invalid target");return;}
  int w=mipDim(t->w,level),h=mipDim(t->h,level);
@@ -197,6 +197,7 @@ void bindTarget(Tex *t,CubeFace face,int level){
   }
   t->fboKey=key;
  }
+ if((Demand::now&255)>0&&t->filed<0)Room::composing(*t,level);
  g.target=t;g.targetFace=int(face);g.targetMip=level;
  resetViewport(w,h);
 }

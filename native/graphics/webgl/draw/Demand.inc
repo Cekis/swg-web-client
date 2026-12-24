@@ -323,8 +323,8 @@ static void want(Tex&t){
 // For programs that ask for a picture's size: always with all levels from now on.
 static void needWhole(Tex&t){t.whole=true;if(t.later)t.later->whole=true;}
 // Call before the picture is bound, with the unit it goes to already active.
-static inline void use(Tex&t){
- if(!t.later){t.seen=Room::frame;if(t.cut&&(now&255)>0)Room::need(t);return;}
+static inline void useIt(Tex&t){
+ if(!t.later){t.seen=Room::frame;if((now&255)>0){if(t.cut)Room::need(t);Room::ingredient(t.suspect,t.cut>0);}return;}
  Later&l=*t.later;
  if(!(frame&7)||(bySize&&!l.done&&l.window!=(frame>>6)+2))note(t);
  if(!l.full&&l.tinyMade>proven&&!l.blank&&pressed){l.blank=true;blanks.push_back(&t);t.id=colourFor(l);} // loaded just now and the card nearly full: its colour until it is confirmed
@@ -336,6 +336,7 @@ static inline void use(Tex&t){
  if((now&255)>0&&l.fullMade>proven)finish(t,nullptr,true); // drawn into a composed picture, which stays: only what the card has confirmed
  l.seen=frame;
 }
+static inline void use(Tex&t){useIt(t);if((now&255)>0&&t.later)Room::ingredient(false,!t.later->done||t.later->cut);}
 static int orderOf(Tex const&t){return int(t.later?t.later->order:t.order);} // the same before and after
 static int changesOf(Tex const&t){return t.later?int(t.later->changes<<8):t.changes<<8;}
 static bool complete(Tex const&t){return !t.later||(t.later->done&&!t.later->cut);}
