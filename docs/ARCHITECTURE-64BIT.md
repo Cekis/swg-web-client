@@ -111,9 +111,11 @@ alongside `attachUdpRelay()` from `lib/udp-relay.js`.
   installed size nothing changes: no file by default. Saved window layouts (`profiles/**/*.uis|.cht`)
   follow that size (`carryLayouts()`): one copy per size group is kept as `<file>.<W>x<H>.fit` (sizes
   within 15% share a group, so a browser toolbar does not start a new one) plus a one-time
-  `<file>.pre-fit.bak`; a group's own copy is used, otherwise the nearest is carried over in interface
-  units (each axis anchored to the nearer edge or the centre, every window kept on screen). A file that
-  cannot be read as a layout is left alone. `?render=WxH` picks a size and `?render=install` keeps the
+  `<file>.pre-fit.bak`. The live file is carried over in interface units (each axis anchored to the
+  nearer edge or the centre, every window kept on screen); a group's own copy gives only the places and
+  sizes of the windows it knows (`layoutMerge()`), so toolbar slots, chat and options are always the
+  newest. The live file is kept as `<file>.before-start.bak` before it is replaced. A file that cannot be
+  read as a layout is left alone. `?render=WxH` picks a size and `?render=install` keeps the
   installed size. The size is chosen once per start.
 - **Memory64 companion-prefix detection (`lib/native-width.js`):** exports `WIDTH_PREFIX`
   (`128 KiB`) and `importsSharedMemory64(bytes, length)`. When `entry === 'SwgClient.mjs'` and
@@ -214,7 +216,7 @@ total) and audited by `npm run native:modules`.
 | Source file | Route | Size | Exports | Role & wiring |
 | --- | --- | ---: | ---: | --- |
 | `public/native/audio-zones.mjs` | `/native/native-audio-zones.mjs` | 13,321 B | 6 | OpenAL EFX → WebAudio parameter mapper & footstep surface resolver (standalone helper). |
-| `public/native/boot.mjs` | `/native/native-boot.mjs` | 117,922 B | 14 | Boot orchestrator, Memory64 `bigint` pointer support & pre-start `memory64` browser check, archive binding, profile mount that skips removed HD startup files, `savedLayoutSize()` (`PERF-02`), `SWG_UDP_ALLOW` mirror (`NET-01`), `SWG_UDP_RESOLVE` hook (`R2-NET-01`), `terminateAllThreads()` on crash (`R2-NET-06`), `JSPI` notice & non-awaited `callMain()` promise error handling, `artworkNotice`, streaming `1 KiB` cap for optional HD profiles, allow-listed `globalThis.__swgBootTelemetry`, passive frozen `screenSnapshot` / `globalThis.__swgScreenSnapshot`, parallel cfg fetches & overlapped module loads, `openFilesPanel()` (`#files`), `SWG_FULLSCREEN: ':root'` focus restore, KLID layout detection (`BH-09`/`INP-19`), and player-friendly manifest errors (loaded by `public/native/index.html`). |
+| `public/native/boot.mjs` | `/native/native-boot.mjs` | 121,130 B | 14 | Boot orchestrator, Memory64 `bigint` pointer support & pre-start `memory64` browser check, archive binding, profile mount that skips removed HD startup files, `savedLayoutSize()` (`PERF-02`), `SWG_UDP_ALLOW` mirror (`NET-01`), `SWG_UDP_RESOLVE` hook (`R2-NET-01`), `terminateAllThreads()` on crash (`R2-NET-06`), `JSPI` notice & non-awaited `callMain()` promise error handling, `artworkNotice`, streaming `1 KiB` cap for optional HD profiles, allow-listed `globalThis.__swgBootTelemetry`, passive frozen `screenSnapshot` / `globalThis.__swgScreenSnapshot`, parallel cfg fetches & overlapped module loads, `openFilesPanel()` (`#files`), `SWG_FULLSCREEN: ':root'` focus restore, KLID layout detection (`BH-09`/`INP-19`), and player-friendly manifest errors (loaded by `public/native/index.html`). |
 | `public/native/frustum-hiz-cull.mjs` | `/native/native-frustum-hiz-cull.mjs` | 55,724 B | 39 | Float64 WebGL2 frustum culling, conservative `HiZPyramid`, and 64-bit `BigInt` sort keys (standalone helper). |
 | `public/native/haptics.mjs` | `/native/native-haptics.mjs` | 11,167 B | 2 | Web Gamepad `dual-rumble` controller attached to `Module.SWGHAPTICS` before `callMain()` (imported by `boot.mjs`). |
 | `public/native/hd-files.mjs` | `/native/native-hd-files.mjs` | 2,931 B | 2 | HD files on demand: passes the client's requests to the gateway and marks finished files. |

@@ -9,7 +9,7 @@ const piece = re => { const m = re.exec(src); assert.ok(m, String(re)); return m
 const fn = name => piece(new RegExp('^function ' + name + '\\([\\s\\S]*?^\\}$', 'm'));
 const { carryLayouts, layoutParse } = new Function([
   piece(/^const LAYOUT_RE = .*$/m), piece(/^const LAYOUT_NEAR = .*$/m), piece(/^const OPTIONS_WINDOW = .*$/m),
-  piece(/^const LAYOUT_BARS = .*$/m), piece(/^const layoutPut = .*$/m), fn('layoutPlace'), fn('layoutBars'), fn('layoutUnsaved'),
+  piece(/^const LAYOUT_BARS = .*$/m), piece(/^const LAYOUT_EDGE = .*$/m), piece(/^const layoutPut = .*$/m), fn('layoutPlace'), fn('layoutBars'), fn('layoutMerge'),
   piece(/^const sameBytes = .*$/m), 'const safeErrorText = e => String(e?.message ?? e);',
   fn('layoutReso'), fn('layoutParse'), fn('uiFactor'), fn('layoutUnits'), fn('layoutCarry'), fn('layoutNear'), fn('carryLayouts'),
   'return { carryLayouts, layoutParse };'].join('\n'))();
@@ -27,6 +27,9 @@ function layout(width, height, windows, type = 'UIST', version = '0006') {
     if (w.size) inner.push(chunk('SIZE', ints(...w.size)));
     if (w.at) inner.push(chunk('LOCA', ints(...w.at)));
     const int = (key, v) => chunk('DATA', Buffer.concat([Buffer.from(key + '\0', 'latin1'), ints(v)]));
+    const text = Object.entries(w.strs ?? {}).map(([key, v]) => chunk('DATA', Buffer.concat([Buffer.from(key + '\0', 'latin1'), ints(v.length), Buffer.from(v, 'utf16le')])));
+    const data = Object.entries(w.dats ?? {}).map(([key, v]) => chunk('DATA', Buffer.concat([Buffer.from(key + '\0', 'latin1'), ints(v.length), Buffer.from(v, 'latin1')])));
+    if (w.strs || w.dats) inner.push(form('STRS', Buffer.concat(text)), form('DATS', Buffer.concat(data)));
     inner.push(form('INTS', Buffer.concat([int('opened', 1), ...Object.entries(w.ints ?? {}).map(([key, v]) => int(key, v))])));
     parts.push(form('OWNE', Buffer.concat(inner)));
   }
@@ -55,7 +58,8 @@ const FILE = '/swg/profiles/acct/cluster/123.uis';
 // a left window, a centred one, a right one and one at the bottom right; interface units at 1920x1080
 const windows = [{ name: 'chat', size: [500, 300], at: [10, 700] }, { name: 'options', size: [651, 622], at: [634, 22] },
   { name: 'radar', size: [250, 250], at: [1660, 10] }, { name: 'toolbar', size: [400, 80], at: [1510, 990] }, { name: 'pos-only', at: [5, 5] }];
-const names = fs => [...fs.map.keys()].sort();
+// without the page's own safety copies, which have tests of their own below
+const names = fs => [...fs.map.keys()].filter(n => !/(?:start|fit)\.bak$/.test(n) || n.endsWith('.pre-fit.bak')).sort();
 
 test('layouts: first session in a 2560x1440 window, then 4K full screen: the layout comes along, the original is kept', () => {
   const original = layout(2560, 1440, windows), fs = memFs({ [FILE]: original });
@@ -203,7 +207,7 @@ test('bars: after a saved game in Classic the older copy is not used again', () 
 });
 
 test('bars: the same picture again: a good place stays and nothing is written; a bar outside comes back', () => {
-  for (const [w, h, at] of [[2788, 1746, [1155, 994, 1143, 967]], [2788, 1746, [0, 0, 700, 1025]]]) {
+  for (const [w, h, at] of [[2788, 1746, [1155, 994, 1143, 967]], [2788, 1746, [0, 0, 700, 1025]], [2788, 1746, [1158, 997, 1143, 967]]]) {
     const fs = memFs({ [FILE]: layout(w, h, bars(...at)) });
     assert.deepEqual(carryLayouts(fs, HD, installed), []); assert.deepEqual(fs.writes, []);
   }
@@ -212,4 +216,148 @@ test('bars: the same picture again: a good place stays and nothing is written; a
   const broken = memFs({ [FILE]: layout(2788, 1746, bars(...edge)) });              // saved by a version without this repair
   carryLayouts(broken, HD, installed);
   assert.deepEqual(places(broken.map.get(FILE)), [1156, 994, 1338, 967]);
+});
+
+// Places and sizes as the game itself makes them at 1024x768 (ui_pda_exp_mon_skinned.inc, ui_ground_hud_buttonbar_skinned.inc).
+const exp = (w, h) => ({ name: 'SwgCuiExpMonitor', size: [w - 10, 13], at: [6, h - 18] });
+const buttons = (w, h) => ({ name: 'SwgCuiButtonBar', size: [260, 892], at: [w - 156, h - 698] });
+const whole = (w, h) => ({ name: 'SwgCuiNotifications', size: [w, h], at: [0, 0] });
+const game = (w, h) => [exp(w, h), buttons(w, h), whole(w, h)];
+const geometry = list => list.map(({ size, at }) => ({ size, at }));
+
+test('windows: Classic at 1024x768 or 1920x1080, then HD: the experience bar fills the width, the round button is at the edge', () => {
+  for (const [w, h] of [[1024, 768], [1920, 1080]]) {
+    const saved = layout(w, h, game(w, h)), fs = memFs({ [FILE]: saved });
+    carryLayouts(fs, HD, installed);
+    assert.deepEqual(read(fs.map.get(FILE)).windows, geometry(game(1725, 1080)), w + 'x' + h);   // as in a new HD profile
+    carryLayouts(fs, { width: w, height: h }, installed);
+    assert.deepEqual(fs.map.get(FILE), saved, 'and back');
+  }
+});
+
+test('windows: one that the player made narrow stays narrow, one that nearly fills the width does not grow', () => {
+  const mine = [{ name: 'SwgCuiExpMonitor', size: [600, 13], at: [212, 750] }, { name: 'left', size: [900, 200], at: [0, 100] }, { name: 'right', size: [900, 200], at: [124, 100] }];
+  const fs = memFs({ [FILE]: layout(1024, 768, mine) });
+  carryLayouts(fs, HD, installed);
+  assert.deepEqual(read(fs.map.get(FILE)).windows.map(w => [w.size[0], w.at[0]]), [[600, 562], [900, 350], [900, 474]]);
+});
+
+test('windows: from a screen with more units than its size says, everything is brought inside', () => {
+  // Classic at 2560x1440 has 2560x1440 units, a size of HD with the same pixels only 1920x1080
+  const fs = memFs({ [FILE]: layout(2560, 1440, [{ name: 'radar', size: [139, 139], at: [2406, 1] }, { name: 'list', size: [400, 300], at: [1800, 20] }, exp(2560, 1440)]) });
+  carryLayouts(fs, HD, installed);
+  for (const w of read(fs.map.get(FILE)).windows) assert.ok(w.at[0] + w.size[0] <= 1725 && w.at[1] + w.size[1] <= 1080, JSON.stringify(w));
+});
+
+// Everything a player fills in: slots with commands and macros, chat tabs and history, options of windows. Read strictly, as
+// the engine does (NAME, SIZE, LOCA, STRS, DATS, INTS; every length exact).
+function strict(bytes) {
+  const b = Buffer.from(bytes), tag = o => b.toString('latin1', o, o + 4), out = {};
+  assert.equal(b.readUInt32BE(4) + 8, b.length); assert.equal(b.readUInt32BE(16) + 20, b.length);
+  for (let at = 40; at < b.length;) {
+    const end = at + 8 + b.readUInt32BE(at + 4), w = { content: {} }, order = [];
+    assert.equal(tag(at) + tag(at + 8), 'FORMOWNE');
+    let c = at + 12;
+    for (; c < end; c += 8 + b.readUInt32BE(c + 4)) {
+      const n = b.readUInt32BE(c + 4), kind = tag(c) === 'FORM' ? tag(c + 8) : tag(c);
+      order.push(kind);
+      if (kind === 'NAME') w.name = b.toString('latin1', c + 8, c + 7 + n);
+      else if (kind === 'SIZE' || kind === 'LOCA') { assert.equal(n, 8); w[kind] = [b.readInt32LE(c + 8), b.readInt32LE(c + 12)]; }
+      else for (let d = c + 12; d < c + 8 + n; d += 8 + b.readUInt32BE(d + 4)) {
+        const z = b.indexOf(0, d + 8), key = b.toString('latin1', d + 8, z);
+        if (BAR_KEYS.includes(key)) (w.bars ??= {})[key] = b.readInt32LE(z + 1);
+        else w.content[kind + ' ' + key] = b.toString('hex', z + 1, d + 8 + b.readUInt32BE(d + 4));
+      }
+    }
+    assert.equal(c, end);
+    assert.deepEqual(order, ['NAME', 'SIZE', 'LOCA', 'STRS', 'DATS', 'INTS'].filter(x => order.includes(x)));
+    assert.ok(!(w.name in out)); out[w.name] = w; at = end;
+  }
+  return out;
+}
+const contentOf = bytes => Object.fromEntries(Object.entries(strict(bytes)).map(([k, w]) => [k, w.content]));
+const placesOf = bytes => Object.fromEntries(Object.entries(strict(bytes)).map(([k, w]) => [k, { SIZE: w.SIZE, LOCA: w.LOCA, bars: w.bars }]));
+// The game saves: `n` stands for what the player did in this session.
+function played(width, height, n, at) {
+  const slots = Object.fromEntries(Array.from({ length: 5 + (n % 7) }, (_, i) => ['itemCmd_0_' + i, i % 2 ? '/macro mine' + n + 'x'.repeat(n % 5) : '/attack' + n]));
+  return layout(width, height, [
+    { name: 'SwgCuiToolbar', dats: slots, ints: { numPanes: 6, defaultActionSlot: n % 12, toolbarLocationX: at + 1, toolbarLocationY: 600 + at, petBarLocationX: at + 2, petBarLocationY: 500 + at } },
+    { name: 'SwgCuiChatWindow', size: [400 + at, 200], at: [10 + at, 300], strs: { tabName_0: 'All ' + n, ['tabName_' + (n % 4 + 1)]: 'Guild \u00e9 ' + n }, dats: { subWindow_0: 'chat' + n }, ints: { tabCount: n % 4 + 2, userMovable: n % 2 } },
+    { name: 'SwgCuiInventory', size: [500, 300 + at], at: [40, 50 + at], ints: { sort: n } },
+    ...(n % 3 ? [{ name: 'opened once ' + n, size: [100, 100], at: [at, at], ints: { x: n } }] : []),
+    ...(n % 2 ? [] : [{ name: 'SwgCuiQuestHelper', strs: { last: 'q' + n }, ints: { open: 1 } }])]);
+}
+const LOG = FILE.replace('.uis', '.cht');
+const history = (width, height, n) => layout(width, height, [{ name: 'SwgCuiChatWindow', strs: Object.fromEntries(Array.from({ length: n + 1 }, (_, i) => ['line_' + i, 'said ' + i])), ints: { count: n + 1 } }], 'UIST', '0003');
+const SIZES = [[3840, 2160], [2560, 1440], [1280, 900], [2788, 1746], [1920, 1080]];
+
+test('content: slots, macros, chat and options are always the newest, places are those of the size', () => {
+  let seed = 7; const pick = n => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  for (let round = 0; round < 12; round++) {
+    const others = { '/swg/profiles/acct/cluster/123.opt': new Uint8Array([1, 2, 3]), '/swg/profiles/acct/macros.txt': new Uint8Array([4]), '/swg/profiles/acct/keys.iff': new Uint8Array(60).fill(5) };
+    const fs = memFs({ [FILE]: played(3840, 2160, 1, 10), [LOG]: history(3840, 2160, 1), ...others }), known = new Map([['3840x2160', placesOf(fs.map.get(FILE))]]);
+    let newest = fs.map.get(FILE), newestLog = fs.map.get(LOG);
+    for (let step = 2; step < 40; step++) {
+      const [w, h] = SIZES[pick(SIZES.length)], classic = pick(4) === 0;
+      if (classic) toClassic(fs, w, h); else carryLayouts(fs, { width: w, height: h }, installed);
+      const now = fs.map.get(FILE), key = w + 'x' + h;
+      assert.deepEqual(contentOf(now), contentOf(newest), 'step ' + step); assert.deepEqual(contentOf(fs.map.get(LOG)), contentOf(newestLog));
+      if (!classic && known.has(key)) for (const [name, at] of Object.entries(placesOf(now))) {
+        const before = known.get(key)[name];
+        if (before?.SIZE || before?.bars) assert.deepEqual(at, before, 'step ' + step + ' ' + key + ' ' + name);
+      }
+      if (Buffer.compare(now, newest)) assert.deepEqual(fs.map.get(FILE + '.before-start.bak'), newest, 'the newest file is kept');
+      if (pick(3) === 0) continue;                                                  // a start that ends before the world
+      newest = played(w, h, step, pick(150)); newestLog = history(w, h, step);
+      fs.map.set(FILE, newest); fs.map.set(LOG, newestLog);
+      if (!classic) known.set(key, placesOf(newest)); else known.delete(key);
+    }
+    for (const [p, b] of Object.entries(others)) assert.deepEqual(fs.map.get(p), b);
+  }
+});
+
+test('content: a place that only the copy of the size knows comes back, and nothing else from it', () => {
+  const at4k = layout(3840, 2160, [{ name: 'map', size: [800, 600], at: [100, 50], ints: { zoom: 1 } }, { name: 'gone', size: [90, 90], at: [9, 9] }]);
+  const fs = memFs({ [FILE]: at4k });
+  carryLayouts(fs, HD, installed);
+  fs.map.set(FILE, layout(2788, 1746, [{ name: 'map', ints: { zoom: 2 } }, { name: 'new', size: [70, 70], at: [7, 7] }]));
+  carryLayouts(fs, { width: 3840, height: 2160 }, installed);
+  const now = strict(fs.map.get(FILE));
+  assert.deepEqual(Object.keys(now), ['map', 'new']);
+  assert.deepEqual([now.map.SIZE, now.map.LOCA, now.map.content['INTS zoom'].slice(0, 2)], [[800, 600], [100, 50], '02']);
+});
+
+test('content: a toolbar moved by hand and nothing else is not taken for a game that never saved', () => {
+  const at = x => layout(2788, 1746, bars(x, 994, 1143, 967)), fs = memFs({ [FILE]: at(1155) });
+  toClassic(fs); carryLayouts(fs, HD, installed);
+  fs.map.set(FILE, at(300));
+  carryLayouts(fs, HD, installed);
+  assert.deepEqual(fs.map.get(FILE), at(300));
+});
+
+test('content: planted faults: a damaged copy, a damaged file, a full disk', () => {
+  const start = () => { const fs = memFs({ [FILE]: played(3840, 2160, 1, 10) }); carryLayouts(fs, HD, installed); fs.map.set(FILE, played(2788, 1746, 2, 20)); return fs; };
+  const copy = FILE + '.3840x2160.fit', full = { width: 3840, height: 2160 }, newest = played(2788, 1746, 2, 20);
+  for (const damage of [b => b.slice(0, 200), b => new Uint8Array(b.length), () => new Uint8Array(0), b => { const x = b.slice(); x[46] = 0x7f; return x; }]) {
+    const fs = start(); fs.map.set(copy, damage(fs.map.get(copy)));
+    carryLayouts(fs, full, installed);
+    assert.deepEqual(contentOf(fs.map.get(FILE)), contentOf(newest));
+    const broken = start(), bad = damage(newest); broken.map.set(FILE, bad); broken.writes.length = 0;
+    carryLayouts(broken, full, installed); toClassic(broken);
+    assert.deepEqual(broken.map.get(FILE), bad); assert.deepEqual(broken.writes, []);
+  }
+  for (let fail = 1; fail < 9; fail++) {                                            // the n-th write is cut in half
+    const fs = start(), write = fs.writeFile; let n = 0;
+    fs.writeFile = (p, data) => write(p, ++n === fail ? data.slice(0, data.length >> 1) : data);
+    const warn = console.warn; console.warn = () => {}; try { carryLayouts(fs, full, installed); } finally { console.warn = warn; }
+    assert.deepEqual(contentOf(fs.map.get(FILE)), contentOf(newest), 'write ' + fail);
+    carryLayouts(fs, full, installed);
+    assert.deepEqual(contentOf(fs.map.get(FILE)), contentOf(newest), 'the next start after write ' + fail);
+  }
+});
+
+test('content: a copy from an earlier version is kept once before it is replaced', () => {
+  const old = played(2788, 1746, 9, 20), fs = memFs({ [FILE]: played(2788, 1746, 3, 20), [FILE + '.2788x1746.fit']: old });
+  carryLayouts(fs, HD, installed); carryLayouts(fs, HD, installed);
+  assert.deepEqual(fs.map.get(FILE + '.2788x1746.fit.bak'), old);
 });
