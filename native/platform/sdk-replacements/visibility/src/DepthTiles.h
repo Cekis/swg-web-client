@@ -10,6 +10,7 @@
 #pragma once
 #include "SwgVisibility.h"
 #include <cfloat>
+#include <cstring>
 
 namespace SwgVisibility
 {
@@ -249,6 +250,77 @@ namespace SwgVisibility
 			if (!(px >= 0 && px < Width && py >= 0 && py < Height)) return false;
 			double const limit = (z-reach)*.9991-.009;             // a little farther than in hidden(), so that rounding never decides
 			return limit > 0 && !(grid[int(py)][int(px)]*limit > 1-1e-5);
+		}
+		// For a run of boxes: 1 = the middle is certainly in plain sight, so hidden() says no to every bound around it, however it is
+		// rounded. hidden() would look at the cell of the middle as well, with an occluder nearer than the nearest corner; here the
+		// farthest place the middle can have is used, and every cell it can fall into.
+		// 2 = the whole box is certainly hidden: a wider box on the screen, taken at its nearest place, lies behind occluders. 0 = ask hidden(), or not wanted.
+		void sight(DPVS::Matrix4x4 const &toCamera, float const *x, float const *y, float const *z, float const *hx, float const *hy, float const *hz, int n, unsigned char const *wanted, unsigned char *out) const
+		{
+			enum { Most = 64 };
+			float left[Most], right[Most], bottom[Most], top[Most], far[Most], safe[Most], wide[4][Most], nearest[Most];
+			if (wanted)       // few of them: only those, one after the other
+			{
+				int slot[Most], few = 0;
+				for (int i = 0; i < n; ++i) { slot[few] = i; few += wanted[i] != 0; }
+				if (few <= n/2)
+				{
+					float g[6][Most]; unsigned char answer[Most];
+					for (int i = 0; i < few; ++i) { int const s = slot[i]; g[0][i] = x[s]; g[1][i] = y[s]; g[2][i] = z[s]; g[3][i] = hx[s]; g[4][i] = hy[s]; g[5][i] = hz[s]; }
+					std::memset(out,0,size_t(n));
+					if (few) sight(toCamera,g[0],g[1],g[2],g[3],g[4],g[5],few,0,answer);
+					for (int i = 0; i < few; ++i) out[slot[i]] = answer[i];
+					return;
+				}
+			}
+			float const *a = toCamera.m[0], *b = toCamera.m[1], *c = toCamera.m[2];
+			float const sx = float(scaleX), sy = float(scaleY), fx = float(fromX), fy = float(fromY), near = float(f.zNear*1.0001), part = 2e-6f;
+			float const roomX = float(2.0*Width/pixelsX)+.01f, roomY = float(2.0*Height/pixelsY)+.01f;
+			#pragma clang loop vectorize(enable)
+			for (int i = 0; i < n; ++i)
+			{
+				float const px = a[0]*x[i]+a[1]*y[i]+a[2]*z[i]+a[3], ex = part*(std::fabs(a[0]*x[i])+std::fabs(a[1]*y[i])+std::fabs(a[2]*z[i])+std::fabs(a[3]));
+				float const py = b[0]*x[i]+b[1]*y[i]+b[2]*z[i]+b[3], ey = part*(std::fabs(b[0]*x[i])+std::fabs(b[1]*y[i])+std::fabs(b[2]*z[i])+std::fabs(b[3]));
+				float const pz = c[0]*x[i]+c[1]*y[i]+c[2]*z[i]+c[3], ez = part*(std::fabs(c[0]*x[i])+std::fabs(c[1]*y[i])+std::fabs(c[2]*z[i])+std::fabs(c[3]));
+				float const low = pz-ez, w = 1/low, u = px*w, v = py*w, du = (ex+std::fabs(u)*2*ez)*w, dv = (ey+std::fabs(v)*2*ez)*w;
+				float const gx = sx*u-fx, gy = sy*v-fy, rx = sx*du+1e-3f, ry = sy*dv+1e-3f;
+				left[i] = gx-rx; right[i] = gx+rx; bottom[i] = gy-ry; top[i] = gy+ry; far[i] = (pz+ez)*1.0001f; safe[i] = low;
+				// The box, grown like the one hidden() is asked with and by the rounding of these lines.
+				float const qx = hx[i]+4e-6f*(std::fabs(x[i])+hx[i])+4e-5f, qy = hy[i]+4e-6f*(std::fabs(y[i])+hy[i])+4e-5f, qz = hz[i]+4e-6f*(std::fabs(z[i])+hz[i])+4e-5f;
+				float const wx = (std::fabs(a[0])*qx+std::fabs(a[1])*qy+std::fabs(a[2])*qz)*1.00001f+ex, wy = (std::fabs(b[0])*qx+std::fabs(b[1])*qy+std::fabs(b[2])*qz)*1.00001f+ey, wz = (std::fabs(c[0])*qx+std::fabs(c[1])*qy+std::fabs(c[2])*qz)*1.00001f+ez;
+				float const z0 = pz-wz, i0 = 1/z0, i1 = 1/(pz+wz), x0 = px-wx, x1 = px+wx, y0 = py-wy, y1 = py+wy;
+				wide[0][i] = sx*x0*(x0 < 0 ? i0 : i1)-fx-roomX; wide[1][i] = sx*x1*(x1 < 0 ? i1 : i0)-fx+roomX;
+				wide[2][i] = sy*y0*(y0 < 0 ? i0 : i1)-fy-roomY; wide[3][i] = sy*y1*(y1 < 0 ? i1 : i0)-fy+roomY;
+				nearest[i] = z0;
+			}
+			for (int i = 0; i < n; ++i)
+			{
+				out[i] = 0;
+				if (wanted && !wanted[i]) continue;
+				if (!(safe[i] > near && left[i] >= 0 && right[i] < Width && bottom[i] >= 0 && top[i] < Height && right[i]-left[i] < 2 && top[i]-bottom[i] < 2)) continue;
+				bool open = true;
+				for (int gy = int(bottom[i]), ey = int(top[i]); gy <= ey && open; ++gy) for (int gx = int(left[i]), ex = int(right[i]); gx <= ex; ++gx) if (!(grid[gy][gx]*far[i] <= 1)) { open = false; break; }
+				out[i] = open;
+				float const limit = nearest[i]*.9989f-.0101f;
+				if (!open && nearest[i] > near && limit > 0 && wide[1][i] < 1e6f && wide[3][i] < 1e6f && wide[0][i] > -1e6f && wide[2][i] > -1e6f && covered((std::max)(0,int(wide[0][i])),(std::min)(Width-1,int(wide[1][i])),(std::max)(0,int(wide[2][i])),(std::min)(Height-1,int(wide[3][i])),1.00001f/limit)) out[i] = 2;
+#ifdef SWG_VIS_SIGHT_ALWAYS   // planted fault: everything whose middle is in the picture counts as in plain sight
+				if (!open) out[i] = 1;
+#endif
+#ifdef SWG_VIS_CORNERS_FORGOTTEN   // planted fault: a covered middle counts as a covered box
+				if (!open) out[i] = 2;
+#endif
+			}
+		}
+		bool covered(int x0, int x1, int y0, int y1, float need) const
+		{
+			for (int by = y0/Block; by <= y1/Block; ++by)
+				for (int bx = x0/Block; bx <= x1/Block; ++bx)
+				{
+					if (blocks[by][bx] > need) continue;
+					int const ex = (std::min)(x1,bx*Block+Block-1), ey = (std::min)(y1,by*Block+Block-1);
+					for (int y = (std::max)(y0,by*Block); y <= ey; ++y) for (int x = (std::max)(x0,bx*Block); x <= ex; ++x) if (!(grid[y][x] > need)) return false;
+				}
+			return true;
 		}
 		// True only if every cell the bound can touch, padded by two pixels, lies behind an occluder.
 		// offScreen: the answer for a bound that lies wholly beside the picture.

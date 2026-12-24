@@ -108,6 +108,9 @@ namespace DPVS
 
 	class Object;
 
+	// The box of an occluder's mesh: from the space it was made for to the mesh's own box, scaled axes.
+	struct Hull { Vector3 axis[3], from; Vector3 low, high; Object const *of; };
+
 	// One line per member of a cell, kept up to date by the setters: the cell-space box that encloses the object's own box,
 	// and its flags. Members are created area by area, so runs of 64 lie close together and share a box as well. Queries
 	// accept or reject whole runs, and touch only the objects that are left.
@@ -124,9 +127,13 @@ namespace DPVS
 		mutable std::vector<int> housed;                                       // inside which occluders' hulls does a member stand? 0 unknown, 1 none, -1 close to a side of one, else 2+number in homes
 		mutable std::vector<std::vector<Object const *> > homes;               // the different answers
 		mutable unsigned housedFor;                                            // value of hulls for which that holds
+		mutable std::vector<Hull> standing;                                    // the occluders' hulls in the cell's space, for housedFor
+		mutable std::vector<float> around[6];                                  // a box around each of them, with room: low x, y, z, high x, y, z
+		mutable std::vector<int> carriers;                                     // the members that carry an occluder, in order
+		mutable unsigned carriersFor;                                          // value of occluders for which that holds
 		unsigned const serial;                                                 // names the cell; an address could be reused
 		static unsigned next() { static unsigned n = 0; return ++n; }
-		PackedBounds() : clock(1), occluders(1), hulls(1), housedFor(0), serial(next()) {}
+		PackedBounds() : clock(1), occluders(1), hulls(1), housedFor(0), carriersFor(0), serial(next()) {}
 
 		void touch(size_t i) { Box &b = runs[i/Run]; b.stale = true; b.changed = ++clock; if (i < housed.size()) housed[i] = 0; }
 		void grow()
@@ -143,6 +150,15 @@ namespace DPVS
 			for (int a = 0; a < 3; ++a) { center[a][i] = center[a].back(); center[a].pop_back(); extent[a][i] = extent[a].back(); extent[a].pop_back(); }
 			flags[i] = flags.back(); flags.pop_back();
 			if (runs.size() > (flags.size()+Run-1)/Run) runs.pop_back();
+		}
+		std::vector<int> const &withOccluder(unsigned flag) const
+		{
+			if (carriersFor != occluders)
+			{
+				carriersFor = occluders; carriers.clear();
+				for (size_t i = 0; i < flags.size(); ++i) if (flags[i] & flag) carriers.push_back(int(i));
+			}
+			return carriers;
 		}
 		void refresh(size_t r)
 		{

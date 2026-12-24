@@ -8,3 +8,9 @@ if $o/broken ${CASES:-60000} > $o/log; then echo "FAIL: the broken grid passed";
 g++ $F $D/tests/porch.cpp $D/src/SwgVisibility.cpp -o $o/porch; $o/porch
 g++ $F -DSWG_VIS_OWN_HULL_HIDES $D/tests/porch.cpp $D/src/SwgVisibility.cpp -o $o/porchBad
 if $o/porchBad > $o/log; then echo "FAIL: a hull that hides its own porch passed"; exit 1; fi; echo "PASS: a hull that hides its own porch is caught"
+A="-DSWG_VIS_ASKED=asked -include $D/tests/asked.h"
+g++ $F $A $D/tests/arrivals.cpp $D/src/SwgVisibility.cpp -o $o/arrivals; $o/arrivals
+g++ $F $A -DSWG_VIS_FORGET_NOBODY $D/tests/arrivals.cpp $D/src/SwgVisibility.cpp -o $o/forget
+if $o/forget > $o/log; then echo "FAIL: houses that come and go unnoticed passed"; exit 1; fi; echo "PASS: houses that come and go unnoticed are caught"
+g++ $F -DSWG_VIS_SIGHT_ALWAYS $D/tests/porch.cpp $D/src/SwgVisibility.cpp -o $o/sight
+if $o/sight > $o/log; then echo "FAIL: everything in plain sight passed"; exit 1; fi; echo "PASS: everything in plain sight is caught"

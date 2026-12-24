@@ -148,7 +148,8 @@ namespace DPVS
 	RegionOfInfluence *RegionOfInfluence::create(Model *test) { return new RegionOfInfluence(test); }
 	PhysicalPortal *PhysicalPortal::create(Model *opening, Cell *target) { return new PhysicalPortal(opening,target); }
 	void Object::setTestModel(Model *m) { oneThread("model"); if (m) m->addReference(); if (m_test) m_test->release(); m_test = m; repack(); }
-	void Object::setWriteModel(Model *m) { if (m) m->addReference(); if (m_write) m_write->release(); m_write = m; repackFlags(); if (m_cell && kind != Door) ++m_cell->packed.hulls; }
+	// The engine sets "none" again on every object that enters the world: that is no change.
+	void Object::setWriteModel(Model *m) { if (!m && !m_write) return; if (m) m->addReference(); if (m_write) m_write->release(); m_write = m; repackFlags(); if (m_cell && kind != Door) ++m_cell->packed.hulls; }
 	void Object::setCell(Cell *next)
 	{
 		oneThread("cell");
@@ -279,7 +280,7 @@ namespace DPVS
 			std::vector<double> view;                   // what the answer was computed for
 			unsigned clock;
 			size_t count;
-			// What each() found out about hidden members, good for one grid (stamp) and until a run changes (clock). 0 unknown, 1 no, 2 hidden.
+			// What each() found out about hidden members, good for one grid (stamp) and until a run changes (clock). 0 unknown, 1 no, 2 hidden, 3 in plain sight, 4 covered, but perhaps by its own house.
 			mutable std::vector<unsigned char> veiledRuns, veiled;
 			mutable unsigned stamp, veilClock;
 			Sieve() : clock(0), count(0), stamp(0), veilClock(0) {}
@@ -290,7 +291,8 @@ namespace DPVS
 		std::vector<Object *> regionList, drawList, nowList;
 		std::vector<size_t> drawSlot;
 		std::vector<bool> regionActive;
-		std::vector<unsigned char> nearRegion;
+		std::vector<unsigned char> nearRegion, regionsHere;
+		std::vector<float> drawMid[3], drawHalf[3];
 		struct Plane { float n[3], d, a[3], slack; };
 		// p(x) = v.x*w[0] + v.y*w[1] + v.z*w[2] + c in camera space, rewritten for cell space; positive = outside.
 		static Plane plane(Matrix4x4 const &m, double x, double y, double z, double c)
@@ -417,7 +419,6 @@ namespace DPVS
 		// A building's proxy is a closed hull that is drawn over its porches and doorways as well. What stands inside such a hull cannot be
 		// hidden by it: the doorway at the back of a porch and the people in front of it. So whatever a grid hides is asked again
 		// without the hulls it stands in. Doorways count as inside up to 25 cm beside the hull, because many lie flush with a wall.
-		struct Hull { Vector3 axis[3], from; Vector3 low, high; Object const *of; };       // camera space to the hull's own box, scaled axes
 		std::vector<Hull> hulls, hullsBeyond;                            // one per mesh of the grid, by number
 		static Hull hull(Matrix4x4 const &m, Model const &w, Object const *of)
 		{
@@ -432,6 +433,9 @@ namespace DPVS
 		}
 		static bool inside(Hull const &h, Vector3 const &p, float room)
 		{
+#ifdef SWG_VIS_ASKED   // tests count the questions
+			++SWG_VIS_ASKED;
+#endif
 			for (int j = 0; j < 3; ++j)
 			{
 				float const x = (p.v[0]-h.from.v[0])*h.axis[j].v[0]+(p.v[1]-h.from.v[1])*h.axis[j].v[1]+(p.v[2]-h.from.v[2])*h.axis[j].v[2];
@@ -460,21 +464,97 @@ namespace DPVS
 		}
 		// The occluders of its room in whose hulls the middle of a member stands; 0 = none. Kept until it or an occluder changes.
 		typedef std::vector<Object const *> Home;
-		mutable std::vector<Hull> standing; mutable unsigned standingFor = 0, standingIn = 0; mutable Home found; Home const close;
+		mutable Home found; Home const close;
+		// The box of a hull for the quick no. It must hold every point for which inside(h,p,.05f) can say yes, rounding included.
+		static void surround(Hull const &h, Matrix4x4 const &m, float *low, float *high)
+		{
+			double worst = 0; bool sound = true;                     // skewed or flattened axes: inside() is no box then, so no quick no
+			for (int i = 0; i < 3; ++i)
+			{
+				double const d = double(m.m[0][i])*m.m[0][i]+double(m.m[1][i])*m.m[1][i]+double(m.m[2][i])*m.m[2][i];
+				sound = sound && d > 1e-6 && d < 1e6;
+				for (int j = 0; j < i; ++j)
+				{
+					double const e = double(m.m[0][j])*m.m[0][j]+double(m.m[1][j])*m.m[1][j]+double(m.m[2][j])*m.m[2][j];
+					worst = (std::max)(worst,std::fabs(double(m.m[0][i])*m.m[0][j]+double(m.m[1][i])*m.m[1][j]+double(m.m[2][i])*m.m[2][j])/std::sqrt(d*e+1e-30));
+				}
+			}
+			sound = sound && worst < 1e-4;
+			for (int a = 0; a < 3; ++a)
+			{
+				double mid = m.m[a][3], half = 0, size = 0;
+				for (int j = 0; j < 3; ++j) { mid += double(m.m[a][j])*.5*(double(h.low.v[j])+h.high.v[j]); half += std::fabs(double(m.m[a][j]))*(.5*(double(h.high.v[j])-h.low.v[j])+.05); size += std::fabs(double(h.low.v[j]))+std::fabs(double(h.high.v[j])); }
+				double const room = half+.02+1e-5*(std::fabs(double(m.m[0][3]))+std::fabs(double(m.m[1][3]))+std::fabs(double(m.m[2][3])))+1e-3*size;
+				low[a] = sound && mid-room > -1e30 ? float(mid-room) : -FLT_MAX; high[a] = sound && mid+room < 1e30 ? float(mid+room) : FLT_MAX;
+			}
+		}
+		static bool sameHull(Hull const &a, Hull const &b)
+		{
+			for (int i = 0; i < 3; ++i)
+			{
+				if (a.from.v[i] != b.from.v[i] || a.low.v[i] != b.low.v[i] || a.high.v[i] != b.high.v[i]) return false;
+				for (int j = 0; j < 3; ++j) if (a.axis[i].v[j] != b.axis[i].v[j]) return false;
+			}
+			return a.of == b.of;
+		}
+		// The hulls changed: read them again, and forget only the members a new, moved or vanished hull could reach.
+		static void stand(Cell const &cell)
+		{
+			PackedBounds const &k = cell.packed;
+			std::vector<Hull> old; old.swap(k.standing);
+			std::vector<float> oldBox[6];
+			for (int a = 0; a < 6; ++a) oldBox[a].swap(k.around[a]);
+			std::vector<int> const &list = k.withOccluder(Object::HasWriteModel);
+			for (size_t n = 0; n < list.size(); ++n)
+			{
+				Object const *const o = cell.members[size_t(list[n])];
+				Hull const h = hull(o->pose(),*o->writeModel(),o);
+				float low[3], high[3];
+				surround(h,o->pose(),low,high);
+				k.standing.push_back(h);
+				for (int a = 0; a < 3; ++a) { k.around[a].push_back(low[a]); k.around[a+3].push_back(high[a]); }
+			}
+			bool const first = !k.housedFor || k.homes.size() > 4096;
+			k.housedFor = k.hulls;
+			std::vector<float> news[6];
+#ifndef SWG_VIS_FORGET_NOBODY   // planted fault: a hull that comes or goes is not noticed
+			std::vector<std::pair<Object const *,int> > was, is;
+			for (size_t n = 0; n < old.size(); ++n) was.push_back(std::make_pair(old[n].of,int(n)));
+			for (size_t n = 0; n < k.standing.size(); ++n) is.push_back(std::make_pair(k.standing[n].of,int(n)));
+			std::sort(was.begin(),was.end()); std::sort(is.begin(),is.end());
+			for (size_t a = 0, b = 0; a < was.size() || b < is.size();)
+			{
+				bool const left = b == is.size() || (a < was.size() && was[a].first < is[b].first), right = !left && (a == was.size() || is[b].first < was[a].first);
+				if (!left && !right && sameHull(old[size_t(was[a].second)],k.standing[size_t(is[b].second)])) { ++a; ++b; continue; }
+				if (!right) { for (int i = 0; i < 6; ++i) news[i].push_back(oldBox[i][size_t(was[a].second)]); ++a; }
+				if (!left) { for (int i = 0; i < 6; ++i) news[i].push_back(k.around[i][size_t(is[b].second)]); ++b; }
+			}
+#endif
+			k.housed.resize(k.flags.size(),0);
+			if (first || news[0].size() > 64) { k.housed.assign(k.flags.size(),0); k.homes.clear(); return; }
+			if (news[0].empty()) return;
+			for (size_t i = 0; i < k.housed.size(); ++i) if (k.housed[i] && reaches(news,k.center[0][i],k.center[1][i],k.center[2][i],0,news[0].size())) k.housed[i] = 0;
+		}
+		static bool reaches(std::vector<float> const *box, float x, float y, float z, size_t from, size_t to)
+		{
+			float const *lx = &box[0][0], *ly = &box[1][0], *lz = &box[2][0], *hx = &box[3][0], *hy = &box[4][0], *hz = &box[5][0];
+			int out = 0;       // a place that is no number reaches everything
+			#pragma clang loop vectorize(enable)
+			for (size_t h = from; h < to; ++h) out += int(x < lx[h]) | int(x > hx[h]) | int(y < ly[h]) | int(y > hy[h]) | int(z < lz[h]) | int(z > hz[h]);
+			return out != int(to-from);
+		}
 		Home const *housed(Cell const &cell, size_t i) const
 		{
 			PackedBounds const &k = cell.packed;
-			if (k.housedFor != k.hulls) { k.housed.assign(k.flags.size(),0); k.homes.clear(); k.housedFor = k.hulls; }
+			if (k.housedFor != k.hulls) stand(cell);
 			if (k.housed.size() < k.flags.size()) k.housed.resize(k.flags.size(),0);
 			if (k.housed[i]) return k.housed[i] == 1 ? 0 : k.housed[i] < 0 ? &close : &k.homes[size_t(k.housed[i]-2)];
-			if (standingIn != k.serial || standingFor != k.hulls)
-			{
-				standing.clear(); standingIn = k.serial; standingFor = k.hulls;
-				for (size_t m = 0; m < cell.members.size(); ++m) if (cell.members[m]->writeModel()) standing.push_back(hull(cell.members[m]->pose(),*cell.members[m]->writeModel(),cell.members[m]));
-			}
+			std::vector<Hull> const &standing = k.standing;
 			Vector3 p; for (int a = 0; a < 3; ++a) p.v[a] = k.center[a][i];
 			found.clear();
-			for (size_t h = 0; h < standing.size(); ++h) if (inside(standing[h],p,.05f))
+			enum { Some = 16 };
+			for (size_t block = 0; block < standing.size(); block += Some) if (size_t const end = (std::min)(standing.size(),block+Some)) if (reaches(k.around,p.v[0],p.v[1],p.v[2],block,end))
+			for (size_t h = block; h < end; ++h) if (inside(standing[h],p,.05f))
 			{
 				if (!inside(standing[h],p,-.05f)) { k.housed[i] = -1; return &close; }       // rounding could decide: not kept
 				found.push_back(standing[h].of);
@@ -537,7 +617,8 @@ namespace DPVS
 			bool member(size_t i, bool runHidden, std::vector<unsigned char> &known) const
 			{
 				if (!depth || (k->flags[i] & (1u << Object::UNBOUNDED | unsigned(Object::HasParent) | unsigned(Object::HasWriteModel) | unsigned(Object::IsRegion)))) return false;
-				if (known[i]) return known[i] == 2;
+				if (known[i] && known[i] != 4) return known[i] == 2;
+				runHidden = runHidden || known[i] == 4;
 				Home const *const home = query->housed(*cell,i);
 				if (runHidden && !home) { known[i] = 2; return true; }
 				known[i] = 1;
@@ -581,15 +662,44 @@ namespace DPVS
 			for (size_t r = 0; r < s.runs.size(); ++r)
 			{
 				if (!s.runs[r]) continue;
-				if (veil.depth && !s.veiledRuns[r]) s.veiledRuns[r] = veil.run(r) ? 2 : 1;
-				bool const all = veil.depth && s.veiledRuns[r] == 2;
 				size_t const end = (std::min)(cell.packed.flags.size(),(r+1)*size_t(Run));
-				for (size_t i = r*Run; i < end; ++i)
+				size_t const first = r*Run; int const count = int(end-first);
+				unsigned char asked[Run] = {0};                 // has the flags and is not certainly outside
 				{
-					if ((cell.packed.flags[i] & need) != need) continue;
+					unsigned const *const flags = &cell.packed.flags[first]; unsigned any = 0;
+					#pragma clang loop vectorize(enable)
+					for (int m = 0; m < count; ++m) asked[m] = (unsigned char)((flags[m] & need) == need);
+					if (s.runs[r] == 1)
+					{
+						unsigned char const *const in = &s.members[first];
+						#pragma clang loop vectorize(enable)
+						for (int m = 0; m < count; ++m) asked[m] = (unsigned char)(asked[m] & (in[m] != 0));
+					}
+					for (int m = 0; m < count; ++m) any |= asked[m];
+					if (!any) continue;
+				}
+				if (veil.depth && !s.veiledRuns[r])
+				{
+					s.veiledRuns[r] = veil.run(r) ? 2 : 1;
+#ifndef SWG_VIS_NO_SIGHT       // reference for the tests
+					if (s.veiledRuns[r] == 1)
+					{
+						unsigned char sight[Run];
+						PackedBounds const &k = cell.packed; size_t const at = r*Run;
+						veil.depth->sight(veil.toCamera,&k.center[0][at],&k.center[1][at],&k.center[2][at],&k.extent[0][at],&k.extent[1][at],&k.extent[2][at],int(end-at),s.runs[r] == 1 ? &s.members[at] : 0,sight);
+						for (size_t i = at; i < end; ++i) if (sight[i-at]) s.veiled[i] = sight[i-at] == 1 ? 3 : 4;
+					}
+#endif
+				}
+				bool const all = veil.depth && s.veiledRuns[r] == 2;
+				for (int m = 0; m < count; ++m)
+				{
+					if (!(m & 7)) { unsigned long long eight; std::memcpy(&eight,asked+m,8); if (!eight) { m += 7; continue; } }
+					if (!asked[m]) continue;
+					size_t const i = first+size_t(m);
 					unsigned const state = s.runs[r] == 1 ? s.members[i] : 2;
-					if (!state) continue;
-					if (!veil.member(i,all,s.veiled)) visit(i,state);
+					if (veil.depth && s.veiled[i] == 3) visit(i,state | 8);          // in plain sight: nothing more to ask of the grid
+					else if (!veil.member(i,all,s.veiled)) visit(i,state);
 					else if (s_shadows) visit(i,state | 4);          // hidden itself, its shadow perhaps not
 				}
 			}
@@ -683,7 +793,8 @@ namespace DPVS
 		{
 			unsigned const need = Object::HasWriteModel | 1u << Object::ENABLED;
 			std::vector<unsigned> const &flags = cell.packed.flags;
-			for (size_t i = 0; i < flags.size(); ++i) if ((flags[i] & need) == need) return true;
+			std::vector<int> const &list = cell.packed.withOccluder(Object::HasWriteModel);
+			for (size_t i = 0; i < list.size(); ++i) if ((flags[size_t(list[i])] & need) == need) return true;
 			return false;
 		}
 		// clear: only occluders wholly farther from the eye than this count (0 = all).
@@ -700,9 +811,10 @@ namespace DPVS
 			into.reset(c->m_frustum,c->m_width,c->m_height); list.clear();
 			held.view = sieve.view; held.serial = cell.packed.serial; held.occluders = cell.packed.occluders; held.clear = clear; held.stamp = ++stamps ? stamps : ++stamps;
 			held.parented.clear();
-			for (size_t i = 0; i < cell.packed.flags.size(); ++i)
-				if ((cell.packed.flags[i] & (Object::HasWriteModel | Object::HasParent)) == (Object::HasWriteModel | Object::HasParent)) held.parented.push_back(std::make_pair(cell.members[i],cell.members[i]->enabled()));
-			each(cell,sieve,Object::HasWriteModel | 1u << Object::ENABLED,veil(cell,toCamera,false),[&](size_t i, unsigned) {
+			std::vector<int> const &carriers = cell.packed.withOccluder(Object::HasWriteModel);
+			for (size_t n = 0; n < carriers.size(); ++n)
+				if (cell.packed.flags[size_t(carriers[n])] & Object::HasParent) held.parented.push_back(std::make_pair(cell.members[size_t(carriers[n])],cell.members[size_t(carriers[n])]->enabled()));
+			for (size_t n = 0; n < carriers.size(); ++n) if ((cell.packed.flags[size_t(carriers[n])] & 1u << Object::ENABLED) && sieve.state(size_t(carriers[n]))) [&](size_t i) {
 				Object const &o = *cell.members[i];
 				if (o.kind != Object::Draw || o.test(Object::UNBOUNDED)) return;
 				Bound b; bool tested;
@@ -722,7 +834,7 @@ namespace DPVS
 				}
 				list.push_back(hull(m,w,&o));
 				into.add(w,[&](Vector3 const &p) { return m.point(p); },turned(m));
-			});
+			}(size_t(carriers[n]));
 			into.finish();
 		}
 
@@ -856,10 +968,10 @@ namespace DPVS
 		each(from,sift(from,toCamera,windows),need,veil(from,toCamera,!simple),[&](size_t i, unsigned state) {
 			Object &o = *from.members[i];
 			if (o.kind != Object::Draw) return;
-			if (simple && state == 2) { if (!(from.packed.flags[i] & Object::HasParent) || o.enabled()) now.push_back(&o); return; }
+			if ((simple && state == 2) || state == (2 | 8)) { if (!(from.packed.flags[i] & Object::HasParent) || o.enabled()) now.push_back(&o); return; }
 			Bound b; bool tested;
 			if (!candidate(o,from,toCamera,windows,b,tested)) return;
-			if (testDepth && tested && (state & 4 ? shadowHidden(o,b) : behind(o,toCamera,b))) return;
+			if (testDepth && tested && !(state & 8) && (state & 4 ? shadowHidden(o,b) : behind(o,toCamera,b))) return;
 			now.push_back(&o);
 		});
 		// The callback can delete, move or create detail levels, so the list forgets the dead and the rest is checked again.
@@ -881,12 +993,12 @@ namespace DPVS
 		drawSlot.clear();
 		each(from,sift(from,toCamera,windows),1u << Object::INFORM_VISIBLE | 1u << Object::ENABLED | Object::HasUser,veil(from,toCamera,!simple),[&](size_t i, unsigned state) {
 			Object &o = *from.members[i];
-			if (simple && state == 2) { if ((from.packed.flags[i] & Object::HasParent) && !o.enabled()) return; }
+			if ((simple && state == 2) || state == (2 | 8)) { if ((from.packed.flags[i] & Object::HasParent) && !o.enabled()) return; }
 			else
 			{
 				Bound b; bool tested;
 				if (!candidate(o,from,toCamera,windows,b,tested)) return;
-				if (o.kind != Object::Region && testDepth && tested && (state & 4 ? shadowHidden(o,b) : behind(o,toCamera,b))) return;
+				if (o.kind != Object::Region && testDepth && tested && !(state & 8) && (state & 4 ? shadowHidden(o,b) : behind(o,toCamera,b))) return;
 			}
 			if (from.packed.flags[i] & Object::IsRegion) regions.push_back(&o);
 			else { draws.push_back(&o); drawSlot.push_back(i); }
@@ -894,18 +1006,26 @@ namespace DPVS
 		// Which draws can a region reach at all? The exact answer below is only asked for those.
 		size_t const drawn = draws.size();
 		nearRegion.assign(regions.size()*drawn,1);
+		regionsHere.assign(drawn,0);                                   // does any region come near this draw?
+		if (!regions.empty()) for (int a = 0; a < 3; ++a)
+		{
+			drawMid[a].resize(drawn); drawHalf[a].resize(drawn);
+			for (size_t d = 0; d < drawn; ++d) { drawMid[a][d] = from.packed.center[a][drawSlot[d]]; drawHalf[a][d] = from.packed.extent[a][drawSlot[d]]; }
+		}
 		for (size_t r = 0; r < regions.size(); ++r)
 		{
-			if (regions[r]->test(Object::UNBOUNDED) || !regions[r]->testModel()) continue;
+			if (!drawn) break;
+			unsigned char *const hit = &nearRegion[r*drawn], *const here = &regionsHere[0];
+			if (regions[r]->test(Object::UNBOUNDED) || !regions[r]->testModel()) { regionsHere.assign(drawn,1); continue; }
 			Vector3 m; float radius;
 			regions[r]->getSphere(m,radius);
-			PackedBounds const &k = from.packed;
-			unsigned char *const hit = drawn ? &nearRegion[r*drawn] : 0;
+			float const room = radius*1.0001f+.01f, mx = m.v[0], my = m.v[1], mz = m.v[2];
+			float const *x = &drawMid[0][0], *y = &drawMid[1][0], *z = &drawMid[2][0], *ex = &drawHalf[0][0], *ey = &drawHalf[1][0], *ez = &drawHalf[2][0];
+			#pragma clang loop vectorize(enable)
 			for (size_t d = 0; d < drawn; ++d)
 			{
-				size_t const i = drawSlot[d];
-				float const room = radius*1.0001f+.01f;
-				hit[d] = !(std::fabs(k.center[0][i]-m.v[0])-k.extent[0][i] > room || std::fabs(k.center[1][i]-m.v[1])-k.extent[1][i] > room || std::fabs(k.center[2][i]-m.v[2])-k.extent[2][i] > room);
+				unsigned char const far = (unsigned char)((std::fabs(x[d]-mx)-ex[d] > room) | (std::fabs(y[d]-my)-ey[d] > room) | (std::fabs(z[d]-mz)-ez[d] > room)), one = far ^ 1;
+				hit[d] = one; here[d] |= one;
 			}
 		}
 		unsigned const clock = from.packed.clock;
@@ -918,18 +1038,20 @@ namespace DPVS
 			out.scissor(r.left,r.top,r.right,r.bottom);
 		}
 		std::vector<bool> &active = regionActive; active.assign(regions.size(),false);
+		size_t burning = 0;                                            // how many are active
 		for (size_t d = 0; d < draws.size(); ++d)
 		{
 			Object *o = draws[d];
 			if (!o || !*cell || o->getCell() != *cell || !o->enabled() || !o->getUserPointer()) continue;
-			for (size_t i = 0; i < regions.size(); ++i)
+			// No region near and none to switch off: the loop below would do nothing.
+			if (burning || regionsHere[d] || (*cell)->packed.clock != clock) for (size_t i = 0; i < regions.size(); ++i)
 			{
 				if (!draws[d]) break;                              // a region callback deleted it
 				Object *region = regions[i];
 				if (!region || !region->getUserPointer()) continue;
 				bool const need = region->getCell() == *cell && region->enabled() && ((*cell)->packed.clock == clock ? nearRegion[i*drawn+d] && overlaps(*region,*o) : overlaps(*region,*o));
 				if (need == active[i]) continue;
-				active[i] = need;
+				active[i] = need; if (need) ++burning; else --burning;
 				out.report(need ? Commander::REGION_OF_INFLUENCE_ACTIVE : Commander::REGION_OF_INFLUENCE_INACTIVE,region);
 			}
 #ifdef SWG_VIS_PLANT   // harness only: wrongly hides every 400th object, to prove that the comparison notices
