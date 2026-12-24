@@ -805,3 +805,44 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 | `tools/hd-parity/rows/MT-assist/check_mt.py` | undecided QA control |
 | `tools/hd-parity/rows/UNOWNED2/check_u2.py` | undecided QA control |
 | `tools/hd-parity/rows/UNOWNED2/run-check.sh` | undecided QA control |
+
+## Changed in the current build, not published yet (34)
+
+The sound repairs are not published yet: every file under `clientAudio` stays at its earlier published version, and its new files are not added. Held files from the list above that changed in the current build are named here too; they stay held.
+
+| Path | State |
+|---|---|
+| `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |
+| `platform/engine/client/library/clientAudio/src/win32/Audio.cpp` | sound repairs: earlier version published |
+| `platform/engine/client/library/clientAudio/src/win32/GameAudio.cpp` | sound repairs: earlier version published |
+| `platform/engine/client/library/clientAudio/src/win32/GameAudio.h` | sound repairs: earlier version published |
+| `platform/engine/client/library/clientAudio/src/win32/GameAudioWebAudio.cpp` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/Audio.cpp` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/ConfigClientAudio.cpp` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/ConfigClientAudio.h` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/GameAudio.cpp` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/GameAudio.h` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/GameAudioWebAudio.cpp` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/LongSounds.h` | sound repairs: new file, not added |
+| `source/engine/client/library/clientAudio/src/win32/LongSounds.inl` | sound repairs: new file, not added |
+| `source/engine/client/library/clientAudio/src/win32/ShortSounds.h` | sound repairs: new file, not added |
+| `source/engine/client/library/clientAudio/src/win32/ShortSounds.inl` | sound repairs: new file, not added |
+| `source/engine/client/library/clientAudio/src/win32/Sound2.cpp` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/Sound2.h` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/Sound2d.cpp` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/Sound2d.h` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/SoundTemplateList.cpp` | sound repairs: earlier version published |
+| `source/engine/client/library/clientAudio/src/win32/SoundTemplateList.h` | sound repairs: earlier version published |
+| `patches/engine/client/library/clientGame/src/shared/core/Game.cpp` | held (undecided QA control); changed in the current build |
+| `platform/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp` | held (undecided QA control); changed in the current build |
+| `platform/engine/client/library/clientGraphics/src/win32/Graphics.cpp` | held (undecided QA control); changed in the current build |
+| `source/engine/client/library/clientGame/src/shared/core/Game.cpp` | held (undecided QA control); changed in the current build |
+| `source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp` | held (undecided QA control); changed in the current build |
+| `source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp` | held (undecided QA control); changed in the current build |
+| `source/engine/client/library/clientGraphics/src/win32/Graphics.cpp` | held (undecided QA control); changed in the current build |
+| `source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance.cpp` | held (undecided QA control); changed in the current build |
+| `source/engine/client/library/clientTerrain/src/shared/appearance/GroundEnvironment.cpp` | held (undecided QA control); changed in the current build |
+| `source/engine/client/library/clientTerrain/src/shared/flora/ClientDynamicRadialFloraManager.cpp` | held (undecided QA control); changed in the current build |
+| `source/game/client/library/swgClientUserInterface/src/shared/page/SwgCuiOpt.cpp` | held (undecided QA control); changed in the current build |
+| `source/game/client/library/swgClientUserInterface/src/shared/page/SwgCuiOptGraphics.cpp` | held (undecided QA control); changed in the current build |
