@@ -1,13 +1,20 @@
 #include "Translator.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
+#include "VertexSource.inc"
 namespace{
 struct TerrainProgram { uint64_t id; int size,uv,dot,spec,eye; };
 constexpr TerrainProgram entries[]={
 #include "Terrain.inc"
 };
 struct Layout{uint64_t id;int size,mask,code;};
+#if __has_include("Layouts.inc")&&__has_include("Assembly.inc")
+#define SWG_PREPARED_VERTEX // the prepared versions, by checksum; without these two files every program is translated from its text
 #include "Layouts.inc"
 #include "Assembly.inc"
+#endif
 const char* prelude=R"(#version 300 es
 precision highp float;
 precision highp int;
@@ -147,12 +154,39 @@ bool terrain(SwgGLSL& out,const TerrainProgram& e){
  return end(out);
 }
 }
+bool swg_vertex_prepared(){
+#ifdef SWG_PREPARED_VERTEX
+ return true;
+#else
+ return false;
+#endif
+}
+static VertexSource::Include own=nullptr;
+void swg_vertex_source_use(bool (*include)(char const*,char const**,size_t*)){own=include;}
+// Each text is asked for several times: the first answer is kept, also a refusal, which is said once.
+static VertexSource::Result const*source(const unsigned char*p,size_t n,uint64_t id){
+ static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;static std::map<uint64_t,VertexSource::Result> known;
+ pthread_mutex_lock(&lock);
+ std::map<uint64_t,VertexSource::Result>::iterator f=known.find(id);
+ if(f==known.end()){
+  f=known.insert(std::make_pair(id,VertexSource::Result())).first;
+  if(!VertexSource::translate(f->second,p,n,own))
+   fprintf(stderr,"VERTEX PROGRAM NOT UNDERSTOOD %016llx, %u bytes: %s. The prepared version is used if there is one.\n",(unsigned long long)id,unsigned(n),f->second.error);
+ }
+ pthread_mutex_unlock(&lock);
+ return f->second.body?&f->second:nullptr;
+}
 bool swg_convert_vs(SwgGLSL& out,const unsigned char*p,size_t n){
  if(!p||n==0||n>65536)return out.reject("vertex data length");
  if(p[n-1]==0)--n;
  uint64_t id=14695981039346656037ULL;
  for(size_t i=0;i<n;i++)id=(id^p[i])*1099511628211ULL;
  for(auto& e:entries)if(size_t(e.size)==n&&e.id==id)return terrain(out,e);
+ if(own)if(VertexSource::Result const*const r=source(p,n,id)){
+  begin(out);out.writes=r->writes;out.emit("vf=1.;\n%s",r->body);
+  return end(out);
+ }
+#ifdef SWG_PREPARED_VERTEX
  for(auto& e:assembled)if(size_t(e.size)==n&&e.id==id){
   begin(out);out.writes=e.mask;
   out.emit("vec4 fogTerm=vec4(1.);");
@@ -167,6 +201,7 @@ bool swg_convert_vs(SwgGLSL& out,const unsigned char*p,size_t n){
   out.emit("vec3 V=unit(vc[40].xyz-position.xyz),H=unit(vc[41].xyz+V);\n%s\n",emission[e.code]);
   return end(out);
  }
+#endif
  return out.reject("unmapped vertex program");
 }
 bool swg_ground_vs(SwgGLSL& out){

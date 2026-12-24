@@ -14,8 +14,9 @@ test('the renderer script asks for exactly the withheld files a release build in
   const missing = new Set();
   for (const folder of ['draw', 'program', 'source', 'translator'])
     for (const name of readdirSync(join(webgl, folder)).filter(f => /\.(cpp|h|inc)$/.test(f))) {
-      // What a test build alone includes does not count.
-      const text = readFileSync(join(webgl, folder, name), 'utf8').replace(/#if defined\(SWG_GRADE_PINNED_QA\)[^]*?\n#(else|endif)/g, '');
+      // What a test build alone includes does not count, nor what is included only where it is there.
+      const text = readFileSync(join(webgl, folder, name), 'utf8').replace(/#if defined\(SWG_GRADE_PINNED_QA\)[^]*?\n#(else|endif)/g, '')
+        .replace(/^#if __has_include\([^]*?\n#endif/gm, '');
       for (const [, file] of text.matchAll(/^\s*#include "([^"/]+\.inc)"/gm))
         if (!['draw', 'program', 'source', 'translator'].some(f => existsSync(join(webgl, f, file)))) missing.add(file);
     }

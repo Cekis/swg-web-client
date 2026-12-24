@@ -507,17 +507,16 @@
 - **Where:** G build.sh
 - **Recommendation:** keep
 
-### <a name="port-145"></a>PORT-145: Vertex programs are not translated: each is recognised by a fingerprint of its source text and replaced by a prepared WebGL version
+### <a name="port-145"></a>PORT-145: Vertex programs are translated from the text in the player's own game files
 
-**Still makes sense: partly** · Port
+**Still makes sense: yes** · Port
 
-- **Why:** Counted: 318 known programs (12 terrain, 213 layouts, 93 assembly). Reason for a table instead of a compiler not stated; the HLSL source needs a compiler that the browser does not have (inferred).
-- **Does the reason still hold:** Safe and exact for the shipped set. A changed or new vertex program is refused with "unmapped vertex program", so new art or a mod with its own vertex program does not draw.
-- **If it changed, a player would notice:** Nothing with the shipped files. A modded material would appear instead of failing.
-- **Must stay the same:** all behaviour (no change proposed)
-- **How to prove it:** no change, nothing to prove
-- **Risk:** every new HD vertex program must be added to the table by hand
-- **Where:** G/translator/Vertex.cpp (look-up), Assembly.inc, Layouts.inc, Terrain.inc
+- **Why:** The player's own files hold the vertex programs as text. `VertexSource.inc` translates that text, assembler and HLSL, with its include files. The 12 terrain programs keep the port's own version.
+- **Before:** a table of 306 prepared translations, found by checksum. It was exact for the shipped files, but could not be published and refused every new or modded program.
+- **What a player notices:** a modded vertex program draws. With bump mapping off, holograms are less see-through in the middle, as the original text has it (`ui_membrane_color2_ps11.vsh`).
+- **How it was proven:** 15,360 inputs for each of the 306 programs against the prepared version: one differs (above), the others by rounding at most (under 0.000002). The passes of one effect land on the same bits.
+- **Risk:** a text with a construct the translator does not know. It is named in the log.
+- **Where:** G/translator/VertexSource.inc, Vertex.cpp, Terrain.inc; G/draw/Ahead.inc (own thread at start)
 - **Recommendation:** keep
 
 ### <a name="port-146"></a>PORT-146: Pixel programs are translated from the real D3D byte code, and anything unknown is refused

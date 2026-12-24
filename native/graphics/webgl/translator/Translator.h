@@ -21,3 +21,6 @@ struct SwgGLSL {
 bool swg_convert_ps(SwgGLSL&,const unsigned char*,size_t);
 bool swg_convert_vs(SwgGLSL&,const unsigned char*,size_t);
 bool swg_ground_vs(SwgGLSL&); // the lit four-coordinate ground program, without its file
+// Vertex programs are translated from their own text, include files through this function; nullptr: only the prepared ones.
+void swg_vertex_source_use(bool (*include)(char const*name,char const**text,size_t*length));
+bool swg_vertex_prepared(); // whether this build has the prepared ones

@@ -5,13 +5,14 @@ This folder is the source of the browser port's graphics layer: `libswg_webgl.a`
 
 ## What is missing here, and why
 
-Eight files are not published. Three are needed to build the layer (`Assembly.inc`, `Layouts.inc`, `GradeShader.inc`), so this
-folder does not build as it stands.
+Six files are not published. One is needed to build the layer (`GradeShader.inc`), so this folder does not build as it stands.
+
+The vertex programs are not among them: `translator/VertexSource.inc` translates them, assembler and HLSL, from the player's own
+game files while the client starts. A program it does not understand is named in the log and what uses it is not drawn. Set
+`vertexProgramText` in `[ClientGraphics]` matters only in a build that also has prepared versions.
 
 | File | Included by | What it is |
 |---|---|---|
-| `translator/Assembly.inc` | `translator/Vertex.cpp` | GLSL translations of the original game's vertex shader programs |
-| `translator/Layouts.inc` | `translator/Vertex.cpp` | GLSL translations of the original game's shader programs, per vertex layout |
 | `draw/GradeCatalog.inc` | `draw/Grade.inc`, only with `SWG_GRADE_PINNED_QA` (a test build) | A table of the original game's archive and asset file names with sizes |
 | `draw/GradeShader.inc` | `draw/Grade.inc` | GLSL translated from the remaster's compiled color grading programs |
 | `draw/Published.frag` | - | A single-file GLSL translation of the same kind as `GradeShader.inc` |
@@ -24,11 +25,6 @@ Why each is held:
 - `GradeShader.inc` and `Published.frag` are translations of the remaster's own compiled programs. The owner decides whether
   they are published.
 - `Reference.frag`, `Fullscreen.vert` and `THIRD-PARTY-NOTICES.md` are held until their release review is done.
-
-The first three are derived from the original game's data. That data belongs to the player's own game client, not to this
-project, so it is not published here. The plan is to produce the translations at first start from the player's own
-installed client instead of shipping them.
-
 The two terrain files that carry undecided QA controls (`ClientDynamicRadialFloraManager.cpp`,
 `ClientProceduralTerrainAppearance.cpp`) are also held back until the owner decides on those controls.
 

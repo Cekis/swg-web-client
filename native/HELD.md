@@ -48,12 +48,10 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 - `external/3rd/application/UiFontBuilder`
 - `external/3rd/application/UnicodeTester`
 
-## Files held (751)
+## Files held (749)
 
 | Path | Why held |
 |---|---|
-| `graphics/webgl/translator/Assembly.inc` | generated translation of shader programs; held |
-| `graphics/webgl/translator/Layouts.inc` | generated translation of shader programs; held |
 | `graphics/webgl/draw/GradeCatalog.inc` | table of the original game's file names and sizes; only a test build includes it |
 | `graphics/webgl/draw/GradeShader.inc` | translated from the remaster's compiled color grading programs; the owner decides |
 | `graphics/webgl/draw/Published.frag` | translated from the remaster's compiled color grading programs; the owner decides |

@@ -1,4 +1,7 @@
 #include "sharedFile/TreeFile.h"
+#include <map>
+#include <string>
+#include <pthread.h>
 #include "clientGraphics/TextureList.h"
 #include <algorithm>
 #if defined(SWG_NATIVE_COMPANIONS) && !defined(SWG_NATIVE_MATERIALS)
@@ -28,12 +31,30 @@ extern "C" GLuint swg_material_link(const char*,const void*,size_t,const char*,c
 // needs ShaderImplementation's existing friendship to inspect its passes.
 extern "C" void swg_program_sky_noise(int);
 namespace Web {
+static void translateAhead(); // Ahead.inc
+// An include file of the vertex programs, read once and kept.
+static bool vertexInclude(char const*name,char const**text,size_t*length){
+ static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;static std::map<std::string,std::string> files;
+ pthread_mutex_lock(&lock);
+ std::map<std::string,std::string>::iterator f=files.find(name);
+ if(f==files.end()&&TreeFile::exists(name)){
+  if(AbstractFile*const a=TreeFile::open(name,AbstractFile::PriorityData,true)){
+   int const n=a->length();unsigned char*const p=a->readEntireFileAndClose();delete a;
+   if(p){f=files.insert(std::make_pair(std::string(name),std::string(reinterpret_cast<char const*>(p),size_t(n)))).first;delete[]p;}
+  }
+ }
+ bool const found=f!=files.end();
+ if(found){*text=f->second.data();*length=f->second.size();}
+ pthread_mutex_unlock(&lock);return found;
+}
 struct VS final:ShaderImplementationPassVertexShaderGraphicsData {
  bool decoded=false;unsigned writes=0;
  Tag tags[8]={};int count=0;
  explicit VS(ShaderImplementationPassVertexShader const&v){
   static bool const once=(swg_program_sky_noise(ConfigFile::getKeyBool("ClientTerrain","skyNoise",false)),true);(void)once;
   auto p=v.m_text;if(!p)return;
+  static bool const text=ConfigFile::getKeyBool("ClientGraphics","vertexProgramText",!swg_vertex_prepared());
+  static bool const begun=text&&(swg_vertex_source_use(vertexInclude),translateAhead(),true);(void)begun;
   // The parser runs once per distinct program. No GL context required.
   SwgGLSL stage;
   decoded=swg_convert_vs(stage,reinterpret_cast<unsigned char const*>(p),v.m_textLength);

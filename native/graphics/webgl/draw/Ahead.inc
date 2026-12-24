@@ -5,8 +5,11 @@
 //    finished programs their first draw. Light frames (login, character list, loading) get more time than the world.
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFile/TreeFile.h"
+#include "sharedThread/RunThread.h"
 #include <pthread.h>
 #include <string.h>
+#include <set>
+#include <string>
 namespace Web { namespace Ahead {
 struct Item{char const*v,*f;unsigned cubes;}; // cubes: only read for ps_1_x, which does not declare its samplers
 static Item const items[]={
@@ -100,4 +103,18 @@ void step(){
 }
 // The context is gone or going: every program has to be linked again.
 void restart(){if(state==Running)state=Unknown;owned=false;next=0;pauseUntil=0;}
-}}
+}
+// [ClientGraphics] vertexProgramText: the shipped vertex programs are translated by a thread of their own while the client
+// starts, most used first; it ends with the list. The game's thread finds them done, or waits for the one in work.
+static void translateList(){
+ std::set<std::string> seen;
+ for(int i=0;i<Ahead::Count;++i){
+  char const*const name=Ahead::items[i].v;
+  if(!seen.insert(name).second||!TreeFile::exists(name))continue;
+  AbstractFile*const a=TreeFile::open(name,AbstractFile::PriorityData,true);if(!a)continue;
+  int const n=a->length();unsigned char*const p=a->readEntireFileAndClose();delete a;
+  if(p){SwgGLSL out;swg_convert_vs(out,p,size_t(n));delete[]p;}
+ }
+}
+static void translateAhead(){runNamedThread("VertexText",translateList)->setPriority(Thread::kLow);}
+}
