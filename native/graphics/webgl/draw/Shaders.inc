@@ -354,7 +354,7 @@ static bool bindNamedRelief(StaticShader const&s){
  if(s.getTextureData(TAG(R,L,F,N),map)&&map.texture&&s.getTextureData(TAG(M,A,I,N),main)&&main.texture){
   char const*a=main.texture->getName(),*b=map.texture->getName();
   size_t const n=a?strlen(a):0;
-  if(b&&n>12&&!strncasecmp(b,a,n-4)&&!strcasecmp(b+n-4,"_w2n.dds")){
+  if(b&&n>12&&!strncasecmp(b,a,n-4)&&(!strcasecmp(b+n-4,"_w2n.dds")||!strcasecmp(b+n-4,"_w2r.dds"))){
    Tex*t=texture(*map.texture);
    if(t&&t->valid&&t!=g.target&&!t->active&&t->type==GL_TEXTURE_2D){
     glActiveTexture(GL_TEXTURE12);Demand::unit=12;Demand::use(*t);glBindTexture(GL_TEXTURE_2D,t->id);

@@ -378,7 +378,8 @@ static bool findNamedRelief(char const *name, char (&fileName)[256])
 	if (length <= 12 || length > 200 || _stricmp(name + length - 4, ".dds") != 0)
 		return false;
 
-	snprintf(fileName, sizeof(fileName), "%.*s_w2n.dds", static_cast<int>(length - 4), name);
+	// Only _w2r: the relief in two channels (BC5), a quarter of the memory. Not _w2n, which other materials name themselves: about 650 of those lie in the packs uncompressed (2.7 GB) and all would be loaded.
+	snprintf(fileName, sizeof(fileName), "%.*s_w2r.dds", static_cast<int>(length - 4), name);
 	return TreeFile::exists(fileName);
 }
 
