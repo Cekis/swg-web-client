@@ -187,6 +187,7 @@ test('nativeRoute send() guards destroyed, headersSent, and writableEnded across
     appDir: fx.appDir,
     game: makeGame(fx.gameDir, { statusHook: () => gate }),
   });
+  t.after(() => route.close());   // it keeps archives open for the next read
 
   // Prime catalog to grab a valid opaque archive id.
   let manifestText = '';
@@ -321,6 +322,7 @@ test('nativeRoute send() guards destroyed, headersSent, and writableEnded across
 test('nativeRoute rejects invalid/missing localPort and non-string Range headers safely', async t => {
   const fx = makeFixture(t);
   const route = createNativeApp({ appDir: fx.appDir, game: makeGame(fx.gameDir) });
+  t.after(() => route.close());
 
   for (const badPort of [undefined, null, 0, -1, 65536, 1.5, NaN, '41234', '41234\r\nX-Inject: 1']) {
     let destroyed = false;

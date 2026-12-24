@@ -190,6 +190,7 @@ function makeTempAppFixture(t, { withLoose = false, looseContent = null, edition
 async function startNativeServer(t, fixture) {
   const game = { status: async () => fixture.state };
   const route = createNativeApp({ appDir: fixture.appDir, game });
+  t.after(() => route.close());   // it keeps archives open for the next read
   assert.equal(typeof route, 'function');
   const server = createServer(async (req, res) => {
     try {
@@ -1074,6 +1075,7 @@ test('HTTP archive manifest/range/traversal fuzz (240 deterministic requests) ho
   // and raw null-byte paths that Node's http.request client refuses to send over HTTP/1.1.
   {
     const directRoute = createNativeApp({ appDir: f.appDir, game: { status: async () => f.state } });
+    t.after(() => directRoute.close());   // it keeps archives open for the next read
     const callDirect = async (urlPath, extraHeaders = {}) => {
       let statusCode = 0;
       let respHeaders = {};

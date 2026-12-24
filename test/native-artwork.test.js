@@ -50,6 +50,7 @@ function fixture(t, flags = 7, options = {}) {
   const pins = JSON.stringify([{ name: 'stock.tre', role: 'stock', priority: 0, bytes: file.length,
     head: file.length, sha256: digest(file) }]);
   const route = createNativeApp({ ...options, appDir, pins, game: { status: async () => state } });
+  t.after(() => route.close());   // it keeps archives open for the next read
   async function get(path, boot, range) {
     const headers = { host: '127.0.0.1:41121', 'x-swg-archive': 'range-v1', 'x-swg-boot': boot, range };
     const req = { method: 'GET', url: '/native/' + path, headers,

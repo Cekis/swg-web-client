@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { constants, cpSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -32,8 +33,8 @@ const UNHANDLED_RE = /UnhandledPromiseRejection|unhandled rejection|Unhandled pr
 const IMPORT_SPEC_RE = /(?:import\s+(?:[^'"]*?\s+from\s+)?|export\s+[^'"]*?\s+from\s+)['"]([^'"]+)['"]/g;
 const IGNORED_DIRS = new Set(['.git', 'node_modules']);
 
-async function runCli(relPath, args, { cwd = REPO_ROOT, timeout = 15000 } = {}) {
-  const scriptPath = join(REPO_ROOT, relPath);
+async function runCli(relPath, args, { root = REPO_ROOT, cwd = root, timeout = 15000 } = {}) {
+  const scriptPath = join(root, relPath);
   try {
     const { stdout, stderr } = await execFileAsync(process.execPath, [scriptPath, ...args], {
       cwd,
@@ -180,17 +181,22 @@ test('all 5 read-only native CLIs exit 2 on unknown flags', async () => {
 });
 
 test('all 5 read-only native CLIs emit clean JSON output and mutate zero repo files', async (t) => {
-  const before = snapshotTree(REPO_ROOT);
+  // Their own copy of the repository: other tests start the server at the same time, and it writes its files into runtime/.
+  const root = mkdtempSync(join(tmpdir(), 'read-only-clis-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const left = new Set(['.git', 'node_modules', 'runtime', 'native-app']);
+  for (const name of readdirSync(REPO_ROOT)) if (!left.has(name)) cpSync(join(REPO_ROOT, name), join(root, name), { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true });
+  const before = snapshotTree(root);
   const diagOrigin = await startMockDiagServer(t);
 
   // Also cover help + unknown flag inside the zero-mutation window.
   for (const cli of CLIS) {
-    assert.equal((await runCli(cli.rel, ['--help'])).status, 0, `${cli.name} --help`);
-    assert.equal((await runCli(cli.rel, ['--unknown-ro-check'])).status, 2, `${cli.name} unknown`);
+    assert.equal((await runCli(cli.rel, ['--help'], { root })).status, 0, `${cli.name} --help`);
+    assert.equal((await runCli(cli.rel, ['--unknown-ro-check'], { root })).status, 2, `${cli.name} unknown`);
   }
 
   // 1. native-diag.mjs
-  const diagRes = await runCli('tools/native-diag.mjs', ['--url', diagOrigin, '--json']);
+  const diagRes = await runCli('tools/native-diag.mjs', ['--url', diagOrigin, '--json'], { root });
   const diagJson = parseJsonStdout(diagRes, 'native-diag --json');
   assert.equal(diagJson.ok, true);
   assert.equal(diagJson.origin, diagOrigin);
@@ -203,15 +209,15 @@ test('all 5 read-only native CLIs emit clean JSON output and mutate zero repo fi
     '--warmup', '1',
     '--archive-bytes', '64',
     '--json',
-  ]);
+  ], { root });
   const benchJson = parseJsonStdout(benchRes, 'native-bench --json');
   assert.equal(benchJson.version, 1);
   assert.equal(benchJson.environment?.cpuOnly, true);
   assert.ok(benchJson.endpoints?.status && benchJson.endpoints?.udpStats && benchJson.endpoints?.archiveRange);
 
   // 3. native-modules-check.mjs (deterministic JSON)
-  const mod1 = await runCli('tools/native-modules-check.mjs', ['--json', '--strict']);
-  const mod2 = await runCli('tools/native-modules-check.mjs', ['--json', '--strict']);
+  const mod1 = await runCli('tools/native-modules-check.mjs', ['--json', '--strict'], { root });
+  const mod2 = await runCli('tools/native-modules-check.mjs', ['--json', '--strict'], { root });
   const modJson = parseJsonStdout(mod1, 'native-modules-check --json --strict');
   assert.equal(mod1.stdout, mod2.stdout, 'native-modules-check JSON must be deterministic');
   assert.equal(modJson.ok, true);
@@ -219,8 +225,8 @@ test('all 5 read-only native CLIs emit clean JSON output and mutate zero repo fi
   assert.ok(modJson.moduleCount > 0 && Array.isArray(modJson.modules));
 
   // 4. native-render-graph-summary.mjs (deterministic JSON)
-  const graph1 = await runCli('tools/native-render-graph-summary.mjs', ['--json', '--check']);
-  const graph2 = await runCli('tools/native-render-graph-summary.mjs', ['--json', '--check']);
+  const graph1 = await runCli('tools/native-render-graph-summary.mjs', ['--json', '--check'], { root });
+  const graph2 = await runCli('tools/native-render-graph-summary.mjs', ['--json', '--check'], { root });
   const graphJson = parseJsonStdout(graph1, 'native-render-graph-summary --json --check');
   assert.equal(graph1.stdout, graph2.stdout, 'native-render-graph-summary JSON must be deterministic');
   assert.equal(graphJson.validation?.ok, true);
@@ -229,8 +235,8 @@ test('all 5 read-only native CLIs emit clean JSON output and mutate zero repo fi
   assert.ok(Array.isArray(graphJson.vram?.tiers) && graphJson.vram.tiers.length > 0);
 
   // 5. native-repo-summary.mjs (deterministic JSON)
-  const repo1 = await runCli('tools/native-repo-summary.mjs', ['--json', '--check']);
-  const repo2 = await runCli('tools/native-repo-summary.mjs', ['--json', '--check']);
+  const repo1 = await runCli('tools/native-repo-summary.mjs', ['--json', '--check'], { root });
+  const repo2 = await runCli('tools/native-repo-summary.mjs', ['--json', '--check'], { root });
   const repoJson = parseJsonStdout(repo1, 'native-repo-summary --json --check');
   assert.equal(repo1.stdout, repo2.stdout, 'native-repo-summary JSON must be deterministic');
   assert.equal(repoJson.schemaVersion, 1);
@@ -238,6 +244,6 @@ test('all 5 read-only native CLIs emit clean JSON output and mutate zero repo fi
   assert.equal(repoJson.counts?.brokenDocLinks, 0);
   assert.equal(repoJson.mirrorPairs?.valid, true);
 
-  const after = snapshotTree(REPO_ROOT);
+  const after = snapshotTree(root);
   assert.equal(after, before, 'repository tree must remain completely unchanged');
 });

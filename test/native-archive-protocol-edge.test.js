@@ -106,6 +106,7 @@ async function start(t, { appDir, folder, edition = 'historical', ready = true, 
   const server = createApp
     ? (() => {
         const route = createApp({ appDir, game });
+        t.after(() => route.close());   // it keeps archives open for the next read
         return createServer(async (req, res) => {
           if (!await route(req, res)) {
             res.writeHead(404);

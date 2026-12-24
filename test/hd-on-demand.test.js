@@ -21,6 +21,7 @@ test('a folder without packs starts; HD files appear as they finish; the folder 
   const s = createHdStream({ index, cacheDir: join(d, 'cache'), base: host.base, trustedHosts: new Set(['127.0.0.1']), allowHttp: true, freeBytes: () => 1e12 });
   const before = readdirSync(join(d, 'game')).map(f => f + readFileSync(join(d, 'game', f)).toString('hex')).join();
   const app = createNativeApp({ appDir: join(d, 'app'), hdWhilePlaying: true, hdStream: s, game: { async status() { return { ready: true, edition: 'hd', folder: join(d, 'game') }; } } });
+  t.after(() => app.close());   // it keeps archives open for the next read
   const srv = createServer(async (q, r) => { if (!await app(q, r)) { r.writeHead(404); r.end(); } }); await new Promise(f => srv.listen(0, '127.0.0.1', f)); t.after(() => { srv.closeAllConnections(); srv.close(); });
   const call = (path, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, no) => { const q = request({ host: '127.0.0.1', port: srv.address().port, path, method, headers }, r => { const c = []; r.on('data', x => c.push(x)); r.on('end', () => ok({ status: r.statusCode, headers: r.headers, body: Buffer.concat(c) })); }); q.on('error', no); q.end(body); });
   const cfg = JSON.parse((await call('/native/config.json')).body); assert.equal(cfg.ready, true);
@@ -46,6 +47,7 @@ test('our option rows are added to the player\'s file in memory; an unexpected f
     writeFileSync(join(d, 'game/custom.cfg'), '[SharedFile]\n\tmaxSearchPriority=20\n\tsearchTree_00_1=stock.tre\n'); writeFileSync(join(d, 'game/remaster_gfx.cfg'), ''); writeFileSync(join(d, 'game/client.cfg'), ''); writeFileSync(join(d, 'app/SwgClient.mjs'), '');
     writeFileSync(join(d, 'app/indices.json'), JSON.stringify([{ name: 'stock.tre', bytes: stock.length, head: 36, sha256: sha(stock.subarray(0, 36)), role: 'stock', priority: 1 }])); writeFileSync(join(d, 'app/loose.json'), JSON.stringify([{ name: 'ui/ui_options.inc', bytes: own.length, sha256: sha(own) }]));
     const app = createNativeApp({ appDir: join(d, 'app'), optionRows: rows, game: { async status() { return { ready: true, edition: 'hd', folder: join(d, 'game') }; } } });
+    t.after(() => app.close());
     const srv = createServer(async (q, r) => { if (!await app(q, r)) { r.writeHead(404); r.end(); } }); await new Promise(f => srv.listen(0, '127.0.0.1', f)); t.after(() => { srv.closeAllConnections(); srv.close(); });
     const at = 'http://127.0.0.1:' + srv.address().port, cfg = await (await fetch(at + '/native/config.json')).json(), h = { 'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': cfg.bootId };
     const row = (await (await fetch(at + '/native/archive/manifest', { headers: h })).json()).loose[0], r = await fetch(at + '/native/archive/' + row.id, { headers: { ...h, Range: `bytes=0-${row.bytes - 1}` } }), got = Buffer.from(await r.arrayBuffer());
@@ -63,6 +65,7 @@ test('an HD pack that is pinned but absent is no error; one the player has is us
     writeFileSync(join(d, 'app/SwgClient.mjs'), ''); writeFileSync(join(d, 'app/indices.json'), JSON.stringify([pin('stock.tre', stock, 'stock', 1), pin(name, data, 'hd', 60)]));
     const index = readIndex(writeIndex({ tag: 'x.1', packs: [{ name, bytes: data.length, priority: 60, head: data.subarray(0, 36), table: data.subarray(data.readUInt32LE(12)), checks: digest(hd), deps: Buffer.alloc(0) }] }));
     const app = createNativeApp({ appDir: join(d, 'app'), hdWhilePlaying: true, hdStream: createHdStream({ index, cacheDir: join(d, 'cache') }), game: { async status() { return { ready: true, edition: 'hd', folder: join(d, 'game') }; } } });
+    t.after(() => app.close());
     const srv = createServer(async (q, r) => { if (!await app(q, r)) { r.writeHead(404); r.end(); } }); await new Promise(f => srv.listen(0, '127.0.0.1', f)); t.after(() => { srv.closeAllConnections(); srv.close(); });
     const at = 'http://127.0.0.1:' + srv.address().port, cfg = await (await fetch(at + '/native/config.json')).json(), h = { 'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': cfg.bootId };
     const r = await fetch(at + '/native/archive/manifest', { headers: h }); assert.equal(r.status, 200); const m = await r.json(); assert.equal(m.files.filter(f => f.name === name).length, 1); assert.deepEqual(m.hd, [{ name: has ? 'own0' : name, files: 1 }]);
@@ -81,6 +84,7 @@ test('with the player\'s own settings files: the original game has our option ro
   for (const edition of ['source', 'hd']) {
     const s = createHdStream({ index, cacheDir: join(d, 'cache'), base: 'http://127.0.0.1:9/', trustedHosts: new Set(['127.0.0.1']), allowHttp: true }), state = { ready: true, edition, folder: join(d, 'game') };
     const app = createNativeApp({ appDir: join(d, 'app'), followGame: true, hdWhilePlaying: true, hdStream: s, optionRows: Buffer.from("\t\thdImage='x'\n===\n\t<Page Name='hdPreset'>\n\t</Page>\n"), game: { async status() { return state; } } });
+    t.after(() => app.close());
     const srv = createServer(async (q, r) => { if (!await app(q, r)) { r.writeHead(404); r.end(); } }); await new Promise(f => srv.listen(0, '127.0.0.1', f)); t.after(() => { srv.closeAllConnections(); srv.close(); s.stop(); });
     const at = 'http://127.0.0.1:' + srv.address().port, cfg = await (await fetch(at + '/native/config.json')).json(), h = { 'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': cfg.bootId };
     const r = await fetch(at + '/native/archive/manifest', { headers: h }), m = await r.json(); assert.equal(r.status, 200, JSON.stringify(m)); assert.equal(m.edition, edition);

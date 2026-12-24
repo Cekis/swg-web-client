@@ -19,6 +19,7 @@ function setup(t) {
     head: 64, sha256: createHash('sha256').update(data).digest('hex') }]);
   const state = { ready: true, folder, edition: 'hd' };
   const route = createNativeApp({ appDir, pins, game: { status: () => state } });
+  t.after(() => route.close());   // it keeps archives open for the next read
   async function get(name, bootId, range) {
     const result = {};
     const headers = { host: '127.0.0.1:99', 'x-swg-archive': 'range-v1', 'x-swg-boot': bootId, range };

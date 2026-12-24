@@ -44,7 +44,7 @@ async function setup(t, { game: makeGame, free = () => 1e12, own = false } = {})
     const app = createNativeApp({ appDir: join(d, 'app'), followGame: true, hdStream, game });
     const srv = createServer(async (q, r) => { if (!await app(q, r)) { r.writeHead(404); r.end(); } });
     await new Promise(f => srv.listen(0, '127.0.0.1', f));
-    const close = () => { hdStream.stop(); srv.closeAllConnections(); srv.close(); }; stops.push(close);
+    const close = () => { hdStream.stop(); srv.closeAllConnections(); srv.close(); return app.close(); }; stops.push(close);
     const at = 'http://127.0.0.1:' + srv.address().port;
     const choice = async body => { const r = await fetch(at + '/native/hd-choice.json', body && { method: 'POST', headers: { 'content-type': 'application/json', 'x-swg-hd': '1' }, body: JSON.stringify(body) }); return { status: r.status, ...await r.json() }; };
     // A page start, and the running game's reads.

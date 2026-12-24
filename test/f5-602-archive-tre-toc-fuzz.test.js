@@ -517,6 +517,7 @@ test('F5-602 parsePins, buildCatalog, validateLoose, parseRange, and live HTTP R
     game: { status: async () => ({ ready: true, folder: gameDir, edition: 'historical' }) },
     pins,
   });
+  t.after(() => route.close());   // it keeps archives open for the next read
   const server = http.createServer(async (req, res) => {
     if (!await route(req, res)) {
       res.writeHead(404);
