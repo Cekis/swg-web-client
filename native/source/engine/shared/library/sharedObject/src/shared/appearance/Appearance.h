@@ -75,6 +75,9 @@ public:
 public:
 
 	explicit Appearance(const AppearanceTemplate *newAppearanceTemplate);
+	// Not in the AppearanceRegister. For the pieces of the ground: other threads make them, and the switch of the edition does not need to find them.
+	enum Unlisted { unlisted };
+	Appearance(const AppearanceTemplate *newAppearanceTemplate, Unlisted);
 	virtual ~Appearance();
 
 	const AppearanceTemplate  *getAppearanceTemplate() const;
@@ -207,6 +210,7 @@ private:
 	bool                      m_keepAlive;
 	bool                      m_useRenderEffectsFlag;
 	bool                      m_shadowBlobAllowed;
+	bool                      m_listed; // in the AppearanceRegister
 	mutable Transform         m_appearanceToWorld;
 };
 

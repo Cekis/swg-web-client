@@ -87,9 +87,26 @@ Appearance::Appearance(const AppearanceTemplate *newAppearanceTemplate) :
 	m_scale(Vector::xyz111),
 	m_keepAlive(false),
 	m_useRenderEffectsFlag(false),
-	m_shadowBlobAllowed(false)
+	m_shadowBlobAllowed(false),
+	m_listed(false)
 {
-	AppearanceRegister::add(this);
+	m_listed = AppearanceRegister::add(this);
+	m_sceneId = SceneChange::born(SceneChange::appearance, this, lookAt);
+}
+
+// ----------------------------------------------------------------------
+
+Appearance::Appearance(const AppearanceTemplate *newAppearanceTemplate, Unlisted) :
+	m_appearanceTemplate(AppearanceTemplateList::fetch(newAppearanceTemplate)),
+	m_extent(m_appearanceTemplate ? ExtentList::fetch(m_appearanceTemplate->getExtent()) : NULL),
+	m_owner(NULL),
+	m_renderedFrameNumber(0),
+	m_scale(Vector::xyz111),
+	m_keepAlive(false),
+	m_useRenderEffectsFlag(false),
+	m_shadowBlobAllowed(false),
+	m_listed(false)
+{
 	m_sceneId = SceneChange::born(SceneChange::appearance, this, lookAt);
 }
 
@@ -114,7 +131,8 @@ Appearance::~Appearance()
 {
 	SceneChange::gone(m_sceneId);
 
-	AppearanceRegister::remove(this);
+	if (m_listed)
+		AppearanceRegister::remove(this);
 
 	ExtentList::release(m_extent);
 	m_extent = NULL;

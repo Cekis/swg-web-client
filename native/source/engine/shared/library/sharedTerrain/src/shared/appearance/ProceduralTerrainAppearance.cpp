@@ -139,7 +139,7 @@ bool ProceduralTerrainAppearance::Chunk::ms_drawExtent;
 //-------------------------------------------------------------------
 
 ProceduralTerrainAppearance::Chunk::Chunk (ProceduralTerrainAppearance& proceduralTerrainAppearance) :
-	Appearance (0),
+	Appearance (0, unlisted),
 	m_proceduralTerrainAppearance(proceduralTerrainAppearance),
 	chunkX (0),
 	chunkZ (0),

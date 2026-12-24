@@ -5,6 +5,11 @@
 #include "sharedObject/FirstSharedObject.h"
 #include "sharedObject/AppearanceRegister.h"
 
+#include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/Os.h"
+#include "sharedFoundation/Production.h"
+
+#include <cstdio>
 #include <map>
 #include <vector>
 
@@ -22,6 +27,19 @@ namespace AppearanceRegisterNamespace
 	unsigned int              ms_lastNumber;
 	std::vector<Appearance *> ms_list;
 	Places                    ms_places;
+
+	bool isForeign (char const * const what)
+	{
+		if (Os::isMainThread ())
+			return false;
+
+		static int s_told;
+		if (__sync_fetch_and_add (&s_told, 1) < 5)
+			fprintf (stderr, "SWG AppearanceRegister: %s by another thread, refused\n", what);
+		// test builds stop here, so that it cannot be missed: [SharedThread] stopOnForeignCall, as for the helper pool
+		FATAL (ConfigFile::getKeyBool ("SharedThread", "stopOnForeignCall", PRODUCTION == 0), ("AppearanceRegister: %s by another thread", what));
+		return true;
+	}
 }
 
 using namespace AppearanceRegisterNamespace;
@@ -35,22 +53,26 @@ void AppearanceRegister::enable ()
 
 // ----------------------------------------------------------------------
 
-void AppearanceRegister::add (Appearance * const appearance)
+bool AppearanceRegister::add (Appearance * const appearance)
 {
-	if (!ms_enabled)
-		return;
+	if (!ms_enabled || isForeign ("add"))
+		return false;
 
 	Place place;
 	place.index = static_cast<int> (ms_list.size ());
 	place.number = ++ms_lastNumber;
 	if (ms_places.insert (Places::value_type (appearance, place)).second)
 		ms_list.push_back (appearance);
+	return true;
 }
 
 // ----------------------------------------------------------------------
 
 void AppearanceRegister::remove (Appearance * const appearance)
 {
+	if (!ms_enabled || isForeign ("remove"))
+		return;
+
 	Places::iterator const i = ms_places.find (appearance);
 	if (i == ms_places.end ())
 		return;

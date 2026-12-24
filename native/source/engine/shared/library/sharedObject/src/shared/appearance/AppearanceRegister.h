@@ -3,7 +3,11 @@
 //
 // All appearances that exist, whoever owns them: buildings, rooms, doors,
 // plants, props. Switching between original and HD needs to find them.
-// Off unless enabled, and then it costs nothing. Game thread only.
+// Off unless enabled, and then it costs nothing.
+//
+// Game thread only, and a lock would not change that: who walks through the list looks into the appearances, and one
+// that another thread is making or deleting is not whole. So what other threads make is not entered (Appearance::unlisted).
+// A call from another thread changes nothing and is told in the console; a test build stops.
 // ======================================================================
 
 #ifndef INCLUDED_AppearanceRegister_H
@@ -17,7 +21,7 @@ public:
 
 	static void         enable ();
 
-	static void         add (Appearance * appearance);
+	static bool         add (Appearance * appearance); // false: not entered
 	static void         remove (Appearance * appearance);
 
 	// The order changes when an appearance goes away.
