@@ -5,27 +5,24 @@ This folder is the source of the browser port's graphics layer: `libswg_webgl.a`
 
 ## What is missing here, and why
 
-Ten files are not published. Most are needed to build the layer, so this folder does not build as it stands.
+Eight files are not published. Three are needed to build the layer (`Assembly.inc`, `Layouts.inc`, `GradeShader.inc`), so this
+folder does not build as it stands.
 
 | File | Included by | What it is |
 |---|---|---|
 | `translator/Assembly.inc` | `translator/Vertex.cpp` | GLSL translations of the original game's vertex shader programs |
 | `translator/Layouts.inc` | `translator/Vertex.cpp` | GLSL translations of the original game's shader programs, per vertex layout |
-| `draw/GradeCatalog.inc` | `draw/Grade.inc` | A table of the original game's archive and asset file names with sizes |
+| `draw/GradeCatalog.inc` | `draw/Grade.inc`, only with `SWG_GRADE_PINNED_QA` (a test build) | A table of the original game's archive and asset file names with sizes |
 | `draw/GradeShader.inc` | `draw/Grade.inc` | GLSL translated from the remaster's compiled color grading programs |
 | `draw/Published.frag` | - | A single-file GLSL translation of the same kind as `GradeShader.inc` |
-| `source/ProfileBytes.inc` | `source/Profile.cpp` | Bytes of the remaster's compiled color grading programs, used as an exact match check |
-| `draw/ContactBytes.inc` | `draw/ContactIdentity.h` | Bytes of the remaster's compiled contact shadow program, used as an exact match check |
 | `draw/Reference.frag` | - | A remaster shader program in GLSL |
 | `draw/Fullscreen.vert` | - | A remaster full-screen vertex program in GLSL |
 | `THIRD-PARTY-NOTICES.md` | - | Licence notices for methods by others used in this layer |
 
 Why each is held:
 
-- `GradeShader.inc` and `Published.frag` contain a hash function (`hash12`) in the form of "Hash without Sine",
-  attributed to Dave Hoskins. Its licence could not be confirmed, so they stay held until it is.
-- `ProfileBytes.inc` and `ContactBytes.inc` are byte copies of compiled programs. They will be replaced by a length and a
-  SHA-256 in a later graphics set.
+- `GradeShader.inc` and `Published.frag` are translations of the remaster's own compiled programs. The owner decides whether
+  they are published.
 - `Reference.frag`, `Fullscreen.vert` and `THIRD-PARTY-NOTICES.md` are held until their release review is done.
 
 The first three are derived from the original game's data. That data belongs to the player's own game client, not to this
@@ -36,3 +33,9 @@ The two terrain files that carry undecided QA controls (`ClientDynamicRadialFlor
 `ClientProceduralTerrainAppearance.cpp`) are also held back until the owner decides on those controls.
 
 Methods by others used in this layer and their licences will be listed in `THIRD-PARTY-NOTICES.md` once it is published.
+
+## Checking the compiled programs
+
+The color grading and contact shadow programs run only if the installed files are exactly the ones this layer was translated
+from. `source/Identity.h` compares their length and SHA-256. `tests/identity_test.sh` checks that with the C++ compiler of
+this computer: one wrong byte, a wrong length, a cut-off read and a missing file are all refused.

@@ -9,7 +9,7 @@ set -eo pipefail
 umask 022
 SRC=$(realpath "$1"); OUT=$(realpath -m "$2"); shift 2
 # Files withheld from the public repository (see README.md here and HELD.md): stop before compiling, naming them.
-missing=""; for f in translator/Assembly.inc translator/Layouts.inc draw/GradeCatalog.inc draw/GradeShader.inc source/ProfileBytes.inc draw/ContactBytes.inc; do
+missing=""; for f in translator/Assembly.inc translator/Layouts.inc draw/GradeShader.inc; do
   [ -f "$SRC/$f" ] || missing="$missing $f"; done
 [ -z "$missing" ] || { echo "graphics/webgl: stopped: this layer includes files that are withheld from the public repository, because they are derived from the original game's data or from compiled remaster shaders (README.md here, HELD.md):$missing" >&2; exit 1; }
 M=${SWG_PORT_ROOT}

@@ -8,12 +8,21 @@ static_assert(sizeof(void*)==8, "64-bit client required");
 #include "sharedFoundation/FirstSharedFoundation.h"
 #include "sharedFoundation/ConfigFile.h"
 #include "OsFile.h"
+#include "Identity.h"
 #include <cstdio>
 #include <cstring>
 extern "C" bool swg_contact_option(int,int,bool);
 extern "C" bool swg_contact_readable();
 namespace {
-#include "ProfileBytes.inc"
+char const pixelName[]="shaders_nextgen/gl07_parity/aces_colorgrade_ps30.cso";
+char const vertexName[]="shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso";
+enum { pixelLength=8992, vertexLength=344 };
+Web::Identity::Sum const pixelSum={{
+  0xd0,0xe1,0x02,0xe0,0x2e,0x65,0x5f,0xd8,0x98,0x7a,0x9d,0x9b,0x09,0x4c,0xca,0xdf,
+  0x9c,0xc6,0x11,0x29,0xa3,0xd5,0x8c,0x98,0xa3,0x5d,0xd1,0x89,0xef,0x8a,0x01,0x29}};
+Web::Identity::Sum const vertexSum={{
+  0x55,0x71,0xcb,0x57,0xcd,0x1d,0x2f,0x02,0x49,0x81,0xd3,0x7b,0x6b,0xd9,0x9d,0xf2,
+  0x9e,0x82,0x35,0x99,0xd9,0x23,0x32,0x71,0x00,0x7d,0xe6,0x2b,0xf8,0xad,0x49,0xb3}};
 char const section[]="NextGen/PostProcessing";
 struct Control {char const *key;int fallback,lo,hi;};
 Control const controls[]={
@@ -26,14 +35,6 @@ Control const controls[]={
 };
 enum { count=sizeof(controls)/sizeof(*controls) };
 static_assert(count==12,"renderer control ABI");
-template<size_t N> bool identical(char const *path,unsigned char const (&expected)[N]){
- OsFile *f=OsFile::open(path);
- if(!f)return false;
- unsigned char buf[N];
- bool const ok=f->length()==int(N)&&f->read(buf,int(N))==int(N)&&std::memcmp(buf,expected,N)==0;
- delete f;
- return ok;
-}
 struct Profile {
  float v[count]={};
  bool active=false,contact=false;
@@ -45,8 +46,8 @@ struct Profile {
    int const val=ConfigFile::getKeyInt(section,c.key,c.fallback);
    v[i]=float(val<c.lo?c.lo:val>c.hi?c.hi:val)/100.0f;
   }
-  bool const vs=identical(vertexName,vertexPair);
-  bool const ps=identical(pixelName,pixelPair);
+  bool const vs=Web::Identity::matches<vertexLength>(vertexName,vertexSum);
+  bool const ps=Web::Identity::matches<pixelLength>(pixelName,pixelSum);
   active=vs&&ps;
  }
 };

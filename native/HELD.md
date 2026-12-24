@@ -48,17 +48,15 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 - `external/3rd/application/UiFontBuilder`
 - `external/3rd/application/UnicodeTester`
 
-## Files held (753)
+## Files held (751)
 
 | Path | Why held |
 |---|---|
 | `graphics/webgl/translator/Assembly.inc` | generated translation of shader programs; held |
 | `graphics/webgl/translator/Layouts.inc` | generated translation of shader programs; held |
-| `graphics/webgl/draw/GradeCatalog.inc` | generated catalogue of compiled shader programs; held |
-| `graphics/webgl/source/ProfileBytes.inc` | byte copies of compiled remaster shader programs; to be replaced by length plus SHA-256 |
-| `graphics/webgl/draw/ContactBytes.inc` | byte copies of compiled remaster shader programs; to be replaced by length plus SHA-256 |
-| `graphics/webgl/draw/GradeShader.inc` | contains hash12 in the form of "Hash without Sine" (attributed to Dave Hoskins); its licence is not confirmed |
-| `graphics/webgl/draw/Published.frag` | contains hash12 in the form of "Hash without Sine" (attributed to Dave Hoskins); its licence is not confirmed |
+| `graphics/webgl/draw/GradeCatalog.inc` | table of the original game's file names and sizes; only a test build includes it |
+| `graphics/webgl/draw/GradeShader.inc` | translated from the remaster's compiled color grading programs; the owner decides |
+| `graphics/webgl/draw/Published.frag` | translated from the remaster's compiled color grading programs; the owner decides |
 | `graphics/webgl/draw/Reference.frag` | remaster shader program; held until its release review is done |
 | `graphics/webgl/draw/Fullscreen.vert` | remaster shader program; held until its release review is done |
 | `graphics/webgl/THIRD-PARTY-NOTICES.md` | notices file; held with the programs it describes until their release review is done |

@@ -1,22 +1,14 @@
 #pragma once
 #include "sharedFile/OsFile.h"
-#include <cstring>
+#include "../source/Identity.h"
 
 namespace Web { namespace Contact {
 // The shader was translated from exactly this SM3 program. Compare once
 // during renderer setup, through the same native file path as the grade pair.
 static bool hasContactKernel(){
- static unsigned char const expected[]={
-#include "ContactBytes.inc"
- };
- static_assert(sizeof(expected)==8540,"unexpected contact program");
- OsFile *file=OsFile::open("shaders_nextgen/gl07_parity/ssao_fast_ps30.cso");
- if(!file)return false;
- unsigned char bytes[sizeof(expected)];
- bool const matched=file->length()==int(sizeof(bytes)) &&
-                    file->read(bytes,int(sizeof(bytes)))==int(sizeof(bytes)) &&
-                    std::memcmp(bytes,expected,sizeof(bytes))==0;
- delete file;
- return matched;
+ static Identity::Sum const expected={{
+  0x8a,0x1d,0xb2,0x5a,0x6c,0x9a,0x42,0x9f,0x62,0x38,0x64,0x53,0x25,0x17,0xbe,0x5d,
+  0x2d,0x46,0xb9,0xb8,0x9d,0xaa,0x3f,0x1a,0x45,0xfc,0xd4,0x16,0xa3,0x53,0x32,0xda}};
+ return Identity::matches<8540>("shaders_nextgen/gl07_parity/ssao_fast_ps30.cso",expected);
 }
 }}
