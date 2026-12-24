@@ -1919,6 +1919,34 @@ function watchRuntimeErrors(config, onFault) {
     target.removeEventListener?.('unhandledrejection', onRejection);
   };
 }
+// LOST-CARD-01: the browser took the graphics card away (driver reset, sleep, card full). The game cannot draw any more, so it is
+// ended as after a crash: its connections close, the relay says goodbye to the server for it, and no character stays behind.
+// A second loss within a few minutes gets advice instead of another start. The tab remembers only the time of the loss.
+const CARD_LOST_KEY = 'swgCardLost', CARD_LOST_AGAIN_MS = 5 * 60 * 1000;
+function noteCardLost(now = Date.now()) {
+  let last = 0;
+  try { const store = globalThis.sessionStorage; last = Number(store.getItem(CARD_LOST_KEY)) || 0; store.setItem(CARD_LOST_KEY, String(now)); } catch {}
+  return last > 0 && now >= last && now - last < CARD_LOST_AGAIN_MS;
+}
+function cardLostText({ again, hd }) {
+  const what = 'The connection to the server was closed, so your character does not stay behind.';
+  if (again) return `The graphics card was lost again within a few minutes. ${what} The card is probably short of memory. ` +
+    `Close other programs and tabs that use it, then ${hd ? 'choose Classic on the start page or play in a smaller window' : 'play in a smaller window'}.`;
+  return `The browser lost the graphics card, so the game had to stop. ${what} After the restart you sign in again and choose your character.`;
+}
+function offerRestart(doc, status, again) {
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.textContent = again ? 'Go to the start page' : 'Restart the game';
+  button.addEventListener('click', () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    if (again) globalThis.location.assign('/');
+    else globalThis.location.reload();   // no sign-in is kept for this: the game asks for it again
+  });
+  status.append(' ', button);
+  button.focus?.();
+}
 function watchContextLoss(canvases, onLost, onRestored) {
   const attached = [];
   const detach = () => {
@@ -2310,6 +2338,7 @@ export async function boot(doc = document) {
   // The status always shows the latest report (onAbort may fire more than once); the
   // side effects run on the first.
   const crash = (mod, what) => {
+    if (cardLost) return;   // its threads were ended on purpose, and the message for the player stands
     perf?.stop();
     if (!crashed) {
       crashed = true;
@@ -2330,6 +2359,22 @@ export async function boot(doc = document) {
     say('The native client stopped: ' + stopReason(what, fatal) + (gameFiles.stop ? ' ' + gameFiles.stop : ''), 'error');
     if (isCurrent()) { clientEnded = true; offerWayOn(doc, status); }
   };
+  let cardLost = false;
+  const stopForLostCard = mod => {
+    if (cardLost || crashed || runtimeEnded || !isCurrent()) return;
+    cardLost = crashed = true;
+    const again = noteCardLost();
+    perf?.stop();
+    unwatchCrash();
+    unwatchFullscreen();
+    stopHaptics();
+    save();
+    endThreads(mod);
+    say(cardLostText({ again, hd: config.edition === 'hd' }), 'error');
+    clientEnded = true;   // the browser has its keys back
+    try { doc.exitPointerLock?.(); } catch {}
+    offerRestart(doc, status, again);
+  };
   const klid = await klidPromise;
   assertCurrent();
   const Module = await telemetry.measure('moduleInitMs', () => SwgClient({
@@ -2348,6 +2393,7 @@ export async function boot(doc = document) {
     print: t => console.log(t),
     printErr: t => { fatal = fatalLine(t) || fatal; console.error(t); },
     onExit: code => {
+      if (cardLost) return;
       perf?.stop();
       unwatchCrash();
       stopHaptics();
@@ -2618,17 +2664,8 @@ export async function boot(doc = document) {
       try {
         detachContext = watchContextLoss(
           [input, draw],
-          () => {
-            if (!isCurrent() || crashed || runtimeEnded) return;
-            stopHaptics();
-            save();
-            say('The graphics context was lost (graphics card reset). Reload the page.', 'error');
-            offerWayOn(doc, status);
-          },
-          () => {
-            if (!isCurrent() || crashed || runtimeEnded) return;
-            say('The graphics context was restored. Reload the page if the display does not recover.');
-          },
+          () => stopForLostCard(Module),
+          () => {},
         );
       } catch (error) {
         try { detachRuntime(); } catch {}

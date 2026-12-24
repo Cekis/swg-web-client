@@ -320,7 +320,7 @@ test('F5-751: boot.mjs hoists regexes/stage Set, avoids JSON.stringify in checkL
   // (allowing upstream perf?.stop() and unwatchCrash() hooks before stopHaptics()).
   assert.match(
     src,
-    /onExit:\s*code\s*=>\s*\{\s*(?:perf\?\.stop\(\);\s*)?(?:unwatchCrash\(\);\s*)?stopHaptics\(\);\s*save\(\);\s*say\('The native client exited \(' \+ safeText\(code\) \+ '\)\.'\);/,
+    /onExit:\s*code\s*=>\s*\{\s*(?:if \(cardLost\) return;\s*)?(?:perf\?\.stop\(\);\s*)?(?:unwatchCrash\(\);\s*)?stopHaptics\(\);\s*save\(\);\s*say\('The native client exited \(' \+ safeText\(code\) \+ '\)\.'\);/,
   );
 
   // checkLaunch behavior checks.
