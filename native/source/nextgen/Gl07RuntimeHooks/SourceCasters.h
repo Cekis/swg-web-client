@@ -448,9 +448,55 @@ struct NearFirst {
         return false;
     }
 };
+// Most things in the world lists are far outside the box or inside a building, and stay so. They are not looked at
+// again for a few pictures. How long is safe follows from the distance: the box turns with the view and moves with
+// the eye, so a thing that does not move itself rests only while no eye position can have brought the box to it.
+// A thing that does move gets Own metres; it is looked at again after at most `pictures` pictures in any case.
+struct Rest {
+    enum { Own=12 };
+    struct Entry { Object const *object; unsigned until; double travel; };
+    std::vector<Entry> entries[3];
+    V eye;
+    double travel;   // metres the eye has moved since the start, summed up
+    unsigned picture,pictures,span;
+    float slack;     // of the object being looked at: metres until the box can reach it. Below 0: look again next time
+    Rest():travel(0),picture(0),pictures(0),span(0),slack(-1.f) {}
+    void begin(V now,unsigned scale,unsigned length) {
+        V const step=now-eye;
+        double const moved=::sqrt(double(step.dot(step)));
+        if(!picture || scale!=span || length!=pictures || !(moved<1.e4)) for(int l=0;l<3;++l) entries[l].clear();
+        else travel+=moved;
+        eye=now; span=scale; pictures=length; ++picture;
+    }
+    bool resting(int list,int index,Object const *object) const {
+        std::vector<Entry> const &e=entries[list];
+        if(std::size_t(index)>=e.size()) return false;
+        Entry const &x=e[std::size_t(index)];
+        return x.object==object && int(x.until-picture)>0 && travel<=x.travel;
+    }
+    void looked(int list,int index,Object const *object) {
+        std::vector<Entry> &e=entries[list];
+        if(std::size_t(index)>=e.size()) e.resize(std::size_t(index)+1,Entry());
+        Entry &x=e[std::size_t(index)];
+        // The first rests differ in length, so that not all come back in the same picture.
+        bool const first=x.object!=object;
+        x.object=object;
+        x.until=slack>0.f ? picture+(first ? 1u+unsigned(index)%pictures : pictures) : picture;
+        x.travel=travel+slack;
+    }
+    // Same box as Tile::overlaps, which adds the radius on each axis: corner distance, any direction of view and sun.
+    void mesh(V center,float radius) {
+        V const d=center-eye;
+        float const reach=float(span)*(16.f+52.5f)+1.f+1.7321f*radius+float(Own);
+        float const left=static_cast<float>(::sqrt(static_cast<double>(d.dot(d))))-reach;
+        if(!(left>=slack)) slack=left;
+    }
+};
 struct Selection {
     V receiver;
     std::vector<Candidate> candidates;
+    Rest *rest;
+    Selection():rest(0) {}
 };
 // With outline shadows switched on, objects already darken the ground. The map then
 // keeps only the parts ShadowVolume refuses (more than 65536 generated indices).
@@ -518,6 +564,7 @@ inline bool submitMesh(Tile &tile,Transform const &tr,Vector const &scale,Shader
 
 inline bool submitObject(Tile &tile, Object const *obj, Counts &counts, int nesting, Selection *selection, bool fixture=false) {
     if(++counts.visited>16384 || nesting>5) return tile.exhausted();
+    Rest *const rest=selection ? selection->rest : 0;
     if(!obj || !obj->isInWorld() || !obj->isActive() || !obj->isInWorldCell()) return true;
     Appearance const *ap=obj->getAppearance();
     if(!ap) return true;
@@ -525,7 +572,7 @@ inline bool submitObject(Tile &tile, Object const *obj, Counts &counts, int nest
     // has a non-null appearance by DetailAppearance::alter()'s invariant.
     if(DetailAppearance const *detail=ap->asDetailAppearance()) {
         int level=detail->getCurrentDetailLevel();
-        if(level<0 || level>=detail->getDetailLevelCount()) {++counts.missingLod;return true;}
+        if(level<0 || level>=detail->getDetailLevelCount()) {++counts.missingLod;if(rest) rest->slack=-1.f;return true;}
         ap=detail->getAppearance(level);
     }
     // ComponentAppearance::setOwner attaches child objects with local transforms.
@@ -539,7 +586,8 @@ inline bool submitObject(Tile &tile, Object const *obj, Counts &counts, int nest
         return true;
     }
     MeshAppearance const *mesh=dynamic_cast<MeshAppearance const *>(ap);
-    if(!mesh || !mesh->isLoaded()) return true;
+    if(!mesh) return true;
+    if(!mesh->isLoaded()) {if(rest) rest->slack=-1.f;return true;}
     ++counts.meshes;
     Vector const &scale=mesh->getScale();
     Transform const &tr=obj->getTransform_o2w(); // Appearance transform may be stale offscreen.
@@ -547,6 +595,7 @@ inline bool submitObject(Tile &tile, Object const *obj, Counts &counts, int nest
     float size=(std::max)(std::fabs(scale.x),(std::max)(std::fabs(scale.y),std::fabs(scale.z)));
     float radius=size*mesh->getSphere().getRadius();
     if(!center.validNumbers() || !isFiniteValue(radius) || radius<0.f) return tile.abort();
+    if(rest) rest->mesh(center,radius);
     if(!tile.overlaps(center,radius)) return true;
     ++counts.nearby;
     MeshAppearanceTemplate const *mt=dynamic_cast<MeshAppearanceTemplate const *>(mesh->getAppearanceTemplate());
@@ -824,8 +873,14 @@ inline bool gatherWorld(Tile &tile,Selection &selection,Counts &counts) {
         for(int i=0;i<n;++i)
         {
             Object const *object=ClientWorld::getConstObject(lists[l],i);
+            Rest *const rest=selection.rest;
+            if(rest) {
+                if(rest->resting(l,i,object)) continue;
+                rest->slack=1.e6f;
+            }
             if(!submitObject(tile,object,counts,0,&selection)) return false;
             if(attached && !submitChildren(tile,object,counts,1,selection)) return false;
+            if(rest) rest->looked(l,i,object);
         }
     }
     return true;
@@ -848,13 +903,14 @@ inline void cardBodies(Tile const &tile,Bodies const *bodies,Out &out) {
 }
 // Places the grid like buildWorldTile and lists the casters for the card instead of filling texels.
 template<typename Out,typename Bodies>
-inline bool buildWorldCard(Tile &tile,Vector const &receiver,Vector const &toSun,Counts &counts,Out &out,unsigned span,unsigned resolution,Bodies const *bodies) {
+inline bool buildWorldCard(Tile &tile,Vector const &receiver,Vector const &toSun,Counts &counts,Out &out,unsigned span,unsigned resolution,Bodies const *bodies,Rest *rest=0) {
     counts=Counts();
     out.clear();
     if(!tile.begin(true,vec(receiver),vec(toSun),span,resolution,true)) return false;
     if(!ClientWorld::isInstalled()) return tile.abort();
     Selection selection;
     selection.receiver=vec(receiver);
+    selection.rest=rest;
     if(!gatherWorld(tile,selection,counts)) return false;
     for(std::size_t i=0;i<selection.candidates.size();++i) cardParts(tile,selection.candidates[i],counts,out);
     cardBodies(tile,bodies,out);

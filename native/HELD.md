@@ -814,6 +814,8 @@ The lock of the list of all shaders also has parts in two of them: `ClientProced
 
 The repair of the planet change has its other part in `ClientProceduralTerrainAppearance.cpp`: `createClientChunk` no longer sets the owner of a new piece of ground, because the threads that prepare the ground run it, and the place that makes a piece at once in the game's own thread sets the owner itself. Builds from 27h on have both parts. The source here has only the part in `ClientProceduralTerrainAppearance_LevelOfDetail.cpp`: it does no harm alone, but a thread can still read the owner while it is being deleted.
 
+The time of the sun's shadow map (`webShadowClock`) and the rest of far things in it (`webShadowRest`) are called from `GroundScene.cpp`. Both are off in every build; the source here has only the part in `SourceCasters.h`, which does nothing without the call.
+
 | Path | State |
 |---|---|
 | `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |
