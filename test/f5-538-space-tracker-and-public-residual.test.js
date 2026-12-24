@@ -753,6 +753,87 @@ for (const accepted of [true, false]) {
   });
 }
 
+for (const at of [null, 'login-port', 'account']) {
+  test('public/client.js: letters go into the account field as soon as it is there' + (at ? ', but never out of the field in use: ' + at : ''), async () => {
+    const { doc, win, get } = createDomHarness();
+    const saved = ['document', 'window', 'location', 'history', 'fetch'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+    let answer, sent;
+    const reply = (body) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+    Object.assign(globalThis, { document: doc, window: win, history: { replaceState() {} } });
+    win.location = globalThis.location = { hash: '', pathname: '/', assign() {} };
+    globalThis.fetch = async (url, init = {}) => {
+      if (url === '/api/target') return reply({ host: '', port: '', native: '/native/' });
+      if (url === '/api/game-files') return new Promise((r) => { answer = () => r(reply({ ready: true, folder: '/Games/SWG', count: 10, archives: 2 })); });
+      if (url === '/api/select-server') return reply({ selected: null });
+      if (url === '/api/native-sign-in') { sent = JSON.parse(init.body); return reply({ ok: true }); }
+      assert.fail('unexpected request: ' + url);
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    try {
+      const loaded = importWithPublicStubs(CLIENT_FIXTURE_URL + '-letters-' + at);
+      while (!answer) await settle();
+      if (at) { doc.activeElement = get(at); doc.activeElement.tagName = 'INPUT'; }
+      answer();
+      await loaded;
+      assert.equal(doc.activeElement, get(at ?? 'account'));
+      // A second look at the game files leaves the fields usable.
+      answer = undefined;
+      get('recheck-folder').click();
+      while (!answer) await settle();
+      assert.equal(get('sign-in-fields').hidden, false);
+      assert.equal(get('sign-in-fields').disabled, false);
+      answer();
+      await settle();
+      // The name on screen is the name that is sent.
+      get('account').value = ' Pilot ';
+      get('credentials').onsubmit({ preventDefault() {} });
+      assert.equal(get('account').value, 'Pilot');
+      assert.equal(get('account').readOnly, true);
+      await settle();
+      assert.equal(sent.username, get('account').value);
+    } finally {
+      win.dispatchEvent('pagehide');
+      for (const [k, d] of saved) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+    }
+  });
+}
+
+test('public/client.js: without the original client the start page behaves as before', async () => {
+  const { doc, win, get } = createDomHarness();
+  const saved = ['document', 'window', 'location', 'history', 'fetch'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  let answer;
+  const reply = (body) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+  Object.assign(globalThis, { document: doc, window: win, history: { replaceState() {} } });
+  win.location = globalThis.location = { hash: '', pathname: '/' };
+  globalThis.fetch = async (url) => {
+    if (url === '/api/target') return reply({ host: '', port: '' });
+    if (url === '/api/game-files') return new Promise((r) => { answer = () => r(reply({ ready: true, folder: '/Games/SWG', count: 10, archives: 2 })); });
+    if (url === '/api/select-server') return reply({ selected: null });
+    assert.fail('unexpected request: ' + url);
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  try {
+    const loaded = importWithPublicStubs(CLIENT_FIXTURE_URL + '-letters-web');
+    while (!answer) await settle();
+    doc.activeElement = get('account');
+    doc.activeElement.tagName = 'INPUT';
+    answer();
+    await loaded;
+    assert.equal(doc.activeElement, get('login-host'));
+    answer = undefined;
+    get('recheck-folder').click();
+    while (!answer) await settle();
+    assert.equal(get('sign-in-fields').hidden, true);
+    assert.equal(get('sign-in-fields').disabled, true);
+    answer();
+    await settle();
+    assert.equal(doc.activeElement, get('account'));
+  } finally {
+    win.dispatchEvent('pagehide');
+    for (const [k, d] of saved) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+  }
+});
+
 test('public/world.js: slash command ignores post-abort resolution and stream cancels on abort', async () => {
   const { doc, win, get } = createDomHarness();
   const savedGlobals = ['document', 'window', 'fetch', 'cancelAnimationFrame', 'requestAnimationFrame']
