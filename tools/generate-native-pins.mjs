@@ -370,7 +370,7 @@ function scanStockDir(dir, inputs) {
     root = realpathSync.native(resolve(dir));
     if (!lstatSync(root).isDirectory()) throw Error('not a directory');
   } catch {
-    throw Error('--stock-dir is not a readable game folder');
+    throw Error('--stock-dir is not a readable game folder. Check the path, and put it in quotes if it contains spaces.');
   }
   const onDisk = new Set(readdirSync(root));
   const protect = name => {
@@ -381,7 +381,7 @@ function scanStockDir(dir, inputs) {
   };
 
   const found = discoverCfgIncludes(root, { seeds: ['client.cfg'], rejectHardlinks: false, includeBuffers: true });
-  if (found.missing.some(row => row.relPath === 'client.cfg')) throw Error('No client.cfg in --stock-dir');
+  if (found.missing.some(row => row.relPath === 'client.cfg')) throw Error('No client.cfg in --stock-dir. Choose the folder of the installed game, the one with client.cfg and sku0_client.toc.');
   const hdCfgs = new Set();
   for (const file of found.files) {
     if (HD_CFG_NAMES.includes(file.relPath.toLowerCase()) || hdCfgs.has(file.includedBy)) hdCfgs.add(file.relPath);
@@ -671,7 +671,7 @@ function main() {
     try {
       realParent = realpathSync.native(dirname(abs));
     } catch {
-      throw Error(`Output directory is invalid or unavailable for --out-${kind}`);
+      throw Error(`Output directory is invalid or unavailable for --out-${kind}. Choose a folder that exists; ${kind}.json normally goes beside SwgClient.mjs.`);
     }
     const target = join(realParent, basename(abs));
     const targetKey = process.platform === 'win32' ? target.toLowerCase() : target;

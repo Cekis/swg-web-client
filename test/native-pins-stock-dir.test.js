@@ -225,3 +225,12 @@ test('--stock-dir never writes over its own inputs and rejects unclear options',
     assert.equal(existsSync(out), false);
   }
 });
+
+test('--stock-dir errors say what to do next, and the guide shows the command', t => {
+  const { root, game, out } = fixture(t);
+  const call = (...args) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8' }).stderr;
+  assert.match(call('--stock-dir', join(root, 'none'), '--out-indices', out), /Check the path, and put it in quotes if it contains spaces\./);
+  assert.match(call('--stock-dir', root, '--out-indices', out), /No client\.cfg in --stock-dir\. Choose the folder of the installed game/);
+  assert.match(call('--stock-dir', game, '--out-indices', join(root, 'none', 'indices.json')), /Choose a folder that exists; indices\.json normally goes beside SwgClient\.mjs\./);
+  assert.match(readFileSync(new URL('../docs/NATIVE.md', import.meta.url), 'utf8'), /npm run pins -- --stock-dir "[^"]+" --out-indices "[^"]+\/indices\.json"/);
+});
