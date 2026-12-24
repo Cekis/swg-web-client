@@ -698,7 +698,10 @@ namespace EditionSwapNamespace
 
 		void loaded ()
 		{
-			StaticShader::updateAll ();
+			if (ClientProceduralTerrainAppearance const * const ground = getGround ())
+				ground->updateAllShaders ();
+			else
+				StaticShader::updateAll ();
 			m_loadTime = now () - m_begin;
 			m_plantsAsked = false;
 			m_groundAsked = false;

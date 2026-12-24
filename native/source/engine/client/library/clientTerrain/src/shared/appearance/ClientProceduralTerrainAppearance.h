@@ -471,6 +471,7 @@ public:
 	// either because all is done or because files are missing.
 	bool                 changeEditionNext (FileEdition::Type edition);
 	bool                 hasEdition (FileEdition::Type edition) const;
+	void                 updateAllShaders () const; // StaticShader::updateAll, while no ground thread sets up a shader
 	void                 plantAgain (); // the settings of the plants have changed
 	bool                 isRebuilding () const { return m_lockTerrainLevelOfDetail || !m_invalidateRegionList->empty (); }
 

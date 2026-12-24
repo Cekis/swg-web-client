@@ -160,6 +160,7 @@ public:
 	const Shader*      getBlendingThreeQuarterShader () const;
 
 	void               alter (float elapsedTime);
+	void               updateAllShaders () const;
 
 	void flushCache();
 

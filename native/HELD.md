@@ -810,6 +810,8 @@ The sound repairs are not published yet: every file under `clientAudio` stays at
 
 The change between Classic and HD while playing, the pause of a hidden window and the shadow map made on the graphics card also have parts in held files: `Game.cpp`, `GroundScene.cpp`, `Graphics.cpp`, `SwgCuiOptGraphics.cpp`, `ClientProceduralTerrainAppearance.cpp`, `GroundEnvironment.cpp` and `ClientDynamicRadialFloraManager.cpp`. The change while playing is off by default (`SWG_EDITION_BUTTON=1` turns it on, a test setting). Known fault: it can hang on a planet change.
 
+The lock of the list of all shaders also has parts in two of them: `ClientProceduralTerrainAppearance.cpp` (`updateAllShaders`, which passes the call to its shader cache) and `Graphics.cpp` (the list of the textures set for all shaders, with a lock of its own).
+
 | Path | State |
 |---|---|
 | `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |

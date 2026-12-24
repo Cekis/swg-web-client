@@ -612,6 +612,19 @@ void ClientProceduralTerrainAppearance::ShaderCache::destroyShader (const Shader
 
 //-------------------------------------------------------------------
 
+/**
+ * The ground threads make and set up a shader entirely under nodeListLock (createBlendedShader). They take the lock of the
+ * list of all shaders inside it, and so does this: always in this order.
+ */
+void ClientProceduralTerrainAppearance::ShaderCache::updateAllShaders () const
+{
+	nodeListLock.enter ();
+		StaticShader::updateAll ();
+	nodeListLock.leave ();
+}
+
+//-------------------------------------------------------------------
+
 void ClientProceduralTerrainAppearance::ShaderCache::alter (const float elapsedTime)
 {
 	nodeListLock.enter ();

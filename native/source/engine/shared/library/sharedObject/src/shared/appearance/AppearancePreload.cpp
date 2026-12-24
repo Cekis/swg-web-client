@@ -5,6 +5,7 @@
 #include "sharedObject/FirstSharedObject.h"
 #include "sharedObject/AppearancePreload.h"
 
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedObject/AppearanceTemplate.h"
 #include "sharedObject/AppearanceTemplateList.h"
 
@@ -13,7 +14,7 @@
 namespace AppearancePreloadNamespace
 {
 	std::set<EditionPreload *> ms_originals;
-	std::set<EditionPreload *> ms_all;
+	std::set<EditionPreload *> ms_all;        // game thread only; for changeAll, so empty unless the player can switch the edition
 }
 
 using namespace AppearancePreloadNamespace;
@@ -22,7 +23,9 @@ using namespace AppearancePreloadNamespace;
 
 EditionPreload::EditionPreload ()
 {
-	IGNORE_RETURN (ms_all.insert (this));
+	static bool const switchable = ConfigFile::getKeyBool ("EditionSwap", "button", false);
+	if (switchable)
+		IGNORE_RETURN (ms_all.insert (this));
 }
 
 // ----------------------------------------------------------------------
