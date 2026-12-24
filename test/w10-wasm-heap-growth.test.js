@@ -29,6 +29,7 @@ function loadWin32(overrides = {}) {
     ABORT: false,
     runtimeExited: false,
     addOnExit: () => {},
+    performance,
     addToLibrary: (lib) => { captured = lib; },
     ...overrides,
   };

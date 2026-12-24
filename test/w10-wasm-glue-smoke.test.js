@@ -143,6 +143,7 @@ function loadWinsock(options = {}) {
     RegExp,
     setTimeout: timers.setTimeout,
     clearTimeout: timers.clearTimeout,
+    performance: options.performance ?? performance,
     UTF8ToString(ptr) {
       const u8 = new Uint8Array(wasmMemory.buffer);
       let end = ptr;
@@ -383,6 +384,23 @@ test('W10 winsock: close codes 1002, 1007, and 1009 permanently mark socket dead
     assert.equal(timers.active.size, 0, `code ${code} must leave no active timers`);
     assert.deepEqual(stateChanges, [{ slot, gen, st: 2 }]);
   }
+});
+
+test('W10 winsock: a late timer of a hidden page is made up for by the tick, once and not too early', () => {
+  let now = 1000;
+  const { library, SWGWS, timers, sockets } = loadWinsock({ performance: { now: () => now } });
+  library.swg_winsock_js_open(1, 1);
+  sockets[0].onclose({ code: 1006 });
+  const s = SWGWS.socks[1], timer = s.reconnectTimer;
+  library.swg_winsock_js_tick();
+  assert.equal(sockets.length, 1);   // not due yet
+  now = s.reconnectAt;
+  library.swg_winsock_js_tick();
+  assert.equal(sockets.length, 2);
+  assert.equal(s.reconnectTimer, 0);
+  assert.equal(timers.active.has(timer), false);   // the browser's late timer does not open a third
+  library.swg_winsock_js_tick();
+  assert.equal(sockets.length, 2);
 });
 
 test('W10 winsock: close code 1000 reconnects with backoff and resets backoff on open', () => {
