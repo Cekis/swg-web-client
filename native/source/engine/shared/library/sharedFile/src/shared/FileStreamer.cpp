@@ -22,8 +22,11 @@
 #include <string>
 
 #ifdef __EMSCRIPTEN__
+#include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/Os.h"
 #include <emscripten.h>
 #include <pthread.h>
+#include <stdlib.h>
 #endif
 
 // ======================================================================
@@ -53,6 +56,27 @@ namespace FileStreamerNamespace
 	bool          ms_inWaitService;
 	double        ms_nextWaitService;
 
+	int const     cms_spanBytes = 512 * 1024;
+	bool          ms_readPastQueue;
+
+	int const                 cms_loggedReads = 256 * 1024;   // 8 MB, taken when the log is switched on
+	pthread_mutex_t           ms_logMutex = PTHREAD_MUTEX_INITIALIZER;
+	FileStreamer::LoggedRead *ms_log;
+	int                       ms_logCount;
+	int                       ms_logLost;
+	int                       ms_logOn;
+
+	void logRead(double const start, int const archive, int const offset, int const bytes)
+	{
+		FileStreamer::LoggedRead entry = { start, static_cast<float>(emscripten_get_now() - start), archive, offset, bytes, Os::isMainThread() ? 1 : 0, 0 };
+		pthread_mutex_lock(&ms_logMutex);
+			if (ms_logOn && ms_logCount < cms_loggedReads)
+				ms_log[ms_logCount++] = entry;
+			else
+				++ms_logLost;
+		pthread_mutex_unlock(&ms_logMutex);
+	}
+
 	// The function is published last and read first, so other threads see its thread. The rest belongs to that thread alone.
 	bool hasWaitService()
 	{
@@ -74,6 +98,30 @@ void FileStreamer::setWaitService(void (*waitService)())
 	}
 	__atomic_store_n(&ms_waitService, waitService, __ATOMIC_RELEASE);
 }
+
+// ----------------------------------------------------------------------
+// 1 starts a new log, 0 stops it, anything else asks. Returns the number of reads in it.
+
+extern "C" EMSCRIPTEN_KEEPALIVE int swg_read_log(int const on)
+{
+	pthread_mutex_lock(&ms_logMutex);
+		if (on == 1)
+		{
+			if (!ms_log)
+				ms_log = static_cast<FileStreamer::LoggedRead *>(malloc(sizeof(FileStreamer::LoggedRead) * cms_loggedReads));
+			ms_logCount = 0;
+			ms_logLost = 0;
+		}
+		if (on == 0 || on == 1)
+			__atomic_store_n(&ms_logOn, on && ms_log ? 1 : 0, __ATOMIC_RELAXED);
+		int const count = ms_logCount;
+	pthread_mutex_unlock(&ms_logMutex);
+	return count;
+}
+
+// The reads, 32 bytes each. Entries below the count that swg_read_log returned do not change any more until the next start.
+extern "C" EMSCRIPTEN_KEEPALIVE void const *swg_read_log_entries() { return ms_log; }
+extern "C" EMSCRIPTEN_KEEPALIVE int swg_read_log_lost() { return ms_logLost; }
 
 // ----------------------------------------------------------------------
 
@@ -105,6 +153,12 @@ void FileStreamer::install(bool useThread)
 	DEBUG_FATAL(ms_installed, ("FileStreamer::install already installed"));
 	ms_installed = true;
 	ms_useThread = useThread;
+#ifdef __EMSCRIPTEN__
+	ms_readPastQueue = ConfigFile::getKeyBool("SharedFile", "readPastQueue", false);
+	OsFile::setReadPastQueue(ms_readPastQueue);
+	if (ConfigFile::getKeyBool("SharedFile", "readLog", false))
+		swg_read_log(1);
+#endif
 	File::install(ms_useThread);
 
 	if (ms_useThread)
@@ -271,6 +325,46 @@ int FileStreamer::File::read(int offset, void *destinationBuffer, int numberOfBy
 {
 	DEBUG_FATAL(!isOpen(), ("file is not open"));
 
+#ifdef __EMSCRIPTEN__
+	double const start = __atomic_load_n(&ms_logOn, __ATOMIC_RELAXED) ? emscripten_get_now() : 0.0;
+	int bytesRead = -1;
+
+	// The picture stands still while the game thread waits. The queue would let it wait for the loader's reads as well:
+	// one of up to 512 KB is under way there, and other threads' requests may stand before this one.
+	if (ms_readPastQueue && Os::isMainThread())
+	{
+		if (numberOfBytes > cms_spanBytes)
+			IGNORE_RETURN(m_osFile->prefetch(offset, numberOfBytes));
+		int done = 0;
+		do
+		{
+			int const wanted = std::min(numberOfBytes - done, cms_spanBytes);
+			bytesRead = m_osFile->readAt(offset + done, static_cast<byte *>(destinationBuffer) + done, wanted, &serviceWait);
+			if (bytesRead < 0)
+				break;
+			done += bytesRead;
+			serviceWait();
+			if (bytesRead < wanted)
+				break;
+		}
+		while (done < numberOfBytes);
+		if (bytesRead >= 0)
+			bytesRead = done;
+	}
+	if (bytesRead < 0)
+		bytesRead = readQueued(offset, destinationBuffer, numberOfBytes, priority);
+
+	if (start > 0.0 && getArchive() >= 0)
+		logRead(start, getArchive(), offset, bytesRead);
+	return bytesRead;
+}
+
+// ----------------------------------------------------------------------
+
+int FileStreamer::File::readQueued(int offset, void *destinationBuffer, int numberOfBytes, AbstractFile::PriorityType priority)
+{
+#endif
+
 	if (!ms_useThread)
 	{
 		m_osFile->seek(offset);
@@ -327,6 +421,13 @@ int FileStreamer::File::read(int offset, void *destinationBuffer, int numberOfBy
 bool FileStreamer::File::prefetch(int offset, int numberOfBytes) const
 {
 	return isOpen() && m_osFile->prefetch(offset, numberOfBytes);
+}
+
+// ----------------------------------------------------------------------
+
+int FileStreamer::File::getArchive() const
+{
+	return isOpen() ? m_osFile->getArchive() : -1;
 }
 
 // ----------------------------------------------------------------------

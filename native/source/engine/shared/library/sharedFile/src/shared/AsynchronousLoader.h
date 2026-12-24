@@ -41,6 +41,29 @@ public:
 	// for requests with this callback: FrameBudget::urgency() of the nearest object that waits for the file. reach: how far
 	// the mesh and its collision shape reach from the object's origin, or below 0 when that isn't known.
 	static void setDistanceFunction(Callback callback, DistanceFunction function);
+
+	// The file itself, also when what was made of it is loaded already, and although the list doesn't name it. The callback
+	// opens it as usual and finds it unpacked. In the edition of the caller.
+	static void addFile(const char *fileName, Callback callback, void *data);
+
+	// Loads that may take a while, because what they replace is still shown (EditionSwap). Those added in this block, on the
+	// game thread: are read after all others; are finished last and within FrameBudget, one texture at a time; and are read by the
+	// loader thread also when the list doesn't name their file, which otherwise loads at once on the game thread.
+	class PatientScope
+	{
+	public:
+		PatientScope();
+		~PatientScope();
+	private:
+		PatientScope(PatientScope const &);
+		PatientScope & operator=(PatientScope const &);
+		bool const m_previous;
+	};
+	static bool isPatient();
+	static bool hasPatientRequests();                            // not finished yet, whatever others wait for
+	static void hurry(Callback callback, void *data);            // now something waits that isn't shown yet
+	static double takeLongestPatientStep();                      // milliseconds, since the last call
+	static void bindCreateFunction(const char *extension, FetchFunction createFunction); // fetches the resource, and creates it when it isn't there
 #endif
 };
 

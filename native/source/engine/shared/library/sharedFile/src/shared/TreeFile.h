@@ -81,6 +81,7 @@ public:
 	static void removeAllSearches();
 
 	static bool                    exists(const char *fileName);
+	static bool          hasHdPacks();
 	static int                     getFileSize(const char *fileName);
 	static DLLEXPORT AbstractFile *open(const char *filename, AbstractFile::PriorityType, bool allowFail);
 
@@ -88,6 +89,12 @@ public:
 	// Files come over a connection that carries several requests at once. Whoever knows the next files can name them here.
 	static bool          isPrefetching();                   // [SharedFile] prefetchFiles
 	static int           prefetch(const char *fileName);
+
+	// The files that open() finds in archive number 'node' of the search order, table entries [first, last): use() gets
+	// the place and stored size of each one that isWanted() takes. Returns the number of entries, 0 for anything that is
+	// not an archive, -1 after the last. For SmallFiles.cpp, as is the next one: the place of the file open() finds.
+	static bool          findStoredFile(const char *fileName, int &archive, int &offset, int &bytes, int &length);
+	static int           listStoredFiles(int node, int first, int last, bool (*isWanted)(const char *name, int bytes), void (*use)(int archive, int offset, int bytes));
 #endif
 
 	static void          fixUpFileName(const char *fileName, char *outName);

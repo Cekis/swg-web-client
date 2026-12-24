@@ -36,6 +36,10 @@ public:
 
 	int                   getPriority() const;
 
+	// An HD pack. Loads of the original edition pass it by.
+	bool                  isHd() const;
+	void                  setHd();
+
 	virtual void          debugPrint() = 0;
 	virtual bool          exists(const char *fileName, bool &deleted) const = 0;
 	virtual int           getFileSize(const char *fileName, bool &deleted) const = 0;
@@ -44,6 +48,10 @@ public:
 #ifdef __EMSCRIPTEN__
 	// See TreeFile::prefetch. found is set when open() would find the file here. This one is for files that are local.
 	virtual int           prefetch(const char *fileName, bool &found, bool &deleted) const;
+	// See TreeFile::listStoredFiles. Both are 0 and false for what is no archive.
+	virtual int           getNumberOfStoredFiles() const;
+	virtual int           findStoredFile(const char *fileName, bool &deleted) const;   // its entry, -1: not here
+	virtual bool          getStoredFile(int index, const char *&name, int &archive, int &offset, int &bytes) const;
 #endif
 
 private:
@@ -55,6 +63,7 @@ private:
 private:
 
 	const int m_priority;
+	bool      m_hd;
 };
 
 // ======================================================================
@@ -62,6 +71,20 @@ private:
 inline int TreeFile::SearchNode::getPriority() const
 {
 	return m_priority;
+}
+
+// ----------------------------------------------------------------------
+
+inline bool TreeFile::SearchNode::isHd() const
+{
+	return m_hd;
+}
+
+// ----------------------------------------------------------------------
+
+inline void TreeFile::SearchNode::setHd()
+{
+	m_hd = true;
 }
 
 // ======================================================================
@@ -151,6 +174,9 @@ public:
 	virtual AbstractFile *open(const char *fileName, AbstractFile::PriorityType priority, bool &deleted);
 #ifdef __EMSCRIPTEN__
 	virtual int           prefetch(const char *fileName, bool &found, bool &deleted) const;
+	virtual int           getNumberOfStoredFiles() const;
+	virtual int           findStoredFile(const char *fileName, bool &deleted) const;   // its entry, -1: not here
+	virtual bool          getStoredFile(int index, const char *&name, int &archive, int &offset, int &bytes) const;
 #endif
 
 private:
@@ -242,6 +268,9 @@ public:
 	virtual AbstractFile *open(const char *fileName, AbstractFile::PriorityType priority, bool &deleted);
 #ifdef __EMSCRIPTEN__
 	virtual int           prefetch(const char *fileName, bool &found, bool &deleted) const;
+	virtual int           getNumberOfStoredFiles() const;
+	virtual int           findStoredFile(const char *fileName, bool &deleted) const;   // its entry, -1: not here
+	virtual bool          getStoredFile(int index, const char *&name, int &archive, int &offset, int &bytes) const;
 #endif
 
 private:

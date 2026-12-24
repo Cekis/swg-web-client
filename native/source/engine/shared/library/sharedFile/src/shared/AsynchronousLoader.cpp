@@ -9,8 +9,12 @@
 #include "sharedFile/AsynchronousLoader.h"
 
 #include "sharedDebug/DebugFlags.h"
+#if defined(PLATFORM_WASM)
+#include "sharedDebug/Profiler.h"
+#endif
 #include "sharedFile/ConfigSharedFile.h"
 #ifdef __EMSCRIPTEN__
+#include "sharedFile/FileEdition.h"
 #include "sharedFile/FileStreamer.h"
 #endif
 #include "sharedFile/Iff.h"
@@ -40,6 +44,8 @@
 #include <strings.h>
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/FrameBudget.h"
+#include "sharedFoundation/ThreadBudget.h"
+extern "C" void swg_texture_demand_now(int change) __attribute__((weak)); // the renderer's Demand.inc
 #endif
 
 // ======================================================================
@@ -57,13 +63,16 @@ namespace AsynchronousLoaderNamespace
 		char                                *extension;
 		AsynchronousLoader::FetchFunction    fetchFunction;
 		AsynchronousLoader::ReleaseFunction  releaseFunction;
+#ifdef __EMSCRIPTEN__
+		AsynchronousLoader::FetchFunction    createFunction;
+#endif
 	};
 	typedef stdvector<ExtensionFunctions>::fwd ExtensionFunctionsList;
 
 	struct FileRecord
 	{
 	public:
-		int8          alreadyCached;
+		int8          alreadyCached;     // one bit per edition, see cachedBit()
 		const int8    extensionFunctionsIndex;
 		const char    fileName[2];
 
@@ -86,9 +95,26 @@ namespace AsynchronousLoaderNamespace
 		FileRecord   *fileRecord;
 		AbstractFile *file;
 		const void   *resource;
+#ifdef __EMSCRIPTEN__
+		bool          shared;     // not read, because another patient request holds it, see getSharedFiles()
+#endif
 	};
 	typedef stdvector<CachedFile>::fwd   CachedFiles;
 	typedef stdvector<CachedFiles*>::fwd CachedFilesPool;
+
+#ifdef __EMSCRIPTEN__
+	struct Request;
+
+	// [SharedFile] asynchronousLoaderUnpackThreads: a file whose contents the loader thread doesn't need is unpacked by any
+	// free thread. Its request stays in ms_unpackingRequests, in reading order, until all its files are done.
+	struct UnpackJob
+	{
+		Request      *request;
+		FileRecord   *fileRecord; // its place in cachedFiles may change until the request is read
+		AbstractFile *file;      // packed, then unpacked
+		UnpackJob    *next;      // of the same request
+	};
+#endif
 
 	struct Request
 	{
@@ -97,15 +123,22 @@ namespace AsynchronousLoaderNamespace
 		void                           *data;
 		CachedFiles                    *cachedFiles;
 #ifdef __EMSCRIPTEN__
+		FileEdition::Type               edition;    // of the object that asked: read and create it with these files
 		double                          completedAt;
 		float                           urgency;
 		float                           reach;      // see AsynchronousLoader::setDistanceFunction
+		enum Haste { H_now, H_patient };
+		Haste                           haste;      // see AsynchronousLoader::PatientScope
+		bool                            wasPatient; // its files are not counted on by others, which may be finished before it
+		UnpackJob                      *unpackJobs;
+		int                             unpackJobsLeft; // ms_mutex
 #endif
 	};
 	typedef stddeque<Request *>::fwd  Requests;
 
 	void remove();
 	void submitRequest(Request *request);
+	int8 cachedBit(Request const *request);
 	void threadRoutine();
 
 #ifdef __EMSCRIPTEN__
@@ -115,17 +148,50 @@ namespace AsynchronousLoaderNamespace
 	typedef std::map<const char *, FileRecord *, FileMapComparison> NamedRecords;
 	NamedRecords                                ms_namedRecords;       // loader thread only, until it has exited
 	std::vector<char *>                         ms_addedRecords;
+	// what the shaders read for patient requests name: a request that shares one needs these too, and doesn't read it
+	typedef std::map<std::pair<FileRecord *, int>, std::vector<FileRecord *> > NamedFiles;
+	NamedFiles                                  ms_namedFiles;         // loader thread only, until it has exited
 	bool                                        ms_loadNamedFiles = false;
 	bool                                        ms_unpackFiles = false;
 	int                                         ms_shaderExtension = -1;
 	int                                         ms_textureExtension = -1;
 
+	bool                                        ms_addFile = false;     // addFile() is calling add()
 	bool                                        ms_removing = false;
 	bool                                        ms_reading = false;     // the loader thread works on the first pending request
 	double                                      ms_waitLimitMs = 500.0;
 
 	AsynchronousLoader::Callback                ms_distanceCallback = NULL;
 	AsynchronousLoader::DistanceFunction        ms_distanceFunction = NULL;
+
+	double const                                cms_patientLimitMs = 1.0e9; // they have no limit after which they take more time
+	bool                                        ms_patient = false;         // game thread only, as the next four
+	bool                                        ms_hadPatient = false;      // without any, nothing below costs time
+	std::map<std::string, FileRecordList *>     ms_unlistedFiles;
+	std::vector<char *>                         ms_unlistedRecords;
+	Requests                                    ms_patientRequests;         // read, but not finished
+	int                                         ms_patientBytes = 0;        // of these; ms_mutex
+	double const                                cms_patientMsWithoutBudget = 4.0;
+	double                                      ms_patientSpentMs = 0.0;    // in this call of processCallbacks
+	double                                      ms_longestPatientMs = 0.0;
+	int                                         ms_numberOfPatientRequests = 0; // in any list; game thread only
+	int                                         bytesOf(CachedFile const &cachedFile);
+	int                                         bytesOf(Request const *request);
+	void                                        patientStepDone(double ms);
+	void                                        addRecords(std::vector<FileRecord *> const &from, std::vector<FileRecord *> &to);
+	void                                        noteSharedFile(Request *request, FileRecord *fileRecord);
+	bool                                        findSharedFiles(Request *request, std::vector<FileRecord *> &records);
+	CachedFile *findCachedFile(FileRecord const *fileRecord, FileEdition::Type edition, bool shared, bool &aside);
+	void                                        getSharedFiles(Request *request);
+	void                                        passSharedFiles(Request *request);
+
+	FileRecordList *getUnlistedFile(char const *fileName, bool fileOnly = false);
+	int  ms_fileOnly = -1; // the entry of ms_extensionFunctionsList that has no functions: its files are just read
+	Requests::iterator endOfHasty();
+	bool mayFinishPatient();
+	bool createNextResource(Request *request);
+	void setPatientAside();
+	bool servicePatientRequests();
 
 	Request *takeCompletedRequest();
 	float distanceOf(Request const *request, bool loaded);
@@ -140,13 +206,27 @@ namespace AsynchronousLoaderNamespace
 		FileRecord *fileRecord;
 		void const *resource;    // in memory already, with a reference for this request
 		int         bytes;       // on their way
+		FileEdition::Type edition;
 	};
 	typedef std::vector<Ahead> AheadList;
 	int const                                   cms_prefetchBytes = 16 * 1024 * 1024;     // start nothing more above this
 	int const                                   cms_prefetchRequests = 4;
 	AheadList                                   ms_firstFiles;         // loader thread only: of the next requests
 
-	void prefetchNextFiles(std::vector<FileRecord *> const &records, size_t current, AheadList &ahead);
+	void prefetchNextFiles(Request const *request, std::vector<FileRecord *> const &records, size_t current, AheadList &ahead);
+
+	int const                                   cms_maximumUnpackThreads = 4;
+	int                                         ms_unpackThreads = 0;          // beside the loader thread
+	ThreadHandle                                ms_unpackThreadHandles[cms_maximumUnpackThreads];
+	Semaphore                                   ms_unpackPending;
+	std::deque<UnpackJob *>                     ms_unpackQueue;                // ms_mutex, as the next two
+	Requests                                    ms_unpackingRequests;          // read, but not unpacked, or behind such a one
+	bool                                        ms_unpackEnd = false;
+
+	void unpackThreadRoutine();
+	bool unpackNext();
+	void addUnpackJob(Request *request, AbstractFile *file);
+	void completeUnpackedRequests();
 
 	void indexRecords();
 	void addNamedFiles(byte const *data, int length, std::vector<FileRecord *> &records);
@@ -290,6 +370,8 @@ float AsynchronousLoaderNamespace::reachOfMesh(byte const * const data, int cons
 
 bool AsynchronousLoaderNamespace::goesFirst(Request const * const a, Request const * const b)
 {
+	if (a->haste != b->haste)
+		return a->haste == Request::H_now;
 	return FrameBudget::isNear(a->urgency) && !FrameBudget::isNear(b->urgency);
 }
 
@@ -313,7 +395,7 @@ void AsynchronousLoaderNamespace::sortPending()
 
 bool AsynchronousLoaderNamespace::readerIsBlocked()
 {
-	return ms_numberOfPostponedRequests > 0 && ms_numberOfCachedBytes > cms_postponeThreshold;
+	return ms_numberOfPostponedRequests > 0 && ms_numberOfCachedBytes - ms_patientBytes > cms_postponeThreshold;
 }
 
 // ----------------------------------------------------------------------
@@ -356,6 +438,390 @@ AsynchronousLoaderNamespace::Request *AsynchronousLoaderNamespace::takeCompleted
 	Request * const request = *best;
 	ms_completedRequests.erase(best);
 	return request;
+}
+
+// ----------------------------------------------------------------------
+// A file that the list doesn't name: the loader thread reads it, and what it names with asynchronousLoaderNamedFiles.
+
+AsynchronousLoaderNamespace::FileRecordList *AsynchronousLoaderNamespace::getUnlistedFile(char const * const fileName, bool const fileOnly)
+{
+	std::map<std::string, FileRecordList *>::iterator const found = ms_unlistedFiles.find(fileOnly ? std::string(fileName) + '|' : std::string(fileName));
+	if (found != ms_unlistedFiles.end())
+		return found->second;
+
+	char const * const dot = strrchr(fileName, '.');
+	for (size_t i = 0; dot && i < ms_extensionFunctionsList.size(); ++i)
+		if (fileOnly ? static_cast<int>(i) == ms_fileOnly : strcmp(ms_extensionFunctionsList[i].extension, dot + 1) == 0)
+		{
+			// same layout as the records in the list
+			char * const memory = new char[2 + strlen(fileName) + 1];
+			memory[0] = 0;
+			memory[1] = static_cast<char>(i);
+			strcpy(memory + 2, fileName);
+			ms_unlistedRecords.push_back(memory);
+			FileRecordList * const list = new FileRecordList(1, reinterpret_cast<FileRecord *>(memory));
+			ms_unlistedFiles[fileOnly ? std::string(fileName) + '|' : std::string(fileName)] = list;
+			return list;
+		}
+
+	return NULL;
+}
+
+// ----------------------------------------------------------------------
+// The time is that of FrameBudget, as for all other finished loads. It is on while objects are exchanged; what is left when
+// it goes off still isn't finished in one frame.
+
+bool AsynchronousLoaderNamespace::mayFinishPatient()
+{
+	if (!ms_removing && !FrameBudget::isOn())
+		return ms_patientSpentMs < cms_patientMsWithoutBudget;
+	return ms_removing || FrameBudget::allow(FrameBudget::K_exchange, static_cast<int>(ms_patientRequests.size()), 0.0, cms_patientLimitMs);
+}
+
+// ----------------------------------------------------------------------
+// Call with ms_mutex held: the place before the patient ones, but not before the one that is read just now.
+
+AsynchronousLoaderNamespace::Requests::iterator AsynchronousLoaderNamespace::endOfHasty()
+{
+	if (!ms_hadPatient)
+		return ms_pendingRequests.end();
+
+	Requests::iterator i = ms_pendingRequests.begin();
+	if (i != ms_pendingRequests.end())
+		for (i += ms_reading ? 1 : 0; i != ms_pendingRequests.end() && (*i)->haste == Request::H_now; ++i) {}
+	return i;
+}
+
+// ----------------------------------------------------------------------
+
+int AsynchronousLoaderNamespace::bytesOf(CachedFile const &cachedFile)
+{
+	return !cachedFile.file ? 0 : cachedFile.file->isZlibCompressed() ? cachedFile.file->getZlibCompressedLength() : cachedFile.file->length();
+}
+
+// ----------------------------------------------------------------------
+
+int AsynchronousLoaderNamespace::bytesOf(Request const * const request)
+{
+	int bytes = 0;
+	if (request->cachedFiles)
+		for (CachedFiles::const_iterator i = request->cachedFiles->begin(); i != request->cachedFiles->end(); ++i)
+			bytes += bytesOf(*i);
+	return bytes;
+}
+
+// ----------------------------------------------------------------------
+
+void AsynchronousLoaderNamespace::patientStepDone(double const ms)
+{
+	ms_patientSpentMs += ms;
+	ms_longestPatientMs = std::max(ms_longestPatientMs, ms);
+}
+
+// ----------------------------------------------------------------------
+void AsynchronousLoaderNamespace::addRecords(std::vector<FileRecord *> const &from, std::vector<FileRecord *> &to)
+{
+	for (std::vector<FileRecord *>::const_iterator i = from.begin(); i != from.end(); ++i)
+		if (std::find(to.begin(), to.end(), *i) == to.end())
+			to.push_back(*i);
+}
+
+// ----------------------------------------------------------------------
+
+// Patient requests read a file that several of them need only once. The others note it, because the one that holds it may be
+// cancelled, or they may be finished first: then the file, or a reference to what was made of it, goes to them.
+
+void AsynchronousLoaderNamespace::noteSharedFile(Request * const request, FileRecord * const fileRecord)
+{
+	if (!request->cachedFiles)
+		request->cachedFiles = new CachedFiles;
+	CachedFile const cachedFile = { fileRecord, NULL, NULL, true };
+	request->cachedFiles->push_back(cachedFile);
+}
+
+// ----------------------------------------------------------------------
+// Loader thread, after the last file. True: some that others held are gone meanwhile, and are read now. False: none, and
+// ms_mutex stays held, so that none can go before the request is among the finished ones.
+
+bool AsynchronousLoaderNamespace::findSharedFiles(Request * const request, std::vector<FileRecord *> &records)
+{
+	ms_mutex.enter();
+	if (!request->cachedFiles)
+		return false;
+
+	size_t const count = records.size();
+	for (CachedFiles::iterator i = request->cachedFiles->begin(); i != request->cachedFiles->end(); )
+		if (i->shared && !(i->fileRecord->alreadyCached & cachedBit(request)))
+		{
+			records.push_back(i->fileRecord);
+			i = request->cachedFiles->erase(i);
+		}
+		else
+			++i;
+	if (records.size() == count)
+		return false;
+
+	ms_mutex.leave();
+	return true;
+}
+
+// ----------------------------------------------------------------------
+// Call with ms_mutex held: of the patient requests that are read, one that holds this file, or one that noted it. A holder
+// whose file is still being unpacked needs no waiting for: it was read before those that noted it, so it is completed first.
+
+AsynchronousLoaderNamespace::CachedFile *AsynchronousLoaderNamespace::findCachedFile(FileRecord const * const fileRecord, FileEdition::Type const edition, bool const shared, bool &aside)
+{
+	for (int list = 0; list < 3; ++list)
+	{
+		aside = list == 0;
+		Requests &requests = aside ? ms_patientRequests : list == 1 ? ms_completedRequests : ms_unpackingRequests;
+		for (Requests::iterator i = requests.begin(); i != requests.end(); ++i)
+			if ((*i)->wasPatient && (*i)->cachedFiles && (*i)->edition == edition && (!shared || (*i)->callback))
+				for (CachedFiles::iterator j = (*i)->cachedFiles->begin(); j != (*i)->cachedFiles->end(); ++j)
+					if (j->fileRecord == fileRecord && j->shared == shared && (shared ? !j->resource : j->file != NULL))
+						return &*j;
+	}
+	return NULL;
+}
+
+// ----------------------------------------------------------------------
+// Before a patient request is finished: the files that it noted.
+
+void AsynchronousLoaderNamespace::getSharedFiles(Request * const request)
+{
+	if (!request->wasPatient || !request->cachedFiles)
+		return;
+
+	for (CachedFiles::iterator i = request->cachedFiles->begin(); i != request->cachedFiles->end(); ++i)
+		if (i->shared && !i->resource)
+		{
+			i->resource = ms_extensionFunctionsList[i->fileRecord->extensionFunctionsIndex].fetchFunction(i->fileRecord->fileName);
+			if (i->resource)
+				continue;
+
+			ms_mutex.enter();
+				bool aside;
+				if (CachedFile * const holder = findCachedFile(i->fileRecord, request->edition, false, aside))
+				{
+					if (aside)
+						ms_patientBytes -= bytesOf(*holder);
+					std::swap(i->file, holder->file);
+					std::swap(i->shared, holder->shared);
+				}
+			ms_mutex.leave();
+		}
+}
+
+// ----------------------------------------------------------------------
+// When a patient request ends, finished or cancelled: its files, for those that noted them.
+
+void AsynchronousLoaderNamespace::passSharedFiles(Request * const request)
+{
+	if (!request->wasPatient || !request->cachedFiles)
+		return;
+
+	FileEdition::Scope const edition(request->edition);
+	for (CachedFiles::iterator i = request->cachedFiles->begin(); i != request->cachedFiles->end(); ++i)
+	{
+		ms_mutex.enter();
+			bool aside;
+			CachedFile *other = findCachedFile(i->fileRecord, request->edition, true, aside);
+			if (other && i->file)
+			{
+				if (aside)
+					ms_patientBytes += bytesOf(*i);
+				std::swap(i->file, other->file);
+				std::swap(i->shared, other->shared);
+				other = NULL;
+			}
+			else if (!i->shared)
+				i->fileRecord->alreadyCached &= ~cachedBit(request);
+		ms_mutex.leave();
+
+		if (other)
+			other->resource = ms_extensionFunctionsList[i->fileRecord->extensionFunctionsIndex].fetchFunction(i->fileRecord->fileName);
+	}
+}
+
+// ----------------------------------------------------------------------
+// Creates one resource of a request from its file. Its owner finds it there when it loads. False: nothing is left to create.
+
+bool AsynchronousLoaderNamespace::createNextResource(Request * const request)
+{
+	if (!request->callback || !request->cachedFiles)
+		return false;
+
+	for (CachedFiles::iterator i = request->cachedFiles->begin(); i != request->cachedFiles->end(); ++i)
+	{
+		AsynchronousLoader::FetchFunction const createFunction = ms_extensionFunctionsList[i->fileRecord->extensionFunctionsIndex].createFunction;
+		if (!i->file || i->resource || !createFunction)
+			continue;
+
+		FileEdition::Scope const edition(request->edition);
+		int const bytes = i->file->isZlibCompressed() ? i->file->getZlibCompressedLength() : i->file->length();
+		TreeFile::addCachedFile(i->fileRecord->fileName, i->file);
+		i->file = NULL;
+		// what it replaces is on the screen: complete at once, never its small version
+		if (&swg_texture_demand_now)
+			swg_texture_demand_now(1);
+		i->resource = (*createFunction)(i->fileRecord->fileName);
+		if (&swg_texture_demand_now)
+			swg_texture_demand_now(-1);
+		TreeFile::clearCachedFiles();
+
+		ms_mutex.enter();
+			i->fileRecord->alreadyCached &= ~cachedBit(request);
+			ms_numberOfCachedBytes -= bytes;
+			ms_patientBytes -= bytes;
+		ms_mutex.leave();
+		return true;
+	}
+
+	return false;
+}
+
+// ----------------------------------------------------------------------
+// Call with ms_mutex held: what remains in ms_completedRequests is finished now.
+
+void AsynchronousLoaderNamespace::setPatientAside()
+{
+	if (!ms_hadPatient)
+		return;
+
+	for (Requests::iterator i = ms_completedRequests.begin(); i != ms_completedRequests.end(); )
+		if ((*i)->haste == Request::H_patient)
+		{
+			ms_patientBytes += bytesOf(*i);
+			ms_patientRequests.push_back(*i);
+			i = ms_completedRequests.erase(i);
+		}
+		else
+			++i;
+}
+
+// ----------------------------------------------------------------------
+// Prepares the patient requests in turn. True: one is prepared, and is finished now as any other.
+
+bool AsynchronousLoaderNamespace::servicePatientRequests()
+{
+	while (!ms_patientRequests.empty())
+	{
+		Request * const request = ms_patientRequests.front();
+		if (request->callback && !mayFinishPatient())
+			return false;
+
+		double const start = FrameBudget::now();
+		if (createNextResource(request))
+		{
+			double const ms = FrameBudget::now() - start;
+			FrameBudget::done(FrameBudget::K_exchange, ms, 0.0, cms_patientLimitMs);
+			patientStepDone(ms);
+			continue;
+		}
+
+		ms_patientRequests.pop_front();
+		request->haste = Request::H_now;
+		request->urgency = -1.0f;
+		request->completedAt = FrameBudget::clock(); // it waits for its turn from now on
+		ms_mutex.enter();
+			ms_patientBytes -= bytesOf(request);
+			ms_completedRequests.push_back(request);
+		ms_mutex.leave();
+		return true;
+	}
+
+	return false;
+}
+
+// ----------------------------------------------------------------------
+// Unpacks the next file. False: there is none.
+
+bool AsynchronousLoaderNamespace::unpackNext()
+{
+	ms_mutex.enter();
+		UnpackJob * const job = ms_unpackQueue.empty() ? NULL : ms_unpackQueue.front();
+		if (job)
+			ms_unpackQueue.pop_front();
+	ms_mutex.leave();
+	if (!job)
+		return false;
+
+	int const length = job->file->length();
+	byte * const data = job->file->readEntireFileAndClose();
+	delete job->file;
+	job->file = new MemoryFile(data, length);
+
+	ms_mutex.enter();
+		--job->request->unpackJobsLeft;
+		completeUnpackedRequests();
+	ms_mutex.leave();
+	return true;
+}
+
+// ----------------------------------------------------------------------
+
+void AsynchronousLoaderNamespace::unpackThreadRoutine()
+{
+	for (;;)
+	{
+		ms_unpackPending.wait();
+
+		// the loader thread may have taken the file this was signalled for
+		while (unpackNext()) {}
+
+		ms_mutex.enter();
+			bool const end = ms_unpackEnd && ms_unpackQueue.empty();
+		ms_mutex.leave();
+		if (end)
+			return;
+	}
+}
+
+// ----------------------------------------------------------------------
+// Loader thread. The file becomes the last one of request->cachedFiles.
+
+void AsynchronousLoaderNamespace::addUnpackJob(Request * const request, AbstractFile * const file)
+{
+	UnpackJob * const job = new UnpackJob;
+	job->request = request;
+	job->fileRecord = request->cachedFiles->back().fileRecord;
+	job->file = file;
+	job->next = request->unpackJobs;
+	request->unpackJobs = job;
+
+	ms_mutex.enter();
+		++request->unpackJobsLeft;
+		ms_unpackQueue.push_back(job);
+		bool const enough = static_cast<int>(ms_unpackQueue.size()) > ms_unpackThreads * 2;
+	ms_mutex.leave();
+	ms_unpackPending.signal();
+
+	// Everything else that waits has to be held in memory: rather help than read on.
+	if (enough)
+		unpackNext();
+}
+
+// ----------------------------------------------------------------------
+// Call with ms_mutex held: requests are completed in the order in which they were read, whatever is unpacked first.
+
+void AsynchronousLoaderNamespace::completeUnpackedRequests()
+{
+	while (!ms_unpackingRequests.empty() && ms_unpackingRequests.front()->unpackJobsLeft == 0)
+	{
+		Request * const request = ms_unpackingRequests.front();
+		ms_unpackingRequests.pop_front();
+		while (UnpackJob * const job = request->unpackJobs)
+		{
+			CachedFiles::iterator i = request->cachedFiles->begin();
+			while (i->fileRecord != job->fileRecord || i->file || i->resource || i->shared)
+				++i;
+			i->file = job->file;
+			request->unpackJobs = job->next;
+			delete job;
+		}
+		request->completedAt = FrameBudget::clock();
+		ms_completedRequests.push_back(request);
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -428,9 +894,9 @@ void AsynchronousLoaderNamespace::addNamedFiles(byte const * const data, int con
 // The file at current is about to be read: name the ones after it, then the first file of the next requests.
 // ahead[i] belongs to records[i]. Which files are read, in which order and by whom stays as it is.
 
-void AsynchronousLoaderNamespace::prefetchNextFiles(std::vector<FileRecord *> const &records, size_t const current, AheadList &ahead)
+void AsynchronousLoaderNamespace::prefetchNextFiles(Request const * const request, std::vector<FileRecord *> const &records, size_t const current, AheadList &ahead)
 {
-	Ahead const nothing = { NULL, NULL, 0 };
+	Ahead const nothing = { NULL, NULL, 0, request->edition };
 	if (ahead.size() <= current)
 		ahead.resize(current + 1, nothing);
 
@@ -445,7 +911,7 @@ void AsynchronousLoaderNamespace::prefetchNextFiles(std::vector<FileRecord *> co
 
 		Ahead next = nothing;
 		next.fileRecord = records[ahead.size()];
-		if (!next.fileRecord->alreadyCached)
+		if (!(next.fileRecord->alreadyCached & cachedBit(request)))
 		{
 			AsynchronousLoader::FetchFunction const fetchFunction = ms_extensionFunctionsList[next.fileRecord->extensionFunctionsIndex].fetchFunction;
 			if (fetchFunction)
@@ -466,6 +932,7 @@ void AsynchronousLoaderNamespace::prefetchNextFiles(std::vector<FileRecord *> co
 			{
 				Ahead next = nothing;
 				next.fileRecord = ms_pendingRequests[i]->fileRecordList->front();
+				next.edition = ms_pendingRequests[i]->edition;
 				first.push_back(next);
 			}
 	ms_mutex.leave();
@@ -475,14 +942,18 @@ void AsynchronousLoaderNamespace::prefetchNextFiles(std::vector<FileRecord *> co
 	{
 		Ahead &next = first[kept];
 		size_t i = 0;
-		while (i < ms_firstFiles.size() && ms_firstFiles[i].fileRecord != next.fileRecord)
+		while (i < ms_firstFiles.size() && (ms_firstFiles[i].fileRecord != next.fileRecord || ms_firstFiles[i].edition != next.edition))
 			++i;
 		if (i < ms_firstFiles.size())
 			next.bytes = ms_firstFiles[i].bytes;
 		else if (bytes >= cms_prefetchBytes)
 			break;
-		else if (!next.fileRecord->alreadyCached && !ms_extensionFunctionsList[next.fileRecord->extensionFunctionsIndex].fetchFunction)
+		else if (!(next.fileRecord->alreadyCached & (1 << next.edition)) && !ms_extensionFunctionsList[next.fileRecord->extensionFunctionsIndex].fetchFunction)
+		{
+			// with the files of the one that asked, not of the request that is read now
+			FileEdition::Scope const edition(next.edition);
 			next.bytes = TreeFile::prefetch(next.fileRecord->fileName);
+		}
 		if (next.bytes < 0)
 			break;
 		bytes += next.bytes;
@@ -529,6 +1000,9 @@ void AsynchronousLoader::install(const char *fileName)
 				extensionFunctions.extension = NULL;
 				extensionFunctions.fetchFunction = NULL;
 				extensionFunctions.releaseFunction = NULL;
+#ifdef __EMSCRIPTEN__
+				extensionFunctions.createFunction = NULL;
+#endif
 				for (int i = 0; i < numberOfExtensions; ++i)
 				{
 					extensionFunctions.extension = ms_fileData + iff.read_int32();
@@ -563,10 +1037,26 @@ void AsynchronousLoader::install(const char *fileName)
 	iff.exitForm(TAG_ASYN);
 
 #ifdef __EMSCRIPTEN__
-	// Both are off unless set. Off: load exactly the listed files and leave them packed, as the native client does
+	ExtensionFunctions fileOnly;
+	static char noExtension[] = "|";
+	fileOnly.extension = noExtension;
+	fileOnly.fetchFunction = NULL;
+	fileOnly.releaseFunction = NULL;
+	fileOnly.createFunction = NULL;
+	ms_fileOnly = static_cast<int>(ms_extensionFunctionsList.size());
+	ms_extensionFunctionsList.push_back(fileOnly);
+
+	// Both are on unless set to 0. Off: load exactly the listed files and leave them packed, as the native client does
 	ms_loadNamedFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderNamedFiles", true);
 	ms_unpackFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderUnpack", true);
 	ms_waitLimitMs = ConfigFile::getKeyInt("SharedFile", "asynchronousLoaderWaitLimitMs", 500);
+
+	// Not set: as many as the processor has room for. 0: the loader thread unpacks everything itself.
+	ms_unpackThreads = ConfigFile::getKeyInt("SharedFile", "asynchronousLoaderUnpackThreads", ThreadBudget::getThreads(ThreadBudget::K_unpack));
+	ms_unpackThreads = ms_unpackFiles ? std::max(0, std::min(ms_unpackThreads, cms_maximumUnpackThreads)) : 0;
+	ms_unpackEnd = false;
+	for (int i = 0; i < ms_unpackThreads; ++i)
+		ms_unpackThreadHandles[i] = runNamedThread("AsynchronousLoaderUnpack", unpackThreadRoutine);
 #endif
 
 	ms_requestMemoryBlockManager = new MemoryBlockManager("AsynchronousLoader::Request", true, sizeof(Request), 0, 0, 0);
@@ -606,6 +1096,13 @@ void AsynchronousLoaderNamespace::remove()
 	request->callback = NULL;
 	request->data = NULL;
 	request->cachedFiles = NULL;
+#ifdef __EMSCRIPTEN__
+	request->edition = FileEdition::Original;
+	request->haste = Request::H_now;
+	request->wasPatient = false;
+	request->unpackJobs = NULL;
+	request->unpackJobsLeft = 0;
+#endif
 
 	submitRequest(request);
 
@@ -618,17 +1115,39 @@ void AsynchronousLoaderNamespace::remove()
 
 		ms_mutex.enter();
 			empty = ms_pendingRequests.empty() && ms_completedRequests.empty();
+#ifdef __EMSCRIPTEN__
+			empty = empty && ms_unpackingRequests.empty();
+#endif
 		ms_mutex.leave();
+#ifdef __EMSCRIPTEN__
+		empty = empty && ms_patientRequests.empty();
+#endif
 	}
 
 	// make sure the thread is dead
 	ms_threadHandle->wait();
 
 #ifdef __EMSCRIPTEN__
+	ms_mutex.enter();
+		ms_unpackEnd = true;
+	ms_mutex.leave();
+	for (int i = 0; i < ms_unpackThreads; ++i)
+		ms_unpackPending.signal();
+	for (int i = 0; i < ms_unpackThreads; ++i)
+		ms_unpackThreadHandles[i]->wait();
+	ms_unpackThreads = 0;
+
 	ms_namedRecords.clear();
+	ms_namedFiles.clear();
 	for (size_t i = 0; i < ms_addedRecords.size(); ++i)
 		delete [] ms_addedRecords[i];
 	ms_addedRecords.clear();
+	for (std::map<std::string, FileRecordList *>::iterator i = ms_unlistedFiles.begin(); i != ms_unlistedFiles.end(); ++i)
+		delete i->second;
+	ms_unlistedFiles.clear();
+	for (size_t i = 0; i < ms_unlistedRecords.size(); ++i)
+		delete [] ms_unlistedRecords[i];
+	ms_unlistedRecords.clear();
 #endif
 
 	delete [] ms_fileData;
@@ -671,8 +1190,14 @@ bool AsynchronousLoader::isEnabled()
 bool AsynchronousLoader::isIdle()
 {
 	ms_mutex.enter();
-		bool const idle = ms_pendingRequests.empty() && ms_completedRequests.empty();
+		bool idle = ms_pendingRequests.empty() && ms_completedRequests.empty();
+#ifdef __EMSCRIPTEN__
+		idle = idle && ms_unpackingRequests.empty();
+#endif
 	ms_mutex.leave();
+#ifdef __EMSCRIPTEN__
+	idle = idle && ms_patientRequests.empty();
+#endif
 
 	return idle;
 }
@@ -728,6 +1253,19 @@ void AsynchronousLoader::bindFetchReleaseFunctions(const char *extension, FetchF
 
 // ----------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+
+void AsynchronousLoader::addFile(const char *fileName, Callback callback, void *data)
+{
+	ms_addFile = true;
+	add(fileName, callback, data);
+	ms_addFile = false;
+}
+
+#endif
+
+// ----------------------------------------------------------------------
+
 void AsynchronousLoader::add(const char *fileName, Callback callback, void *data)
 {
 	DEBUG_FATAL(!isEnabled(), ("AsynchronousLoader not enabled"));
@@ -737,16 +1275,30 @@ void AsynchronousLoader::add(const char *fileName, Callback callback, void *data
 	TreeFile::fixUpFileName(fileName, buffer);
 
 	const FileMap::const_iterator i = ms_fileMap.find(buffer);
-	if (i != ms_fileMap.end())
+	FileRecordList *fileRecordList = i != ms_fileMap.end() ? i->second : NULL;
+#ifdef __EMSCRIPTEN__
+	if (ms_addFile)
+		fileRecordList = ms_fileOnly >= 0 ? getUnlistedFile(buffer, true) : NULL;
+	else if (!fileRecordList && ms_patient)
+		fileRecordList = getUnlistedFile(buffer);
+#endif
+	if (fileRecordList)
 	{
 		Request *request = reinterpret_cast<Request*>(ms_requestMemoryBlockManager->allocate());
-		request->fileRecordList = i->second;
+		request->fileRecordList = fileRecordList;
 		request->callback = callback;
 		request->data = data;
 		request->cachedFiles = NULL;
 #ifdef __EMSCRIPTEN__
+		request->edition = FileEdition::getCurrent();
 		request->urgency = -1.0f;
 		request->reach = -1.0f;
+		request->haste = ms_patient ? Request::H_patient : Request::H_now;
+		request->wasPatient = ms_patient;
+		if (ms_patient)
+			++ms_numberOfPatientRequests;
+		request->unpackJobs = NULL;
+		request->unpackJobsLeft = 0;
 #endif
 		submitRequest(request);
 	}
@@ -773,6 +1325,15 @@ void AsynchronousLoader::remove(Callback callback, void *data)
 				}
 		}
 
+#ifdef __EMSCRIPTEN__
+		for (Requests::iterator i = ms_unpackingRequests.begin(); i != ms_unpackingRequests.end(); ++i)
+			if ((*i)->callback == callback && (*i)->data == data)
+			{
+				(*i)->callback = NULL;
+				(*i)->data = NULL;
+			}
+#endif
+
 		{
 			Requests::iterator iEnd = ms_completedRequests.end();
 			for (Requests::iterator i = ms_completedRequests.begin(); i != iEnd; ++i)
@@ -784,6 +1345,124 @@ void AsynchronousLoader::remove(Callback callback, void *data)
 		}
 
 	ms_mutex.leave();
+
+#ifdef __EMSCRIPTEN__
+	for (Requests::iterator i = ms_patientRequests.begin(); i != ms_patientRequests.end(); ++i)
+		if ((*i)->callback == callback && (*i)->data == data)
+		{
+			(*i)->callback = NULL;
+			(*i)->data = NULL;
+		}
+#endif
+}
+
+// ----------------------------------------------------------------------
+
+#ifdef __EMSCRIPTEN__
+
+AsynchronousLoader::PatientScope::PatientScope() :
+	m_previous(ms_patient)
+{
+	ms_patient = true;
+	ms_hadPatient = true;
+}
+
+AsynchronousLoader::PatientScope::~PatientScope()
+{
+	ms_patient = m_previous;
+}
+
+// ----------------------------------------------------------------------
+
+bool AsynchronousLoader::isPatient()
+{
+	return ms_patient;
+}
+
+// ----------------------------------------------------------------------
+
+void AsynchronousLoader::hurry(Callback callback, void *data)
+{
+	if (!ms_hadPatient)
+		return;
+
+	ms_mutex.enter();
+
+		for (Requests::iterator i = ms_pendingRequests.begin(); i != ms_pendingRequests.end(); ++i)
+			if ((*i)->callback == callback && (*i)->data == data && (*i)->haste == Request::H_patient)
+			{
+				Request * const request = *i;
+				request->haste = Request::H_now;
+				if (!ms_reading || i != ms_pendingRequests.begin())
+				{
+					ms_pendingRequests.erase(i);
+					ms_pendingRequests.insert(endOfHasty(), request);
+				}
+				break;
+			}
+
+		for (Requests::iterator i = ms_unpackingRequests.begin(); i != ms_unpackingRequests.end(); ++i)
+			if ((*i)->callback == callback && (*i)->data == data)
+				(*i)->haste = Request::H_now;
+
+		for (Requests::iterator i = ms_completedRequests.begin(); i != ms_completedRequests.end(); ++i)
+			if ((*i)->callback == callback && (*i)->data == data)
+				(*i)->haste = Request::H_now;
+
+		for (Requests::iterator i = ms_patientRequests.begin(); i != ms_patientRequests.end(); ++i)
+			if ((*i)->callback == callback && (*i)->data == data)
+			{
+				(*i)->haste = Request::H_now;
+				(*i)->urgency = -1.0f;
+				(*i)->completedAt = FrameBudget::clock();
+				ms_patientBytes -= bytesOf(*i);
+				ms_completedRequests.push_back(*i);
+				ms_patientRequests.erase(i);
+				break;
+			}
+
+	ms_mutex.leave();
+}
+
+// ----------------------------------------------------------------------
+
+bool AsynchronousLoader::hasPatientRequests()
+{
+	return ms_numberOfPatientRequests > 0;
+}
+
+// ----------------------------------------------------------------------
+
+double AsynchronousLoader::takeLongestPatientStep()
+{
+	double const ms = ms_longestPatientMs;
+	ms_longestPatientMs = 0.0;
+	return ms;
+}
+
+// ----------------------------------------------------------------------
+
+void AsynchronousLoader::bindCreateFunction(const char *extension, FetchFunction createFunction)
+{
+	for (ExtensionFunctionsList::iterator i = ms_extensionFunctionsList.begin(); i != ms_extensionFunctionsList.end(); ++i)
+		if (strcmp(i->extension, extension) == 0)
+			i->createFunction = createFunction;
+}
+
+#endif
+
+// ----------------------------------------------------------------------
+
+// A file that waits in a finished load of one edition is no use to a load of the other: its bytes may differ.
+
+int8 AsynchronousLoaderNamespace::cachedBit(Request const * const request)
+{
+#ifdef __EMSCRIPTEN__
+	return static_cast<int8>(1 << (request->edition + (request->wasPatient ? 2 : 0)));
+#else
+	UNREF(request);
+	return 1;
+#endif
 }
 
 // ----------------------------------------------------------------------
@@ -791,7 +1470,11 @@ void AsynchronousLoader::remove(Callback callback, void *data)
 void AsynchronousLoaderNamespace::submitRequest(Request *request)
 {
 	ms_mutex.enter();
+#ifdef __EMSCRIPTEN__
+		ms_pendingRequests.insert(request->haste == Request::H_now && request->fileRecordList ? endOfHasty() : ms_pendingRequests.end(), request);
+#else
 		ms_pendingRequests.push_back(request);
+#endif
 #ifdef _DEBUG
 		++ms_numberOfRequests;
 		++ms_numberOfPendingRequests;
@@ -828,7 +1511,8 @@ void AsynchronousLoaderNamespace::threadRoutine()
 #ifdef __EMSCRIPTEN__
 			// Stops starting new reads at 128 MB, with a frame budget at 256 MB (finished loads may wait then; see readerIsBlocked()).
 			// Not a ceiling: the mesh being read is still finished with all its files, so more than this can be held.
-			if (fileRecordList && ms_numberOfCachedBytes > (FrameBudget::isOn() ? 2 : 1) * cms_postponeThreshold)
+			// What patient requests hold doesn't keep the others waiting.
+			if (fileRecordList && ms_numberOfCachedBytes - (request->haste == Request::H_now ? ms_patientBytes : 0) > (FrameBudget::isOn() ? 2 : 1) * cms_postponeThreshold)
 #else
 			if (fileRecordList && ms_numberOfCachedBytes > cms_postponeThreshold)
 #endif
@@ -846,19 +1530,33 @@ void AsynchronousLoaderNamespace::threadRoutine()
 			continue;
 
 		int bytes = 0;
+#ifdef __EMSCRIPTEN__
+		bool entered = false;
+#endif
 
 		// make sure the request is still pending
 		if (fileRecordList && request->callback)
 		{
 			// load all the resource
 #ifdef __EMSCRIPTEN__
+			FileEdition::Scope const edition(request->edition);
 			std::vector<FileRecord *> records(fileRecordList->begin(), fileRecordList->end());
 			AheadList ahead;
-			for (size_t j = 0; j < records.size(); ++j)
+			for (size_t j = 0; ; ++j)
 			{
+				if (j == records.size())
+				{
+					if (!request->wasPatient)
+						break;
+					if (!findSharedFiles(request, records))
+					{
+						entered = true;
+						break;
+					}
+				}
 				FileRecord *fileRecord = records[j];
 				if (TreeFile::isPrefetching())
-					prefetchNextFiles(records, j, ahead);
+					prefetchNextFiles(request, records, j, ahead);
 #else
 			const FileRecordList::const_iterator jEnd = fileRecordList->end();
 			for (FileRecordList::const_iterator j = fileRecordList->begin(); j != jEnd; ++j)
@@ -871,12 +1569,14 @@ void AsynchronousLoaderNamespace::threadRoutine()
 				cachedFile.file = NULL;
 				cachedFile.resource = NULL;
 #ifdef __EMSCRIPTEN__
+				cachedFile.shared = false;
+				AbstractFile *packedFile = NULL;
 				if (j < ahead.size())
 					cachedFile.resource = ahead[j].resource;
 #endif
 
 				// check if the resource is already loaded
-				if (cachedFile.resource || !fileRecord->alreadyCached)
+				if (cachedFile.resource || !(fileRecord->alreadyCached & cachedBit(request)))
 				{
 					// try to increase the reference count on the resource
 					const ExtensionFunctions &extensionFunctions = ms_extensionFunctionsList[fileRecord->extensionFunctionsIndex];
@@ -897,14 +1597,26 @@ void AsynchronousLoaderNamespace::threadRoutine()
 #ifdef __EMSCRIPTEN__
 							char const * const extension = extensionFunctions.extension;
 							bool const namesFiles = ms_loadNamedFiles && (strcmp(extension, "msh") == 0 || strcmp(extension, "mgn") == 0 || strcmp(extension, "sht") == 0);
-							if (namesFiles || ms_unpackFiles)
+							if (!namesFiles && ms_unpackThreads && file->isZlibCompressed())
+							{
+								bytes += file->length();
+								packedFile = file;
+							}
+							else if (namesFiles || ms_unpackFiles || request->wasPatient) // unpacking a large texture is one long step
 							{
 								int const length = file->length();
 								byte * const data = file->readEntireFileAndClose();
 								delete file;
 								if (request->reach < 0.0f && strcmp(extension, "msh") == 0)
 									request->reach = reachOfMesh(data, length);
-								if (namesFiles)
+								if (namesFiles && request->wasPatient && strcmp(extension, "sht") == 0)
+								{
+									std::vector<FileRecord *> &named = ms_namedFiles[std::make_pair(fileRecord, static_cast<int>(request->edition))];
+									named.clear();
+									addNamedFiles(data, length, named);
+									addRecords(named, records);
+								}
+								else if (namesFiles)
 									addNamedFiles(data, length, records);
 								bytes += length;
 								cachedFile.file = new MemoryFile(data, length);
@@ -928,14 +1640,18 @@ void AsynchronousLoaderNamespace::threadRoutine()
 							if (extensionFunctions.fetchFunction)
 							{
 								ms_mutex.enter();
-									fileRecord->alreadyCached = true;
+									fileRecord->alreadyCached |= cachedBit(request);
 								ms_mutex.leave();
 							}
 						}
 					}
 
 					// add the file to the loaded list
+#ifdef __EMSCRIPTEN__
+					if (cachedFile.file || cachedFile.resource || packedFile)
+#else
 					if (cachedFile.file || cachedFile.resource)
+#endif
 					{
 						if (!request->cachedFiles)
 						{
@@ -958,8 +1674,21 @@ void AsynchronousLoaderNamespace::threadRoutine()
 						}
 
 						request->cachedFiles->push_back(cachedFile);
+#ifdef __EMSCRIPTEN__
+						if (packedFile)
+							addUnpackJob(request, packedFile);
+#endif
 					}
 				}
+#ifdef __EMSCRIPTEN__
+				else if (request->wasPatient)
+				{
+					noteSharedFile(request, fileRecord);
+					NamedFiles::const_iterator const named = ms_namedFiles.find(std::make_pair(fileRecord, static_cast<int>(request->edition)));
+					if (named != ms_namedFiles.end())
+						addRecords(named->second, records);
+				}
+#endif
 #ifdef _DEBUG
 				else
 					++ms_numberOfAlreadyCachedFiles;
@@ -970,15 +1699,20 @@ void AsynchronousLoaderNamespace::threadRoutine()
 		}
 
 		// move the request to the completed queue
+#ifdef __EMSCRIPTEN__
+		if (!entered)
+#endif
 		ms_mutex.enter();
 
 			ms_pendingRequests.pop_front();
 #ifdef __EMSCRIPTEN__
 			ms_reading = false;
-			request->completedAt = FrameBudget::clock();
 			request->urgency = -1.0f;
-#endif
+			ms_unpackingRequests.push_back(request);
+			completeUnpackedRequests();
+#else
 			ms_completedRequests.push_back(request);
+#endif
 
 #ifdef _DEBUG
 			--ms_numberOfPendingRequests;
@@ -1027,6 +1761,8 @@ void AsynchronousLoader::processCallbacks()
 		int callbacksAllowed = ConfigSharedFile::getAsynchronousLoaderCallbacksPerFrame();
 
 #ifdef __EMSCRIPTEN__
+		ms_patientSpentMs = 0.0;
+
 		// the player and the objects have moved since the last frame
 		if (FrameBudget::isOn())
 		{
@@ -1043,9 +1779,16 @@ void AsynchronousLoader::processCallbacks()
 		{
 			ms_mutex.enter();
 
+#ifdef __EMSCRIPTEN__
+				setPatientAside();
+#endif
 				if (ms_completedRequests.empty())
 				{
 					ms_mutex.leave();
+#ifdef __EMSCRIPTEN__
+					if (servicePatientRequests())
+						continue;
+#endif
 					break;
 				}
 
@@ -1054,6 +1797,8 @@ void AsynchronousLoader::processCallbacks()
 				if (!request)
 				{
 					ms_mutex.leave();
+					if (servicePatientRequests())
+						continue;
 					break;
 				}
 #else
@@ -1066,12 +1811,17 @@ void AsynchronousLoader::processCallbacks()
 			int bytes = 0;
 #ifdef __EMSCRIPTEN__
 			bool const timed = FrameBudget::isOn() && request->callback;
-			double const start = timed ? FrameBudget::now() : 0.0;
+			double const start = timed || request->wasPatient ? FrameBudget::now() : 0.0;
 			double const waited = timed ? FrameBudget::clock() - request->completedAt : 0.0;
 #endif
 
 			if (request->callback)
 			{
+#ifdef __EMSCRIPTEN__
+				// until the files are cleared from the cache
+				FileEdition::Scope const edition(request->edition);
+				getSharedFiles(request);
+#endif
 				// add all the preloaded files into the TreeFile cache
 				if (request->cachedFiles)
 				{
@@ -1101,6 +1851,10 @@ void AsynchronousLoader::processCallbacks()
 			FileStreamer::serviceWait(); // the whole queue may take minutes in this one frame
 #endif
 
+#ifdef __EMSCRIPTEN__
+			passSharedFiles(request);
+#endif
+
 			// free any resources that this asynchronous load still owns
 			if (request->cachedFiles)
 			{
@@ -1109,9 +1863,14 @@ void AsynchronousLoader::processCallbacks()
 				{
 					CachedFile &cachedFile = *i;
 
+#ifdef __EMSCRIPTEN__
+					if (!request->wasPatient) // see passSharedFiles()
+#endif
+					{
 					ms_mutex.enter();
-						cachedFile.fileRecord->alreadyCached = false;
+						cachedFile.fileRecord->alreadyCached &= ~cachedBit(request);
 					ms_mutex.leave();
+					}
 
 					if (cachedFile.file)
 					{
@@ -1146,8 +1905,16 @@ void AsynchronousLoader::processCallbacks()
 	#endif
 				ms_numberOfCachedBytes -= bytes;
 			ms_mutex.leave();
+#if defined(PLATFORM_WASM)
+			SwgPerf::count(SwgPerf::LoadsDone, 1);
+			SwgPerf::count(SwgPerf::LoadBytes, bytes);
+#endif
 
 #ifdef __EMSCRIPTEN__
+			if (request->wasPatient)
+				--ms_numberOfPatientRequests;
+			if (request->wasPatient && start > 0.0)
+				patientStepDone(FrameBudget::now() - start);
 			if (timed)
 				FrameBudget::done(FrameBudget::K_finishedLoad, FrameBudget::now() - start, waited, ms_waitLimitMs);
 #endif

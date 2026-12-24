@@ -54,6 +54,19 @@ public:
 	static void    setWaitService(void (*waitService)());
 	static void    serviceWait();
 	static void    waitServiced(); // the regular call was just made: start the 250 ms again
+
+	// [SharedFile] readLog, or from the page: every read of an archive with the time its thread waited for it. Places in
+	// archives only; test/names.py finds the file names. Loose files (settings, profiles) are never in it.
+	struct LoggedRead
+	{
+		double at;           // milliseconds, the page's clock
+		float  waited;
+		int    archive;      // swg_archive_name
+		int    offset;
+		int    bytes;
+		int    gameThread;
+		int    unused;
+	};
 #endif
 
 private:
@@ -84,6 +97,7 @@ public:
 	int  read(int offset, void *destinationBuffer, int numberOfBytes, AbstractFile::PriorityType priority);
 #ifdef __EMSCRIPTEN__
 	bool prefetch(int offset, int numberOfBytes) const; // any thread, returns at once; see OsFile::prefetch
+	int  getArchive() const;                            // see OsFile::getArchive
 #endif
 	void close();
 
@@ -104,6 +118,12 @@ private:
 private:
 
 	static bool ms_useThread;
+
+private:
+
+#ifdef __EMSCRIPTEN__
+	int  readQueued(int offset, void *destinationBuffer, int numberOfBytes, AbstractFile::PriorityType priority);
+#endif
 
 private:
 

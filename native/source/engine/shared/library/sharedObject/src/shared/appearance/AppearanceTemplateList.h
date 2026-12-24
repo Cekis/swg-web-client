@@ -10,6 +10,8 @@
 #ifndef INCLUDED_AppearanceTemplateList_H
 #define INCLUDED_AppearanceTemplateList_H
 
+#include "sharedFile/FileEdition.h"
+
 // ======================================================================
 
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/Tag.h"
@@ -44,6 +46,15 @@ public:
 	static void                      release(const AppearanceTemplate *appearanceTemplate);
 
 	static Appearance               *createAppearance(const char *fileName);
+
+	// For buildings, props, plants and what else stands in the world, see FileEdition::setWorldOriginal().
+	// Otherwise the same as fetch() and createAppearance().
+	static const AppearanceTemplate *fetchWorld(const char *fileName, bool &found);
+	static Appearance               *createWorldAppearance(const char *fileName);
+	static FileEdition::Type         getEditionForWorld(const char *fileName);
+
+	// The edition a named template was loaded in; false when the list does not know the template.
+	static bool                      getEdition(const AppearanceTemplate *appearanceTemplate, FileEdition::Type &edition);
 
 	static const char*               getDefaultAppearanceTemplateName();
 

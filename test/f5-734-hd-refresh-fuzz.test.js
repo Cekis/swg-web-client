@@ -139,6 +139,7 @@ function makeUserStore() {
   const files = new Map();
   const FS = {
     mkdirTree() {},
+    lookupPath() { return { node: {} }; },
     mount(store) {
       files.clear();
       store.mounts.push({ inputs: new Map(), keys: new Set(), stats: { skipped: 0 } });
@@ -152,6 +153,8 @@ function makeUserStore() {
     indexedDB: {},
     Uint8Array,
     navigator: {},
+    setTimeout,
+    clearTimeout,
     PATH: { join2: posix.join, dirname: posix.dirname },
     addToLibrary(lib) {
       context.SWGUSERFS = lib.$SWGUSERFS;
@@ -164,6 +167,9 @@ function makeUserStore() {
   SWGUSERFS.readAll = async db => [...db.values()];
   SWGUSERFS.dropRows = async (db, keys) => keys.forEach(key => db.delete(key));
   SWGUSERFS.bump = () => {};
+  // the restoration also tells other tabs and takes in what they stored; neither exists here
+  SWGUSERFS.share = () => {};
+  SWGUSERFS.takeIn = () => {};
   const save = (filePath, value, original) => saved.set(filePath.toLowerCase(), {
     kind: 'file',
     path: filePath,

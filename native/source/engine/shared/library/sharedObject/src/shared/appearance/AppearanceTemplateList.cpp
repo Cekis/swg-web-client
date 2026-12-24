@@ -19,6 +19,7 @@
 #include "sharedFoundation/PersistentCrcString.h"
 #include "sharedFoundation/TemporaryCrcString.h"
 #include "sharedFile/AsynchronousLoader.h"
+#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedObject/AppearanceTemplate.h"
@@ -39,11 +40,11 @@ namespace AppearanceTemplateListNamespace
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 	typedef std::map<Tag, AppearanceTemplateList::CreateFunction>                    TagBindingMap;
-	typedef std::map<const CrcString *, const CrcString *, LessPointerComparator>    RedirectorMap;
+	typedef std::map<FileEditionKey, const CrcString *>                              RedirectorMap;
 	typedef std::set<AppearanceTemplate *>                                           AnonymousTemplates;
-	typedef std::map<const CrcString *, AppearanceTemplate *, LessPointerComparator> NamedTemplates;
+	typedef std::map<FileEditionKey, AppearanceTemplate *>                           NamedTemplates;
 	typedef std::pair<float, AppearanceTemplate *>                                   TimedTemplate;
-	typedef std::map<const CrcString *, TimedTemplate, LessPointerComparator>        NamedTimedTemplates;
+	typedef std::map<FileEditionKey, TimedTemplate>                                  NamedTimedTemplates;
 
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -72,11 +73,12 @@ namespace AppearanceTemplateListNamespace
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 	void                remove();
+	const char *        getRedirectedName(const char *fileName);
 	AppearanceTemplate *create(const char *fileName);
 	void                addAnonymousAppearanceTemplate(AppearanceTemplate *appearanceTemplate);
 	void                addNamedAppearanceTemplate(AppearanceTemplate *appearanceTemplate);
-	void                addNamedTimedAppearanceTemplate(AppearanceTemplate *appearanceTemplate);
-	void                removeAppearanceTemplate(AppearanceTemplate *appearanceTemplate);
+	void                addNamedTimedAppearanceTemplate(AppearanceTemplate *appearanceTemplate, FileEdition::Type edition);
+	FileEdition::Type   removeAppearanceTemplate(AppearanceTemplate *appearanceTemplate);
 	void                debugReport();
 	void                debugReportVerbose();
 	void                debugReportTimedTemplates();
@@ -177,7 +179,7 @@ void AppearanceTemplateList::update(const float elapsedTime)
 		iter->second.first -= elapsedTime;
 		if (iter->second.first <= 0.f)
 		{
-			DEBUG_REPORT_LOG(ms_logCreate, ("Destroying timed appearance %s\n", iter->first->getString()));
+			DEBUG_REPORT_LOG(ms_logCreate, ("Destroying timed appearance %s\n", iter->first.getName()->getString()));
 			delete const_cast<AppearanceTemplate *>(iter->second.second);
 
 			ms_namedTimedTemplates.erase(iter++);
@@ -215,6 +217,8 @@ const AppearanceTemplate *AppearanceTemplateList::fetch(const char *const fileNa
 
 	DEBUG_REPORT_LOG(ms_logFetch, ("[fetch] AppearanceTemplateList::fetch: %s\n", fileName));
 	
+	FileEdition::Scope const editionScope(FileEdition::getForObject(fileName ? fileName : ""));
+
 	found = false;
 	char const * actualFileName = fileName;
 	if (!fileName)
@@ -362,7 +366,7 @@ void AppearanceTemplateList::release(const AppearanceTemplate *const appearanceT
 		AppearanceTemplate *const nonConstAppearanceTemplate = const_cast<AppearanceTemplate *>(appearanceTemplate);
 
 		//-- remove from list
-		removeAppearanceTemplate(nonConstAppearanceTemplate);
+		FileEdition::Type const edition = removeAppearanceTemplate(nonConstAppearanceTemplate);
 		CrcLowerString const & crcName  = appearanceTemplate->getCrcName();
 		char const * const crcString = crcName.getString();
 
@@ -370,7 +374,7 @@ void AppearanceTemplateList::release(const AppearanceTemplate *const appearanceT
 		if (ms_useTimedTemplates && ms_allowTimedTemplates && crcString && *crcString)
 		{
 			DEBUG_REPORT_LOG(ms_logCreate, ("Adding timed appearance %s\n", appearanceTemplate->getName()));
-			addNamedTimedAppearanceTemplate(nonConstAppearanceTemplate);
+			addNamedTimedAppearanceTemplate(nonConstAppearanceTemplate, edition);
 		}
 		else
 			delete nonConstAppearanceTemplate;
@@ -384,6 +388,77 @@ void AppearanceTemplateList::release(const AppearanceTemplate *const appearanceT
  * @param fileName  Name of the AppearanceTemplate
  * @return An appearance for the specified AppearanceTemplate
  */
+
+bool AppearanceTemplateList::getEdition(const AppearanceTemplate *const appearanceTemplate, FileEdition::Type &edition)
+{
+	NOT_NULL(appearanceTemplate);
+
+	CrcLowerString const & crcName = appearanceTemplate->getCrcName();
+	if (!crcName.getString() || !*crcName.getString())
+		return false;
+
+	NamedTemplates::iterator const iter = FileEditionKey::find(ms_namedTemplates, crcName, appearanceTemplate);
+	if (iter == ms_namedTemplates.end())
+		return false;
+
+	edition = iter->first.getEdition();
+	return true;
+}
+
+// ----------------------------------------------------------------------
+
+// The kinds that EditionSwap can exchange later start with the original files while a world is entered. HD files
+// that are in memory already cost nothing, so they are used.
+
+FileEdition::Type AppearanceTemplateList::getEditionForWorld(const char *const fileName)
+{
+	if (!fileName || !*fileName)
+		return FileEdition::getForObject("");
+
+	TemporaryCrcString name(fileName, true);
+
+	//-- the name behind an .apt; both editions name the same file
+	if (strstr(fileName, ".apt") != 0)
+	{
+		if (!TreeFile::exists(fileName))
+			return FileEdition::getForObject(fileName);
+		name.set(getRedirectedName(fileName), true);
+	}
+
+	char const *const extension = strrchr(name.getString(), '.');
+	if (!extension || (strcmp(extension, ".lod") != 0 && strcmp(extension, ".msh") != 0 && strcmp(extension, ".cmp") != 0))
+		return FileEdition::getForObject(fileName);
+
+	FileEditionKey const hd(&name, FileEdition::Hd);
+	if (ms_namedTemplates.find(hd) != ms_namedTemplates.end() || ms_namedTimedTemplates.find(hd) != ms_namedTimedTemplates.end())
+		return FileEdition::Hd;
+
+	return FileEdition::getForWorldObject(fileName);
+}
+
+// ----------------------------------------------------------------------
+
+const AppearanceTemplate *AppearanceTemplateList::fetchWorld(const char *const fileName, bool &found)
+{
+	if (!FileEdition::isWorldOriginal())
+		return fetch(fileName, found);
+
+	FileEdition::Scope const editionScope(getEditionForWorld(fileName));
+	return fetch(fileName, found);
+}
+
+// ----------------------------------------------------------------------
+
+Appearance *AppearanceTemplateList::createWorldAppearance(const char *const fileName)
+{
+	if (!FileEdition::isWorldOriginal())
+		return createAppearance(fileName);
+
+	FileEdition::Scope const editionScope(getEditionForWorld(fileName));
+	return createAppearance(fileName);
+}
+
+// ----------------------------------------------------------------------
 
 Appearance *AppearanceTemplateList::createAppearance(const char *const fileName)
 {
@@ -494,11 +569,46 @@ void AppearanceTemplateListNamespace::remove()
 		//-- delete the redirector map
 		for (RedirectorMap::iterator iter = ms_redirectorMap.begin(); iter != ms_redirectorMap.end(); ++iter)
 		{
-			DEBUG_REPORT_LOG(ms_debugReport, ("  %4i  %s -> %s\n", std::distance(ms_redirectorMap.begin(), iter), iter->first->getString(), iter->second->getString()));
-			delete const_cast<CrcString *>(iter->first);
+			DEBUG_REPORT_LOG(ms_debugReport, ("  %4i  %s -> %s\n", std::distance(ms_redirectorMap.begin(), iter), iter->first.getName()->getString(), iter->second->getString()));
+			delete const_cast<CrcString *>(iter->first.getName());
 			delete const_cast<CrcString *>(iter->second);
 		}
 	}
+}
+
+// ----------------------------------------------------------------------
+
+// The file that an .apt names.
+
+const char *AppearanceTemplateListNamespace::getRedirectedName(const char *const fileName)
+{
+	TemporaryCrcString const actualFileName(fileName, true);
+
+	//-- is the filename in the redirector map?
+	RedirectorMap::iterator iter = ms_redirectorMap.find(&actualFileName);
+	if (iter == ms_redirectorMap.end())
+	{
+		//-- extract the real name from the apt
+		Iff iff(fileName);
+		iff.enterForm(TAG_APT);
+			iff.enterForm(TAG_0000);
+				iff.enterChunk(TAG_NAME);
+			
+					char redirectedFileName[Os::MAX_PATH_LENGTH];
+					iff.read_string(redirectedFileName, Os::MAX_PATH_LENGTH);
+
+					//-- make sure redirector name is not an apt file
+					FATAL(strstr(redirectedFileName, ".apt") != 0, ("multiple levels of indirection found for appearance template redirector files %s(%s)", fileName, redirectedFileName));
+
+					//-- add it to the redirector map
+					iter = ms_redirectorMap.insert(RedirectorMap::value_type(new PersistentCrcString(actualFileName), new PersistentCrcString(redirectedFileName, true))).first;
+
+				iff.exitChunk(TAG_NAME);
+			iff.exitForm(TAG_0000);
+		iff.exitForm(TAG_APT);
+	}
+
+	return iter->second->getString();
 }
 
 // ----------------------------------------------------------------------
@@ -511,34 +621,7 @@ AppearanceTemplate *AppearanceTemplateListNamespace::create(const char *const fi
 
 	//-- does the filename end in apt?
 	if (strstr(fileName, ".apt") != 0)
-	{
-		//-- is the filename in the redirector map?
-		RedirectorMap::iterator iter = ms_redirectorMap.find(&actualFileName);
-		if (iter == ms_redirectorMap.end())
-		{
-			//-- extract the real name from the apt
-			Iff iff(fileName);
-			iff.enterForm(TAG_APT);
-				iff.enterForm(TAG_0000);
-					iff.enterChunk(TAG_NAME);
-				
-						char redirectedFileName[Os::MAX_PATH_LENGTH];
-						iff.read_string(redirectedFileName, Os::MAX_PATH_LENGTH);
-
-						//-- make sure redirector name is not an apt file
-						FATAL(strstr(redirectedFileName, ".apt") != 0, ("multiple levels of indirection found for appearance template redirector files %s(%s)", fileName, redirectedFileName));
-
-						//-- add it to the redirector map
-						iter = ms_redirectorMap.insert(RedirectorMap::value_type(new PersistentCrcString(actualFileName), new PersistentCrcString(redirectedFileName, true))).first;
-
-					iff.exitChunk(TAG_NAME);
-				iff.exitForm(TAG_0000);
-			iff.exitForm(TAG_APT);
-		}
-
-		//-- create the target name instead
-		return create(iter->second->getString());
-	}
+		return create(getRedirectedName(fileName)); // create the target name instead
 
 	//-- search for the appearance in the named list
 	{
@@ -644,12 +727,12 @@ void AppearanceTemplateListNamespace::addNamedAppearanceTemplate(AppearanceTempl
  * @param appearanceTemplate  AppearanceTemplate to add
  */
 
-void AppearanceTemplateListNamespace::addNamedTimedAppearanceTemplate(AppearanceTemplate *const appearanceTemplate)
+void AppearanceTemplateListNamespace::addNamedTimedAppearanceTemplate(AppearanceTemplate *const appearanceTemplate, FileEdition::Type const edition)
 {
 	NOT_NULL(appearanceTemplate);
 
 	//-- add to named list
-	std::pair<NamedTimedTemplates::iterator, bool> result = ms_namedTimedTemplates.insert(std::make_pair(&appearanceTemplate->getCrcName(), std::make_pair(ms_keepTime + Random::randomReal(ms_keepEpsilon), appearanceTemplate)));
+	std::pair<NamedTimedTemplates::iterator, bool> result = ms_namedTimedTemplates.insert(NamedTimedTemplates::value_type(FileEditionKey(&appearanceTemplate->getCrcName(), edition), TimedTemplate(ms_keepTime + Random::randomReal(ms_keepEpsilon), appearanceTemplate)));
 
 	//-- make sure it's not already there
 	DEBUG_FATAL(!result.second, ("tried to add existing named timed appearanceTemplate %s", appearanceTemplate->getName()));
@@ -663,18 +746,24 @@ void AppearanceTemplateListNamespace::addNamedTimedAppearanceTemplate(Appearance
  * @param appearanceTemplate  AppearanceTemplate to remove
  */
 
-void AppearanceTemplateListNamespace::removeAppearanceTemplate(AppearanceTemplate *const appearanceTemplate)
+// Returns the edition the template was loaded in.
+FileEdition::Type AppearanceTemplateListNamespace::removeAppearanceTemplate(AppearanceTemplate *const appearanceTemplate)
 {
 	NOT_NULL(appearanceTemplate);
+
+	FileEdition::Type edition = FileEdition::getCurrent();
 	CrcLowerString const & crcName  = appearanceTemplate->getCrcName();
 	char const * const crcString = crcName.getString();
 
 	if (crcString && *crcString)
 	{
 		//-- remove appearance template from the named list
-		NamedTemplates::iterator iter = ms_namedTemplates.find(&appearanceTemplate->getCrcName());
+		NamedTemplates::iterator iter = FileEditionKey::find(ms_namedTemplates, crcName, appearanceTemplate);
 		if (iter != ms_namedTemplates.end())
+		{
+			edition = iter->first.getEdition();
 			ms_namedTemplates.erase(iter);
+		}
 		else
 			DEBUG_FATAL(true, ("AppearanceTemplateListNamespace::removeAppearanceTemplate: could not find appearance template %s in named list", crcString));
 	}
@@ -687,6 +776,8 @@ void AppearanceTemplateListNamespace::removeAppearanceTemplate(AppearanceTemplat
 		else
 			DEBUG_FATAL(true, ("AppearanceTemplateListNamespace::removeAppearanceTemplate: could not find anonymous appearance template in anonymous list"));
 	}
+
+	return edition;
 }
 
 // ----------------------------------------------------------------------
@@ -729,7 +820,7 @@ void AppearanceTemplateListNamespace::debugReportTimedTemplates()
 {
 #ifdef _DEBUG
 	for (NamedTimedTemplates::iterator iter = ms_namedTimedTemplates.begin(); iter != ms_namedTimedTemplates.end(); ++iter)
-		DEBUG_REPORT_PRINT(true, ("% 2.1f  %s\n", iter->second.first, iter->first->getString()));
+		DEBUG_REPORT_PRINT(true, ("% 2.1f  %s\n", iter->second.first, iter->first.getName()->getString()));
 #endif
 }
 

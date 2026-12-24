@@ -40,8 +40,13 @@
 #include "sharedObject/PortalPropertyTemplate.h"
 #include "sharedUtility/WorldSnapshotReaderWriter.h"
 #include "sharedUtility/DataTable.h"
+#ifdef __EMSCRIPTEN__
+#include "SnapshotPrefetch.h"
+#include "SnapshotPrefetchNames.h"
+#endif
 #include <algorithm>
 #include <limits>
+#include <set>
 
 //===================================================================
 
@@ -97,6 +102,7 @@ namespace WorldSnapshotNamespace
 	NodeList ms_pendingDeleteList;
 
 	BuildoutEventMap ms_eventObjectMap;
+	std::set<const WorldSnapshotReaderWriter::Node*> ms_notedEventNodes; // nodes already in ms_eventObjectMap
 
 	bool ms_logWorldSnapshotCreates;
 	bool ms_reportWorldSnapshotCreates;
@@ -112,6 +118,10 @@ namespace WorldSnapshotNamespace
 	int  ms_preloadObjectTemplate;
 	int  ms_numberOfObjectTemplates;
 
+	typedef std::map<std::string, uint32> LayoutChecksumMap;
+	LayoutChecksumMap ms_layoutChecksums;
+	bool ms_rememberLayoutChecksums = true;
+
 	const float ms_closeToOriginDistance = 10.f;
 	float const cms_callbackTime = 1.f;
 
@@ -120,6 +130,55 @@ namespace WorldSnapshotNamespace
 	float ms_updateDistanceSquared;
 	int ms_maximumNumberOfCreatesPerFrame = 1000;
 	int ms_maximumNumberOfDeletesPerFrame = 1000;
+#ifdef __EMSCRIPTEN__
+	bool ms_nearestFirst = false;                              // [ClientGame/WorldSnapshot] nearestFirst
+#endif
+
+	// [ClientGame/WorldSnapshot] unloadFarObjects, unloadFarObjectsFactor (times the loading distance), unloadFarObjectsPerFrame
+	bool ms_unloadFarObjects = false;
+	float ms_unloadFarObjectsFactor = 1.5f;
+	int ms_unloadFarObjectsPerFrame = 4;
+
+	// Once something loaded is out of reach of the search (a piece of furniture is not in the sphere tree, so one
+	// furnished room is enough) the delete list never empties and update() searches every frame. As long as one such
+	// node still is out of reach the outcome of a whole search is known except for new arrivals, and those are among
+	// the nodes near the edge that were collected with a wider search. Same objects, same frame, same order.
+	// [ClientGame/WorldSnapshot] shortSearch=false: whole search every time, as before.
+	bool ms_shortSearch = true;
+	float const cms_shortListMargin = 8.f;         // the wider search reaches this much further...
+	float const cms_shortListDistance = 7.f;       // ...and is good while the player is this close to its middle
+	bool ms_shortListValid;
+	Vector ms_shortListPosition_w;
+	NodeList ms_shortList;                         // sorted; nodes within the margin that were not in the world
+	WorldSnapshotReaderWriter::Node const * ms_outOfReachNode; // 0: something that is never in reach
+
+	//------------------------------------------------------------------------------------------------------------------
+
+	// Reads the checksum of a building layout. Objects without a layout have an empty name: asking the archives for
+	// it can only fail. A checksum that was found is kept, since the files do not change while the client runs.
+	// [ClientGame/WorldSnapshot] rememberLayoutChecksums=false: ask every time, as before.
+
+	bool getPortalLayoutCrc(std::string const & fileName, uint32 & portalLayoutCrc)
+	{
+		if (!ms_rememberLayoutChecksums)
+			return PortalPropertyTemplate::extractPortalLayoutCrc(fileName.c_str(), portalLayoutCrc);
+
+		if (fileName.empty())
+			return false;
+
+		LayoutChecksumMap::const_iterator const iter = ms_layoutChecksums.find(fileName);
+		if (iter != ms_layoutChecksums.end())
+		{
+			portalLayoutCrc = iter->second;
+			return true;
+		}
+
+		if (!PortalPropertyTemplate::extractPortalLayoutCrc(fileName.c_str(), portalLayoutCrc))
+			return false;
+
+		ms_layoutChecksums[fileName] = portalLayoutCrc;
+		return true;
+	}
 
 	//------------------------------------------------------------------------------------------------------------------
 
@@ -151,7 +210,7 @@ namespace WorldSnapshotNamespace
 			uint32 portalLayoutCrc = 0;
 			if (!Game::getSinglePlayer() || !ConfigClientGame::getWorldSnapshotIgnorePobChanges())
 			{
-				if (PortalPropertyTemplate::extractPortalLayoutCrc (objectTemplate->getPortalLayoutFilename ().c_str (), portalLayoutCrc))
+				if (getPortalLayoutCrc (objectTemplate->getPortalLayoutFilename (), portalLayoutCrc))
 				{
 					if (portalLayoutCrc != static_cast<uint32> (node->getPortalLayoutCrc ()))
 					{
@@ -315,9 +374,63 @@ namespace WorldSnapshotNamespace
 	}
 
 	const int cs_buildingObjIdOffset = 2000;
+
+#ifdef __EMSCRIPTEN__
+	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+	// Names the templates of objects that come into range soon to SnapshotPrefetch. Nothing is made or changed here.
+
+	Vector ms_lastPrefetchPosition_w (0.f, -9999.f, 0.f);
+
+	void prefetchAhead (Vector const & position_w)
+	{
+		float const margin = SnapshotPrefetch::getMargin ();
+		if (margin <= 0.f || ms_lastPrefetchPosition_w.magnitudeBetweenSquared (position_w) < sqr (margin / 8.f))
+			return;
+		Vector const travel (position_w - ms_lastPrefetchPosition_w);
+		// a longer way in one step is a jump and no direction
+		bool const byDirection = SnapshotPrefetch::isByDirection () && travel.magnitudeSquared () < sqr (margin);
+		ms_lastPrefetchPosition_w = position_w;
+
+		static NodeList nodes;
+		nodes.clear ();
+		ms_sphereTree.findInRange (position_w, 1.f + margin, nodes);
+
+		typedef std::vector<std::pair<float, int> > Near;
+		static Near nearest;
+		nearest.clear ();
+		for (size_t i = 0; i < nodes.size (); ++i)
+		{
+			WorldSnapshotReaderWriter::Node const * const node = nodes [i];
+			if (node->isInWorld () || !node->getEventName ().empty ())
+				continue;
+			Sphere const & sphere = node->getSphere ();
+			float distance = sphere.getCenter ().magnitudeBetween (position_w) - sphere.getRadius ();
+			if (byDirection)
+			{
+				Vector const to (sphere.getCenter () - position_w);
+				distance = SnapshotPrefetchNames::rank (distance, to.x, to.z, travel.x, travel.z);
+			}
+			nearest.push_back (Near::value_type (distance, node->getObjectTemplateNameIndex ()));
+		}
+		std::sort (nearest.begin (), nearest.end ());
+
+		size_t const maximum = 64;
+		static SnapshotPrefetch::Names names;
+		names.clear ();
+		for (size_t i = 0; i < nearest.size () && names.size () < maximum; ++i)
+		{
+			std::string const name (ms_reader.getObjectTemplateName (nearest [i].second));
+			if (std::find (names.begin (), names.end (), name) == names.end ())
+				names.push_back (name);
+		}
+		SnapshotPrefetch::setWanted (names);
+	}
+#endif
 }
 
 using namespace WorldSnapshotNamespace;
+
+static void invalidateShortList ();
 
 //===================================================================
 // STATIC PUBLIC WorldSnapshotReaderWriter
@@ -342,8 +455,21 @@ void WorldSnapshot::install ()
 	ms_updateDistanceSquared = sqr (ConfigFile::getKeyFloat ("ClientGame/WorldSnapshot", "updateDistance", 4.f));
 	ms_maximumNumberOfCreatesPerFrame = ConfigFile::getKeyInt("ClientGame/WorldSnapshot", "maximumNumberOfCreatesPerFrame", ms_maximumNumberOfCreatesPerFrame);
 	ms_maximumNumberOfDeletesPerFrame = ConfigFile::getKeyInt("ClientGame/WorldSnapshot", "maximumNumberOfDeletesPerFrame", ms_maximumNumberOfDeletesPerFrame);
+#ifdef __EMSCRIPTEN__
+	ms_nearestFirst = ConfigFile::getKeyBool ("ClientGame/WorldSnapshot", "nearestFirst", ms_nearestFirst);
+#endif
+
+	ms_unloadFarObjects = ConfigFile::getKeyBool("ClientGame/WorldSnapshot", "unloadFarObjects", ms_unloadFarObjects);
+	ms_unloadFarObjectsFactor = std::max(1.1f, ConfigFile::getKeyFloat("ClientGame/WorldSnapshot", "unloadFarObjectsFactor", ms_unloadFarObjectsFactor));
+	ms_unloadFarObjectsPerFrame = std::max(1, ConfigFile::getKeyInt("ClientGame/WorldSnapshot", "unloadFarObjectsPerFrame", ms_unloadFarObjectsPerFrame));
+	ms_shortSearch = ConfigFile::getKeyBool("ClientGame/WorldSnapshot", "shortSearch", ms_shortSearch);
+	SwgLive::at("shortSearch", ms_shortSearch);
+	ms_rememberLayoutChecksums = ConfigFile::getKeyBool("ClientGame/WorldSnapshot", "rememberLayoutChecksums", ms_rememberLayoutChecksums);
 
 	ExitChain::add (remove, "WorldSnapshot::remove");
+#ifdef __EMSCRIPTEN__
+	SnapshotPrefetch::install ();
+#endif
 }
 
 //-------------------------------------------------------------------
@@ -357,6 +483,9 @@ void WorldSnapshot::remove ()
 	DebugFlags::unregisterFlag (ms_logUpdate);
 	DebugFlags::unregisterFlag (ms_preloadSomeAssetsLogs);
 
+#ifdef __EMSCRIPTEN__
+	SnapshotPrefetch::remove ();
+#endif
 	unload ();
 }
 
@@ -364,6 +493,8 @@ void WorldSnapshot::remove ()
 
 void WorldSnapshot::unload ()
 {
+	invalidateShortList ();
+
 	//-- clear out the preloaded object templates
 	{
 		uint i;
@@ -406,9 +537,14 @@ void WorldSnapshot::unload ()
 
 	// Event object map clean up.
 	ms_eventObjectMap.clear();
+	ms_notedEventNodes.clear();
 
 	//-- clear out the snapshot
 	ms_reader.clear ();
+#ifdef __EMSCRIPTEN__
+	SnapshotPrefetch::forget ();
+	ms_lastPrefetchPosition_w.set (0.f, -9999.f, 0.f);
+#endif
 }
 
 //-------------------------------------------------------------------
@@ -420,6 +556,7 @@ void WorldSnapshot::load (char const *sceneName)
 	NOT_NULL(sceneName);
 
 	//-- clear the current snapshot
+	invalidateShortList ();
 	ms_loadedList.clear ();
 	ms_reader.removeFromWorld ();
 	ms_lastCellProperty = 0;
@@ -767,6 +904,139 @@ bool WorldSnapshot::donePreloading ()
 
 //-------------------------------------------------------------------
 
+static void invalidateShortList ()
+{
+	ms_shortListValid = false;
+	ms_shortList.clear ();
+	ms_outOfReachNode = 0;
+}
+
+//-------------------------------------------------------------------
+
+static bool isInReach (WorldSnapshotReaderWriter::Node const * const node, Vector const & position_w)
+{
+	return Sphere (position_w, 1.f).intersectsSphere (node->getSphere ());
+}
+
+//-------------------------------------------------------------------
+
+static bool canUseShortList (Vector const & position_w)
+{
+	return ms_shortSearch && ms_shortListValid
+		&& ms_shortListPosition_w.magnitudeBetweenSquared (position_w) < sqr (cms_shortListDistance)
+		&& (!ms_outOfReachNode || !isInReach (ms_outOfReachNode, position_w));
+}
+
+//-------------------------------------------------------------------
+
+static void findPendingCreatesInShortList (Vector const & position_w)
+{
+	ms_pendingCreateList.clear ();
+
+	for (size_t i = 0; i < ms_shortList.size (); ++i)
+	{
+		WorldSnapshotReaderWriter::Node const * const node = ms_shortList [i];
+		if (node->getSpatialSubdivisionHandle () && !node->isInWorld () && isInReach (node, position_w))
+			ms_pendingCreateList.push_back (node);
+	}
+}
+
+//-------------------------------------------------------------------
+
+static WorldSnapshotReaderWriter::Node const * getRootNode (WorldSnapshotReaderWriter::Node const * node)
+{
+	while (node->getParent ())
+		node = node->getParent ();
+
+	return node;
+}
+
+//-------------------------------------------------------------------
+
+static bool isRootOutOfWorld (WorldSnapshotReaderWriter::Node const * const node)
+{
+	return !getRootNode (node)->isInWorld ();
+}
+
+//-------------------------------------------------------------------
+/**
+ * Unload whole objects (a building with its rooms and furniture) that are far beyond the distance at which they were
+ * made. Never single pieces of furniture (their position belongs to the room), never the building the player is in,
+ * never something the server put an object into.
+ */
+
+static void unloadFarObjects (CellProperty const * const cellProperty, Vector const & position_w)
+{
+	Object const * playerBuilding = 0;
+	if (cellProperty && cellProperty != CellProperty::getWorldCellProperty () && cellProperty->getPortalProperty ())
+		playerBuilding = &cellProperty->getPortalProperty ()->getOwner ();
+
+	int numberOfUnloads = 0;
+	for (size_t i = 0; i < ms_pendingDeleteList.size () && numberOfUnloads < ms_unloadFarObjectsPerFrame; ++i)
+	{
+		WorldSnapshotReaderWriter::Node const * const node = ms_pendingDeleteList [i];
+		if (node->getParent () || node->isDeleted () || !node->getSpatialSubdivisionHandle ())
+			continue;
+
+		Sphere const sphere = node->getSphere ();
+		if (position_w.magnitudeBetweenSquared (sphere.getCenter ()) < sqr (sphere.getRadius () * ms_unloadFarObjectsFactor))
+			continue;
+
+		Object * const object = NetworkIdManager::getObjectById (NetworkId (static_cast<NetworkId::NetworkIdType> (node->getNetworkIdInt ())));
+		if (!object || object == playerBuilding || !ContainerInterface::isClientCachedOnly (*safe_cast<ClientObject*> (object)))
+			continue;
+
+		//-- also marks the rooms as not filled, so they are furnished again after a return
+		node->removeFromWorld ();
+
+		if (object->isInWorld ())
+			object->removeFromWorld ();
+		delete object;
+		++numberOfUnloads;
+	}
+
+	if (numberOfUnloads > 0)
+	{
+		ms_loadedList.erase (std::remove_if (ms_loadedList.begin (), ms_loadedList.end (), isRootOutOfWorld), ms_loadedList.end ());
+		invalidateShortList (); // go on next frame
+	}
+}
+
+//-------------------------------------------------------------------
+
+static void buildShortList (Vector const & position_w)
+{
+	invalidateShortList ();
+
+	if (!ms_shortSearch || ms_pendingDeleteList.empty ())
+		return;
+
+	//-- prefer a node that cannot come back into reach: room contents and nodes struck off are not in the tree
+	ms_outOfReachNode = ms_pendingDeleteList.back ();
+	{
+		for (size_t i = 0; i < ms_pendingDeleteList.size (); ++i)
+			if (!ms_pendingDeleteList [i]->getSpatialSubdivisionHandle ())
+			{
+				ms_outOfReachNode = 0;
+				break;
+			}
+	}
+
+	ms_sphereTree.findInRange (position_w, 1.f + cms_shortListMargin, ms_shortList);
+
+	size_t count = 0;
+	for (size_t i = 0; i < ms_shortList.size (); ++i)
+		if (!ms_shortList [i]->isInWorld ())
+			ms_shortList [count++] = ms_shortList [i];
+	ms_shortList.resize (count);
+	std::sort (ms_shortList.begin (), ms_shortList.end ());
+
+	ms_shortListPosition_w = position_w;
+	ms_shortListValid = true;
+}
+
+//-------------------------------------------------------------------
+
 static bool compareNodesForCreate (const WorldSnapshotReaderWriter::Node* const a, const WorldSnapshotReaderWriter::Node* const b)
 {
 	return a->getDistanceSquaredTo () < b->getDistanceSquaredTo ();
@@ -774,6 +1044,36 @@ static bool compareNodesForCreate (const WorldSnapshotReaderWriter::Node* const 
 
 //-------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+// The nodes' distances are never computed, so the order above is by accident. It decides which files the loader reads
+// first. Here: what is largest in view first, measured by its own range (small things have a short one). The nodes'
+// distances stay untouched: the deletion below reads them.
+
+typedef std::pair<float, size_t> CreateOrder;
+
+static void sortNodesForCreate (std::vector<const WorldSnapshotReaderWriter::Node*> & nodes, Vector const & position_w)
+{
+	size_t const n = nodes.size ();
+	std::vector<CreateOrder> order (n);
+	for (size_t i = 0; i < n; ++i)
+	{
+		WorldSnapshotReaderWriter::Node const * const node = nodes [i];
+		float const radius = std::max (node->getRadius (), 1.f);
+		// event nodes are noted again each time and never leave the list: they must not take the place of the others
+		order [i].first = node->getEventName ().empty () ? position_w.magnitudeBetweenSquared (node->getTransform_p ().getPosition_p ()) / sqr (radius) : std::numeric_limits<float>::max ();
+		order [i].second = i;
+	}
+	std::sort (order.begin (), order.end ());
+
+	std::vector<const WorldSnapshotReaderWriter::Node*> sorted (n);
+	for (size_t i = 0; i < n; ++i)
+		sorted [i] = nodes [order [i].second];
+	nodes.swap (sorted);
+}
+
+//-------------------------------------------------------------------
+
+#endif
 static bool compareNodesForDelete (const WorldSnapshotReaderWriter::Node* const a, const WorldSnapshotReaderWriter::Node* const b)
 {
 	return b->getDistanceSquaredTo () < a->getDistanceSquaredTo ();
@@ -801,13 +1101,24 @@ void WorldSnapshot::update(CellProperty const * const cellProperty, Vector const
 	int ms_numberOfPendingDeletes = 0;
 #endif
 
+	bool const useShortList = canUseShortList (position_w);
+	if (!useShortList)
+	{
+
 	//-- the first update's pending create query should ask the sphere tree for what should be loaded
 	ms_queryList.clear ();
 
 	ms_sphereTree.findInRange (position_w, 1.f, ms_queryList);
 
-	if (!ms_queryList.empty () || !ms_loadedList.empty ())
+	}
+
+	if (useShortList || !ms_queryList.empty () || !ms_loadedList.empty ())
 	{
+		if (useShortList)
+			findPendingCreatesInShortList (position_w);
+		else
+		{
+
 		if (!ms_queryList.empty ())
 			std::sort (ms_queryList.begin (), ms_queryList.end ());
 
@@ -898,6 +1209,9 @@ void WorldSnapshot::update(CellProperty const * const cellProperty, Vector const
 		}
 #endif
 
+			buildShortList (position_w);
+		}
+
 #if PRODUCTION == 0
 		ms_numberOfQueries = static_cast<int> (ms_queryList.size ());
 		ms_numberOfPendingCreates = static_cast<int> (ms_pendingCreateList.size ());
@@ -909,6 +1223,11 @@ void WorldSnapshot::update(CellProperty const * const cellProperty, Vector const
 
 		//-- create all pending creates
 		{
+#ifdef __EMSCRIPTEN__
+			if (ms_nearestFirst)
+				sortNodesForCreate (ms_pendingCreateList, position_w);
+			else
+#endif
 			std::sort (ms_pendingCreateList.begin (), ms_pendingCreateList.end (), compareNodesForCreate);
 
 			size_t const n = std::min(ms_pendingCreateList.size(), static_cast<size_t>(ms_maximumNumberOfCreatesPerFrame));
@@ -920,6 +1239,10 @@ void WorldSnapshot::update(CellProperty const * const cellProperty, Vector const
 				// We'll handle loading/deleteing event based objects later.
 				if(!node->getEventName().empty())
 				{
+					//-- it stays "pending" as long as it is in range, so it comes by here on every search: note it once
+					if (!ms_notedEventNodes.insert(node).second)
+						continue;
+
 					BuildoutEventMap::iterator iter = ms_eventObjectMap.find(node->getEventName());
 					if(  iter != ms_eventObjectMap.end())
 					{
@@ -1013,7 +1336,13 @@ void WorldSnapshot::update(CellProperty const * const cellProperty, Vector const
 			}
 		}
 
+		//-- The loop below never deletes anything (its distance is always 0), so everything passed stays loaded until
+		//   the player leaves the planet. This is the working replacement, off by default.
+		if (ms_unloadFarObjects && !useShortList)
+			unloadFarObjects (cellProperty, position_w);
+
 		//-- delete all pending deletes
+		if (!useShortList && !ms_unloadFarObjects)
 		{
 			std::sort (ms_pendingDeleteList.begin (), ms_pendingDeleteList.end (), compareNodesForDelete);
 
@@ -1059,6 +1388,10 @@ void WorldSnapshot::update(CellProperty const * const cellProperty, Vector const
 #endif
 
 	}
+
+#ifdef __EMSCRIPTEN__
+	prefetchAhead (position_w);
+#endif
 
 #if PRODUCTION == 0
 	timer.stop ();
@@ -1128,6 +1461,7 @@ void WorldSnapshot::moveObject(int64 networkIdInt, Transform const &transform_p)
 	WorldSnapshotReaderWriter::Node * const node = ms_reader.find(networkIdInt);
 	if (node)
 	{
+		invalidateShortList ();
 		node->setTransform_p(transform_p);
 		if (node->getSpatialSubdivisionHandle())
 			ms_sphereTree.move(node->getSpatialSubdivisionHandle());
@@ -1138,6 +1472,8 @@ void WorldSnapshot::moveObject(int64 networkIdInt, Transform const &transform_p)
 
 void WorldSnapshot::removeObject (const int64 networkIdInt)
 {
+	invalidateShortList ();
+
 	const WorldSnapshotReaderWriter::Node* const node = ms_reader.find (networkIdInt);
 	if (node && !node->isDeleted () && node->getSpatialSubdivisionHandle ())
 	{
@@ -1170,6 +1506,8 @@ void WorldSnapshot::detailLevelChanged ()
 	if (ms_reader.getNumberOfNodes () == 0)
 		return;
 
+	invalidateShortList ();
+
 	//-- save off all objects in the sphere tree
 	NodeList saveList;
 	saveList.reserve (ms_reader.getNumberOfNodes ());
@@ -1195,7 +1533,8 @@ void WorldSnapshot::detailLevelChanged ()
 		uint i;
 		for (i = 0; i < saveList.size (); ++i)
 		{
-			const WorldSnapshotReaderWriter::Node* const node = ms_reader.getNode (i);
+			//-- the saved node, not node i of the file: nodes that had left the tree must stay out, all others must come back
+			const WorldSnapshotReaderWriter::Node* const node = saveList [i];
 			node->setSpatialSubdivisionHandle (ms_sphereTree.addObject (node));
 		}
 
@@ -1273,6 +1612,8 @@ void WorldSnapshot::removeEventObjects(const std::string & eventName)
 
 	if(iter == ms_eventObjectMap.end())
 		return;
+
+	invalidateShortList ();
 
 	std::list<const WorldSnapshotReaderWriter::Node*> * eventNodeList = &(*iter).second;
 	std::list<const WorldSnapshotReaderWriter::Node*>::iterator nodeIter = eventNodeList->begin();

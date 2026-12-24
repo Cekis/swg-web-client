@@ -22,6 +22,11 @@
 #include "sharedMath/VectorArgb.h"
 
 #include <string>
+#if defined(__EMSCRIPTEN__)
+#include <stdio.h>
+#include <string.h>
+#include <vector>
+#endif
 
 // ======================================================================
 
@@ -421,6 +426,21 @@ bool Iff::write(const char *writeFileName, bool optional)
 	// update the file name
 	delete [] fileName;
 	fileName = DuplicateString(writeFileName);
+
+#if defined(__EMSCRIPTEN__)
+	// R2-FILES-01, browser only: the client saves its settings once a minute, not only at exit (app/src/SaveCheckpoint.cpp).
+	// A file that already holds these bytes is left alone: nothing is stored again, and a tab whose options have not
+	// changed does not undo a change another tab made to the same file.
+	if (FILE *const old = fopen(fileName, "rb"))
+	{
+		size_t const size = static_cast<size_t>(stack[0].length);
+		std::vector<char> bytes(size + 1);
+		bool const same = fread(&bytes[0], 1, bytes.size(), old) == size && !memcmp(&bytes[0], data, size);
+		fclose(old);
+		if (same)
+			return true;
+	}
+#endif
 
 	const bool result = Os::writeFile(fileName, data, stack[0].length);
 	FATAL(!result && !optional, ("file write failed for %s", fileName));

@@ -622,9 +622,10 @@ int archivePull(int file,int offset,int length,int total,void *dest){
 // returns: it takes over a span nobody has started, waits for one that is on its way, and fetches the blocks itself
 // when a helper failed. So a failed request ends in the same retries and the same FATAL as without helpers.
 namespace ahead {
-constexpr int kThreads=4, kJobs=256;     // with the reading thread at most 5 requests at once (browsers allow 6)
+constexpr int kThreads=4, kJobs=256;     // only these and the reading thread ask for archives: at most 5 requests at once (browsers allow 6)
 enum {kFree=0,kQueued=1,kRunning=2};
-struct Job {int state,row,block,blocks,total,soon;unsigned order;};
+struct Job {int state,row,block,blocks,total,soon;unsigned order;};   // soon: -1 somebody waits for it, 0 inside an announced read, 1 prefetch
+thread_local bool helping;                // this thread is one of the helpers
 pthread_mutex_t mutex=PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t work=PTHREAD_COND_INITIALIZER, finished=PTHREAD_COND_INITIALIZER;
 Job jobs[kJobs];
@@ -632,14 +633,46 @@ unsigned order;
 int threads;                             // started; 0 = none yet, -1 = could not be started
 int enabled=1;
 int active;                              // queued and running jobs; read without the lock to keep plain misses cheap
+int pastQueue;                           // [SharedFile] readPastQueue: several threads read at once
+int (*idleWork)();                       // see OsFile::setIdleWork; for one helper at a time
+bool idleWorking,idleWorkWoken;
+int background;                          // helpers at work that nobody waits for
+int mostBackground=kThreads;             // one less while playing with readPastQueue: one helper is then free for a waiting read
+double idleWorkAt;
 int64_t queuedBytes;                     // of prefetch jobs not yet done
 uint64_t fetched,taken,waited,failed;    // spans by helpers, taken over by the read, waited for, failed
 
 // Caller holds mutex.
 void release(Job &j){
-    if(j.soon)queuedBytes-=static_cast<int64_t>(j.blocks)*archivecache::kBlock;
+    if(j.soon>0)queuedBytes-=static_cast<int64_t>(j.blocks)*archivecache::kBlock;
     j.state=kFree;
     __atomic_sub_fetch(&active,1,__ATOMIC_RELEASE);
+}
+double now(){
+    timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
+    return t.tv_sec*1000.0+t.tv_nsec/1000000.0;
+}
+// Caller holds mutex, and there is no job. False: nothing to do now either, and no moment to wait for.
+bool idle(){
+    if(!idleWork||idleWorking||background>=mostBackground)return false;
+    double const wait=idleWorkAt-now();
+    if(wait>0){
+        timespec t;clock_gettime(CLOCK_REALTIME,&t);
+        double const at=t.tv_sec*1000.0+t.tv_nsec/1000000.0+(wait<1000?wait:1000);
+        t.tv_sec=static_cast<time_t>(at/1000);t.tv_nsec=static_cast<long>((at-t.tv_sec*1000.0)*1000000.0);
+        pthread_cond_timedwait(&work,&mutex,&t);
+        return true;
+    }
+    int (*const call)()=idleWork;
+    idleWorking=true;idleWorkWoken=false;++background;
+    pthread_mutex_unlock(&mutex);
+    int const next=(*call)();
+    pthread_mutex_lock(&mutex);
+    idleWorking=false;--background;
+    if(next<0&&!idleWorkWoken)idleWork=nullptr;
+    idleWorkAt=idleWorkWoken?0:now()+next;
+    pthread_cond_broadcast(&finished);
+    return true;
 }
 int fetch(Job const &j){
     using namespace archivecache;
@@ -656,17 +689,22 @@ int fetch(Job const &j){
     return ok;
 }
 void *helper(void *){
+    helping=true;
     pthread_mutex_lock(&mutex);
     for(;;){
         Job *next=nullptr;
         for(Job &j:jobs)if(j.state==kQueued&&(!next||j.soon<next->soon||(j.soon==next->soon&&static_cast<int>(j.order-next->order)<0)))next=&j;
-        if(!next){pthread_cond_wait(&work,&mutex);continue;}
+        if(next&&next->soon>=0&&background>=mostBackground){pthread_cond_wait(&work,&mutex);continue;}   // who is at work takes it afterwards
+        if(!next){if(!idle())pthread_cond_wait(&work,&mutex);continue;}
         next->state=kRunning;
         const Job job=*next;
+        const int unasked=job.soon>=0;
+        background+=unasked;
         pthread_mutex_unlock(&mutex);
         const bool ok=fetch(job);
         pthread_mutex_lock(&mutex);
         release(*next);
+        background-=unasked;
         ++(ok?fetched:failed);
         pthread_cond_broadcast(&finished);
     }
@@ -710,7 +748,7 @@ bool announce(int row,int total,int from,int length,int soon){
             if(j.state==kFree){if(!slot)slot=&j;}
             else if(j.row==row&&b<j.block+j.blocks&&j.block<b+n){
                 known=true;
-                if(!soon&&j.state==kQueued&&j.soon){j.soon=0;queuedBytes-=static_cast<int64_t>(j.blocks)*kBlock;}   // now it is urgent
+                if(!soon&&j.state==kQueued&&j.soon>0){j.soon=0;queuedBytes-=static_cast<int64_t>(j.blocks)*kBlock;}   // now it is urgent
             }
         }
         if(known)continue;
@@ -730,7 +768,7 @@ bool settled(int row,int block){
     pthread_mutex_lock(&mutex);
     for(Job &j:jobs){
         if(j.state==kFree||j.row!=row||block<j.block||block>=j.block+j.blocks)continue;
-        if(j.state==kQueued){release(j);++taken;break;}
+        if(j.state==kQueued&&j.soon>=0){release(j);++taken;break;}
         const unsigned mine=j.order;
         ++waited;
         while(j.state==kRunning&&j.order==mine)pthread_cond_wait(&finished,&mutex);
@@ -741,6 +779,110 @@ bool settled(int row,int block){
     return false;
 }
 }
+namespace ahead {
+// For a thread that waits: a helper fetches the blocks. Every 50 ms the service is called. False: they could not be
+// fetched, or there is no helper; then the read goes through the queue with its retries and its error.
+bool waitFor(int row,int block,int blocks,int total,void (*service)()){
+    pthread_mutex_lock(&mutex);
+    Job *job=nullptr,*slot=nullptr;
+    if(enabled&&start())for(Job &j:jobs){
+        if(j.state==kFree){if(!slot)slot=&j;}
+        else if(j.row==row&&block>=j.block&&block<j.block+j.blocks){job=&j;break;}
+    }
+    if(job){
+        if(job->state==kQueued&&job->soon>=0){
+            if(job->soon>0)queuedBytes-=static_cast<int64_t>(job->blocks)*archivecache::kBlock;
+            job->soon=-1;
+            pthread_cond_broadcast(&work);
+        }
+    }else if(slot){
+        if(archivecache::has(row,block)){pthread_mutex_unlock(&mutex);return true;}   // it came in the meantime
+        job=slot;
+        job->row=row;job->block=block;job->blocks=blocks;job->total=total;job->soon=-1;job->order=order++;job->state=kQueued;
+        __atomic_add_fetch(&active,1,__ATOMIC_RELEASE);
+        pthread_cond_broadcast(&work);
+    }else{pthread_mutex_unlock(&mutex);return false;}
+    ++waited;
+    const unsigned mine=job->order;
+    while(job->state!=kFree&&job->order==mine){
+        if(!service){pthread_cond_wait(&finished,&mutex);continue;}
+        timespec t;clock_gettime(CLOCK_REALTIME,&t);
+        t.tv_nsec+=50000000;if(t.tv_nsec>=1000000000){t.tv_nsec-=1000000000;++t.tv_sec;}
+        if(pthread_cond_timedwait(&finished,&mutex,&t)!=0){
+            pthread_mutex_unlock(&mutex);
+            (*service)();
+            pthread_mutex_lock(&mutex);
+        }
+    }
+    pthread_mutex_unlock(&mutex);
+    return archivecache::has(row,block);
+}
+// A read is about to fetch these blocks itself. With readPastQueue other threads can want them meanwhile: they find the
+// job and wait for this answer instead of asking for the same bytes again.
+struct Claim {
+    Job *job;
+    Claim(int row,int block,int blocks,int total):job(nullptr){
+        if(!__atomic_load_n(&pastQueue,__ATOMIC_RELAXED))return;
+        pthread_mutex_lock(&mutex);
+        for(Job &j:jobs)if(j.state==kFree){
+            job=&j;
+            j.row=row;j.block=block;j.blocks=blocks;j.total=total;j.soon=0;j.order=order++;j.state=kRunning;
+            __atomic_add_fetch(&active,1,__ATOMIC_RELEASE);
+            break;
+        }
+        pthread_mutex_unlock(&mutex);
+    }
+    ~Claim(){
+        if(!job)return;
+        pthread_mutex_lock(&mutex);
+        release(*job);
+        pthread_cond_broadcast(&finished);
+        pthread_mutex_unlock(&mutex);
+    }
+};
+}
+// ----------------------------------------------------------------------
+// Pieces that stay (OsFile::addKeptPieces). A list never changes once it is here; a piece's bytes appear once and stay.
+namespace kept {
+constexpr int kLists=256;
+struct List {OsFile::Piece *pieces;int count;};
+List lists[kLists];
+int listCount;
+uint64_t hits,bytes,fetchedBytes;
+unsigned pulls;
+unsigned char const *find(List const &l,int row,int offset,int n){
+    OsFile::Piece const *const list=l.pieces;
+    int low=0,high=l.count;                // the last piece that starts at or before the offset
+    while(low<high){
+        const int mid=(low+high)/2;
+        if(list[mid].archive<row||(list[mid].archive==row&&list[mid].offset<=offset))low=mid+1;else high=mid;
+    }
+    if(!low)return nullptr;
+    OsFile::Piece const &p=list[low-1];
+    if(p.archive!=row||offset-p.offset>p.length-n)return nullptr;
+    unsigned char const *const from=__atomic_load_n(&p.bytes,__ATOMIC_ACQUIRE);
+    return from?from+(offset-p.offset):nullptr;
+}
+bool copy(List const &l,int row,int offset,int n,void *out){
+    unsigned char const *const from=find(l,row,offset,n);
+    if(!from)return false;
+    memcpy(out,from,n);
+    __atomic_add_fetch(&hits,1,__ATOMIC_RELAXED);
+    return true;
+}
+bool copy(int row,int offset,int n,void *out){
+    for(int i=0,end=__atomic_load_n(&listCount,__ATOMIC_ACQUIRE);i<end;++i)if(copy(lists[i],row,offset,n,out))return true;
+    return false;
+}
+}
+// Lists, reads served, bytes kept, bytes fetched for them, requests.
+extern "C" EMSCRIPTEN_KEEPALIVE void swg_archive_kept_stats(double *out){
+    out[0]=__atomic_load_n(&kept::listCount,__ATOMIC_RELAXED);out[1]=static_cast<double>(__atomic_load_n(&kept::hits,__ATOMIC_RELAXED));
+    out[2]=static_cast<double>(__atomic_load_n(&kept::bytes,__ATOMIC_RELAXED));
+    out[3]=static_cast<double>(__atomic_load_n(&kept::fetchedBytes,__ATOMIC_RELAXED));out[4]=__atomic_load_n(&kept::pulls,__ATOMIC_RELAXED);
+}
+// The name of an archive in the catalog, for the read log.
+extern "C" EMSCRIPTEN_KEEPALIVE char const *swg_archive_name(int row){return ready()&&row>=0&&row<count?files[row].name:"";}
 // 1 = on (default), 0 = off: every read then takes the path without helpers. Returns the previous setting.
 extern "C" EMSCRIPTEN_KEEPALIVE int swg_archive_ahead(int on){
     pthread_mutex_lock(&ahead::mutex);
@@ -831,6 +973,118 @@ bool OsFile::prefetch(int offset,int numberOfBytes)const{
     if(offset<0||numberOfBytes<=0||offset>=m_length)return false;
     return ahead::announce(m_handle,m_length,offset,numberOfBytes<m_length-offset?numberOfBytes:m_length-offset,1);
 }
+int OsFile::getArchive()const{return userfs::isUser(m_handle)?-1:m_handle;}
+void OsFile::setReadPastQueue(bool on){__atomic_store_n(&ahead::pastQueue,on?1:0,__ATOMIC_RELAXED);}
+void OsFile::setPlaying(){
+    if(!__atomic_load_n(&ahead::pastQueue,__ATOMIC_RELAXED))return;
+    pthread_mutex_lock(&ahead::mutex);
+    ahead::mostBackground=ahead::kThreads-1;
+    pthread_mutex_unlock(&ahead::mutex);
+}
+int OsFile::readAt(int offset,void *destination,int requested,void (*service)())const{
+    if(userfs::isUser(m_handle)||offset<0||!destination||requested<0)return -1;
+    if(!requested||offset>=m_length)return 0;
+    using namespace archivecache;
+    const int wanted=requested<m_length-offset?requested:m_length-offset;
+    auto *const out=static_cast<unsigned char*>(destination);
+    if(kept::copy(m_handle,offset,wanted,out))return wanted;
+    const int lastBlock=(m_length-1)/kBlock, needLast=(offset+wanted-1)/kBlock;
+    int done=0,lookedAt=-1;
+    while(done<wanted){
+        const int position=offset+done, block=position/kBlock, at=position%kBlock;
+        const int blockSize=block==lastBlock?m_length-block*kBlock:kBlock;
+        int n=wanted-done;
+        if(n>blockSize-at)n=blockSize-at;
+        if(copy(m_handle,block,at,n,out+done)){done+=n;continue;}
+        if(ahead::helping&&lookedAt!=block){lookedAt=block;if(ahead::settled(m_handle,block))continue;}
+        int last=smallArchive(m_handle)?lastBlock:needLast;
+        if(last>block+kMaxPull/kBlock-1)last=block+kMaxPull/kBlock-1;
+        for(int b=block+1;b<=last;++b)if(has(m_handle,b)){last=b-1;break;}
+        const int from=block*kBlock, size=(last==lastBlock?m_length:(last+1)*kBlock)-from;
+        if(!ahead::helping){
+            // One try for each block that is missing; the queue is there for the rest
+            if(lookedAt==block||!ahead::waitFor(m_handle,block,last-block+1,m_length,service))return -1;
+            lookedAt=block;
+            continue;
+        }
+        unsigned char *const buffer=static_cast<unsigned char*>(malloc(size));
+        bool ok=buffer!=nullptr;
+        if(ok){
+            ahead::Claim const claim(m_handle,block,last-block+1,m_length);
+            ok=archivePull(m_handle,from,size,m_length,buffer)==size;
+            if(ok){
+                counted(size);
+                for(int b=block;b<=last;++b){const int o=(b-block)*kBlock;insert(m_handle,b,buffer+o,size-o<kBlock?size-o:kBlock);}
+            }
+        }
+        if(!ok){free(buffer);return -1;}
+        int take=from+size-position;
+        if(take>wanted-done)take=wanted-done;
+        memcpy(out+done,buffer+(position-from),take);
+        free(buffer);
+        done+=take;
+    }
+    return done;
+}
+bool OsFile::addKeptPieces(Piece *pieces,int numberOfPieces){
+    const int at=kept::listCount;
+    if(at==kept::kLists)return false;
+    kept::lists[at].pieces=pieces;kept::lists[at].count=numberOfPieces;
+    __atomic_store_n(&kept::listCount,at+1,__ATOMIC_RELEASE);
+    return true;
+}
+bool OsFile::isKept(int row,int offset){
+    for(int i=0;i<kept::listCount;++i){
+        kept::List const &l=kept::lists[i];
+        int low=0,high=l.count;
+        while(low<high){
+            const int mid=(low+high)/2;
+            if(l.pieces[mid].archive<row||(l.pieces[mid].archive==row&&l.pieces[mid].offset<offset))low=mid+1;else high=mid;
+        }
+        if(low<l.count&&l.pieces[low].archive==row&&l.pieces[low].offset==offset)return true;
+    }
+    return false;
+}
+bool OsFile::isInMemory(int row,int offset,int n){
+    for(int i=0,end=__atomic_load_n(&kept::listCount,__ATOMIC_ACQUIRE);i<end;++i)if(kept::find(kept::lists[i],row,offset,n))return true;
+    for(int block=offset/archivecache::kBlock;block<=(offset+n-1)/archivecache::kBlock;++block)if(!archivecache::has(row,block))return false;
+    return true;
+}
+int OsFile::readArchive(int archive,int offset,void *destination,int requested){
+    if(archive<0||archive>=count)return -1;
+    return OsFile(archive,true).readAt(offset,destination,requested);
+}
+bool OsFile::keepPieces(Piece *p,int numberOfPieces){
+    const int row=p[0].archive, from=p[0].offset;
+    int end=from,sum=0;
+    for(int i=0;i<numberOfPieces;++i){
+        if(p[i].offset+p[i].length>end)end=p[i].offset+p[i].length;
+        sum+=p[i].length;
+    }
+    const int size=end-from;
+    unsigned char *const buffer=static_cast<unsigned char*>(malloc(size)), *to=static_cast<unsigned char*>(malloc(sum));
+    if(!buffer||!to||archivePull(row,from,size,files[row].size,buffer)!=size){free(buffer);free(to);return false;}
+    for(int i=0;i<numberOfPieces;++i){
+        memcpy(to,buffer+(p[i].offset-from),p[i].length);
+        __atomic_store_n(&p[i].bytes,to,__ATOMIC_RELEASE);
+        to+=p[i].length;
+    }
+    free(buffer);
+    __atomic_add_fetch(&kept::bytes,static_cast<uint64_t>(sum),__ATOMIC_RELAXED);
+    __atomic_add_fetch(&kept::fetchedBytes,static_cast<uint64_t>(size),__ATOMIC_RELAXED);
+    __atomic_add_fetch(&kept::pulls,1,__ATOMIC_RELAXED);
+    return true;
+}
+bool OsFile::setIdleWork(int (*idleWork)()){
+    pthread_mutex_lock(&ahead::mutex);
+    const bool started=!idleWork||ahead::start();
+    while(!idleWork&&ahead::idleWorking)pthread_cond_wait(&ahead::finished,&ahead::mutex);
+    ahead::idleWork=started?idleWork:nullptr;
+    ahead::idleWorkAt=0;ahead::idleWorkWoken=true;
+    pthread_cond_broadcast(&ahead::work);
+    pthread_mutex_unlock(&ahead::mutex);
+    return started;
+}
 int OsFile::read(void* destination,int requested){
     // ReadFile(numberOfBytes) takes the count as a DWORD: 0 reads nothing and succeeds; a NULL buffer, or a negative
     // count (a ~4 GiB DWORD), fails the kernel's buffer probe with ERROR_NOACCESS before any EOF check.
@@ -868,6 +1122,7 @@ int OsFile::read(void* destination,int requested){
     // Inside an announced read a miss may fetch up to its end, and never past it.
     const bool announced=m_block->from<=start&&start+wanted<=m_block->to;
     int done=0, lookedAt=-1;
+    if(kept::copy(m_handle,start,wanted,out)){done=wanted;m_position+=wanted;}
     while(done<wanted){
         const int block=m_position/kBlock, at=m_position%kBlock;
         const int blockSize=block==lastBlock?m_length-block*kBlock:kBlock;
@@ -885,15 +1140,22 @@ int OsFile::read(void* destination,int requested){
         const int from=block*kBlock, size=(last==lastBlock?m_length:(last+1)*kBlock)-from;
         unsigned char *const buffer=static_cast<unsigned char*>(malloc(size));
         // A failed archive range read is a failed ReadFile: FATAL, as native (no partial result is published).
-        if(!buffer||archivePull(m_handle,from,size,m_length,buffer)!=size){
+        bool ok=buffer!=nullptr;
+        if(ok){
+            ahead::Claim const claim(m_handle,block,last-block+1,m_length);
+            ok=archivePull(m_handle,from,size,m_length,buffer)==size;
+            if(ok){
+                counted(size);
+                for(int b=block;b<=last;++b){
+                    const int o=(b-block)*kBlock;
+                    insert(m_handle,b,buffer+o,size-o<kBlock?size-o:kBlock);
+                }
+            }
+        }
+        if(!ok){
             free(buffer);
             m_position=start;
             return readFailed(requested,kErrorReadFault);
-        }
-        counted(size);
-        for(int b=block;b<=last;++b){
-            const int o=(b-block)*kBlock;
-            insert(m_handle,b,buffer+o,size-o<kBlock?size-o:kBlock);
         }
         // Serve the rest of this read that the fetched span covers straight from it (the cache may be smaller).
         int take=from+size-m_position;

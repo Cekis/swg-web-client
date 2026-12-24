@@ -57,6 +57,7 @@ addToLibrary({
           var n = stream.node;
           n.swgDirty = true;
           var at = typeof position === 'number' && position >= 0 ? position : 0;
+          at = Math.min(at, n.usedBytes ?? 0);   // R2-FILES-03: a write past the end also fills the gap before it
           if (state.tracking) n.swgDirtyFrom = Math.min(n.swgDirtyFrom ?? Infinity, at);   // restore/staging: already stored
           var wrote = memStream.write(stream, buffer, offset, length, position, canOwn);
           if (!n.swgPending && state.tracking) { n.swgPending = true; SWGUSERFS.queue(state, 'sync', n); }
@@ -175,7 +176,9 @@ addToLibrary({
         state.inputs.set(rel.toLowerCase(), SWGUSERFS.digest(bytes));
       }
       var restored = 0, persistent = false, stale = [];
+      state.ignored = ignored; state.mapFile = mapRestoredFile;
       if (typeof indexedDB !== 'undefined') {
+        SWGUSERFS.share(state);   // before reading: what another tab stores from here on is told to this one
         SWGUSERFS.useDb(state, await SWGUSERFS.openDb(namespace));
         var rows = await SWGUSERFS.readAll(state.db);
         rows.sort((a, b) => {
@@ -223,6 +226,7 @@ addToLibrary({
             const contents = mapRestoredFile ? mapRestoredFile(rel, new Uint8Array(row.contents)) : row.contents;
             if (!(contents instanceof Uint8Array)) throw Error('SWGUSERFS: invalid mapped file');
             FS.writeFile(full, contents);
+            FS.lookupPath(full).node.swgRow = contents.length === row.contents.length ? rel.toLowerCase() : undefined;
             restored++;
           }
           if (row.mtime) FS.utime(full, row.mtime, row.mtime);
@@ -234,10 +238,17 @@ addToLibrary({
           if (!used.has(ck) || i >= state.chunks.get(ck)) stale.push(ck + '\0' + i);
         });
         if (stale.length) await SWGUSERFS.dropRows(state.db, stale.filter(p => typeof p === 'string').map(p => p.toLowerCase()));
-        persistent = await SWGUSERFS.askPersist(state, true);
+        // R2-FILES-07: ask, but do not wait: Firefox shows a question and answers only when the player does.
+        SWGUSERFS.askPersist(state, true).catch(() => {});
+        var late, has = null;
+        try { has = globalThis.navigator?.storage?.persisted?.(); } catch (_) {}
+        persistent = (await Promise.race([Promise.resolve(has).catch(() => false), new Promise(ok => { late = setTimeout(ok, 250); })])) === true || !!state.persistent;
+        clearTimeout(late);
+        if (persistent) state.persistent = true;
       }
       state.tracking = true;
       SWGUSERFS.bump(state, 'full');
+      if (state.db) SWGUSERFS.takeIn(state);
       return { restored, persistent, rows: state.keys.size, skipped: stale.length };
     },
 
@@ -410,11 +421,18 @@ addToLibrary({
     PERSIST_MS: 60000,
     async askPersist(state, now) {
       if (state.persistent) return true;
+      if (state.persistAsking) return false;   // the question is still open
       var t = Date.now();
       if (!now && t - (state.persistAsked || 0) < SWGUSERFS.PERSIST_MS) return false;
       state.persistAsked = t;
       var granted = false;
-      try { granted = (await globalThis.navigator?.storage?.persist?.()) === true; } catch (_) {}
+      state.persistAsking = true;
+      try {
+        var nav = globalThis.navigator, box = nav?.storage;
+        // Firefox puts the question on the screen again at every call: once per start is enough, then only look.
+        granted = (await (now || !/firefox/i.test(nav?.userAgent || '') ? box?.persist?.() : box?.persisted?.())) === true;
+      } catch (_) {}
+      state.persistAsking = false;
       if (granted && !state.persistent) { state.persistent = true; try { SWGUSERFS.onPersistChange?.(true); } catch (_) {} }
       return granted;
     },
@@ -439,7 +457,7 @@ addToLibrary({
       clearTimeout(state.timer); state.timer = 0;
       if (!state.ops.length) return Promise.resolve();
       state.chunks ||= new Map();
-      var ops = state.ops.splice(0), written = [], removed = [], dirty = [], chunkCounts = [], done = new Set();
+      var ops = state.ops.splice(0), written = [], removed = [], dirty = [], chunkCounts = [], done = new Set(), touched = new Set();
       state.flushing = new Promise((ok, bad) => {
         var tx = state.db.transaction(SWGUSERFS.STORE, 'readwrite'), store = tx.objectStore(SWGUSERFS.STORE);
         var del = path => {
@@ -462,7 +480,10 @@ addToLibrary({
           if (input !== undefined) row.base = input;
           if (row.kind === 'file') {
             var data = SWGUSERFS.bytes(MEMFS.getFileDataAsTypedArray(node)), from = node.swgDirtyFrom ?? 0, C = SWGUSERFS.CHUNK;
-            node.swgPending = false; dirty.push([node, from]); node.swgDirtyFrom = Infinity;
+            node.swgPending = false; dirty.push([node, from, node.swgRow]); node.swgDirtyFrom = Infinity;
+            // R2-FILES-03: chunks stored under this name may belong to the file that was here before (a rename over it).
+            if (node.swgRow !== lower) from = 0;
+            node.swgRow = lower;
             var had = state.chunks.get(lower) || 0;
             if (data.length <= C) {
               row.contents = data.slice(); state.stats.bytes += data.length;
@@ -472,7 +493,9 @@ addToLibrary({
               // FILES-14: only the chunks from the first changed byte on are rewritten (a chat log append rewrites
               // its last chunk, not the whole log). A file not chunked before writes every chunk.
               var n = Math.ceil(data.length / C), first = had ? Math.min(Math.floor(Math.max(0, from) / C), n - 1) : 0;
-              if (!Number.isFinite(from)) first = Math.min(had ? n - 1 : 0, n - 1);   // no write since: mtime/size only
+              if (state.shared) from = 0;   // another tab may have stored other chunks meanwhile
+              if (state.shared) first = 0;
+              if (!state.shared && !Number.isFinite(from)) first = Math.min(had ? n - 1 : 0, n - 1);   // no write since: mtime/size only
               first = Math.min(first, had);   // chunks the store does not have yet are always written
               row.size = data.length; row.chunks = n;
               for (var i = first; i < n; i++) {
@@ -484,11 +507,14 @@ addToLibrary({
               chunkCounts.push([lower, had]); state.chunks.set(lower, n);
             }
           }
-          store.put(row, lower); state.keys.add(lower); state.stats.puts++;
+          store.put(row, lower); state.keys.add(lower); state.stats.puts++; touched.add(lower);
         };
         var tree = node => { put(node); if (FS.isDir(node.mode)) for (var k in node.contents) if (Object.prototype.hasOwnProperty.call(node.contents, k)) tree(node.contents[k]); };
+        // R2-FILES-04: puts store what is there now, so every delete goes first. In the order of the calls, 'write new, a -> a.bak,
+        // new -> a' in one turn stored the new 'a' and then deleted it.
+        for (var [op, what] of ops) if (op === 'del') del(what);
         for (var [op, what] of ops) {
-          if (op === 'del') del(what);
+          if (op === 'del') continue;
           else if (op === 'tree') tree(what);
           else put(what, op === 'write');   // onFileWritten: after a write+close or truncate, not a bare create or 'sync'
         }
@@ -499,6 +525,9 @@ addToLibrary({
       }).then(() => {
         state.flushing = null; state.stats.flushes++; state.failures = 0; state.reopenNow = true;
         SWGUSERFS.saveTrouble?.(state, false);
+        for (var key of removed) if (!key.includes('\0')) touched.add(key);
+        if (touched.size) try { state.channel?.postMessage({ from: state.id, paths: [...touched] }); } catch (_) {}
+        if (state.incoming?.size) SWGUSERFS.takeIn(state);
         SWGUSERFS.askPersist?.(state)?.catch(() => {});
         for (var path of new Set(written)) try { SWGUSERFS.onFileWritten?.(path); } catch (e) { err('SWGUSERFS.onFileWritten: ' + e); }
         if (state.ops.length) return SWGUSERFS.flushState(state);
@@ -511,7 +540,7 @@ addToLibrary({
         // doubling backoff (retryDelay) so a persistent failure does not spin; an explicit flush() retries at once.
         for (var key of removed) state.keys.add(key);
         // The replay must rewrite what this batch would have: dirty offsets and persisted chunk counts come back.
-        for (var [node, from] of dirty) { node.swgDirtyFrom = Math.min(node.swgDirtyFrom ?? Infinity, from); node.swgPending = false; }
+        for (var [node, from, was] of dirty) { node.swgRow = was; node.swgDirtyFrom = Math.min(node.swgDirtyFrom ?? Infinity, from); node.swgPending = false; }
         for (var i = chunkCounts.length - 1; i >= 0; i--) { var [ck, had] = chunkCounts[i]; if (had) state.chunks.set(ck, had); else state.chunks.delete(ck); }
         state.ops.unshift(...ops);
         state.failures++; state.stats.failed++;
@@ -580,6 +609,99 @@ addToLibrary({
       bar.setAttribute('role', 'alert'); bar.textContent = text;
       Object.assign(bar.style, { position: 'fixed', left: '0', right: '0', top: '0', zIndex: '2147483647', padding: '10px', background: '#222', color: '#fff', font: '16px sans-serif', textAlign: 'center' });
       document.body.appendChild(bar);
+    },
+
+    // Natively two clients share one game folder: each reads what the other wrote last. Here every tab holds its own
+    // copy, and a tab with an old copy would write it over newer files. So a tab tells the others which files it has
+    // stored, and they take those from the store, except where they have a change of their own waiting (last writer
+    // wins, as on a disk). While another tab is known, a large file is stored whole, never as a few chunks.
+    share(state) {
+      if (typeof BroadcastChannel !== 'function') return;
+      state.id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      state.incoming = new Set();
+      try { state.channel = new BroadcastChannel('swg-userfs:' + state.namespace); } catch (_) { return; }
+      state.channel.unref?.();   // node tests
+      state.channel.onmessage = e => {
+        var m = e.data;
+        if (!m || typeof m !== 'object' || typeof m.from !== 'string' || m.from === state.id) return;
+        state.shared = true;
+        if (m.hello) state.channel.postMessage({ from: state.id });
+        if (Array.isArray(m.paths)) for (var p of m.paths) if (typeof p === 'string' && SWGUSERFS.clean(p) === p) state.incoming.add(p);
+        if (state.tracking) SWGUSERFS.takeIn(state);
+      };
+      state.channel.postMessage({ from: state.id, hello: true });
+    },
+    find(state, path) {
+      try { return FS.lookupPath(PATH.join2(state.mountpoint, path)).node; } catch (_) { return null; }
+    },
+    // A change of this tab that is not stored yet, at or below path.
+    waiting(state, path) {
+      var root = state.mountpoint.length + 1;
+      return state.ops.some(([op, what]) => {
+        var p = (op === 'del' ? what : FS.getPath(what).slice(root)).toLowerCase();
+        return p === path || p.startsWith(path + '/') || (op === 'tree' && path.startsWith(p + '/'));
+      });
+    },
+    takeIn(state) {
+      if (!state.incoming?.size || state.taking || state.flushing || state.dbGone || !state.tracking) return;
+      var paths = [...state.incoming].sort(), rows = new Map(), chunks = new Map(), tx;
+      state.incoming.clear();
+      try { tx = state.db.transaction(SWGUSERFS.STORE, 'readonly'); } catch (_) { for (var p of paths) state.incoming.add(p); return; }
+      state.taking = true;
+      var store = tx.objectStore(SWGUSERFS.STORE);
+      var read = path => { var q = store.get(path); q.onsuccess = () => {
+        var row = q.result;
+        rows.set(path, row);
+        if (row?.kind !== 'file' || !Number.isInteger(row.chunks) || !(row.chunks > 0)) return;
+        var parts = []; chunks.set(path, parts);
+        for (let i = 0; i < row.chunks; i++) { let c = store.get(path + '\0' + i); c.onsuccess = () => { parts[i] = SWGUSERFS.bytes(c.result?.bytes); }; }
+      }; };
+      for (var path of paths) read(path);
+      var over = () => { state.taking = false; if (state.incoming.size) SWGUSERFS.takeIn(state); };
+      tx.onerror = tx.onabort = over;
+      tx.oncomplete = () => {
+        // A save of this tab ran or runs since: read again afterwards.
+        if (state.flushing) { for (var p of paths) state.incoming.add(p); state.taking = false; return; }
+        if (!state.tracking) { state.taking = false; return; }
+        state.tracking = false;   // these are stored already
+        try {
+          for (var path of paths) if (rows.get(path)) try { SWGUSERFS.takeRow(state, path, rows.get(path), chunks.get(path)); } catch (e) { err('[userfs] taking ' + path + ': ' + e); }
+          for (var path of paths.reverse()) if (!rows.get(path)) try { SWGUSERFS.dropLocal(state, path); } catch (_) {}
+        } finally { state.tracking = true; }
+        over();
+      };
+    },
+    takeRow(state, path, row, parts) {
+      var rel = SWGUSERFS.clean(row.path), input = state.inputs.get(path);
+      if (!rel || rel !== row.path || rel.toLowerCase() !== path || SWGUSERFS.waiting(state, path)) return;
+      if (state.ignored?.has(path.split('/', 1)[0]) || (input !== undefined && row.base !== input)) return;
+      var full = PATH.join2(state.mountpoint, rel);
+      if (row.kind === 'dir') { FS.mkdirTree(full); state.keys.add(path); return; }
+      var bytes = SWGUSERFS.bytes(row.contents);
+      if (!bytes && parts) {
+        bytes = new Uint8Array(row.size);
+        for (var i = 0, at = 0; i < row.chunks; at += parts[i].length, i++) { if (!parts[i] || at + parts[i].length > bytes.length) return; bytes.set(parts[i], at); }
+        if (at !== bytes.length) return;
+      }
+      if (!bytes) return;
+      var contents = state.mapFile ? state.mapFile(rel, new Uint8Array(bytes)) : bytes;
+      if (!(contents instanceof Uint8Array)) return;
+      FS.mkdirTree(PATH.dirname(full));
+      FS.writeFile(full, contents);
+      if (row.mtime) FS.utime(full, row.mtime, row.mtime);
+      var node = FS.lookupPath(full).node;
+      node.swgDirty = node.swgPending = false; node.swgDirtyFrom = Infinity; node.swgRow = path;
+      for (var key of [...state.keys]) if (key.startsWith(path + '\0')) state.keys.delete(key);
+      state.keys.add(path); state.chunks.delete(path);
+      if (parts) { state.chunks.set(path, row.chunks); for (var i = 0; i < row.chunks; i++) state.keys.add(path + '\0' + i); }
+    },
+    dropLocal(state, path) {
+      var node = SWGUSERFS.find(state, path);
+      if (!node || !state.keys.has(path) || state.inputs.has(path) || SWGUSERFS.waiting(state, path)) return;
+      var full = FS.getPath(node);
+      if (FS.isDir(node.mode)) FS.rmdir(full); else FS.unlink(full);   // a folder with other files in it stays
+      for (var key of [...state.keys]) if (key === path || key.startsWith(path + '\0')) state.keys.delete(key);
+      state.chunks.delete(path);
     },
 
     openDb(namespace) {

@@ -13,7 +13,12 @@
 
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/PixCounter.h"
+#if defined(PLATFORM_WASM)
+#include "sharedDebug/Profiler.h"
+#endif
 #include "sharedFile/ConfigSharedFile.h"
+#include "sharedFile/FetchAhead.h"
+#include "sharedFile/FileEdition.h"
 #include "sharedFile/FileManifest.h"
 #include "sharedFile/FileStreamer.h"
 #include "sharedFoundation/ConfigFile.h"
@@ -37,7 +42,7 @@ Mutex                  TreeFile::ms_criticalSection;
 TreeFile::SearchNodes  TreeFile::ms_searchNodes;
 TreeFile::SearchCache * TreeFile::ms_searchCache;
 
-int                    TreeFile::ms_numberOfFilesOpenedTotal;
+int                    TreeFile::ms_numberOfFilesOpenedTotal;   // these two are counted by all threads
 int                    TreeFile::ms_sizeOfFilesOpenedTotal;
 #if PRODUCTION == 0
 bool                   TreeFile::ms_debugReportFlagShowMetrics;
@@ -55,17 +60,50 @@ namespace TreeFileNamespace
 		"H"
 	};
 
+	// All threads share the cached files, so a file belongs to the edition of the load that read it.
+	struct CachedFileKey
+	{
+		const char *        name;
+		FileEdition::Type   edition;
+
+		CachedFileKey(const char *newName, FileEdition::Type newEdition) : name(newName), edition(newEdition) {}
+	};
+
 	class CachedFilesComparator
 	{
 	public:
-		bool operator ()(const char *lhs, const char *rhs) const
+		bool operator ()(const CachedFileKey &lhs, const CachedFileKey &rhs) const
 		{
-			return strcmp(lhs, rhs) < 0;
+			if (lhs.edition != rhs.edition)
+				return lhs.edition < rhs.edition;
+			return strcmp(lhs.name, rhs.name) < 0;
 		}
 	};
 
-	typedef std::map<const char *, AbstractFile *, CachedFilesComparator> CachedFilesMap;
+	typedef std::map<CachedFileKey, AbstractFile *, CachedFilesComparator> CachedFilesMap;
 	static CachedFilesMap cachedFilesMap;
+
+	int const cms_noLoad = -1;
+	// Read by all threads, set by the game thread between two frames.
+	int volatile         ms_editionChoice = FileEdition::Hd;
+	FileEdition::ReadyCheck ms_editionReadyCheck = NULL;
+	bool                 ms_worldOriginal = false;   // game thread only
+	thread_local int     ms_editionOfLoad = cms_noLoad;
+
+	// The packs are named akilleez_hd_*.tre.
+	bool isHdPackName(char const *path)
+	{
+		char const *name = path;
+		for (char const *c = path; *c; ++c)
+			if (*c == '/' || *c == '\\')
+				name = c + 1;
+
+		char const *prefix = "akilleez_hd_";
+		for (; *prefix; ++prefix, ++name)
+			if (tolower(static_cast<unsigned char>(*name)) != *prefix)
+				return false;
+		return true;
+	}
 
 #ifdef __EMSCRIPTEN__
 	bool ms_prefetchFiles;
@@ -82,6 +120,10 @@ namespace TreeFileNamespace
 }
 using namespace TreeFileNamespace;
 
+#ifdef __EMSCRIPTEN__
+#include "sharedFile/SmallFiles.h"
+#endif
+
 // ======================================================================
 // Install the TreeFile system
 
@@ -92,6 +134,7 @@ void TreeFile::install(uint32 skuBits)
 
 #ifdef __EMSCRIPTEN__
 	ms_prefetchFiles = ConfigFile::getKeyBool("SharedFile", "prefetchFiles", true);
+	FetchAhead::install();
 #endif
 
 #if PRODUCTION == 0
@@ -205,6 +248,9 @@ void TreeFile::install(uint32 skuBits)
 
 void TreeFile::remove(void)
 {
+#ifdef __EMSCRIPTEN__
+	SmallFiles::stop();
+#endif
 	clearCachedFiles();
 
 	ms_criticalSection.enter();
@@ -259,7 +305,7 @@ void TreeFile::setLogTreeFileOpens(bool const logTreeFileOpens)
 
 void TreeFile::debugReportMetrics()
 {
-	REPORT_LOG_PRINT(true, ("TreeFile: %d,%d,%d=opened %d,%d,%d=bytes %d=oTotal %d=bTotal %d=cacheMiss\n", ms_numberOfFilesOpened[0].getLastFrameValue(), ms_numberOfFilesOpened[1].getLastFrameValue(), ms_numberOfFilesOpened[2].getLastFrameValue(), ms_sizeOfFilesOpened[0].getLastFrameValue(), ms_sizeOfFilesOpened[1].getLastFrameValue(), ms_sizeOfFilesOpened[2].getLastFrameValue(), ms_numberOfFilesOpenedTotal, ms_sizeOfFilesOpenedTotal, ms_unexpectedCacheMisses));
+	REPORT_LOG_PRINT(true, ("TreeFile: %d,%d,%d=opened %d,%d,%d=bytes %d=oTotal %d=bTotal %d=cacheMiss\n", ms_numberOfFilesOpened[0].getLastFrameValue(), ms_numberOfFilesOpened[1].getLastFrameValue(), ms_numberOfFilesOpened[2].getLastFrameValue(), ms_sizeOfFilesOpened[0].getLastFrameValue(), ms_sizeOfFilesOpened[1].getLastFrameValue(), ms_sizeOfFilesOpened[2].getLastFrameValue(), getNumberOfFilesOpenedTotal(), getSizeOfFilesOpenedTotal(), ms_unexpectedCacheMisses));
 }
 
 #endif
@@ -368,7 +414,12 @@ void TreeFile::addSearchCache(int priority)
 void TreeFile::addSearchTree(const char *fileName, int priority)
 {
 	if (FileStreamer::exists (fileName))
-		addSearchNode(new SearchTree(priority, fileName));
+	{
+		SearchNode * const node = new SearchTree(priority, fileName);
+		if (isHdPackName(fileName))
+			node->setHd();
+		addSearchNode(node);
+	}
 	else
 	{
 #ifdef _DEBUG
@@ -422,6 +473,9 @@ bool TreeFile::validateSearchTree(const char *fileName)
 
 void TreeFile::removeAllSearches(void)
 {
+#ifdef __EMSCRIPTEN__
+	SmallFiles::stop();
+#endif
 	ms_criticalSection.enter();
 
 		// remove all the search nodes
@@ -459,10 +513,11 @@ TreeFile::SearchNode *TreeFile::find(const char *fileName)
 	}
 
 	// search the list of nodes looking to see if the specified file exists
+	bool const original = FileEdition::getCurrent() == FileEdition::Original;
 	bool deleted = false;
 	const SearchNodes::iterator iEnd = ms_searchNodes.end();
 	for (SearchNodes::iterator i = ms_searchNodes.begin(); !deleted && i != iEnd; ++i)
-		if ((*i)->exists(fileName, deleted))
+		if (!(original && (*i)->isHd()) && (*i)->exists(fileName, deleted))
 			return *i;
 
 	return NULL;
@@ -492,16 +547,30 @@ bool TreeFile::exists(const char *fileName)
 
 // ----------------------------------------------------------------------
 
+bool TreeFile::hasHdPacks()
+{
+	for (SearchNodes::const_iterator i = ms_searchNodes.begin(); i != ms_searchNodes.end(); ++i)
+		if ((*i)->isHd())
+			return true;
+	return false;
+}
+
+// ----------------------------------------------------------------------
+
 int TreeFile::getFileSize(const char *fileName)
 {
 	char fixedFileName[Os::MAX_PATH_LENGTH];
 	fixUpFileName(fixedFileName, fileName, true);
 
 	// search the list of nodes looking to see if the specified file exists
+	bool const original = FileEdition::getCurrent() == FileEdition::Original;
 	bool deleted = false;
 	const SearchNodes::iterator iEnd = ms_searchNodes.end();
 	for (SearchNodes::iterator i = ms_searchNodes.begin(); !deleted && i != iEnd; ++i)
 	{
+		if (original && (*i)->isHd())
+			continue;
+
 		int size = (*i)->getFileSize(fixedFileName, deleted);
 		if (size >= 0)
 			return size;
@@ -682,7 +751,7 @@ AbstractFile* TreeFile::open(const char *fileName, AbstractFile::PriorityType pr
 	{
 		ms_criticalSection.enter();
 
-			CachedFilesMap::iterator cachedIterator = cachedFilesMap.find(fixedFileName);
+			CachedFilesMap::iterator cachedIterator = cachedFilesMap.find(CachedFileKey(fixedFileName, FileEdition::getCurrent()));
 			if (cachedIterator != cachedFilesMap.end())
 			{
 				file = cachedIterator->second;
@@ -716,10 +785,14 @@ AbstractFile* TreeFile::open(const char *fileName, AbstractFile::PriorityType pr
 	bool first = true;
 #endif
 
+	bool const original = FileEdition::getCurrent() == FileEdition::Original;
 	bool deleted = false;
 	const SearchNodes::iterator iEnd = ms_searchNodes.end();
 	for (SearchNodes::iterator i = ms_searchNodes.begin(); !file && !deleted && i != iEnd; ++i)
 	{
+		if (original && (*i)->isHd())
+			continue;
+
 		file = (*i)->open(fixedFileName, priority, deleted);
 
 #if PRODUCTION == 0
@@ -747,6 +820,14 @@ AbstractFile* TreeFile::open(const char *fileName, AbstractFile::PriorityType pr
 #endif
 	}
 
+#if defined(PLATFORM_WASM)
+	if (file && SwgPerf::on)
+	{
+		SwgPerf::add(SwgPerf::FilesOpened, 1);
+		SwgPerf::add(SwgPerf::FileBytes, file->length());
+	}
+#endif
+
 	if (!file)
 	{
 		FATAL(!allowFail, ("open '%s' not found", fixedFileName));
@@ -759,8 +840,17 @@ AbstractFile* TreeFile::open(const char *fileName, AbstractFile::PriorityType pr
 	}
 
 	const int length = file->length();
+#ifdef __EMSCRIPTEN__
+	if (FetchAhead::isRecording())
+		FetchAhead::note(fixedFileName, file->isZlibCompressed() ? file->getZlibCompressedLength() : length);
+#endif
+#ifdef __EMSCRIPTEN__
+	__atomic_add_fetch(&ms_numberOfFilesOpenedTotal, 1, __ATOMIC_RELAXED);
+	__atomic_add_fetch(&ms_sizeOfFilesOpenedTotal, length, __ATOMIC_RELAXED);
+#else
 	++ms_numberOfFilesOpenedTotal;
 	ms_sizeOfFilesOpenedTotal += length;
+#endif
 
 #if PRODUCTION == 0
 	++ms_numberOfFilesOpened[priority];
@@ -800,7 +890,7 @@ int TreeFile::prefetch(const char *fileName)
 	fixUpFileName(fileName, fixedFileName);
 
 	ms_criticalSection.enter();
-		CachedFilesMap::const_iterator const cachedIterator = cachedFilesMap.find(fixedFileName);
+		CachedFilesMap::const_iterator const cachedIterator = cachedFilesMap.find(CachedFileKey(fixedFileName, FileEdition::getCurrent()));
 		bool const cached = cachedIterator != cachedFilesMap.end() && cachedIterator->second;
 	ms_criticalSection.leave();
 	if (cached)
@@ -810,10 +900,77 @@ int TreeFile::prefetch(const char *fileName)
 	bool deleted = false;
 	int bytes = 0;
 	const SearchNodes::iterator iEnd = ms_searchNodes.end();
+	bool const original = FileEdition::getCurrent() == FileEdition::Original;
 	for (SearchNodes::iterator i = ms_searchNodes.begin(); !found && !deleted && i != iEnd; ++i)
-		bytes = (*i)->prefetch(fixedFileName, found, deleted);
+		if (!(original && (*i)->isHd()))
+			bytes = (*i)->prefetch(fixedFileName, found, deleted);
 
 	return bytes;
+}
+
+// ----------------------------------------------------------------------
+
+int TreeFile::listStoredFiles(int const node, int const first, int const last, bool (* const isWanted)(const char *name, int bytes), void (* const use)(int archive, int offset, int bytes))
+{
+	if (node >= static_cast<int>(ms_searchNodes.size()))
+		return -1;
+
+	SearchNode const * const searchNode = ms_searchNodes[static_cast<SearchNodes::size_type>(node)];
+	int const entries = searchNode->getNumberOfStoredFiles();
+	for (int i = first; i < std::min(last, entries); ++i)
+	{
+		const char *name = NULL;
+		int archive = -1;
+		int offset = 0;
+		int bytes = 0;
+		if (!searchNode->getStoredFile(i, name, archive, offset, bytes) || archive < 0 || !isWanted(name, bytes))
+			continue;
+
+		// an archive before this one has the file, or says that it is deleted
+		bool hidden = false;
+		bool deleted = false;
+		for (int j = 0; !hidden && !deleted && j < node; ++j)
+		{
+			SearchNode const * const earlier = ms_searchNodes[static_cast<SearchNodes::size_type>(j)];
+			hidden = earlier->getNumberOfStoredFiles() > 0 && earlier->exists(name, deleted);
+		}
+		if (!hidden && !deleted)
+			(*use)(archive, offset, bytes);
+	}
+	return entries;
+}
+
+// ----------------------------------------------------------------------
+
+bool TreeFile::findStoredFile(const char * const fileName, int &archive, int &offset, int &bytes, int &length)
+{
+	char fixedFileName[Os::MAX_PATH_LENGTH];
+	fixUpFileName(fileName, fixedFileName);
+
+	// as open() does
+	bool const original = FileEdition::getCurrent() == FileEdition::Original;
+	bool deleted = false;
+	for (SearchNodes::const_iterator i = ms_searchNodes.begin(); !deleted && i != ms_searchNodes.end(); ++i)
+	{
+		if (original && (*i)->isHd())
+			continue;
+		if ((*i)->getNumberOfStoredFiles() <= 0)
+		{
+			// a file of the player's own, beside the archives, comes first
+			if ((*i)->exists(fixedFileName, deleted))
+				return false;
+			continue;
+		}
+
+		int const index = (*i)->findStoredFile(fixedFileName, deleted);
+		if (index >= 0)
+		{
+			const char *name = NULL;
+			length = (*i)->getFileSize(fixedFileName, deleted);
+			return (*i)->getStoredFile(index, name, archive, offset, bytes);
+		}
+	}
+	return false;
 }
 
 // ----------------------------------------------------------------------
@@ -961,7 +1118,7 @@ void TreeFile::addCachedFile(const char *fileName, AbstractFile *file)
 {
 	ms_criticalSection.enter();
 
-		const bool result = cachedFilesMap.insert(CachedFilesMap::value_type(fileName, file)).second;
+		const bool result = cachedFilesMap.insert(CachedFilesMap::value_type(CachedFileKey(fileName, FileEdition::getCurrent()), file)).second;
 		UNREF(result);
 		DEBUG_FATAL(!result, ("item was already present"));
 		ms_haveCachedFiles = true;
@@ -980,7 +1137,7 @@ void TreeFile::clearCachedFiles()
 		for (CachedFilesMap::iterator i = cachedFilesMap.begin(); i != iEnd; ++i)
 			if (i->second)
 			{
-				DEBUG_REPORT_LOG(true, ("Unused cached tree file %s(%d)\n", i->first, i->second->length()));
+				DEBUG_REPORT_LOG(true, ("Unused cached tree file %s(%d)\n", i->first.name, i->second->length()));
 				delete i->second;
 			}
 
@@ -994,14 +1151,22 @@ void TreeFile::clearCachedFiles()
 
 int TreeFile::getNumberOfFilesOpenedTotal()
 {
+#ifdef __EMSCRIPTEN__
+	return __atomic_load_n(&ms_numberOfFilesOpenedTotal, __ATOMIC_RELAXED);
+#else
 	return ms_numberOfFilesOpenedTotal;
+#endif
 }
 
 // ----------------------------------------------------------------------
 
 int TreeFile::getSizeOfFilesOpenedTotal()
 {
+#ifdef __EMSCRIPTEN__
+	return __atomic_load_n(&ms_sizeOfFilesOpenedTotal, __ATOMIC_RELAXED);
+#else
 	return ms_sizeOfFilesOpenedTotal;
+#endif
 }
 
 // ----------------------------------------------------------------------
@@ -1022,3 +1187,89 @@ AbstractFile* TreeFile::TreeFileFactory::createFile(const char *filename, const 
 
 // ======================================================================
 
+FileEdition::Type FileEdition::getChoice()
+{
+	return static_cast<Type>(ms_editionChoice);
+}
+
+// ----------------------------------------------------------------------
+
+void FileEdition::setChoice(Type const edition)
+{
+	ms_editionChoice = edition;
+}
+
+// ----------------------------------------------------------------------
+
+FileEdition::Type FileEdition::getCurrent()
+{
+	return ms_editionOfLoad == cms_noLoad ? getChoice() : static_cast<Type>(ms_editionOfLoad);
+}
+
+// ----------------------------------------------------------------------
+
+void FileEdition::setReadyCheck(ReadyCheck const check)
+{
+	ms_editionReadyCheck = check;
+}
+
+// ----------------------------------------------------------------------
+
+bool FileEdition::isReady(char const * const fileName)
+{
+	return !ms_editionReadyCheck || ms_editionReadyCheck(fileName);
+}
+
+// ----------------------------------------------------------------------
+
+FileEdition::Type FileEdition::getForObject(char const * const fileName)
+{
+	if (ms_editionOfLoad != cms_noLoad)
+		return static_cast<Type>(ms_editionOfLoad);
+	return getChoice() == Hd && isReady(fileName) ? Hd : Original;
+}
+
+// ----------------------------------------------------------------------
+
+bool FileEdition::hasHdFiles()
+{
+	return TreeFile::hasHdPacks();
+}
+
+// ----------------------------------------------------------------------
+
+void FileEdition::setWorldOriginal(bool const original)
+{
+	ms_worldOriginal = original;
+}
+
+// ----------------------------------------------------------------------
+
+bool FileEdition::isWorldOriginal()
+{
+	return ms_worldOriginal;
+}
+
+// ----------------------------------------------------------------------
+
+FileEdition::Type FileEdition::getForWorldObject(char const * const fileName)
+{
+	return ms_worldOriginal ? Original : getForObject(fileName);
+}
+
+// ----------------------------------------------------------------------
+
+FileEdition::Scope::Scope(Type const edition) :
+	m_previous(ms_editionOfLoad)
+{
+	ms_editionOfLoad = edition;
+}
+
+// ----------------------------------------------------------------------
+
+FileEdition::Scope::~Scope()
+{
+	ms_editionOfLoad = m_previous;
+}
+
+// ======================================================================

@@ -40,7 +40,8 @@ const Tag TAG_TOC  = TAG3(T,O,C);
 
 TreeFile::SearchNode::SearchNode(int priority)
 :
-	m_priority(priority)
+	m_priority(priority),
+	m_hd(false)
 {
 }
 
@@ -57,6 +58,27 @@ int TreeFile::SearchNode::prefetch(const char *fileName, bool &found, bool &dele
 {
 	found = exists(fileName, deleted);
 	return 0;
+}
+
+// ----------------------------------------------------------------------
+
+int TreeFile::SearchNode::findStoredFile(const char *, bool &) const
+{
+	return -1;
+}
+
+// ----------------------------------------------------------------------
+
+int TreeFile::SearchNode::getNumberOfStoredFiles() const
+{
+	return 0;
+}
+
+// ----------------------------------------------------------------------
+
+bool TreeFile::SearchNode::getStoredFile(int, const char *&, int &, int &, int &) const
+{
+	return false;
 }
 
 #endif
@@ -501,6 +523,35 @@ int TreeFile::SearchTree::prefetch(const char *fileName, bool &found, bool &dele
 
 // ----------------------------------------------------------------------
 
+int TreeFile::SearchTree::findStoredFile(const char *fileName, bool &deleted) const
+{
+	int index = -1;
+	return localExists(fileName, &index, deleted) ? index : -1;
+}
+
+// ----------------------------------------------------------------------
+
+int TreeFile::SearchTree::getNumberOfStoredFiles() const
+{
+	return static_cast<int>(m_numberOfFiles);
+}
+
+// ----------------------------------------------------------------------
+
+bool TreeFile::SearchTree::getStoredFile(int const index, const char *&name, int &archive, int &offset, int &bytes) const
+{
+	const TableOfContentsEntry &entry = m_tableOfContents[index];
+	if (entry.length == 0)
+		return false;
+	name = m_fileNames + entry.fileNameOffset;
+	archive = m_treeFile->getArchive();
+	offset = static_cast<int>(entry.offset);
+	bytes = static_cast<int>(isCompressed(entry.compressor) ? entry.compressedLength : entry.length);
+	return true;
+}
+
+// ----------------------------------------------------------------------
+
 #endif
 AbstractFile *TreeFile::SearchTree::open(const char *fileName, AbstractFile::PriorityType priority, bool &deleted)
 {
@@ -878,6 +929,36 @@ int TreeFile::SearchTOC::prefetch(const char *fileName, bool &found, bool &delet
 	const TableOfContentsEntry &entry = m_tableOfContents[tableOfContentsIndex];
 	int const bytes = isCompressed(entry.compressor) ? entry.compressedLength : entry.length;
 	return m_treeFiles[entry.treeFileIndex]->prefetch(entry.offset, bytes) ? bytes : -1;
+}
+
+// ----------------------------------------------------------------------
+
+int TreeFile::SearchTOC::findStoredFile(const char *fileName, bool &deleted) const
+{
+	deleted = false;
+	int index = -1;
+	return localExists(fileName, &index) ? index : -1;
+}
+
+// ----------------------------------------------------------------------
+
+int TreeFile::SearchTOC::getNumberOfStoredFiles() const
+{
+	return static_cast<int>(m_numberOfFiles);
+}
+
+// ----------------------------------------------------------------------
+
+bool TreeFile::SearchTOC::getStoredFile(int const index, const char *&name, int &archive, int &offset, int &bytes) const
+{
+	const TableOfContentsEntry &entry = m_tableOfContents[index];
+	if (entry.length == 0 || entry.offset == 0)
+		return false;
+	name = m_fileNames + entry.fileNameOffset;
+	archive = m_treeFiles[entry.treeFileIndex]->getArchive();
+	offset = static_cast<int>(entry.offset);
+	bytes = static_cast<int>(isCompressed(entry.compressor) ? entry.compressedLength : entry.length);
+	return true;
 }
 
 // ----------------------------------------------------------------------
