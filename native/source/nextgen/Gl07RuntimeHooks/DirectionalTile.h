@@ -193,8 +193,19 @@ public:
         Face faces[MaxTriangles];
         unsigned epoch,used,misses,hits;
         Scratch():epoch(0),used(0),misses(0),hits(0) {
+#if defined(__EMSCRIPTEN__) && defined(__wasm_simd128__)
+            all=0; room=0; allEpoch=0; allUsable=false;
+#endif
             for(unsigned i=0;i<Slots;++i) vertex[i].epoch=0;
         }
+#if defined(__EMSCRIPTEN__) && defined(__wasm_simd128__)
+        // Every vertex of one part on the map: x, y, depth, 0. Made when its first index list is read.
+        float *all;
+        std::size_t room;
+        unsigned allEpoch;
+        bool allUsable;
+        ~Scratch() {std::free(all);}
+#endif
         void beginPart() {
             if(++epoch==0) {
                 for(unsigned i=0;i<Slots;++i) vertex[i].epoch=0;
@@ -211,6 +222,64 @@ public:
         if(state!=Building) return false;
         return processProjected<true>(a,b,c,&remaining,&scratch);
     }
+#if defined(__EMSCRIPTEN__) && defined(__wasm_simd128__)
+    // Browser build: the dry run of stageProjected, a whole index list at a time. Same arithmetic in the same order on
+    // each number, so the same faces, bounds and budgets. False: not done here, take the loop, nothing has changed.
+    bool wide() const {return !scalar && state==Building;}
+    template<class Matrix> bool projectAll(float const *points,std::size_t count,Matrix const &m,V scale,Scratch &s) const {
+        if(s.allEpoch==s.epoch) return s.allUsable;
+        s.allEpoch=s.epoch;
+        s.allUsable=false;
+        if(!count || count>4000000u) return false;
+        if(count>s.room) {
+            std::free(s.all);
+            s.room=0;
+            s.all=static_cast<float *>(std::malloc(count*4*sizeof(float)));
+            if(!s.all) return false;
+            s.room=count;
+        }
+        v128_t const mx=wasm_f32x4_make(m[0][0],m[1][0],m[2][0],0.f), my=wasm_f32x4_make(m[0][1],m[1][1],m[2][1],0.f);
+        v128_t const mz=wasm_f32x4_make(m[0][2],m[1][2],m[2][2],0.f), mt=wasm_f32x4_make(m[0][3],m[1][3],m[2][3],0.f);
+        v128_t const ux=wasm_f32x4_make(u.x,v.x,w.x,0.f), uy=wasm_f32x4_make(u.y,v.y,w.y,0.f), uz=wasm_f32x4_make(u.z,v.z,w.z,0.f);
+        v128_t const shift=wasm_f32x4_make(offsets.x,offsets.y,offsets.z,0.f), grid=wasm_f32x4_make(float(side),float(side),1.f,1.f);
+        v128_t const sx=wasm_f32x4_splat(scale.x), sy=wasm_f32x4_splat(scale.y), sz=wasm_f32x4_splat(scale.z);
+        v128_t far_=wasm_f32x4_const_splat(0.f);
+        for(std::size_t i=0;i<count;++i) {
+            float const *const p=points+3*i;
+            v128_t const px=wasm_f32x4_mul(wasm_v128_load32_splat(p),sx), py=wasm_f32x4_mul(wasm_v128_load32_splat(p+1),sy);
+            v128_t const pz=wasm_f32x4_mul(wasm_v128_load32_splat(p+2),sz);
+            v128_t const q=wasm_f32x4_add(wasm_f32x4_add(wasm_f32x4_add(wasm_f32x4_mul(mx,px),wasm_f32x4_mul(my,py)),wasm_f32x4_mul(mz,pz)),mt);
+            far_=wasm_f32x4_max(far_,wasm_f32x4_abs(q)); // keeps what is not a number
+            v128_t const qx=wasm_i32x4_shuffle(q,q,0,0,0,0), qy=wasm_i32x4_shuffle(q,q,1,1,1,1), qz=wasm_i32x4_shuffle(q,q,2,2,2,2);
+            v128_t const at=wasm_f32x4_add(wasm_f32x4_add(wasm_f32x4_mul(ux,qx),wasm_f32x4_mul(uy,qy)),wasm_f32x4_mul(uz,qz));
+            wasm_v128_store(s.all+4*i,wasm_f32x4_mul(wasm_f32x4_add(at,shift),grid));
+        }
+        // sane() of every point, with room to spare. Otherwise the loop decides point by point.
+        return s.allUsable=wasm_i32x4_all_true(wasm_f32x4_lt(far_,wasm_f32x4_const_splat(500000.f)));
+    }
+    // All faces of one index list. checks and remaining go down as in the loop. Callers check the face count first.
+    template<class Index> bool stageAll(Index const *ix,std::size_t faces,std::size_t count,unsigned &checks,unsigned &remaining,Scratch &s) {
+        v128_t const half=wasm_f32x4_const_splat(.5f), low=wasm_f32x4_const(0.f,0.f,-FLT_MAX,0.f);
+        v128_t const high=wasm_f32x4_make(float(side)-1.f,float(side)-1.f,FLT_MAX,0.f);
+        // In depth: all three behind 0, or all three at 1 and beyond.
+        v128_t const nearest=wasm_f32x4_const(-FLT_MAX,-FLT_MAX,0.f,-FLT_MAX), farthest=wasm_f32x4_const(FLT_MAX,FLT_MAX,1.f,FLT_MAX);
+        v128_t const across=wasm_i32x4_const(-1,-1,0,0);
+        for(std::size_t j=0;j<faces;++j) {
+            std::size_t const ia=std::size_t(ix[3*j]),ib=std::size_t(ix[3*j+1]),ic=std::size_t(ix[3*j+2]);
+            if(ia>=count||ib>=count||ic>=count) {checks-=unsigned(j);return abort();}
+            v128_t const a=wasm_v128_load(s.all+4*ia),b=wasm_v128_load(s.all+4*ib),c=wasm_v128_load(s.all+4*ic);
+            v128_t const small_=wasm_f32x4_min(a,wasm_f32x4_min(b,c)), large=wasm_f32x4_max(a,wasm_f32x4_max(b,c));
+            v128_t const from=wasm_f32x4_max(wasm_f32x4_ceil(wasm_f32x4_sub(small_,half)),low);
+            v128_t const to=wasm_f32x4_min(wasm_f32x4_floor(wasm_f32x4_sub(large,half)),high);
+            v128_t const none=wasm_v128_or(wasm_v128_and(wasm_f32x4_gt(from,to),across),
+                wasm_v128_or(wasm_f32x4_lt(large,nearest),wasm_f32x4_ge(small_,farthest)));
+            if(wasm_v128_any_true(none)) continue;
+            if(!processProjected<true>(point(a),point(b),point(c),&remaining,&s)) {checks-=unsigned(j)+1u;return false;}
+        }
+        checks-=unsigned(faces);
+        return true;
+    }
+#endif
 #if defined(_WIN64) && defined(_M_X64) && !defined(AKHD_MOCK_SCENE)
     struct Audit41 {
         unsigned start[1024],written[1024];
@@ -383,6 +452,9 @@ public:
         return s.z-biasMetres/length()>depth[int(s.y)*side+int(s.x)];
     }
 private:
+#if defined(__EMSCRIPTEN__) && defined(__wasm_simd128__)
+    static V point(v128_t p) {return V(wasm_f32x4_extract_lane(p,0),wasm_f32x4_extract_lane(p,1),wasm_f32x4_extract_lane(p,2));}
+#endif
     static bool sane(V p) {return p.validNumbers() && p.dot(p)<1e12f;}
     float snap(float t) const {return std::floor(t*side+.5f)/side;}
     V project(V p) const {return V((u.dot(p)+offsets.x)*side,(v.dot(p)+offsets.y)*side,w.dot(p)+offsets.z);}

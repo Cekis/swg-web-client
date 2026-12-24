@@ -273,6 +273,12 @@ inline bool submitIndices(Tile &tile, Transform const &tr, Vector const &scale, 
     if(plan && plan->scratch) {
         // Keep the original dry run and replay loops branch-free for fallback.
         Tile::Scratch &scratch=*plan->scratch;
+#if defined(__EMSCRIPTEN__) && defined(__wasm_simd128__)
+        static_assert(sizeof(p[0])==3*sizeof(float),"packed points");
+        if(tile.wide() && !p.empty() && !ix.empty() && ix.size()/3<=*plan->checks &&
+           tile.projectAll(&p[0].x,p.size(),tr.getMatrix(),vec(scale),scratch))
+            return tile.stageAll(&ix[0],ix.size()/3,p.size(),*plan->checks,plan->samples,scratch);
+#endif
         for(std::size_t j=0;j<ix.size();j+=3) {
             std::size_t const a=ix[j],b=ix[j+1],c=ix[j+2];
             if(a>=p.size()||b>=p.size()||c>=p.size()) return tile.abort();
