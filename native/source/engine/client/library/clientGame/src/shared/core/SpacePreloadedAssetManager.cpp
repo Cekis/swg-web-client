@@ -10,6 +10,8 @@
 #include "clientGame/FirstClientGame.h"
 #include "clientGame/SpacePreloadedAssetManager.h"
 
+#include "sharedFoundation/ConfigFile.h"
+
 #include "clientAudio/SoundTemplate.h"
 #include "clientAudio/SoundTemplateList.h"
 #include "clientGame/ClientEffectTemplate.h"
@@ -295,10 +297,15 @@ void SpacePreloadedAssetManager::load(char const * const fileName)
 
 void SpacePreloadedAssetManager::preloadSomeAssets()
 {
+#ifdef __EMSCRIPTEN__
+	static float const sliceTime = static_cast<float>(std::max(1, ConfigFile::getKeyInt("ClientGame", "loadingSliceMs", 1000))) / 1000.f; // see WorldSnapshot
+#else
+	float const sliceTime = cms_callbackTime;
+#endif
 	PerformanceTimer preloadTimer;
 	preloadTimer.start();
 
-	while (ms_numberOfAssetsLoaded < static_cast<int>(ms_assetList.size()) && preloadTimer.getSplitTime() < cms_callbackTime)
+	while (ms_numberOfAssetsLoaded < static_cast<int>(ms_assetList.size()) && preloadTimer.getSplitTime() < sliceTime)
 	{
 		ms_assetList[ms_numberOfAssetsLoaded]->fetch();
 		++ms_numberOfAssetsLoaded;

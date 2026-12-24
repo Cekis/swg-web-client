@@ -27,6 +27,7 @@
 #include "clientGame/Game.h"
 #include "clientGame/GameNetwork.h"
 #include "clientGame/RoadmapManager.h"
+#include "clientGame/WorldSnapshot.h"
 #include "clientUserInterface/CuiCachedAvatarManager.h"
 #include "clientUserInterface/CuiLoadingManager.h"
 #include "clientUserInterface/CuiLoginManager.h"
@@ -354,6 +355,8 @@ void SwgCuiAvatarSelection::performDeactivate ()
 	disconnectFromMessage (Game::Messages::SCENE_CHANGED);
 
 	m_autoConnected = true;
+
+	WorldSnapshot::forgetPrepared (true);
 
 	m_callback->disconnect (*this, &SwgCuiAvatarSelection::onAvatarListChanged,      static_cast<CuiLoginManager::Messages::AvatarListChanged*>      (0));
 	m_callback->disconnect (*this, &SwgCuiAvatarSelection::onClusterConnection,      static_cast<CuiLoginManager::Messages::ClusterConnection *>     (0));
@@ -827,6 +830,12 @@ void SwgCuiAvatarSelection::update (float deltaTimeSecs)
 		m_dropFromCluster = false;
 		return;
 	}
+
+	//-- until the server answers there is time for the planet; without an answer it is let go
+	if (!m_connectingToGame)
+		WorldSnapshot::forgetPrepared (true);
+	else if (m_selectedAvatar)
+		WorldSnapshot::prepare (m_selectedAvatar->planetName.c_str (), 20.0);
 
 	if (m_connectingToGame && !m_waitForConnectionRetry)
 	{

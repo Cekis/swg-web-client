@@ -232,6 +232,10 @@ void TreeFile::install(uint32 skuBits)
 		TreeFile::addSearchCache(ConfigFile::getKeyInt("SharedFile", "searchCache", 0, !ms_searchNodes.empty() ? ms_searchNodes.front()->getPriority() + 1 : 0));
 	}
 
+#ifdef __EMSCRIPTEN__
+	SmallFiles::startEarly();   // no archive comes after this
+#endif
+
 #if PRODUCTION == 0
 	DebugFlags::registerFlag(ms_debugReportFlagShowMetrics,     "SharedFile", "reportTreeFileMetrics",   debugReportMetrics);
 	DebugFlags::registerFlag(ms_debugReportFlagShowSearchPaths, "SharedFile", "reportTreeFilePaths",     debugReportPaths);

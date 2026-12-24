@@ -18,6 +18,7 @@ class SmallFiles
 public:
 
 	static void install();
+	static void startEarly();   // the archives are open: the small files and floors come beside the start, not only after it
 	static void start();   // the loading picture is about to go. Only the first call counts
 	static void stop();    // before the archives are closed
 

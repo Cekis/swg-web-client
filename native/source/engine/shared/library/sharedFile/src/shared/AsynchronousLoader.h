@@ -60,6 +60,8 @@ public:
 		bool const m_previous;
 	};
 	static bool isPatient();
+	// for the loading screen's report. left: to be read, being unpacked, to be finished, patient. name: a file of the first of them
+	static int getWaiting(int left[4], char *name, int nameSize);
 	static bool hasPatientRequests();                            // not finished yet, whatever others wait for
 	static void hurry(Callback callback, void *data);            // now something waits that isn't shown yet
 	static double takeLongestPatientStep();                      // milliseconds, since the last call

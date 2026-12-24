@@ -16,6 +16,7 @@
 #include "sharedFoundation/Crc.h"
 #include "sharedFoundation/CrcString.h"
 #include "sharedFoundation/ExitChain.h"
+#include "sharedFoundation/FrameBudget.h"
 #include "sharedFoundation/MemoryBlockManager.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedMath/Quaternion.h"
@@ -512,7 +513,9 @@ WorldSnapshotReaderWriter::WorldSnapshotReaderWriter () :
 	m_nodeList (new NodeList),
 	m_objectTemplateNameList (new ObjectTemplateNameList),
 	m_objectTemplateCrcMap (new ObjectTemplateCrcMap),
-	m_networkIdNodeMap (new NetworkIdNodeMap)
+	m_networkIdNodeMap (new NetworkIdNodeMap),
+	m_loadingIff (0),
+	m_loadingStack (new NodeList)
 {
 }
 
@@ -526,6 +529,7 @@ WorldSnapshotReaderWriter::~WorldSnapshotReaderWriter ()
 	delete m_objectTemplateNameList;
 	delete m_objectTemplateCrcMap;
 	delete m_networkIdNodeMap;
+	delete m_loadingStack;
 }
 
 //-------------------------------------------------------------------
@@ -590,6 +594,85 @@ bool WorldSnapshotReaderWriter::load (const char* sceneName)
 	}
 
 	return false;
+}
+
+//-------------------------------------------------------------------
+
+bool WorldSnapshotReaderWriter::startLoading (const char* sceneName)
+{
+	char filename[256];
+	IGNORE_RETURN(snprintf(filename, sizeof(filename)-1, "snapshot/%s.ws", sceneName));
+	filename[sizeof(filename)-1] = '\0';
+
+	Iff* const iff = new Iff;
+	if (!iff->open (filename, true))
+	{
+		delete iff;
+		return false;
+	}
+
+	clear ();
+
+	if (!iff->enterForm (TAG_WSNP, true) || iff->getCurrentName () != TAG_0001)
+	{
+		// nothing to be read in steps
+		delete iff;
+		return load (sceneName);
+	}
+
+	iff->enterForm (TAG_0001);
+	iff->enterForm (TAG_NODS);
+	m_loadingIff = iff;
+	return true;
+}
+
+//-------------------------------------------------------------------
+
+bool WorldSnapshotReaderWriter::keepLoading (double const until)
+{
+	if (m_loadingIff)
+	{
+		Iff& iff = *m_loadingIff;
+
+		while (iff.getNumberOfBlocksLeft ())
+		{
+			Node* const node = new Node;
+			node->load (iff);
+			m_nodeList->push_back (node);
+
+			if (until > 0.0 && FrameBudget::now () >= until)
+				return false;
+		}  //lint !e429  //-- custodial pointer is not freed or returned
+
+		iff.exitForm (TAG_NODS);
+
+		loadObjectTemplateNames (iff);
+
+		iff.exitForm (TAG_0001);
+		iff.exitForm (TAG_WSNP, true);
+
+		delete m_loadingIff;
+		m_loadingIff = 0;
+
+		*m_loadingStack = *m_nodeList;
+	}
+
+	//-- in the order of load (): the last one first
+	for (int number = 1; !m_loadingStack->empty (); ++number)
+	{
+		Node* const node = m_loadingStack->back ();
+		m_loadingStack->pop_back ();
+
+		IGNORE_RETURN (m_networkIdNodeMap->insert (std::make_pair (node->getNetworkIdInt (), node)));
+
+		for (int i = 0; i < node->getNumberOfNodes (); ++i)
+			m_loadingStack->push_back (const_cast<Node*> (node->getNode (i)));
+
+		if (until > 0.0 && number % 64 == 0 && FrameBudget::now () >= until)
+			return false;
+	}
+
+	return true;
 }
 
 //-------------------------------------------------------------------
@@ -677,6 +760,10 @@ void WorldSnapshotReaderWriter::save (Iff& iff) const
 
 void WorldSnapshotReaderWriter::clear ()
 {
+	delete m_loadingIff;
+	m_loadingIff = 0;
+	m_loadingStack->clear ();
+
 	const bool deleteNetworkIdNodeMap = m_nodeList->empty ();
 
 	IGNORE_RETURN (std::for_each (m_nodeList->begin (), m_nodeList->end (), PointerDeleter ()));
@@ -870,6 +957,15 @@ void WorldSnapshotReaderWriter::load_0001 (Iff& iff)
 
 		iff.exitForm (TAG_NODS);
 
+		loadObjectTemplateNames (iff);
+
+	iff.exitForm (TAG_0001);
+}
+
+//-------------------------------------------------------------------
+
+void WorldSnapshotReaderWriter::loadObjectTemplateNames (Iff& iff)
+{
 		//-- insert the object template name table
 		iff.enterChunk (TAG_OTNL);
 
@@ -885,8 +981,6 @@ void WorldSnapshotReaderWriter::load_0001 (Iff& iff)
 			}
 
 		iff.exitChunk (TAG_OTNL);
-
-	iff.exitForm (TAG_0001);
 }
 
 //===================================================================

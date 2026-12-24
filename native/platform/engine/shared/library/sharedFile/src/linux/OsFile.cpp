@@ -7,6 +7,7 @@
 #include "ArchiveVfs.h"
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
@@ -16,6 +17,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #if defined(__EMSCRIPTEN__)
+#include <emscripten/console.h>
 #include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
 #include <emscripten/threading.h>
@@ -304,7 +306,10 @@ EM_JS(int, swg_archive_pull,(char const* token,int offset,int length,int total,v
         // before the caller takes the FATAL ReadFile path. The worker blocks meanwhile, as a slow disk read would.
         // globalThis.__swgArchiveRetryWaits (ms list) overrides the schedule for tests.
         const waits=globalThis.__swgArchiveRetryWaits||[50,100,200,400,800,1600,2000,2000,2000];
-        let value=null;
+        // A synchronous request can only be limited as a whole: 10 s, and what the bytes take at 16 KiB/s. One that runs
+        // out isn't repeated, because the reader has asked twice before.
+        const limit=(globalThis.__swgArchiveQuietMs||10000)+length/16;
+        let value=null,late=false;
         for(let attempt=0;;++attempt){
             try{
 #ifdef SWG_ARCHIVE_OFFLINE
@@ -316,14 +321,16 @@ EM_JS(int, swg_archive_pull,(char const* token,int offset,int length,int total,v
                 xhr.responseType='arraybuffer';
                 xhr.setRequestHeader('X-SWG-Archive','range-v1');
                 xhr.setRequestHeader('Range','bytes='+offset+'-'+last);
-                xhr.send(null);
+                xhr.timeout=limit;
+                const begin=performance.now();
+                try{xhr.send(null);}catch(e){late=performance.now()-begin>=limit*0.9;throw e;}
                 value=(xhr.status===206&&xhr.responseURL===url&&
                   xhr.getResponseHeader('Content-Range')==='bytes '+offset+'-'+last+'/'+total&&
                   !xhr.getResponseHeader('Content-Encoding'))?new Uint8Array(xhr.response):null;
 #endif
             }catch(_){value=null;}
             if(value instanceof Uint8Array&&value.byteLength===length)break;
-            if(attempt>=waits.length)return 0;
+            if(late||attempt>=waits.length)return 0;
             Module['nativeArchiveRetries']=(Module['nativeArchiveRetries']|0)+1;
             // Synchronous sleep: this is a worker (pthread), where Atomics.wait may block.
             Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,waits[attempt]);
@@ -607,16 +614,21 @@ extern "C" EMSCRIPTEN_KEEPALIVE void swg_archive_opfs_stats(int *out){
 // that need them wait for it. It lives in its worker's event loop, so the browser can clean up after each request. A
 // thread that waits in a synchronous request never gets there, and its answers pile up. Here an answer comes in pieces
 // through one buffer per slot, straight into the caller's memory. Whatever goes wrong ends in swg_archive_pull, with
-// its retries.
+// its retries. An answer that sends nothing for kQuietMs is broken off and asked for once more. A slow one that keeps
+// sending is not. When the reader itself stands still for kLostMs, its request is taken away from it.
 namespace reader {
 constexpr int kSlots=6;     // browsers allow 6 requests at once
 constexpr int kPatienceMs=250;   // a request that the reader has not begun by then is asked the other way
-enum {kFree=0,kAsked=1,kAnswered=2,kTaken=3,kRunning=4};   // kRunning is set by the reader: from then on dest belongs to it
-struct Slot {int state,offset,length,total,result,pad;double id,dest;};
-struct Control {int status,pad;Slot slots[kSlots];};   // status: 0 off, 1 starting, 2 ready, -1 not possible here
+constexpr int kQuietMs=10000, kLostMs=30000;
+// kRunning is set by the reader: from then on dest belongs to it. It writes only in kWriting, so a request in kRunning can be
+// taken away (kLost). The reader frees that slot when it finds out.
+enum {kFree=0,kAsked=1,kAnswered=2,kTaken=3,kRunning=4,kWriting=5,kLost=6};
+struct Slot {int state,offset,length,total,result,quiet;double id,dest;};   // result: changes with every sign of life until it is the result; quiet: how often nothing came
+struct Control {int status,quietMs;Slot slots[kSlots];};   // status: 0 off, 1 starting, 2 ready, -1 not possible here
 static_assert(sizeof(Slot)==40&&offsetof(Slot,id)==24&&offsetof(Control,slots)==8,"layout read by the reader's JS");
-alignas(8) Control control;
-int reads,fallbacks;
+alignas(8) Control control={0,kQuietMs,{}};
+int lostMs=kLostMs;
+int reads,fallbacks,quiet,lost;
 }
 #if defined(__EMSCRIPTEN__)
 EM_JS_DEPS(swg_archive_reader,"$UTF8ToString");
@@ -633,12 +645,19 @@ EM_JS(void, swg_archive_reader_start,(void *ctl,int slots),{
     if(typeof fetch!=='function'||typeof Atomics.waitAsync!=='function'||!self.location||
        !self.location.origin.startsWith('http://127.0.0.1:')){setStatus(-1);return;}
     const origin=self.location.origin;
+    const quietMs=i32()[s0+1],all=[];
+    const alive=slot=>{slot.at=performance.now();const h=i32();Atomics.add(h,slot.s+4,1);};
+    setInterval(()=>{
+        const now=performance.now();
+        for(const slot of all)if(slot.stop&&now-slot.at>quietMs){slot.quiet=true;slot.stop.abort();}
+    },quietMs/10);
     // One request: bytes [offset, offset+length) of archive id to address dest. Returns how many arrived; only exactly
     // length counts, and an exception or any other number means "ask the other way". slot is this slot's own object, for
     // what is used again. Never writes outside [dest, dest+length), and not at all after it has returned.
     const ask=async(id,offset,length,total,dest,slot)=>{
         const url=origin+'/native/archive/'+id,range=offset+'-'+(offset+length-1);
-        const answer=await fetch(url,({headers:({'X-SWG-Archive':'range-v1','Range':'bytes='+range})}));
+        const answer=await fetch(url,({headers:({'X-SWG-Archive':'range-v1','Range':'bytes='+range}),signal:slot.stop.signal}));
+        alive(slot);
         if(answer.status!==206||answer.url!==url||!answer.body||answer.headers.get('Content-Encoding')||
            answer.headers.get('Content-Range')!=='bytes '+range+'/'+total){
             if(answer.body)answer.body.cancel().catch(()=>{});
@@ -648,24 +667,38 @@ EM_JS(void, swg_archive_reader_start,(void *ctl,int slots),{
         try{stream=answer.body.getReader({mode:'byob'});}catch(_){own=false;stream=answer.body.getReader();}
         for(let done=0;;){
             if(own&&!(slot.buffer&&slot.buffer.byteLength))slot.buffer=new ArrayBuffer(65536);
-            const piece=await (own?stream.read(new Uint8Array(slot.buffer)):stream.read());
+            let piece;
+            try{piece=await (own?stream.read(new Uint8Array(slot.buffer)):stream.read());}
+            catch(e){if(slot.quiet&&done===length)return done;throw e;}   // every byte is here, only the end isn't
             if(own&&piece.value)slot.buffer=piece.value.buffer;
             if(piece.done)return done;
             if(done+piece.value.length>length){stream.cancel().catch(()=>{});return -1;}
+            if(Atomics.compareExchange(i32(),slot.s,4,5)!==4){stream.cancel().catch(()=>{});return -1;}   // taken away
             new Uint8Array(wasmMemory.buffer,dest+done,piece.value.length).set(piece.value);
+            Atomics.store(i32(),slot.s,4);
             done+=piece.value.length;
+            alive(slot);
         }
     };
     const serve=async k=>{
-        const s=s0+2+k*10,slot=({});
+        const s=s0+2+k*10,slot=({s:s});
+        all.push(slot);
         for(;;){
             const h=i32(),v=Atomics.load(h,s);
             if(v!==1){const w=Atomics.waitAsync(h,s,v);if(w.async)await w.value;continue;}
             if(Atomics.compareExchange(h,s,1,4)!==1)continue;   // taken back
             const f=new Float64Array(wasmMemory.buffer,(s+6)*4,2);
-            let done=-1;
-            try{done=await ask(UTF8ToString(f[0]),h[s+1],h[s+2],h[s+3],f[1],slot);}catch(_){}
-            const g=i32();g[s+4]=done;Atomics.store(g,s,2);Atomics.notify(g,s);
+            const id=UTF8ToString(f[0]),offset=h[s+1],length=h[s+2],total=h[s+3],dest=f[1];
+            let done=-1,quiet=0;
+            do{
+                slot.quiet=false;slot.stop=new AbortController();alive(slot);
+                done=-1;
+                try{done=await ask(id,offset,length,total,dest,slot);}catch(_){}
+                slot.stop=null;
+            }while(slot.quiet&&done!==length&&++quiet<2&&Atomics.load(i32(),s)===4);
+            const g=i32();
+            if(Atomics.compareExchange(g,s,4,5)!==4){Atomics.store(g,s,0);continue;}   // taken away: nobody waits for it
+            Atomics.store(g,s+4,done);g[s+5]=quiet;Atomics.store(g,s,2);Atomics.notify(g,s);
         }
     };
     for(let k=0;k<slots;++k)serve(k);
@@ -695,23 +728,40 @@ void waitWhile(int *state,int value,double ms){
     usleep(50);(void)state;(void)value;(void)ms;
 #endif
 }
-// Exact bytes, or -1: ask yourself.
-int read(char const *id,int offset,int length,int total,void *dest){
+double clock(){
+    timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
+    return t.tv_sec*1000.0+t.tv_nsec/1000000.0;
+}
+// Exact bytes, or -1: ask yourself. silent: how often nothing came for kQuietMs, 3 when the reader itself stands still.
+int read(char const *id,int offset,int length,int total,void *dest,int *silent=nullptr){
     if(__atomic_load_n(&control.status,__ATOMIC_ACQUIRE)!=2)return -1;
     for(Slot &s:control.slots){
         int expected=kFree;
         if(!__atomic_compare_exchange_n(&s.state,&expected,kTaken,false,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))continue;
-        s.offset=offset;s.length=length;s.total=total;
+        s.offset=offset;s.length=length;s.total=total;s.quiet=0;
         s.id=static_cast<double>(reinterpret_cast<uintptr_t>(id));
         s.dest=static_cast<double>(reinterpret_cast<uintptr_t>(dest));
         __atomic_store_n(&s.state,kAsked,__ATOMIC_RELEASE);
         wake(&s.state);
-        timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
-        const double begin=t.tv_sec*1000.0+t.tv_nsec/1000000.0;
+        const double begin=clock();
+        double aliveAt=begin;
+        int sign=__atomic_load_n(&s.result,__ATOMIC_RELAXED);
         for(int state;(state=__atomic_load_n(&s.state,__ATOMIC_ACQUIRE))!=kAnswered;){
-            if(state!=kAsked){waitWhile(&s.state,state,1e9);continue;}
-            clock_gettime(CLOCK_MONOTONIC,&t);
-            const double left=begin+kPatienceMs-(t.tv_sec*1000.0+t.tv_nsec/1000000.0);
+            if(state!=kAsked){
+                const int now=__atomic_load_n(&s.result,__ATOMIC_RELAXED);
+                const double at=clock();
+                if(now!=sign){sign=now;aliveAt=at;}
+                if(state==kRunning&&at-aliveAt>lostMs&&
+                   __atomic_compare_exchange_n(&s.state,&state,kLost,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)){
+                    __atomic_fetch_add(&fallbacks,1,__ATOMIC_RELAXED);
+                    __atomic_fetch_add(&lost,1,__ATOMIC_RELAXED);
+                    if(silent)*silent=3;
+                    return -1;
+                }
+                waitWhile(&s.state,state,1000);
+                continue;
+            }
+            const double left=begin+kPatienceMs-clock();
             if(left>0){waitWhile(&s.state,kAsked,left);continue;}
             if(__atomic_compare_exchange_n(&s.state,&state,kFree,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)){
                 __atomic_fetch_add(&fallbacks,1,__ATOMIC_RELAXED);
@@ -719,6 +769,8 @@ int read(char const *id,int offset,int length,int total,void *dest){
             }
         }
         const int result=s.result;
+        if(s.quiet)__atomic_fetch_add(&quiet,s.quiet,__ATOMIC_RELAXED);
+        if(silent)*silent=s.quiet;
         __atomic_store_n(&s.state,kFree,__ATOMIC_RELEASE);
         __atomic_fetch_add(result==length?&reads:&fallbacks,1,__ATOMIC_RELAXED);
         return result==length?length:-1;
@@ -726,20 +778,46 @@ int read(char const *id,int offset,int length,int total,void *dest){
     return -1;
 }
 }
+// For a test that looks at a client that stands still; only reads, from any thread. Six slots of 7 numbers: state (0 free, 1 asked,
+// 2 answered, 3 being filled in, 4 running, 5 writing, 6 taken away), address of the archive's id (text), offset, length, size
+// of the archive, signs of life so far (the result once it is answered), silences. Then: silences and lost requests so far.
+extern "C" EMSCRIPTEN_KEEPALIVE void swg_archive_reader_slots(double *out){
+    for(reader::Slot &s:reader::control.slots){
+        *out++=__atomic_load_n(&s.state,__ATOMIC_ACQUIRE);
+        *out++=s.id;*out++=s.offset;*out++=s.length;*out++=s.total;
+        *out++=__atomic_load_n(&s.result,__ATOMIC_RELAXED);*out++=s.quiet;
+    }
+    *out++=__atomic_load_n(&reader::quiet,__ATOMIC_RELAXED);*out=__atomic_load_n(&reader::lost,__ATOMIC_RELAXED);
+}
 // [0] status, [1] requests answered by the reader, [2] requests that had to be asked again the other way.
 extern "C" EMSCRIPTEN_KEEPALIVE void swg_archive_reader_stats(int *out){
     out[0]=__atomic_load_n(&reader::control.status,__ATOMIC_RELAXED);
     out[1]=__atomic_load_n(&reader::reads,__ATOMIC_RELAXED);out[2]=__atomic_load_n(&reader::fallbacks,__ATOMIC_RELAXED);
 }
 namespace {
+void report(int file,int offset,int length,char const *what){
+    char text[kName+160];
+    snprintf(text,sizeof(text),"archive read: %s, bytes %d to %d: %s",files[file].name,offset,offset+length-1,what);
+#if defined(__EMSCRIPTEN__)
+    emscripten_console_error(text);
+#else
+    fprintf(stderr,"%s\n",text);
+#endif
+}
 // Every archive read: the OPFS copy when the reader holds one, otherwise (or on any failure) the Range path.
 int archivePull(int file,int offset,int length,int total,void *dest){
     if(__atomic_load_n(&opfs::control.status,__ATOMIC_RELAXED)!=0){
         if(opfs::read(file,offset,length,dest)==length)return length;
         __atomic_fetch_add(&opfs::fallbacks,1,__ATOMIC_RELAXED);
     }
-    if(reader::read(files[file].id,offset,length,total,dest)==length)return length;
-    return swg_archive_pull(files[file].id,offset,length,total,dest);
+    int silent=0;
+    const bool read=reader::read(files[file].id,offset,length,total,dest,&silent)==length;
+    if(silent)report(file,offset,length,read?"nothing came for 10 s, the second request brought it":
+        silent==3?"the reader stands still, asking without it":"nothing came for 10 s, twice, asking without the reader");
+    if(read)return length;
+    const int got=swg_archive_pull(files[file].id,offset,length,total,dest);
+    if(got!=length)report(file,offset,length,"could not be read. Does the page's server still run?");
+    return got;
 }
 }
 
@@ -934,15 +1012,20 @@ bool waitFor(int row,int block,int blocks,int total,void (*service)()){
     }else{pthread_mutex_unlock(&mutex);return false;}
     ++waited;
     const unsigned mine=job->order;
+    double serviceAt=now()+50;               // finished is also signalled for others' work, often sooner than every 50 ms
     while(job->state!=kFree&&job->order==mine){
         if(!service){pthread_cond_wait(&finished,&mutex);continue;}
-        timespec t;clock_gettime(CLOCK_REALTIME,&t);
-        t.tv_nsec+=50000000;if(t.tv_nsec>=1000000000){t.tv_nsec-=1000000000;++t.tv_sec;}
-        if(pthread_cond_timedwait(&finished,&mutex,&t)!=0){
-            pthread_mutex_unlock(&mutex);
-            (*service)();
-            pthread_mutex_lock(&mutex);
+        double const left=serviceAt-now();
+        if(left>0){
+            timespec t;clock_gettime(CLOCK_REALTIME,&t);
+            t.tv_nsec+=static_cast<long>(left*1000000.0);if(t.tv_nsec>=1000000000){t.tv_nsec-=1000000000;++t.tv_sec;}
+            pthread_cond_timedwait(&finished,&mutex,&t);
+            continue;
         }
+        pthread_mutex_unlock(&mutex);
+        (*service)();
+        pthread_mutex_lock(&mutex);
+        serviceAt=now()+50;
     }
     pthread_mutex_unlock(&mutex);
     return archivecache::has(row,block);

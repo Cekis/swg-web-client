@@ -123,12 +123,14 @@ namespace SmallFilesNamespace
 	int             ms_animationLimit; // bytes, 0 = off
 	int             ms_limit;          // bytes, 0 = off
 	bool            ms_moreKinds;
+	bool            ms_inputMaps;
 	int64           ms_room;           // bytes that are left of it
 	int             ms_largestFloor;   // bytes, 0 = off. The game thread reads all floors of a building when it comes into range
 	int             ms_soundLimit;     // bytes, 0 = off
 	int             ms_delay;          // milliseconds
 	double          ms_startAt;
 	bool            ms_started;        // game thread
+	bool            ms_early;          // the first sets come before the start
 
 	bool isSmallFile(char const *name);
 	Set *getSoundSet(char const *name);
@@ -160,6 +162,7 @@ void SmallFiles::install()
 	ms_limit = (megabytes < 0 ? 0 : megabytes > 256 ? 256 : megabytes) * 1024 * 1024;
 	ms_room = ms_limit;
 	ms_moreKinds = ConfigFile::getKeyBool("SharedFile", "smallFilesMoreKinds", true);
+	ms_inputMaps = ConfigFile::getKeyBool("ClientGame", "loadingPreparesPlanet", false);
 	int const floors = ConfigFile::getKeyInt("SharedFile", "smallFloorsKB", 16);   // 0 = off
 	ms_largestFloor = (floors < 0 ? 0 : floors > 64 ? 64 : floors) * 1024;
 	int const sounds = ConfigFile::getKeyInt("SharedFile", "soundsMB", 0);   // 0 = off; meant: 56
@@ -175,6 +178,19 @@ void SmallFiles::install()
 }
 
 // ----------------------------------------------------------------------
+// The start and the first entry read thousands of these files, one after the other, while the picture stands still. Sounds,
+// animations and named files wait for start() as before.
+
+void SmallFiles::startEarly()
+{
+	if (ms_started || ms_early || !ms_limit || ms_soundLimit || !ConfigFile::getKeyBool("SharedFile", "smallFilesEarly", false))
+		return;
+	ms_early = true;
+	ms_phase = P_list;
+	IGNORE_RETURN(OsFile::setIdleWork(work));
+}
+
+// ----------------------------------------------------------------------
 
 void SmallFiles::start()
 {
@@ -182,14 +198,18 @@ void SmallFiles::start()
 	if (ms_started || (!ms_limit && !ms_soundLimit && !ms_animationLimit && !ms_namedLimit))
 		return;
 	ms_startAt = emscripten_get_now() + ms_delay;
-	__atomic_store_n(&ms_started, OsFile::setIdleWork(work), __ATOMIC_RELEASE);
+	ms_nextNamed = ms_startAt;
+	// first the mark, then the call: a helper that comes from startEarly() must not find nothing to do in between
+	__atomic_store_n(&ms_started, true, __ATOMIC_RELEASE);
+	if (!OsFile::setIdleWork(work))
+		__atomic_store_n(&ms_started, false, __ATOMIC_RELEASE);
 }
 
 // ----------------------------------------------------------------------
 
 void SmallFiles::stop()
 {
-	if (ms_started)
+	if (ms_started || ms_early)
 		OsFile::setIdleWork(NULL);
 	ms_animationLimit = 0;
 	__atomic_store_n(&ms_namedLimit, 0, __ATOMIC_RELAXED);
@@ -358,7 +378,7 @@ bool SmallFilesNamespace::isSmallFile(char const * const name)
 	if (!dot)
 		return false;
 	if (!strcmp(dot + 1, "iff"))
-		return !strncmp(name, "object/", 7) || !strncmp(name, "datatables/", 11) || (ms_moreKinds && (!strncmp(name, "abstract/", 9) || !strncmp(name, "appearance/", 11)));
+		return !strncmp(name, "object/", 7) || !strncmp(name, "datatables/", 11) || (ms_moreKinds && (!strncmp(name, "abstract/", 9) || !strncmp(name, "appearance/", 11))) || (ms_inputMaps && !strncmp(name, "input/", 6));
 	// The traffic in the sky and the looks of a face: about 600 files of 2 KB, each on its own the first time it is seen.
 	if (ms_moreKinds && (strstr(name, "/distant_") || strstr(name, "_face_idl_")) && (!strcmp(dot + 1, "ans") || !strcmp(dot + 1, "mgn")))
 		return true;
@@ -723,6 +743,8 @@ int SmallFilesNamespace::workOnNamed()
 
 int SmallFilesNamespace::work()
 {
+	if (!__atomic_load_n(&ms_started, __ATOMIC_ACQUIRE))
+		return workOnSets();
 	if (ms_animationLimit)
 	{
 		int const next = workOnAnimations();

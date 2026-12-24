@@ -13,8 +13,10 @@
 #include "clientGame/CellObject.h"
 #include "clientGame/ConfigClientGame.h"
 #include "clientGame/ContainerInterface.h"
+#include "clientGame/EditionSwap.h"
 #include "clientGame/Game.h"
 #include "clientGraphics/RenderWorld.h"
+#include "clientGraphics/ShaderPrimitiveSetTemplate.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/InstallTimer.h"
 #include "sharedDebug/PerformanceTimer.h"
@@ -24,6 +26,7 @@
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ConstCharCrcString.h"
+#include "sharedFoundation/FrameBudget.h"
 #include "sharedFoundation/Production.h"
 #include "sharedGame/SharedBuildoutAreaManager.h"
 #include "sharedGame/SharedCellObjectTemplate.h"
@@ -117,6 +120,19 @@ namespace WorldSnapshotNamespace
 	PreloadObjectTemplateList ms_preloadObjectTemplateList;
 	int  ms_preloadObjectTemplate;
 	int  ms_numberOfObjectTemplates;
+
+	// loadSome: where it goes on
+	enum LoadStep { LS_none, LS_nodes, LS_rest };
+	LoadStep ms_loadStep = LS_none;
+	int ms_loadArea;
+	int ms_loadNode;
+	std::set<int64> ms_loadBuildoutObjects;
+	bool ms_prepared = false; // by prepare (), and load () hasn't been called yet
+
+	// for the loading screen's report
+	double ms_prepareMs, ms_longestPrepareMs, ms_longestTemplateMs;
+	int ms_preparePictures, ms_preparedTemplates;
+	std::string ms_longestTemplate;
 
 	typedef std::map<std::string, uint32> LayoutChecksumMap;
 	LayoutChecksumMap ms_layoutChecksums;
@@ -494,6 +510,8 @@ void WorldSnapshot::remove ()
 void WorldSnapshot::unload ()
 {
 	invalidateShortList ();
+	ms_loadStep = LS_none;
+	ms_loadBuildoutObjects.clear ();
 
 	//-- clear out the preloaded object templates
 	{
@@ -551,10 +569,106 @@ void WorldSnapshot::unload ()
 
 void WorldSnapshot::load (char const *sceneName)
 {
+	ms_preparedTemplates = ms_prepared ? ms_preloadObjectTemplate : 0;
+	if (!ms_prepared)
+	{
+		ms_prepareMs = ms_longestPrepareMs = 0.0;
+		ms_preparePictures = 0;
+	}
+	ms_prepared = false;
+	IGNORE_RETURN (loadSome (sceneName, 0.0));
+}
+
+//-------------------------------------------------------------------
+
+char const *WorldSnapshot::getNextPreload (int &left)
+{
+	left = ms_numberOfObjectTemplates - ms_preloadObjectTemplate;
+	return left > 0 ? ms_reader.getObjectTemplateName (ms_preloadObjectTemplate) : "";
+}
+
+//-------------------------------------------------------------------
+
+void WorldSnapshot::printPreloadMarks ()
+{
+	printf ("SWG loading, before the scene: %.0f ms in %d pictures, longest %.0f; %d of %d templates; longest template %.0f ms %s\n",
+		ms_prepareMs, ms_preparePictures, ms_longestPrepareMs, ms_preparedTemplates, ms_numberOfObjectTemplates, ms_longestTemplateMs, ms_longestTemplate.c_str ());
+}
+
+//-------------------------------------------------------------------
+
+void WorldSnapshot::prepare (char const * const sceneName, double const milliseconds)
+{
+	static bool const on = ConfigFile::getKeyBool ("ClientGame", "loadingPreparesPlanet", false);
+	if (!on || Game::getScene () || Game::getSinglePlayer () || !*sceneName || !strncmp (sceneName, "space_", 6))
+		return;
+
+	double const start = FrameBudget::now ();
+	double const until = start + milliseconds;
+
+	if (ms_prepared && _stricmp (sceneName, ms_sceneName.c_str ()) != 0)
+		forgetPrepared (true);
+
+	if (!ms_prepared)
+	{
+		// still here from the last time
+		if (_stricmp (sceneName, ms_sceneName.c_str ()) == 0)
+			return;
+
+		// what comes before the first file of a world and before its meshes otherwise
+#ifdef __EMSCRIPTEN__
+		EditionSwap::enterWorld ();
+#endif
+		ShaderPrimitiveSetTemplate::setAllowUpwardIndicesCreation (true);
+		ms_prepared = true;
+		ms_prepareMs = ms_longestPrepareMs = 0.0;
+		ms_preparePictures = 0;
+	}
+	else if (ms_loadStep == LS_none && donePreloading ())
+		return;
+
+	if (ms_loadStep == LS_none && _stricmp (sceneName, ms_sceneName.c_str ()) == 0)
+		preloadSomeAssets (static_cast<float> (milliseconds / 1000.0));
+	else
+		IGNORE_RETURN (loadSome (sceneName, until));
+
+	double const ms = FrameBudget::now () - start;
+	ms_prepareMs += ms;
+	ms_longestPrepareMs = std::max (ms_longestPrepareMs, ms);
+	++ms_preparePictures;
+}
+
+//-------------------------------------------------------------------
+
+void WorldSnapshot::forgetPrepared (bool const leavesWorld)
+{
+	if (!ms_prepared)
+		return;
+
+	ms_prepared = false;
+	unload ();
+	ms_sceneName.clear ();
+	ms_numberOfObjectTemplates = 0;
+	ms_preloadObjectTemplate = 0;
+#ifdef __EMSCRIPTEN__
+	if (leavesWorld)
+		EditionSwap::leaveWorld ();
+#else
+	UNREF (leavesWorld);
+#endif
+}
+
+//-------------------------------------------------------------------
+// Until the time given (FrameBudget::now), 0: to the end and with the first slice of templates. True: loaded.
+
+bool WorldSnapshot::loadSome (char const *sceneName, double const until)
+{
 	const int cs_sharedCellObjectTemplate_tag = 0x0c5401ee;
 
 	NOT_NULL(sceneName);
 
+	if (ms_loadStep == LS_none || _stricmp (sceneName, ms_sceneName.c_str ()) != 0)
+	{
 	//-- clear the current snapshot
 	invalidateShortList ();
 	ms_loadedList.clear ();
@@ -566,11 +680,13 @@ void WorldSnapshot::load (char const *sceneName)
 	if (_stricmp (sceneName, ms_sceneName.c_str ()) == 0)
 	{
 		DEBUG_REPORT_LOG (true, ("WorldSnapshot::load - %s is currently loaded\n", sceneName));
-		return;
+		return true;
 	}
 
 	ms_sceneName = sceneName;
 	unload ();
+	ms_longestTemplateMs = 0.0;
+	ms_longestTemplate.clear ();
 
 
 #if PRODUCTION
@@ -579,7 +695,7 @@ void WorldSnapshot::load (char const *sceneName)
 	if ( ConfigClientGame::getLoadBuildoutOnly() == false )
 #endif
 	{
-		if ( !ms_reader.load (sceneName))
+		if ( !(until > 0.0 ? ms_reader.startLoading (sceneName) : ms_reader.load (sceneName)))
 		{
 			//-- only warn if we don't have a buildout and are not in a space scene
 			if (strncmp(sceneName, "space_", 6))
@@ -587,14 +703,30 @@ void WorldSnapshot::load (char const *sceneName)
 		}
 	}
 
-	std::set< int64 > buildoutObjects;
+	ms_loadStep = LS_nodes;
+	}
+
+	if (ms_loadStep == LS_nodes)
+	{
+		if (!ms_reader.keepLoading (until))
+			return false;
+
+		ms_loadStep = LS_rest;
+		ms_loadArea = 0;
+		ms_loadNode = 0;
+	}
+
+	std::set< int64 > &buildoutObjects = ms_loadBuildoutObjects;
 
 	//-- load area buildouts
 	SharedBuildoutAreaManager::load(sceneName);
 	const std::vector<BuildoutArea> &buildoutAreas = SharedBuildoutAreaManager::getBuildoutAreasForCurrentScene();
 
-	for (std::vector<BuildoutArea>::const_iterator buildoutAreaIter = buildoutAreas.begin(); buildoutAreaIter != buildoutAreas.end(); ++buildoutAreaIter)
+	for (std::vector<BuildoutArea>::const_iterator buildoutAreaIter = buildoutAreas.begin() + ms_loadArea; buildoutAreaIter != buildoutAreas.end(); ++buildoutAreaIter, ++ms_loadArea)
 	{
+		if (until > 0.0 && FrameBudget::now () >= until)
+			return false;
+
 		const BuildoutArea &buildoutArea = *buildoutAreaIter;
 
 		char areaFilename[256];
@@ -802,8 +934,14 @@ void WorldSnapshot::load (char const *sceneName)
 	{
 		const int n = ms_reader.getNumberOfNodes ();
 		int i;
-		for (i = 0; i < n; ++i)
+		for (i = ms_loadNode; i < n; ++i)
 		{
+			if (until > 0.0 && i % 64 == 0 && i != ms_loadNode && FrameBudget::now () >= until)
+			{
+				ms_loadNode = i;
+				return false;
+			}
+
 			const WorldSnapshotReaderWriter::Node* const node = ms_reader.getNode (i);
 
 			//
@@ -828,7 +966,11 @@ void WorldSnapshot::load (char const *sceneName)
 	//-- setup to preload all the object templates
 	ms_numberOfObjectTemplates = ms_reader.getNumberOfObjectTemplateNames ();
 	ms_preloadObjectTemplate = 0;
-	preloadSomeAssets ();
+	ms_loadStep = LS_none;
+	ms_loadBuildoutObjects.clear ();
+	if (until <= 0.0)
+		preloadSomeAssets ();
+	return true;
 }
 
 //-------------------------------------------------------------------
@@ -840,15 +982,22 @@ void WorldSnapshot::setExcludeArea(char const *areaName)
 
 //-------------------------------------------------------------------
 
-void WorldSnapshot::preloadSomeAssets ()
+void WorldSnapshot::preloadSomeAssets (float const seconds)
 {
 	if (ConfigClientGame::getPreloadWorldSnapshot())
 	{
+#ifdef __EMSCRIPTEN__
+		// short, so that the loading screen, the sound and the network go on between two of them
+		static float const sliceTime = static_cast<float>(std::max(1, ConfigFile::getKeyInt("ClientGame", "loadingSliceMs", 1000))) / 1000.f;
+#else
+		float const sliceTime = cms_callbackTime;
+#endif
 		PerformanceTimer preloadTimer;
 		preloadTimer.start();
 		int objectsLoaded = 0;
+		float const limit = seconds >= 0.f ? seconds : sliceTime;
 
-		while (ms_preloadObjectTemplate < ms_numberOfObjectTemplates && preloadTimer.getSplitTime () < cms_callbackTime)
+		while (ms_preloadObjectTemplate < ms_numberOfObjectTemplates && preloadTimer.getSplitTime () < limit)
 		{
 #if PRODUCTION == 0
 			const int numberOfFilesOpenedTotal = TreeFile::getNumberOfFilesOpenedTotal ();
@@ -860,11 +1009,18 @@ void WorldSnapshot::preloadSomeAssets ()
 			objectTimer.start ();
 #endif
 
+			double const templateStart = FrameBudget::now ();
 			const ObjectTemplate* const objectTemplate = ObjectTemplateList::fetch (ms_reader.getObjectTemplateName (ms_preloadObjectTemplate));
 			if (objectTemplate)
 			{
 				objectTemplate->preloadAssets ();
 				ms_preloadObjectTemplateList.push_back (objectTemplate);
+			}
+			double const templateMs = FrameBudget::now () - templateStart;
+			if (templateMs > ms_longestTemplateMs)
+			{
+				ms_longestTemplateMs = templateMs;
+				ms_longestTemplate = ms_reader.getObjectTemplateName (ms_preloadObjectTemplate);
 			}
 
 #if PRODUCTION == 0

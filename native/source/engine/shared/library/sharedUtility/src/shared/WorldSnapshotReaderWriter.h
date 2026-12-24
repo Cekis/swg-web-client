@@ -134,6 +134,12 @@ public:
 	~WorldSnapshotReaderWriter ();
 
 	bool             load (const char* filename);
+
+	// The same in steps: keepLoading until it returns true. It stops at the time given (FrameBudget::now, 0: no limit) or a
+	// root node later. clear drops what is begun.
+	bool             startLoading (const char* filename);
+	bool             keepLoading (double until);
+
 	void             load (Iff& iff);
 	bool             save (const char* filename) const;
 	void             save (Iff& iff) const;
@@ -159,6 +165,7 @@ public:
 private:
 
 	void             load_0001 (Iff& iff);
+	void             loadObjectTemplateNames (Iff& iff);
 
 	void             preSave () const;
 
@@ -180,6 +187,9 @@ private:
 
 	typedef stdmap<int64, Node*>::fwd NetworkIdNodeMap;
 	NetworkIdNodeMap* const m_networkIdNodeMap;
+
+	Iff*             m_loadingIff;   // startLoading, the root nodes are being read
+	NodeList* const  m_loadingStack; // these and all below them are not in the map yet
 };
 
 //===================================================================

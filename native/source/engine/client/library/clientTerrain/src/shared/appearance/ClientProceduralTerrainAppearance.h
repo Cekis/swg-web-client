@@ -431,6 +431,7 @@ public:
 	virtual int          getNumberOfChunks () const;
 	virtual bool         hasHighLevelOfDetailTerrain (const Vector& position_o) const;
 	virtual bool         terrainGenerationStabilized() const;
+	int                  getNumberOfChunksToMake() const;
 
 	virtual bool            getPauseEnvironment () const;
 	virtual void            setPauseEnvironment (bool pauseEnvironment);

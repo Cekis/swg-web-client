@@ -48,9 +48,16 @@ public:
 	static void moveObject         (int64 networkIdInt, Transform const &transform_p);
 	static void removeObject       ( int64 networkIdInt);
 	static void loadIfClientCached (NetworkId const &networkId);
-	static void preloadSomeAssets  ();
+
+	// While the server is asked for the character: load () for this planet, at most the time given per call. load () then goes on
+	// from there. Nothing is put into the world. forgetPrepared drops it, unless load () has taken it over.
+	static void prepare            (char const *sceneName, double milliseconds);
+	static void forgetPrepared     (bool leavesWorld);
+	static void preloadSomeAssets  (float seconds = -1.f); // -1: as long as the settings say
 	static int  getLoadingPercent  ();
 	static bool donePreloading     ();
+	static char const *getNextPreload (int &left); // for the loading screen's report
+	static void printPreloadMarks  ();
 	static float getDetailLevelBias();
 	static void setDetailLevelBias (float detailLevelBias);
 	static void detailLevelChanged ();
@@ -62,6 +69,7 @@ private:
 
 	static void remove ();
 	static void unload ();
+	static bool loadSome (char const *sceneName, double until);
 
 private:
 

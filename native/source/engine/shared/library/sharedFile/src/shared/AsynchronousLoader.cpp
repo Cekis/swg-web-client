@@ -1190,6 +1190,31 @@ bool AsynchronousLoader::isEnabled()
 
 // ----------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+int AsynchronousLoader::getWaiting(int left[4], char * const name, int const nameSize)
+{
+	*name = '\0';
+	ms_mutex.enter();
+		Requests const * const lists[4] = { &ms_pendingRequests, &ms_unpackingRequests, &ms_completedRequests, &ms_patientRequests };
+		int all = 0;
+		for (int i = 0; i < 4; ++i)
+		{
+			left[i] = static_cast<int>(lists[i]->size());
+			all += left[i];
+			if (!*name && left[i])
+			{
+				FileRecordList const * const files = lists[i]->front()->fileRecordList;
+				if (files && !files->empty())
+					snprintf(name, static_cast<size_t>(nameSize), "%s", files->front()->fileName);
+			}
+		}
+	ms_mutex.leave();
+	return all;
+}
+
+// ----------------------------------------------------------------------
+#endif
+
 bool AsynchronousLoader::isIdle()
 {
 	ms_mutex.enter();
