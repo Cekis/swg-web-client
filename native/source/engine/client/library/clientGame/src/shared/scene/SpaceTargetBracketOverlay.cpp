@@ -23,8 +23,10 @@
 #include "clientGraphics/Graphics.h"
 #include "clientGraphics/ShaderTemplateList.h"
 #include "clientObject/GameCamera.h"
+#include "clientUserInterface/CuiManager.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/InstallTimer.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ConstCharCrcString.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedGame/SharedObjectTemplate.h"
@@ -54,11 +56,50 @@ namespace SpaceTargetBracketOverlayNamespace
 	uint32 const cms_yellow = PackedArgb(192, 255, 255, 0).getArgb();
 	uint32 const cms_darkOffset = PackedArgb(128, 0, 0, 0).getArgb();
 
+	//-- The marks were made in pixels for the screens of 2004.  With this on they grow with the interface scale.
+	//-- [ClientGame/SpaceTargetBracketOverlay] scaleWithInterface
+	bool ms_scaleWithInterface = false;
+
+	float getScale();
+
+	/**
+	 * Writes the ends of lines as before, or, for lines wider than a pixel, a band of two triangles for each line.
+	 */
+	class LineWriter
+	{
+	public:
+
+		LineWriter(VertexBufferWriteIterator & vi, float width);
+
+		void setPosition(Vector const & position);
+		void setOoz(float ooz);
+		void setColor0(uint32 color);
+		void operator++();
+
+		static int getNumberOfVertices(int numberOfLineEnds, float width);
+		static void draw(float width);
+
+	private:
+
+		LineWriter(LineWriter const &);
+		LineWriter & operator=(LineWriter const &);
+
+	private:
+
+		VertexBufferWriteIterator & m_vi;
+		float const m_width;
+		bool m_second;
+		Vector m_start;
+		Vector m_position;
+		float m_ooz;
+		uint32 m_color;
+	};
+
 	class Indicator
 	{
 	public:
 
-		void renderBrackets(VertexBufferWriteIterator & vi) const;
+		void renderBrackets(LineWriter & vi) const;
 		int getNumberOfBracketVertices() const;
 
 		void renderSelection(VertexBufferWriteIterator & vi) const;
@@ -106,6 +147,8 @@ void SpaceTargetBracketOverlay::install()
 	DebugFlags::registerFlag(ms_disable, "ClientGame/SpaceTargetBracketOverlay", "disable");
 
 //	CurrentUserOptionManager::registerOption(ms_showTargetStatusForAllShips, "ClientGame/SpaceTargetBracketOverlay", "showTargetStatusForAllShips");
+
+	ms_scaleWithInterface = ConfigFile::getKeyBool("ClientGame/SpaceTargetBracketOverlay", "scaleWithInterface", false);
 
 	VertexBufferFormat format;
 	format.setPosition();
@@ -236,9 +279,11 @@ void SpaceTargetBracketOverlay::render() const
 		}
 
 		{
-			ms_vertexBuffer->lock(numberOfVertices);
+			float const width = getScale();
+			ms_vertexBuffer->lock(LineWriter::getNumberOfVertices(numberOfVertices, width));
 
-				VertexBufferWriteIterator vi = ms_vertexBuffer->begin();
+				VertexBufferWriteIterator iterator = ms_vertexBuffer->begin();
+				LineWriter vi(iterator, width);
 				for (size_t i = 0; i < numberOfIndicators; ++i)
 				{
 					Indicator const & indicator = ms_indicatorList[i];
@@ -248,7 +293,7 @@ void SpaceTargetBracketOverlay::render() const
 			ms_vertexBuffer->unlock();
 
 			Graphics::setVertexBuffer(*ms_vertexBuffer);
-			Graphics::drawLineList();
+			LineWriter::draw(width);
 		}
 	}
 
@@ -277,7 +322,7 @@ void SpaceTargetBracketOverlay::render() const
 						Transform2d transform;
 						transform.yaw_l(theta);
 
-						float const edgeOffset = 20.f;
+						float const edgeOffset = 20.f * getScale();
 						Rectangle2d const screenRect(edgeOffset, edgeOffset, static_cast<float>(Graphics::getCurrentRenderTargetWidth()) - edgeOffset, static_cast<float>(Graphics::getCurrentRenderTargetHeight() - edgeOffset));
 						Vector2d const start(screenRect.getCenter());
 						Vector2d const end = transform.rotate_l2p(Vector2d(0.f, static_cast<float>(Graphics::getCurrentRenderTargetWidth()))) + start;
@@ -291,12 +336,108 @@ void SpaceTargetBracketOverlay::render() const
 
 // ======================================================================
 
-void SpaceTargetBracketOverlayNamespace::Indicator::renderBrackets(VertexBufferWriteIterator & vi) const
+float SpaceTargetBracketOverlayNamespace::getScale()
 {
+	return ms_scaleWithInterface ? std::max(1.f, CuiManager::getUiScalingFactor()) : 1.f;
+}
+
+// ======================================================================
+
+SpaceTargetBracketOverlayNamespace::LineWriter::LineWriter(VertexBufferWriteIterator & vi, float const width) :
+	m_vi(vi),
+	m_width(width),
+	m_second(false),
+	m_start(),
+	m_position(),
+	m_ooz(1.f),
+	m_color(0)
+{
+}
+
+// ----------------------------------------------------------------------
+
+inline void SpaceTargetBracketOverlayNamespace::LineWriter::setPosition(Vector const & position)
+{
+	m_position = position;
+}
+
+// ----------------------------------------------------------------------
+
+inline void SpaceTargetBracketOverlayNamespace::LineWriter::setOoz(float const ooz)
+{
+	m_ooz = ooz;
+}
+
+// ----------------------------------------------------------------------
+
+inline void SpaceTargetBracketOverlayNamespace::LineWriter::setColor0(uint32 const color)
+{
+	m_color = color;
+}
+
+// ----------------------------------------------------------------------
+
+void SpaceTargetBracketOverlayNamespace::LineWriter::operator++()
+{
+	if (m_width <= 1.f)
+	{
+		m_vi.setPosition(m_position);
+		m_vi.setOoz(m_ooz);
+		m_vi.setColor0(m_color);
+		++m_vi;
+		return;
+	}
+
+	m_second = !m_second;
+	if (m_second)
+	{
+		m_start = m_position;
+		return;
+	}
+
+	//-- half the width to the left of the direction of the line; all triangles run clockwise on the screen
+	float const x = m_position.x - m_start.x;
+	float const y = m_position.y - m_start.y;
+	float const length = sqrtf(x * x + y * y);
+	float const factor = length > 0.f ? 0.5f * m_width / length : 0.f;
+	Vector const side(y * factor, -x * factor, 0.f);
+	Vector const corners[6] = { m_start + side, m_position + side, m_position - side, m_start + side, m_position - side, m_start - side };
+
+	for (int i = 0; i < 6; ++i)
+	{
+		m_vi.setPosition(corners[i]);
+		m_vi.setOoz(m_ooz);
+		m_vi.setColor0(m_color);
+		++m_vi;
+	}
+}
+
+// ----------------------------------------------------------------------
+
+int SpaceTargetBracketOverlayNamespace::LineWriter::getNumberOfVertices(int const numberOfLineEnds, float const width)
+{
+	return width <= 1.f ? numberOfLineEnds : numberOfLineEnds * 3;
+}
+
+// ----------------------------------------------------------------------
+
+void SpaceTargetBracketOverlayNamespace::LineWriter::draw(float const width)
+{
+	if (width <= 1.f)
+		Graphics::drawLineList();
+	else
+		Graphics::drawTriangleList();
+}
+
+// ======================================================================
+
+void SpaceTargetBracketOverlayNamespace::Indicator::renderBrackets(LineWriter & vi) const
+{
+	float const scale = getScale();
 	float const Z = 1.f;
 	float const OOZ = 1.f;
 	float const bracketSize = m_radius * 0.33f;
-	float const selectionSize = clamp(10.f, m_radius * 0.33f, 20.f);
+	float const selectionSize = clamp(10.f * getScale(), m_radius * 0.33f, 20.f * getScale());
 
 	uint32 color = m_color;
 	if (m_selected)
@@ -304,7 +445,7 @@ void SpaceTargetBracketOverlayNamespace::Indicator::renderBrackets(VertexBufferW
 
 	//-- Upper left
 	Vector2d const upperLeft(m_x - m_radius, m_y - m_radius);
-	vi.setPosition(Vector(upperLeft.x, upperLeft.y + 1.f, Z));
+	vi.setPosition(Vector(upperLeft.x, upperLeft.y + scale, Z));
 	vi.setOoz(OOZ);
 	vi.setColor0(color);
 	++vi;
@@ -314,7 +455,7 @@ void SpaceTargetBracketOverlayNamespace::Indicator::renderBrackets(VertexBufferW
 	vi.setColor0(color);
 	++vi;
 
-	vi.setPosition(Vector(upperLeft.x + 1.f, upperLeft.y, Z));
+	vi.setPosition(Vector(upperLeft.x + scale, upperLeft.y, Z));
 	vi.setOoz(OOZ);
 	vi.setColor0(color);
 	++vi;
@@ -366,12 +507,12 @@ void SpaceTargetBracketOverlayNamespace::Indicator::renderBrackets(VertexBufferW
 	vi.setColor0(color);
 	++vi;
 
-	vi.setPosition(Vector(upperRight.x - 1.f, upperRight.y, Z));
+	vi.setPosition(Vector(upperRight.x - scale, upperRight.y, Z));
 	vi.setOoz(OOZ);
 	vi.setColor0(color);
 	++vi;
 
-	vi.setPosition(Vector(upperRight.x, upperRight.y + 1.f, Z));
+	vi.setPosition(Vector(upperRight.x, upperRight.y + scale, Z));
 	vi.setOoz(OOZ);
 	vi.setColor0(color);
 	++vi;
@@ -423,7 +564,7 @@ void SpaceTargetBracketOverlayNamespace::Indicator::renderBrackets(VertexBufferW
 	vi.setColor0(color);
 	++vi;
 
-	vi.setPosition(Vector(lowerRight.x, lowerRight.y - 1.f, Z));
+	vi.setPosition(Vector(lowerRight.x, lowerRight.y - scale, Z));
 	vi.setOoz(OOZ);
 	vi.setColor0(color);
 	++vi;
@@ -433,7 +574,7 @@ void SpaceTargetBracketOverlayNamespace::Indicator::renderBrackets(VertexBufferW
 	vi.setColor0(color);
 	++vi;
 
-	vi.setPosition(Vector(lowerRight.x - 1.f, lowerRight.y, Z));
+	vi.setPosition(Vector(lowerRight.x - scale, lowerRight.y, Z));
 	vi.setOoz(OOZ);
 	vi.setColor0(color);
 	++vi;
@@ -480,12 +621,12 @@ void SpaceTargetBracketOverlayNamespace::Indicator::renderBrackets(VertexBufferW
 	vi.setColor0(color);
 	++vi;
 
-	vi.setPosition(Vector(lowerLeft.x, lowerLeft.y - 1.f, Z));
+	vi.setPosition(Vector(lowerLeft.x, lowerLeft.y - scale, Z));
 	vi.setOoz(OOZ);
 	vi.setColor0(color);
 	++vi;
 
-	vi.setPosition(Vector(lowerLeft.x + 1.f, lowerLeft.y, Z));
+	vi.setPosition(Vector(lowerLeft.x + scale, lowerLeft.y, Z));
 	vi.setOoz(OOZ);
 	vi.setColor0(color);
 	++vi;
@@ -544,7 +685,7 @@ void SpaceTargetBracketOverlayNamespace::Indicator::renderSelection(VertexBuffer
 {
 	float const Z = 1.f;
 	float const OOZ = 1.f;
-	float const selectionSize = clamp(10.f, m_radius * 0.33f, 20.f);
+	float const selectionSize = clamp(10.f * getScale(), m_radius * 0.33f, 20.f * getScale());
 
 	uint32 const color = m_color - cms_darkOffset;
 
@@ -738,7 +879,7 @@ void SpaceTargetBracketOverlayNamespace::createTargetBrackets(Camera const * con
 			if (camera->computeRadiusInScreenSpace(position_c, radius, indicator.m_radius))
 			{
 				indicator.m_selected = selected;
-				indicator.m_radius = clamp(minimumScreenRadius, indicator.m_radius, 100.f) + (communication ? 5.f : 0.f);
+				indicator.m_radius = clamp(minimumScreenRadius * getScale(), indicator.m_radius, 100.f * getScale()) + (communication ? 5.f * getScale() : 0.f);
 				indicator.m_color = color;
 				indicatorList.push_back(indicator);
 			}
@@ -861,9 +1002,11 @@ void SpaceTargetBracketOverlayNamespace::renderOffScreenIndicator(Rectangle2d co
 		float const Z = 1.f;
 		float const OOZ = 1.f;
 
-		ms_vertexBuffer->lock(8);
+		float const width = getScale();
+		ms_vertexBuffer->lock(LineWriter::getNumberOfVertices(8, width));
 
-			VertexBufferWriteIterator vi = ms_vertexBuffer->begin();
+			VertexBufferWriteIterator iterator = ms_vertexBuffer->begin();
+			LineWriter vi(iterator, width);
 
 			float const radius = edgeOffset * 0.75f;
 			uint32 const desiredColor = PackedArgb::linearInterpolate(color, cms_white, ms_fadeToWhite ? ms_fadeTimer.getElapsedRatio() : ms_fadeTimer.getRemainingRatio()).getArgb();
@@ -911,7 +1054,7 @@ void SpaceTargetBracketOverlayNamespace::renderOffScreenIndicator(Rectangle2d co
 		ms_vertexBuffer->unlock();
 
 		Graphics::setVertexBuffer(*ms_vertexBuffer);
-		Graphics::drawLineList();
+		LineWriter::draw(width);
 	}
 }
 

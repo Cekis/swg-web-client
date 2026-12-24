@@ -68,6 +68,7 @@
 #include "sharedDebug/InstallTimer.h"
 #include "sharedDebug/PerformanceTimer.h"
 #include "sharedFoundation/Clock.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ConstCharCrcLowerString.h"
 #include "sharedFoundation/ConstCharCrcString.h"
 #include "sharedFoundation/Crc.h"
@@ -246,6 +247,12 @@ namespace ShipObjectNamespace
 	float const s_timeShieldEventServer = 10.0f;
 
 	Watcher<Object> s_cockpitFrame;
+
+	//-- every turret was placed again each frame, which tells drawing and collision that it moved
+	//-- [ClientGame/ShipObject] skipStillTurrets
+	bool ms_skipStillTurrets = true;
+
+	void placeTurret(Object & object, Transform const & transform_o2p);
 }
 
 using namespace ShipObjectNamespace;
@@ -266,6 +273,8 @@ void ShipObject::install()
 	DebugFlags::registerFlag(ms_exaggerateAvoidancePathOther, "ClientGame/ShipObject", "exaggerateAvoidancePathOther");
 	DebugFlags::registerFlag(ms_showOrientation, "ClientGame/ShipObject", "showOrientation");
 
+	ms_skipStillTurrets = ConfigFile::getKeyBool("ClientGame/ShipObject", "skipStillTurrets", true);
+
 	ExitChain::add(ShipObjectNamespace::remove, "ShipObject::remove");
 }
 
@@ -282,6 +291,15 @@ void ShipObjectNamespace::remove()
 	DebugFlags::unregisterFlag(ms_exaggerateAvoidancePathSelf);
 	DebugFlags::unregisterFlag(ms_exaggerateAvoidancePathOther);
 	DebugFlags::unregisterFlag(ms_showOrientation);
+}
+
+// ----------------------------------------------------------------------
+
+void ShipObjectNamespace::placeTurret(Object & object, Transform const & transform_o2p)
+{
+	//-- compared bit by bit: only exactly the same place is skipped
+	if (!ms_skipStillTurrets || object.getTransform_o2p() != transform_o2p)
+		object.setTransform_o2p(transform_o2p);
 }
 
 // ----------------------------------------------------------------------
@@ -769,15 +787,15 @@ void ShipObject::orientShipTurret(int weaponIndex, float &yaw, float &pitch, boo
 		if (turret == &muzzle)
 		{
 			turretTransform.pitch_l(pitch);
-			turret->setTransform_o2p(turretTransform);
+			placeTurret(*turret, turretTransform);
 		}
 		else
 		{
-			turret->setTransform_o2p(turretTransform);
+			placeTurret(*turret, turretTransform);
 			Transform muzzleTransform;
 			IGNORE_RETURN(NON_NULL(turret->getAppearance())->findHardpoint(cs_turretPitchHardpoint, muzzleTransform));
 			muzzleTransform.pitch_l(pitch);
-			muzzle.setTransform_o2p(muzzleTransform);
+			placeTurret(muzzle, muzzleTransform);
 		}
 
 		if(weaponStatus.m_playerControlled)

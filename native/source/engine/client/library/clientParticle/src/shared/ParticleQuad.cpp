@@ -92,7 +92,7 @@ bool ParticleQuad::isParticlePoolFull(bool priority)
 	if(m_memoryBlockManager->isFull())
 		return true;
 	if(!priority)
-		return (getGlobalCount() >= ParticleEffectAppearance::getGlobalUserLimit() || getGlobalCount() >= ParticleQuadNamespace::s_normalParticleMax);
+		return ((getGlobalCount() >= ParticleEffectAppearance::getGlobalUserLimit() && (ParticleEffectAppearance::getGlobalUserLimit() < 2048 || ParticleQuadNamespace::s_normalParticleMax <= 2048)) || getGlobalCount() >= ParticleQuadNamespace::s_normalParticleMax);
 	else
 		return (getGlobalCount() >= ParticleQuadNamespace::s_priorityParticleMax);	
 }

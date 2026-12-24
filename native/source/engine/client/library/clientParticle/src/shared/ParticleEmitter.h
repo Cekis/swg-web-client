@@ -26,6 +26,7 @@ class ParticleEmitterDescription;
 class ParticleQuad;
 class TextAppearance;
 class Vector;
+class VertexBufferWriteIterator;
 
 //-----------------------------------------------------------------------------
 class ParticleEmitter : public ParticleGenerator
@@ -75,6 +76,7 @@ public:
 private:
 
 	class LocalShaderPrimitive;
+	void writeParticlesQuad(ParticleDescriptionQuad const *particleDescriptionQuad, VertexBufferWriteIterator &vbwIter) const;
 	friend LocalShaderPrimitive;
 
 	typedef stdvector<Particle *>::fwd                   Particles;

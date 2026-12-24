@@ -44,6 +44,7 @@
 #include "sharedDebug/InstallTimer.h"
 #include "sharedDebug/Profiler.h"
 #include "sharedFoundation/Clock.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/PointerDeleter.h"
@@ -92,6 +93,10 @@ namespace NebulaManagerClientNamespace
 	bool s_showNebulaExtents = false;
 	bool s_lightningEnabled = true;
 	bool s_printMetrics = false;
+
+	//-- the original writes both ends of the bolt of a struck ship into one, so it runs to the centre of the zone, and
+	//-- strikes again only while a ship was struck just now.  [ClientGame/NebulaManagerClient] boltThroughShip
+	bool s_boltThroughShip = false;
 	bool s_flagsInstalled = false;
 	int s_numLightningsSpawnedThisFrame = 0;
 
@@ -370,6 +375,8 @@ VectorArgb NebulaManagerClient::ms_currentNebulaCameraHue;
 void NebulaManagerClient::install()
 {
 	InstallTimer const installTimer("NebulaManagerClient::install");
+
+	s_boltThroughShip = ConfigFile::getKeyBool("ClientGame/NebulaManagerClient", "boltThroughShip", false);
 
 	NebulaShellShaderPrimitive::install();
 	NebulaVisualQuad::install();
@@ -1102,7 +1109,9 @@ void NebulaManagerClient::handleServerHit(ClientObject const & victim, NebulaLig
 	//-- find out if the victim has been recently hit by lightning,
 	//-- if not, play a lightning effect across the nose or center of the ship
 	NetworkIdFloatMap::const_iterator const oit = s_objectsRecentlyHitByLightning.find(CachedNetworkId(victim));
-	if (oit == s_objectsRecentlyHitByLightning.end() || (*oit).second > currentElapsedTime)
+	bool const strike = oit == s_objectsRecentlyHitByLightning.end() ||
+		(s_boltThroughShip ? (*oit).second < currentElapsedTime : (*oit).second > currentElapsedTime);
+	if (strike)
 	{
 		Vector startPosition_o (0.0f, shipSphereRadius * 2.0f, offsetForward);
 		Vector endPosition_o (0.0f, -shipSphereRadius * 2.0f, offsetForward);
@@ -1115,7 +1124,10 @@ void NebulaManagerClient::handleServerHit(ClientObject const & victim, NebulaLig
 		newNebulaLightningData.syncStampStart = GameNetwork::getServerSyncStampLong() - 1;
 		newNebulaLightningData.syncStampEnd = newNebulaLightningData.syncStampStart + 2000;
 		newNebulaLightningData.endpoint0 = startPosition_w;
-		newNebulaLightningData.endpoint0 = endPosition_w;
+		if (s_boltThroughShip)
+			newNebulaLightningData.endpoint1 = endPosition_w;
+		else
+			newNebulaLightningData.endpoint0 = endPosition_w;
 
 		NebulaManagerClient::enqueueLightning(newNebulaLightningData);
 	}

@@ -21,6 +21,7 @@
 #include "clientUserInterface/CuiTextManager.h"
 #include "clientUserInterface/CuiUtils.h"
 #include "sharedCollision/Extent.h"
+#include "sharedFoundation/FrameRule.h"
 #include "sharedObject/AlterResult.h"
 
 #include "dpvsObject.hpp"
@@ -189,8 +190,17 @@ float FadingTextAppearance::alter(float deltaTime)
 	if (m_useScreenSpace)
 	{
 		//m_speedModifier *= m_speedModifier;
-		m_screenSpaceVelocity *= m_speedModifier;
-		m_screenSpaceLocation += m_screenSpaceVelocity * deltaTime;
+		if (FrameRule::isPartial())
+		{
+			// Same rise per second as at 60 frames per second.
+			m_screenSpaceLocation += m_screenSpaceVelocity * FrameRule::dampedTravel(m_speedModifier);
+			m_screenSpaceVelocity *= FrameRule::keep(m_speedModifier);
+		}
+		else
+		{
+			m_screenSpaceVelocity *= m_speedModifier;
+			m_screenSpaceLocation += m_screenSpaceVelocity * deltaTime;
+		}
 	}
 
 	return AlterResult::cms_alterNextFrame;

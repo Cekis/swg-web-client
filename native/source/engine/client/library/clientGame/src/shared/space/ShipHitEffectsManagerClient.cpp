@@ -17,6 +17,7 @@
 #include "sharedCollision/CollideParameters.h"
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedDebug/InstallTimer.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedGame/SharedObjectTemplate.h"
@@ -94,6 +95,10 @@ namespace ShipHitEffectsManagerClientNamespace
 	//----------------------------------------------------------------------
 
 	bool s_installed = false;
+
+	//-- the original turns the direction of a hit into a second variable and then uses the one that was not turned
+	//-- [ClientGame/ShipHitEffects] turnHitDirection
+	bool s_turnHitDirection = false;
 
 	void loadClientEffects()
 	{
@@ -295,6 +300,7 @@ void ShipHitEffectsManagerClient::install()
 
 	ExitChain::add(ShipHitEffectsManagerClient::remove, "ShipHitEffectsManagerClient::remove");
 	load();
+	s_turnHitDirection = ConfigFile::getKeyBool("ClientGame/ShipHitEffects", "turnHitDirection", false);
 	s_installed = true;
 }
 
@@ -372,10 +378,10 @@ void ShipHitEffectsManagerClient::handleShipHit(ShipObject & ship, MessageQueueS
 	{
 		up_o = Vector::unitY;
 	}
-	else
-	{	
-		Vector up_o = ship.rotate_w2o(up_o);
-		up_o.normalize();
+	else if (s_turnHitDirection)
+	{
+		up_o = ship.rotate_w2o(up_o);
+		IGNORE_RETURN(up_o.normalize());
 	}
 	
 	Vector const & playPoint_o = msg.hitLocation_o;

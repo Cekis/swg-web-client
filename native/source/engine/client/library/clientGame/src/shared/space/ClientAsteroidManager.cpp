@@ -26,6 +26,7 @@
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/InstallTimer.h"
 #include "sharedDebug/PerformanceTimer.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ConstCharCrcString.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/Exitchain.h"
@@ -75,6 +76,9 @@ namespace ClientAsteroidManagerNamespace
 		std::vector<Watcher<ClientObject> >                        m_asteroidObjects;
 		float                                                      m_percentInstantiated;
 		std::vector<const ClientEffectTemplate*>                   m_radialHitEffectTemplates;
+		size_t                                                     m_fillNext;     // rocks before this one were dealt with
+		size_t                                                     m_fillTarget;   // rocks before this one should exist
+		float                                                      m_fillDistance; // to the field, at the last check
 
 		ClientAsteroidFieldData  (AsteroidGenerationManager::AsteroidFieldData const & sharedData, std::vector<AsteroidGenerationManager::AsteroidData> const & asteroidData);
 		~ClientAsteroidFieldData (); //lint !e1509 // base class destructor not virtual (don't want to push virtual functions into AsteroidGenerationManager::AsteroidFieldData)
@@ -97,11 +101,14 @@ namespace ClientAsteroidManagerNamespace
 	float getDistanceToField     (FieldHandle const fieldId);
 	float getDistanceToField     (Vector const & loc, AsteroidGenerationManager::AsteroidFieldData const & fieldData);
 	float getExtentRadius        (uint32 sharedTemplateCrc);
-	void  instantiateField       (FieldHandle const handle, float const percentToCreate);
+	void  createRock             (AsteroidGenerationManager::AsteroidData const & asteroidData, Watcher<ClientObject> & rock);
+	void  fillFields             ();
+	void  instantiateField       (FieldHandle const handle, float const percentToCreate, bool const all);
 	float isInField              (Vector const & position_w, AsteroidGenerationManager::AsteroidFieldData const & fieldData);
 	void  leaveAsteroidField     ();
 	void  makeNewRadialAsteroids (size_t howMany);
 	void  moveRocks              ();
+	void  removeRock             (Watcher<ClientObject> & rock);
 
 	// Data
 
@@ -121,6 +128,16 @@ namespace ClientAsteroidManagerNamespace
 	std::vector<Sphere>                             ms_serverAsteroidData;
 	size_t                                          ms_targetNumRadialAsteroids = 0;
 	SoundId *                                       ms_currentSoundId = NULL;
+
+	// Rocks of a field that do not spin are never altered: every stock field has rotation 0, yet each rock was turned by
+	// nothing and reported as moved to drawing and collision three times a frame.  [ClientGame/Asteroids] restStillRocks
+	bool                                            ms_restStillRocks = true;
+
+	// Milliseconds a frame for new rocks of the fields while flying; 0 makes all of them at once, as the original does.
+	// Arriving in a zone and coming close to a field always make everything at once.  A field fills in the order of its
+	// list, so while filling it looks as it does from a little farther away.  [ClientGame/Asteroids] fillMilliseconds
+	float                                           ms_fillMilliseconds = 0.0f;
+	bool                                            ms_firstCheck = true;
 	bool                                            ms_playingSound = false;
 }
 
@@ -146,6 +163,9 @@ void ClientAsteroidManager::install()
 	ExitChain::add(ClientAsteroidManager::remove, "ClientAsteroidManager::remove", 0, false);
 
 	ms_currentSoundId = new SoundId();
+
+	ms_restStillRocks = ConfigFile::getKeyBool("ClientGame/Asteroids", "restStillRocks", true);
+	ms_fillMilliseconds = ConfigFile::getKeyFloat("ClientGame/Asteroids", "fillMilliseconds", 0.0f);
 }
 
 //-----------------------------------------------------------------------------
@@ -177,6 +197,7 @@ void ClientAsteroidManagerNamespace::doCleanup()
 		ms_fieldData.clear();
 	}
 	ms_fieldsEnd=0;
+	ms_firstCheck=true;
 	ms_inAsteroidField=false;
 	{
 		for (RadialAsteroidsType::iterator i=ms_radialAsteroids.begin(); i!=ms_radialAsteroids.end(); ++i)
@@ -230,7 +251,7 @@ void ClientAsteroidManagerNamespace::generateField(FieldHandle const handle, Ast
  * Instantiate the specified percentage of the asteroids in the specifield field.
  * If a higher percentage had already been instantiated, delete some of them.
  */
-void ClientAsteroidManagerNamespace::instantiateField(FieldHandle const handle, float const percentToCreate)
+void ClientAsteroidManagerNamespace::instantiateField(FieldHandle const handle, float const percentToCreate, bool const all)
 {
 	NOT_NULL(ms_fieldData[handle]);
 	std::vector<AsteroidGenerationManager::AsteroidData> const & asteroidData = ms_fieldData[handle]->m_asteroidData;
@@ -238,53 +259,108 @@ void ClientAsteroidManagerNamespace::instantiateField(FieldHandle const handle, 
 
 	DEBUG_FATAL(asteroidData.size() != asteroidList.size(),("Programmer bug:  in ClientAsteroidManager::instantiateField(%i, %f), asteroidData and asteroidList were not the same size.",handle, percentToCreate));
 
-	Object * o = NULL;
-	ClientObject * newAsteroid = NULL;
-	RotationDynamics * rotationDynamics = NULL;
-
 	size_t numToCreate = static_cast<size_t>(percentToCreate * static_cast<float>(asteroidData.size()));
 
 	for(size_t i = 0; i != asteroidData.size(); ++i)
 	{
 		if (i < numToCreate)
 		{
-			if (!asteroidList[i].getPointer())
-			{
-				ConstCharCrcString const crcString = ObjectTemplateList::lookUp(asteroidData[i].templateCrc);
-				o = ObjectTemplateList::createObject(crcString);
-				newAsteroid = o ? o->asClientObject() : NULL;
-				if(!newAsteroid)
-					continue;
-
-				newAsteroid->endBaselines();
-				RenderWorld::addObjectNotifications(*newAsteroid);
-				newAsteroid->addToWorld();
-				newAsteroid->setPosition_p(asteroidData[i].position);
-				newAsteroid->setScale(Vector(asteroidData[i].scale, asteroidData[i].scale, asteroidData[i].scale));
-				newAsteroid->yaw_o(asteroidData[i].orientation.x);
-				newAsteroid->pitch_o(asteroidData[i].orientation.y);
-				newAsteroid->roll_o(asteroidData[i].orientation.z);
-
-				rotationDynamics = new RotationDynamics (newAsteroid, asteroidData[i].rotationVector);
-				rotationDynamics->setState (true);
-				newAsteroid->setDynamics (rotationDynamics);
-
-				asteroidList[i]=newAsteroid;
-			}
+			if (all && !asteroidList[i].getPointer())
+				createRock(asteroidData[i], asteroidList[i]);
 		}
 		else
 		{
 			// don't generate this asteroid, delete it if it already exists (e.g. client moved away from the field, so
 			// the percentage to generate decreased)
 			if (asteroidList[i].getPointer())
-			{
-				asteroidList[i]->kill();
-				asteroidList[i]=NULL;
-			}
+				removeRock(asteroidList[i]);
 		}
 	}
 
+	ms_fieldData[handle]->m_fillNext = all ? numToCreate : 0;
+	ms_fieldData[handle]->m_fillTarget = numToCreate;
+}
+
+//-----------------------------------------------------------------------------
+
+/**
+ * Create one rock of a field.  The rock stays NULL if its template can not be made.
+ */
+void ClientAsteroidManagerNamespace::createRock(AsteroidGenerationManager::AsteroidData const & asteroidData, Watcher<ClientObject> & rock)
+{
+	ConstCharCrcString const crcString = ObjectTemplateList::lookUp(asteroidData.templateCrc);
+	Object * const o = ObjectTemplateList::createObject(crcString);
+	ClientObject * const newAsteroid = o ? o->asClientObject() : NULL;
+	if(!newAsteroid)
+		return;
+
+	newAsteroid->endBaselines();
+	RenderWorld::addObjectNotifications(*newAsteroid);
+	newAsteroid->addToWorld();
+	newAsteroid->setPosition_p(asteroidData.position);
+	newAsteroid->setScale(Vector(asteroidData.scale, asteroidData.scale, asteroidData.scale));
+	newAsteroid->yaw_o(asteroidData.orientation.x);
+	newAsteroid->pitch_o(asteroidData.orientation.y);
+	newAsteroid->roll_o(asteroidData.orientation.z);
+
+	if (!ms_restStillRocks || asteroidData.rotationVector != Vector::zero)
+	{
+		RotationDynamics * const rotationDynamics = new RotationDynamics (newAsteroid, asteroidData.rotationVector);
+		rotationDynamics->setState (true);
+		newAsteroid->setDynamics (rotationDynamics);
+	}
+
+	rock = newAsteroid;
 }	//lint !e429 rotationDynamics not freed (we don't own it)
+
+//-----------------------------------------------------------------------------
+
+/**
+ * Create waiting rocks, nearest field first, until the time of this frame is used up.  At least one a frame.
+ */
+void ClientAsteroidManagerNamespace::fillFields()
+{
+	PerformanceTimer timer;
+	timer.start();
+
+	for (;;)
+	{
+		ClientAsteroidFieldData * nearest = NULL;
+		for (std::map<FieldHandle, ClientAsteroidFieldData*>::iterator i = ms_fieldData.begin(); i != ms_fieldData.end(); ++i)
+		{
+			ClientAsteroidFieldData * const field = i->second;
+			if (field->m_fillNext < field->m_fillTarget && (!nearest || field->m_fillDistance < nearest->m_fillDistance))
+				nearest = field;
+		}
+
+		if (!nearest)
+			return;
+
+		while (nearest->m_fillNext < nearest->m_fillTarget)
+		{
+			size_t const i = nearest->m_fillNext++;
+			if (!nearest->m_asteroidObjects[i].getPointer())
+			{
+				createRock(nearest->m_asteroidData[i], nearest->m_asteroidObjects[i]);
+				if (timer.getSplitTime() * 1000.0f >= ms_fillMilliseconds)
+					return;
+			}
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
+
+/**
+ * Remove a rock of a field.  kill() only leaves a mark that the next alter acts on, so a resting rock has to be woken.
+ */
+void ClientAsteroidManagerNamespace::removeRock(Watcher<ClientObject> & rock)
+{
+	rock->kill();
+	if (ms_restStillRocks)
+		rock->scheduleForAlter();
+	rock = NULL;
+}
 
 //-----------------------------------------------------------------------------
 
@@ -348,6 +424,7 @@ void ClientAsteroidManager::update (float elapsedTime)
 		if (ms_instantiateTimer.updateZero(elapsedTime))
 		{
 			bool nowInAsteroidField=false;
+			bool checked=false;
 
 			for (FieldHandle fieldId=ms_fieldsStart; fieldId!=ms_fieldsEnd; ++fieldId)
 			{
@@ -359,6 +436,7 @@ void ClientAsteroidManager::update (float elapsedTime)
 
 				if (distance >= 0)
 				{
+					checked = true;
 					if (distance < ms_enterFieldRange)
 						nowInAsteroidField = true;
 
@@ -370,7 +448,11 @@ void ClientAsteroidManager::update (float elapsedTime)
 						instantiatePercent =1.0f - ((distance-fieldData->viewAllDistance) / (fieldData->maxViewableDistance- fieldData->viewAllDistance));
 				}
 
-				if ((instantiatePercent > fieldData->m_percentInstantiated) ||
+				fieldData->m_fillDistance = distance;
+				bool const all = ms_fillMilliseconds <= 0.0f || ms_firstCheck || distance < ms_enterFieldRange;
+
+				if ((all && fieldData->m_fillNext < fieldData->m_fillTarget) ||
+					(instantiatePercent > fieldData->m_percentInstantiated) ||
 					(abs (instantiatePercent - fieldData->m_percentInstantiated) > .25f) ||
 					(instantiatePercent == 0.0f && fieldData->m_percentInstantiated != 0.0f))
 				{
@@ -378,7 +460,7 @@ void ClientAsteroidManager::update (float elapsedTime)
 					// gets farther away by a large enough amount.  (The goal is to avoid creating lots
 					// of objects in the same frame, and avoid deleting objects that might get re-created
 					// a little while later.)
-					instantiateField(fieldId, instantiatePercent);
+					instantiateField(fieldId, instantiatePercent, all);
 					fieldData->m_percentInstantiated = instantiatePercent;
 				}
 
@@ -388,7 +470,13 @@ void ClientAsteroidManager::update (float elapsedTime)
 
 			if (ms_inAsteroidField && !nowInAsteroidField)
 					leaveAsteroidField();
+
+			if (checked)
+				ms_firstCheck = false;
 		}
+
+		if (ms_fillMilliseconds > 0.0f)
+			fillFields();
 	}
 }
 
@@ -805,7 +893,10 @@ ClientAsteroidManagerNamespace::ClientAsteroidFieldData::ClientAsteroidFieldData
 	m_asteroidData(asteroidData),
 	m_asteroidObjects(static_cast<size_t>(sharedData.count)),
 	m_percentInstantiated(0.0f),
-	m_radialHitEffectTemplates()
+	m_radialHitEffectTemplates(),
+	m_fillNext(0),
+	m_fillTarget(0),
+	m_fillDistance(0.0f)
 {
 	DEBUG_FATAL(m_asteroidObjects.size() != m_asteroidData.size(),("Programmer bug:  ClientAsteroidManager:  m_asteroidData and m_asteroidObjects were not the same size."));
 	// Preload all the hit effects so that they won't stutter when played
@@ -826,10 +917,7 @@ ClientAsteroidManagerNamespace::ClientAsteroidFieldData::~ClientAsteroidFieldDat
 		// don't generate this asteroid, delete it if it already exists (e.g. client moved away from the field, so
 		// the percentage to generate decreased)
 		if (m_asteroidObjects[ai].getPointer())
-		{
-			m_asteroidObjects[ai]->kill();
-			m_asteroidObjects[ai]=NULL;
-		}
+			removeRock(m_asteroidObjects[ai]);
 	}
 
 	// Release the hit effect templates

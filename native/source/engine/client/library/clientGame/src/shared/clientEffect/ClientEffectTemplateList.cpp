@@ -10,16 +10,91 @@
 
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/InstallTimer.h"
+#include "fileInterface/AbstractFile.h"
+#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/Treefile.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/ExitChain.h"
-#include "sharedFoundation/LessPointerComparator.h"
 
 #include "clientGame/ClientEffectTemplate.h"
 
+#include <cstring>
 #include <map>
 #include <vector>
+
+// ======================================================================
+
+namespace ClientEffectTemplateListNamespace
+{
+	// R5-EFFECTS-11: the bytes of each client effect file already played (a few hundred each). An effect is dropped when its
+	// last user is gone, so the file used to be looked up, read and unpacked again for every shot. Only the bytes stay: the
+	// particle, sound and force feedback descriptions are fetched and released as before.
+	struct FileBytes
+	{
+		int    length;
+		byte * data;
+	};
+
+	typedef std::map<FileEditionKey, FileBytes> FileBytesMap;
+
+	FileBytesMap s_fileBytes;
+
+	// [ClientGame] keepClientEffectFiles, default on.
+	bool getKeepFiles()
+	{
+		static bool const &s_value = SwgLive::keep("keepClientEffectFiles", ConfigFile::getKeyBool("ClientGame", "keepClientEffectFiles", true));
+		return s_value;
+	}
+
+	FileBytes const * findFile(CrcLowerString const & name)
+	{
+		FileBytesMap::const_iterator const i = s_fileBytes.find(&name);
+		return (i != s_fileBytes.end()) ? &i->second : NULL;
+	}
+
+	// Reads a file and keeps it if it is a client effect. Particle effects and sounds played directly need their file name
+	// inside the Iff and are large: those go the original way.
+	FileBytes const * readFile(CrcLowerString const & name)
+	{
+		char const * const path = name.getString();
+		size_t const pathLength = strlen(path);
+		if (pathLength < 4 || strcmp(path + pathLength - 4, ".cef") != 0)
+			return NULL;
+
+		AbstractFile * const file = TreeFile::open(path, AbstractFile::PriorityData, true);
+		if (!file)
+			return NULL;
+
+		FileBytes bytes;
+		bytes.length = file->length();
+		bytes.data = file->readEntireFileAndClose();
+		delete file;
+
+		if (!bytes.data || bytes.length < 12 || memcmp(bytes.data, "FORM", 4) != 0 || memcmp(bytes.data + 8, "CLEF", 4) != 0)
+		{
+			delete [] bytes.data;
+			return NULL;
+		}
+
+		return &s_fileBytes.insert(FileBytesMap::value_type(new CrcLowerString(name), bytes)).first->second;
+	}
+
+	void removeFiles()
+	{
+		while (!s_fileBytes.empty())
+		{
+			FileBytesMap::iterator const i = s_fileBytes.begin();
+			CrcLowerString const * const name = static_cast<CrcLowerString const *>(i->first.getName());
+			delete [] i->second.data;
+			s_fileBytes.erase(i);
+			delete name;
+		}
+	}
+}
+
+using namespace ClientEffectTemplateListNamespace;
 
 // ======================================================================
 
@@ -73,6 +148,8 @@ void ClientEffectTemplateList::remove(void)
 	delete ms_templates;
 	ms_templates = 0;
 
+	removeFiles();
+
 	ms_installed = false;
 }
 
@@ -104,16 +181,29 @@ const ClientEffectTemplate* ClientEffectTemplateList::fetch(const CrcLowerString
 	{
 		//it's not available
 
+		FileBytes const * fileBytes = getKeepFiles() ? findFile(effectTemplateName) : NULL;
+
 		//ensure sure file exists
-		if (!TreeFile::exists(effectTemplateName.getString()))
+		if (!fileBytes && !TreeFile::exists(effectTemplateName.getString()))
 		{
 			WARNING(true, ("specified ClientEffectTemplate file [%s] does not exist", effectTemplateName.getString()));
 			return NULL;
 		}
 
 		//load it
-		Iff iff(effectTemplateName.getString());
-		clientEffectTemplate = new ClientEffectTemplate(iff, effectTemplateName);
+		if (!fileBytes && getKeepFiles())
+			fileBytes = readFile(effectTemplateName);
+
+		if (fileBytes)
+		{
+			Iff iff(fileBytes->length, fileBytes->data, false);
+			clientEffectTemplate = new ClientEffectTemplate(iff, effectTemplateName);
+		}
+		else
+		{
+			Iff iff(effectTemplateName.getString());
+			clientEffectTemplate = new ClientEffectTemplate(iff, effectTemplateName);
+		}
 
 		//track it
 		IGNORE_RETURN(ms_templates->insert(lowerBoundResult, TemplateMap::value_type(&clientEffectTemplate->getCrcName(), clientEffectTemplate)));
@@ -211,8 +301,8 @@ void ClientEffectTemplateList::stopTracking(const ClientEffectTemplate *clientEf
 
 	const CrcLowerString &filename = clientEffectTemplate->getCrcName();
 
-	TemplateMap::iterator lowerBoundResult = ms_templates->lower_bound(&filename);
-	if ((lowerBoundResult == ms_templates->end()) || ms_templates->key_comp()(&filename, lowerBoundResult->first))
+	TemplateMap::iterator lowerBoundResult = FileEditionKey::find(*ms_templates, filename, clientEffectTemplate);
+	if (lowerBoundResult == ms_templates->end())
 	{
 		//we don't have this ClientEffectTemplate in our list
 		return;

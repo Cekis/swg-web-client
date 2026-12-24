@@ -17,7 +17,7 @@ class ClientEffect;
 class ClientEffectTemplate;
 class CrcLowerString;
 class Iff;
-class LessPointerComparator;
+class FileEditionKey;
 class Object;
 class Transform;
 class Vector;
@@ -53,7 +53,7 @@ private:
 	ClientEffectTemplateList& operator=(const ClientEffectTemplateList&);
 
 private:
-	typedef stdmap<const CrcLowerString*, ClientEffectTemplate*, LessPointerComparator>::fwd  TemplateMap;
+	typedef stdmap<FileEditionKey, ClientEffectTemplate*>::fwd  TemplateMap;
 
 	static bool         ms_installed;
 	///a container holding all currently loaded ClientEffectTemplates

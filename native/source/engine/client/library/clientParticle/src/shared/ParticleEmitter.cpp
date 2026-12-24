@@ -39,6 +39,7 @@
 #include "sharedFile/FileNameUtils.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/Clock.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/FloatMath.h"
 #include "sharedFoundation/FormattedString.h"
@@ -47,6 +48,7 @@
 #include "sharedObject/AlterResult.h"
 #include "sharedObject/Appearance.h"
 #include "sharedObject/AppearanceTemplate.h"
+#include "sharedObject/AppearanceRegister.h"
 #include "sharedObject/AppearanceTemplateList.h"
 #include "sharedObject/CellProperty.h"
 #include "sharedObject/Object.h"
@@ -80,9 +82,75 @@ namespace ParticleEmitterNamespace
 	void deleteParticleList(ParticleList * particleList);
 	void deleteParticleListList();
 	VectorArgb const & getDebugTextColor();
+
+	// [ClientParticle] fastParticleSort, default on.
+	bool getFastParticleSort()
+	{
+		static bool const &s_value = SwgLive::keep("fastParticleSort", ConfigFile::getKeyBool("ClientParticle", "fastParticleSort", true));
+		return s_value;
+	}
+
+	// R5-EFFECTS-10 begin
+	// Gives exactly the order of the original exchange sort (farthest first). The order matters after drawing too: later
+	// updates visit the particles in it and draw random numbers. Equal or unordered distances have no order of their own
+	// there, the exchanges decide it, so those lists take the original steps, on a compact copy.
+	struct SortEntry
+	{
+		float      z;
+		Particle * particle;
+	};
+
+	struct FartherFirst
+	{
+		bool operator()(SortEntry const & lhs, SortEntry const & rhs) const { return lhs.z > rhs.z; }
+	};
+
+	void sortEntries(std::vector<SortEntry> & entries, std::vector<SortEntry> & scratch)
+	{
+		unsigned int const count = static_cast<unsigned int>(entries.size());
+		bool sorted = true;
+		bool distinct = true;
+
+		for (unsigned int i = 0; i < count; ++i)
+		{
+			distinct = distinct && (entries[i].z == entries[i].z);
+
+			if (i > 0)
+				sorted = sorted && (entries[i - 1].z >= entries[i].z);
+		}
+
+		// The original exchanges nothing here
+
+		if (sorted)
+			return;
+
+		if (distinct && (count > 12))
+		{
+			scratch = entries;
+			std::sort(scratch.begin(), scratch.end(), FartherFirst());
+
+			for (unsigned int i = 1; i < count; ++i)
+				distinct = distinct && (scratch[i - 1].z != scratch[i].z);
+
+			if (distinct)
+			{
+				entries.swap(scratch);
+				return;
+			}
+		}
+
+		for (unsigned int i = 0; i < count; ++i)
+			for (unsigned int j = i + 1; j < count; ++j)
+				if (entries[i].z < entries[j].z)
+					std::swap(entries[i], entries[j]);
+	}
+	// R5-EFFECTS-10 end
 }
 
 using namespace ParticleEmitterNamespace;
+
+// ShaderPrimitiveSorter.cpp asks this for neighbours in drawing order that share every drawing state.
+extern int (*particlePrepareRunR5)(ShaderPrimitive const * const * primitives, int count);
 
 // ----------------------------------------------------------------------------
 ParticleList * ParticleEmitterNamespace::newParticleList()
@@ -170,6 +238,10 @@ public:
 	virtual void                prepareToDraw() const;
 	virtual void                draw() const;
 	virtual float               getRadius() const;
+
+	// R5-EFFECTS-09: writes neighbouring emitters into the first one's buffer, in their order. Returns how many (0 = none,
+	// nothing was changed); the first one's draw() then draws them all.
+	static int                  prepareRun(ShaderPrimitive const * const * primitives, int count);
 
 private:
 
@@ -305,6 +377,66 @@ float ParticleEmitter::LocalShaderPrimitive::getRadius() const
 	return m_particleEmitter.getExtent().getSphere().getRadius();
 }
 
+//----------------------------------------------------------------------
+
+int ParticleEmitter::LocalShaderPrimitive::prepareRun(ShaderPrimitive const * const * const primitives, int const count)
+{
+	static bool const & enabled = SwgLive::keep("mergeNeighbours", ConfigFile::getKeyBool("ClientParticle", "mergeNeighbours", true));
+	if (!enabled)
+		return 0;
+
+	static std::vector<LocalShaderPrimitive const *> s_run;
+
+	// Only what the one-by-one way would draw completely. 5000 particles stay far below every buffer limit.
+
+	int const maxParticles = 5000;
+	int particleCount = 0;
+
+	s_run.clear();
+
+	for (int i = 0; i < count; ++i)
+	{
+		LocalShaderPrimitive const * const primitive = dynamic_cast<LocalShaderPrimitive const *>(primitives[i]);
+
+		if (primitive == NULL)
+			break;
+
+		ParticleEmitter const & emitter = primitive->m_particleEmitter;
+
+		if (   (emitter.m_object == NULL)
+		    || (emitter.m_particleEmitterDescription.m_particleDescription->getParticleType() != ParticleDescription::PT_quad)
+		    || (emitter.getParticleCount() <= 0)
+		    || (particleCount + emitter.getParticleCount() > maxParticles))
+			break;
+
+		particleCount += emitter.getParticleCount();
+		s_run.push_back(primitive);
+	}
+
+	if (s_run.size() < 2)
+		return 0;
+
+	DynamicVertexBuffer & vertexBuffer = const_cast<LocalShaderPrimitive *>(s_run[0])->m_vertexBuffer;
+
+	vertexBuffer.lock(particleCount * 6);
+	{
+		VertexBufferWriteIterator vbwIter = vertexBuffer.begin();
+
+		for (unsigned int i = 0; i < s_run.size(); ++i)
+		{
+			ParticleEmitter const & emitter = s_run[i]->m_particleEmitter;
+
+			emitter.writeParticlesQuad(safe_cast<ParticleDescriptionQuad const *>(emitter.m_particleEmitterDescription.m_particleDescription), vbwIter);
+		}
+	}
+	vertexBuffer.unlock();
+
+	Graphics::setObjectToWorldTransformAndScale(Transform::identity, Vector::xyz111);
+	Graphics::setVertexBuffer(vertexBuffer);
+
+	return static_cast<int>(s_run.size());
+}
+
 // ============================================================================
 //
 // ParticleEmitter
@@ -319,12 +451,17 @@ void ParticleEmitter::install()
 	installMemoryBlockManager();
 	LocalShaderPrimitive::install();
 
+	// [ClientParticle] mergeNeighbours, default on.
+	particlePrepareRunR5 = &LocalShaderPrimitive::prepareRun;
+
 	ExitChain::add(ParticleEmitter::remove, "ParticleEmitter::remove");
 }
 
 //-----------------------------------------------------------------------------
 void ParticleEmitter::remove()
 {
+	particlePrepareRunR5 = NULL;
+
 	removeMemoryBlockManager();
 	deleteParticleListList();
 }
@@ -665,6 +802,32 @@ void ParticleEmitter::sortParticles() const
 
 	// Figure out the sort order
 
+	if (getFastParticleSort())
+	{
+		static std::vector<SortEntry> s_entries;
+		static std::vector<SortEntry> s_scratch;
+
+		unsigned int const count = static_cast<unsigned int>(m_particles->size());
+
+		if (count < 2)
+			return;
+
+		s_entries.resize(count);
+
+		for (unsigned int i = 0; i < count; ++i)
+		{
+			s_entries[i].particle = (*m_particles)[i];
+			s_entries[i].z = s_entries[i].particle->m_distanceZ;
+		}
+
+		sortEntries(s_entries, s_scratch);
+
+		for (unsigned int i = 0; i < count; ++i)
+			(*m_particles)[i] = s_entries[i].particle;
+
+		return;
+	}
+
 	for (unsigned int i = 0; i < m_particles->size(); ++i)
 	{
 		for (unsigned int j = i + 1; j < m_particles->size(); ++j)
@@ -691,6 +854,21 @@ void ParticleEmitter::drawParticlesQuad(ParticleDescriptionQuad const *particleD
 		return;
 	}
 
+	m_localShaderPrimitive->m_vertexBuffer.lock(getParticleCount() * 6);
+	{
+		VertexBufferWriteIterator vbwIter = m_localShaderPrimitive->m_vertexBuffer.begin();
+
+		writeParticlesQuad(particleDescriptionQuad, vbwIter);
+	}
+	m_localShaderPrimitive->m_vertexBuffer.unlock();
+	
+	Graphics::setObjectToWorldTransformAndScale(Transform::identity, Vector::xyz111);
+	Graphics::setVertexBuffer(m_localShaderPrimitive->m_vertexBuffer);
+}
+
+//-----------------------------------------------------------------------------
+void ParticleEmitter::writeParticlesQuad(ParticleDescriptionQuad const *particleDescriptionQuad, VertexBufferWriteIterator &vbwIter) const
+{
 	sortParticles();
 
 	// Get the terrain fog color
@@ -711,10 +889,7 @@ void ParticleEmitter::drawParticlesQuad(ParticleDescriptionQuad const *particleD
 
 	float const effectScale = getParentParticleEffectAppearance().getScale_w();
 
-	m_localShaderPrimitive->m_vertexBuffer.lock(getParticleCount() * 6);
 	{
-		VertexBufferWriteIterator vbwIter = m_localShaderPrimitive->m_vertexBuffer.begin();
-
 		VectorArgb const &colorModifier = getParentParticleEffectAppearance().getColorModifier();
 		VectorArgb const &globalColorModifier = ParticleEffectAppearance::getGlobalColorModifier();
 
@@ -859,10 +1034,6 @@ void ParticleEmitter::drawParticlesQuad(ParticleDescriptionQuad const *particleD
 			++vbwIter;
 		}
 	}
-	m_localShaderPrimitive->m_vertexBuffer.unlock();
-	
-	Graphics::setObjectToWorldTransformAndScale(Transform::identity, Vector::xyz111);
-	Graphics::setVertexBuffer(m_localShaderPrimitive->m_vertexBuffer);
 }
 
 //-----------------------------------------------------------------------------
@@ -1543,6 +1714,7 @@ void ParticleEmitter::createSingleParticleMesh(ParticleDescriptionMesh const *pa
 		m_particles->push_back(particleMesh);
 		particleMesh->m_object = new MemoryBlockManagedObject();
 		particleMesh->m_object->setAppearance(AppearanceTemplateList::createAppearance(particleDescriptionMesh->getMeshPath().getString()));
+		AppearanceRegister::remove(particleMesh->m_object->getAppearance()); // changes only with the whole
 		RenderWorld::addObjectNotifications(*particleMesh->m_object);
 
 		if (m_particleEmitterDescription.m_localSpaceParticles)
@@ -3039,6 +3211,7 @@ void ParticleEmitter::createParticleAttachment(Particle & particle, std::string 
 
 	Appearance * const appearance = AppearanceTemplateList::createAppearance(attachmentPath.c_str());
 	particle.m_particleAttachment->setAppearance(appearance);
+	AppearanceRegister::remove(appearance); // changes only with the whole
 
 	ParticleEffectAppearance * const particleEffectAppearance = ParticleEffectAppearance::asParticleEffectAppearance(appearance);
 

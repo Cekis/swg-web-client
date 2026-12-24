@@ -30,6 +30,10 @@ namespace PlayerShipTurretControllerNamespace
 {
 	bool ms_invertPitch;
 
+	//-- each report of a stick was added up, so a stick with two reports in a frame turned the gun twice as fast
+	//-- true: the last report of a frame counts, as for the pilot.  [ClientGame/PlayerShipTurretController] lastStickValue
+	bool ms_lastStickValue = false;
+
 	void remove();
 }
 
@@ -42,6 +46,7 @@ void PlayerShipTurretController::install()
 	InstallTimer const installTimer("PlayerShipTurretController::install");
 
 	DebugFlags::registerFlag(ms_invertPitch, "ClientGame/PlayerShipTurretController", "invertPitch");
+	ms_lastStickValue = ConfigFile::getKeyBool("ClientGame/PlayerShipTurretController", "lastStickValue", false);
 
 	ExitChain::add(PlayerShipTurretControllerNamespace::remove, "PlayerShipTurretController::remove");
 }
@@ -74,6 +79,8 @@ float PlayerShipTurretController::realAlter(float elapsedTime)
 {
 	float yawMod = 0.f;
 	float pitchMod = 0.f;
+	float stickYaw = 0.f;
+	float stickPitch = 0.f;
 	bool firing = false;
 
 	CreatureObject * const playerCreature = NON_NULL(Game::getPlayerCreature());
@@ -120,13 +127,27 @@ float PlayerShipTurretController::realAlter(float elapsedTime)
 			pitchMod += value;
 			break;
 
-		case CM_yawButton:
 		case CM_yaw:
+			if (ms_lastStickValue)
+			{
+				stickYaw = value;
+				break;
+			}
+			// fall through
+
+		case CM_yawButton:
 			yawMod += value * elapsedTime;
 			break;
 
-		case CM_pitchButton:
 		case CM_pitch:
+			if (ms_lastStickValue)
+			{
+				stickPitch = value;
+				break;
+			}
+			// fall through
+
+		case CM_pitchButton:
 			if (CuiPreferences::isJoystickInverted())
 				pitchMod += value * elapsedTime;
 			else
@@ -137,6 +158,12 @@ float PlayerShipTurretController::realAlter(float elapsedTime)
 			break;
 		}
 	}
+
+	yawMod += stickYaw * elapsedTime;
+	if (CuiPreferences::isJoystickInverted())
+		pitchMod += stickPitch * elapsedTime;
+	else
+		pitchMod -= stickPitch * elapsedTime;
 
 	if (ms_invertPitch)
 		pitchMod = -pitchMod;

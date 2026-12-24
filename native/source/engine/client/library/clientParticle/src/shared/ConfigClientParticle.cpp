@@ -47,6 +47,7 @@ namespace ConfigClientParticleNamespace
 	float s_maxGlobalLodDistance = s_maxGlobalLodDistanceDefault;
 	float s_swooshCullDistance = 256.0f;
 	int   s_particleUserLimit = s_maxQuadParticles;
+	bool  s_correctTrailCentre = false;
 
 #ifdef _DEBUG
 	void showDebug();
@@ -103,6 +104,15 @@ void ConfigClientParticle::install()
 	bool const particlesEnabled = !ConfigFile::getKeyBool("ClientParticle", "disable", false);
 
 	ParticleManager::setParticlesEnabled(particlesEnabled);
+
+	// R5-EFFECTS-20: [ClientParticle] correctTrailCentre, default off = original (distance measured from a wrong point).
+
+	s_correctTrailCentre = ConfigFile::getKeyBool("ClientParticle", "correctTrailCentre", false);
+
+	// R5-EFFECTS-07: [ClientParticle] raisedParticleLimit, default 2048 = original. More particles before new ones are refused;
+	// the player's own limit keeps working below its top position (see ParticleQuad::isParticlePoolFull).
+
+	s_maxQuadParticles = clamp(s_maxQuadParticles, ConfigFile::getKeyInt("ClientParticle", "raisedParticleLimit", s_maxQuadParticles), 8192);
 
 	// Max particles
 
@@ -219,6 +229,12 @@ float ConfigClientParticle::getMaxGlobalLodDistanceDefault()
 float ConfigClientParticle::getSwooshCullDistance()
 {
 	return s_swooshCullDistance;
+}
+
+//-----------------------------------------------------------------------------
+bool ConfigClientParticle::isTrailCentreCorrected()
+{
+	return s_correctTrailCentre;
 }
 
 #ifdef _DEBUG

@@ -57,6 +57,7 @@
 #include "sharedObject/CellProperty.h"
 #include "sharedObject/NetworkIdManager.h"
 #include "sharedTerrain/TerrainObject.h"
+#include "sharedFoundation/FrameRule.h"
 #include "swgSharedUtility/States.h"
 
 // ======================================================================
@@ -407,7 +408,7 @@ float PlayerShipController::realAlter(float const elapsedTime)
 					m_throttleAcceleration = clamp(-c_throttleAccelerationMax, m_throttleAcceleration - (c_throttleAcceleration * elapsedTime), -c_throttleAccelerationBase);
 				else
 					m_throttleAcceleration = clamp(c_throttleAccelerationBase, m_throttleAcceleration + (c_throttleAcceleration * elapsedTime), c_throttleAccelerationMax);
-				setThrottlePosition(m_throttlePosition + m_throttleAcceleration, true);
+				setThrottlePosition(m_throttlePosition + m_throttleAcceleration * FrameRule::steps(), true);
 				useThrottleAccelerationDecay = false;
 			}
 			break;

@@ -31,10 +31,23 @@
 #include "sharedMath/CatmullRomSpline.h"
 #include "sharedMath/PackedArgb.h"
 #include "sharedObject/AlterResult.h"
+#include "sharedObject/AppearanceRegister.h"
 #include "sharedObject/AppearanceTemplateList.h"
 #include "sharedObject/Object.h"
 #include "sharedRandom/Random.h"
 #include "sharedTerrain/TerrainObject.h"
+#include "sharedFoundation/FrameRule.h"
+#include "sharedFoundation/ConfigFile.h"
+
+namespace SwooshAppearanceNamespace
+{
+	// [ClientParticle] trailsAlwaysRunOut, default off = original.
+	bool getTrailsAlwaysRunOut()
+	{
+		static bool const s_value = ConfigFile::getKeyBool("ClientParticle", "trailsAlwaysRunOut", false);
+		return s_value;
+	}
+}
 
 // ============================================================================
 //
@@ -132,6 +145,7 @@ SwooshAppearance::LocalShaderPrimitive::LocalShaderPrimitive(SwooshAppearance co
 	if (   particleTexture.isTextureVisible()
 	    && !particleTexture.getShaderPath().isEmpty())
 	{
+		FileEdition::Scope const fileEdition(m_swooshAppearance.m_swooshAppearanceTemplate->getFileEdition());
 		m_shader = ShaderTemplateList::fetchShader(particleTexture.getShaderPath().getString());
 	}
 }
@@ -240,6 +254,8 @@ SwooshAppearance::SwooshAppearance(SwooshAppearanceTemplate const *swooshAppeara
  , m_textureFrame(0)
  , m_width(swooshAppearanceTemplate->getWidth())
  , m_killIndex(swooshAppearanceTemplate->getSamplePositionCount())
+ , m_killSteps(0.0f)
+ , m_killSamples(0)
  , m_hardPoint1()
  , m_hardPoint2()
  , m_referenceObject(NULL)
@@ -299,6 +315,8 @@ SwooshAppearance::SwooshAppearance(SwooshAppearanceTemplate const *swooshAppeara
  , m_textureFrame(0)
  , m_width(swooshAppearanceTemplate->getWidth())
  , m_killIndex(swooshAppearanceTemplate->getSamplePositionCount())
+ , m_killSteps(0.0f)
+ , m_killSamples(0)
  , m_hardPoint1()
  , m_hardPoint2()
  , m_referenceObject(object)
@@ -358,6 +376,8 @@ SwooshAppearance::SwooshAppearance(SwooshAppearanceTemplate const *swooshAppeara
  , m_textureFrame(0)
  , m_width(swooshAppearanceTemplate->getWidth())
  , m_killIndex(swooshAppearanceTemplate->getSamplePositionCount())
+ , m_killSteps(0.0f)
+ , m_killSamples(0)
  , m_hardPoint1(hardPoint)
  , m_hardPoint2()
  , m_referenceObject(NULL)
@@ -419,6 +439,8 @@ SwooshAppearance::SwooshAppearance(SwooshAppearanceTemplate const *swooshAppeara
  , m_textureFrame(0)
  , m_width(swooshAppearanceTemplate->getWidth())
  , m_killIndex(swooshAppearanceTemplate->getSamplePositionCount())
+ , m_killSteps(0.0f)
+ , m_killSamples(0)
  , m_hardPoint1(hardPoint1)
  , m_hardPoint2(hardPoint2)
  , m_referenceObject(NULL)
@@ -501,7 +523,9 @@ void SwooshAppearance::render() const
 	{
 		// See how far the center point is from the last known camera position to determine whether to cull the swoosh or not
 
-		Vector const extentCenter_w(m_extent_w.getMin() + (m_extent_w.getMin() - m_extent_w.getMax()) / 2.0f);
+		Vector const extentCenter_w(ConfigClientParticle::isTrailCentreCorrected()
+			? m_extent_w.getMin() + (m_extent_w.getMax() - m_extent_w.getMin()) / 2.0f
+			: m_extent_w.getMin() + (m_extent_w.getMin() - m_extent_w.getMax()) / 2.0f);
 
 		if (currentCameraPosition.magnitudeBetweenSquared(extentCenter_w) > sqr(ConfigClientParticle::getSwooshCullDistance()))
 		{
@@ -818,6 +842,7 @@ void SwooshAppearance::renderGeometry() const
 float SwooshAppearance::alter(float deltaTime)
 {
 	NP_PROFILER_AUTO_BLOCK_DEFINE("SwooshAppearance::alter");
+	FileEdition::Scope const fileEdition(m_swooshAppearanceTemplate->getFileEdition());
 
 #ifdef _DEBUG
 	if (s_currentUpdateFrame != Os::getNumberOfUpdates())
@@ -839,6 +864,7 @@ float SwooshAppearance::alter(float deltaTime)
 	{
 		m_startObject = new MemoryBlockManagedObject();
 		m_startObject->setAppearance(AppearanceTemplateList::createAppearance(m_swooshAppearanceTemplate->getStartAppearancePath().c_str()));
+		AppearanceRegister::remove(m_startObject->getAppearance()); // changes only with the whole
 
 		RenderWorld::addObjectNotifications(*m_startObject);
 		SetupClientParticle::addNotifications(*m_startObject);
@@ -852,6 +878,7 @@ float SwooshAppearance::alter(float deltaTime)
 	{
 		m_endObject = new MemoryBlockManagedObject();
 		m_endObject->setAppearance(AppearanceTemplateList::createAppearance(m_swooshAppearanceTemplate->getEndAppearancePath().c_str()));
+		AppearanceRegister::remove(m_endObject->getAppearance()); // changes only with the whole
 
 		RenderWorld::addObjectNotifications(*m_endObject);
 		SetupClientParticle::addNotifications(*m_endObject);
@@ -912,13 +939,20 @@ float SwooshAppearance::alter(float deltaTime)
 		{
 			// No more swoosh simulation
 
-			m_movementSpeed *= 0.75f;
+			m_movementSpeed *= FrameRule::keep(0.75f);
 		}
 		else if (m_killIndex != m_templateSamplePositionCount)
 		{
 			// This cleans up the effect nicely
 
 			VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(static_cast<unsigned int>(0), m_killIndex, m_templateSamplePositionCount);
+
+			if (m_secondsSinceLastSample >= m_secondsBetweenSamples)
+			{
+				float const newSamples = m_secondsSinceLastSample / m_secondsBetweenSamples;
+				m_killSamples += (newSamples >= static_cast<float>(m_templateSamplePositionCount)) ? m_templateSamplePositionCount : static_cast<unsigned int>(newSamples);
+			}
+			m_killSteps += FrameRule::steps();
 
 			switch (m_positionReference)
 			{
@@ -929,12 +963,18 @@ float SwooshAppearance::alter(float deltaTime)
 				case PR_twoHardPoints: { setPosition_w(m_positionList[m_killIndex].m_topPosition_w, m_positionList[m_killIndex].m_bottomPosition_w); } break;
 			}
 
-			if (m_killIndex == m_positionIndex)
+			// The original ends the trail when the write index is back at the kill index. Right after kill() both are
+			// equal, so a trail also vanishes at once if no point was due in the first frame. First test after one
+			// original frame, so that is no more frequent above 60 frames per second than at 60.
+			// With trailsAlwaysRunOut the trail always runs out point by point.
+			bool const mayEnd = SwooshAppearanceNamespace::getTrailsAlwaysRunOut() ? (m_killSamples > 0) : (m_killSteps > 0.999f);
+
+			if (mayEnd && ((m_killIndex == m_positionIndex) || (SwooshAppearanceNamespace::getTrailsAlwaysRunOut() && (m_killSamples >= m_templateSamplePositionCount))))
 			{
 				m_enabled = false;
 			}
 
-			m_movementSpeed *= 0.75f;
+			m_movementSpeed *= FrameRule::keep(0.75f);
 		}
 		else if ((m_referenceObject == NULL) && (m_positionReference == PR_object))
 		{
@@ -942,7 +982,7 @@ float SwooshAppearance::alter(float deltaTime)
 
 			kill();
 
-			m_movementSpeed *= 0.75f;
+			m_movementSpeed *= FrameRule::keep(0.75f);
 		}
 		else if ((m_sampledPositionCount > 0)
 			|| (m_positionReference == PR_oneHardPoint)
@@ -1423,6 +1463,8 @@ void SwooshAppearance::kill()
 	    && (m_killIndex == m_templateSamplePositionCount))
 	{
 		m_killIndex = m_positionIndex;
+		m_killSteps = 0.0f;
+		m_killSamples = 0;
 
 		VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(static_cast<unsigned int>(0), m_killIndex, m_templateSamplePositionCount);
 
@@ -1523,6 +1565,13 @@ void SwooshAppearance::setReferenceObject(Object const *referenceObject)
 {
 	m_positionReference = PR_object;
 	m_referenceObject = referenceObject;
+}
+
+//--------------------------------------------------------------------------
+void SwooshAppearance::replaceHardPointAppearance(Appearance const *oldVersion, Appearance const *newVersion)
+{
+	if (m_hardPointAppearance == oldVersion)
+		m_hardPointAppearance = newVersion;
 }
 
 //--------------------------------------------------------------------------

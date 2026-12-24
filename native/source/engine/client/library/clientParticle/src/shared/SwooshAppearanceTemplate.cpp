@@ -76,6 +76,7 @@ SwooshAppearanceTemplate::SwooshAppearanceTemplate()
  , m_samplesPerSecond(30.0f)
  , m_samplePositionCount(10)
  , m_splineSubQuads(5)
+ , m_fileEdition(FileEdition::getCurrent())
 {
 }
 
@@ -99,6 +100,7 @@ SwooshAppearanceTemplate::SwooshAppearanceTemplate(const char *name, Iff *iff)
  , m_samplesPerSecond(30.0f)
  , m_samplePositionCount(10)
  , m_splineSubQuads(5)
+ , m_fileEdition(FileEdition::getCurrent())
 {
 	if (iff != NULL)
 	{

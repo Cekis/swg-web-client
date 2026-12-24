@@ -46,6 +46,7 @@ ParticleEffectAppearanceTemplate::ParticleEffectAppearanceTemplate(const char *n
 #ifdef _DEBUG
  , m_creationIndex(++s_creationIndex)
 #endif // _DEBUG
+ , m_fileEdition(FileEdition::getCurrent())
 {
 	DEBUG_REPORT_LOG(ConfigClientParticle::isDebugEnabled(), ("[%d] (0x%p) PARTICLE TEMPLATE CREATED(%s)\n", m_creationIndex, this, getCrcName().isEmpty() ? "empty name" : getName()));
 

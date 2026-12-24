@@ -34,6 +34,8 @@ public:
 
 	static int getParticleUserLimit();
 
+	static bool isTrailCentreCorrected();
+
 #ifdef _DEBUG
 	static bool isDebugEnabled();
 #endif // _DEBUG

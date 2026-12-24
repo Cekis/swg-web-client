@@ -28,6 +28,7 @@
 #include "sharedDebug/Profiler.h"
 #include "sharedFoundation/Misc.h"
 #include "sharedObject/AlterResult.h"
+#include "sharedObject/AppearanceRegister.h"
 #include "sharedObject/AppearanceTemplateList.h"
 #include "sharedObject/Object.h"
 #include "sharedRandom/Random.h"
@@ -120,6 +121,7 @@ LightningAppearance::LocalShaderPrimitive::LocalShaderPrimitive(LightningAppeara
 	if (   particleTexture.isTextureVisible()
 	    && !particleTexture.getShaderPath().isEmpty())
 	{
+		FileEdition::Scope const fileEdition(m_lightningAppearance.m_lightningAppearanceTemplate->getFileEdition());
 		m_shader = ShaderTemplateList::fetchShader(particleTexture.getShaderPath().getString());
 	}
 }
@@ -564,7 +566,8 @@ float LightningAppearance::alter(float deltaTime)
 
 		m_currentTime += deltaTime * getTimeScale();
 
-		LightningManager::alter(deltaTime);
+		// R5-EFFECTS: LightningManager::alter(deltaTime) aged all 50 shared shapes once per visible lightning. Nothing reads
+		// that age: the drawing uses the shapes' fixed points only.
 
 		AxialBox newBox;
 
@@ -1018,6 +1021,8 @@ void LightningAppearance::setPosition_w(int const index, Vector const &startPosi
 			}
 			
 			// Start appearance
+
+			FileEdition::Scope const fileEdition(m_lightningAppearanceTemplate->getFileEdition());
 			
 			std::string const &startAppearancePath = m_lightningAppearanceTemplate->getStartAppearancePath();
 			
@@ -1028,6 +1033,7 @@ void LightningAppearance::setPosition_w(int const index, Vector const &startPosi
 				Appearance * const appearance = AppearanceTemplateList::createAppearance(startAppearancePath.c_str());
 				appearance->setUniformScale(getScale().x);
 				lightningBoltData.m_startObject->setAppearance(appearance);
+				AppearanceRegister::remove(appearance); // changes only with the whole
 				
 				RenderWorld::addObjectNotifications(*lightningBoltData.m_startObject);
 				SetupClientParticle::addNotifications(*lightningBoltData.m_startObject);
@@ -1045,6 +1051,7 @@ void LightningAppearance::setPosition_w(int const index, Vector const &startPosi
 				Appearance * const appearance = AppearanceTemplateList::createAppearance(endAppearancePath.c_str());
 				appearance->setUniformScale(getScale().x);
 				lightningBoltData.m_endObject->setAppearance(appearance);
+				AppearanceRegister::remove(appearance); // changes only with the whole
 				
 				RenderWorld::addObjectNotifications(*lightningBoltData.m_endObject);
 				SetupClientParticle::addNotifications(*lightningBoltData.m_endObject);

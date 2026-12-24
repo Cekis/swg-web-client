@@ -39,6 +39,7 @@
 #include "clientSkeletalAnimation/SkeletalAppearance2.h"
 #include "clientSkeletalAnimation/Skeleton.h"
 #include "clientUserInterface/CuiPreferences.h"
+#include "clientUserInterface/CuiIoWin.h"
 #include "sharedCollision/CollideParameters.h"
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedDebug/DebugFlags.h"
@@ -248,7 +249,7 @@ bool FireProjectileActionTemplate::update(float deltaTime, PlaybackScript &scrip
 		}
 		if (camera != 0)
 		{
-			UIPoint mouse(UIManager::gUIManager().GetLastMouseCoord());
+			UIPoint const mouse(CuiIoWin::getPointerScreenPoint());
 
 			Vector mouseDirection_w = camera->rotate_o2w(camera->reverseProjectInScreenSpace(mouse.x, mouse.y));
 			mouseDirection_w.normalize();

@@ -58,6 +58,9 @@ public:
 	void                               setAllowAutoDelete(bool const allowAutoDelete);
 	void                               setReferenceObject(Object const *referenceObject);
 
+	// the appearance whose hardpoints this trail follows is exchanged for another version
+	void                               replaceHardPointAppearance(Appearance const *oldVersion, Appearance const *newVersion);
+
 	void                               restart();
 	void                               kill();
 
@@ -130,10 +133,12 @@ private:
 	int                               m_textureFrame;
 	float                             m_width;
 	unsigned int                      m_killIndex;
+	float                             m_killSteps;   // 60ths of a second since kill()
+	unsigned int                      m_killSamples; // points stored since kill()
 	PersistentCrcString               m_hardPoint1;
 	PersistentCrcString               m_hardPoint2;
 	ConstWatcher<Object>              m_referenceObject;
-	Appearance const * const          m_hardPointAppearance;
+	Appearance const *                m_hardPointAppearance;
 	bool                              m_allowAutoDelete;
 	float                             m_movementSpeed;
 	mutable bool                      m_renderThisFrame;
