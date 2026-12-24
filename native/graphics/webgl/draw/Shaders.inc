@@ -96,7 +96,7 @@ struct PS final:ShaderImplementationPassPixelShaderProgramGraphicsData {
   if(path&&!strncasecmp(path,family,sizeof(family)-1)&&ConfigFile::getKeyBool("ClientTerrain","terrainHexBlend",false)){
     auto flag=[](char const*k){return ConfigFile::getKeyBool("ClientTerrain",k,false);};
     const char *materials="NextGen/Materials";
-    terrain.enabled=true;terrain.landscape=flag("terrainLandscape");terrain.flight=flag("terrainFlightResponse");
+    terrain.enabled=true;terrain.landscape=flag("terrainLandscape");terrain.patterns=flag("terrainKeepPatterns");terrain.flight=flag("terrainFlightResponse");
     terrain.relief=flag("terrainReliefFilter");terrain.continuity=flag("terrainDetailContinuity");
     terrain.variance=flag("terrainPreserveVariance");
     terrain.ground=ConfigFile::getKeyBool(materials,"groundIrradiance",false);
@@ -372,6 +372,7 @@ static bool bindNamedRelief(StaticShader const&s){
  return bindNullStage(12,2);
 }
 #include "Closeup.inc"
+#include "GroundPatterns.inc"
 struct UnitState {
  enum Result{Bad,Missing,OtherDimension,Good};
  Tex*t=nullptr;Texture const*file=nullptr;char const*where="sampler",*why="";
@@ -1019,6 +1020,9 @@ bool setupShader(bool transformed,int uvMap[8],bool points){
  if(p.m_pixelShader->m_textureSamplers)for(auto *sam:*p.m_pixelShader->m_textureSamplers){
   Tex*t=nullptr;
   if(!sam||!bindUnit(sam->m_textureIndex,s,*sam,&t,ps))return false;
+#ifdef SWG_NATIVE_TERRAIN
+  if(t&&ps->terrain.patterns)groundPattern(*t,s,*sam);
+#endif
   if(!t){
    int const slot=sam->m_textureIndex;
    GLenum const declared=stageTarget(SwgNullStage::stageDimension(unsigned(ps->data[0]),ps->dimension[slot]));

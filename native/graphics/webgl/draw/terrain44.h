@@ -1,6 +1,6 @@
 #pragma once
 struct TerrainOptions44 {
- bool enabled,landscape,flight,relief,continuity,variance,ground,trace;
+ bool enabled,landscape,flight,relief,continuity,variance,ground,trace,patterns,rest[3]; // rest: no gap in here, KeptGround.inc compares with memcmp
  int repeat,filter; unsigned af;
 };
 static unsigned terrainWorldAF44(int setting,bool available,float cap){

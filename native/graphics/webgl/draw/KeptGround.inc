@@ -23,7 +23,7 @@ struct Counter{unsigned taken=0,left=0,unready=0;} now;
 std::vector<Tex*> queue;
 std::map<unsigned,GLuint> samplers;
 // What a pass needs besides the constants. Valid for one frame.
-struct Plan {StaticShader const*s=nullptr;int pass=0;unsigned frame=0;bool good=false;KeptGround::Row row;bool writeAlpha=false,dither=false;int uv[4]={};};
+struct Plan {StaticShader const*s=nullptr;int pass=0;unsigned frame=0;bool good=false;KeptGround::Row row;bool writeAlpha=false,dither=false;int uv[4]={};bool pattern=false;}; // pattern: the colour picture has a man-made pattern (GroundPatterns.inc)
 std::vector<Plan> plans;
 void sendMulti(GLsizei const*counts,int const*offsets,int n){
  static std::vector<GLvoid const*> at;at.resize(n);for(int i=0;i<n;i++)at[i]=reinterpret_cast<GLvoid const*>(size_t(offsets[i]));
@@ -73,6 +73,7 @@ bool describe(StaticShader const&s,int number,Plan&o){
   UnitState u;int const at=sam?int(sam->m_textureIndex):-1;
   if(unsigned(at)>=unsigned(kind->textures)||unitState(at,s,*sam,true,ps,u)!=UnitState::Good)return false;
   if(!ready(*u.t,u.file&&!u.file->isDynamic()?u.file->getName():nullptr)){all=false;continue;}
+  if(at==0)o.pattern=ps->terrain.patterns&&groundPattern(*u.t,u.file?u.file->getName():nullptr); // a row draws one layer, its colour is unit 0
   auto&q=samplers[u.key];if(!q){glGenSamplers(1,&q);setSampler(q,u);}
   o.row.texture[at]=u.t->place;o.row.sampler[at]=q;seen|=1u<<at;
  }
@@ -86,7 +87,7 @@ Plan const*plan(StaticShader const&s,int number){
  else if(compareEvery&&steps%unsigned(compareEvery)==0){
   Plan x;describe(s,number,x);
   bool same=x.good==o.good;
-  if(same&&x.good){same=x.row.kind==o.row.kind&&x.row.solid==o.row.solid&&x.writeAlpha==o.writeAlpha&&x.dither==o.dither&&!memcmp(x.uv,o.uv,sizeof x.uv);
+  if(same&&x.good){same=x.row.kind==o.row.kind&&x.row.solid==o.row.solid&&x.writeAlpha==o.writeAlpha&&x.dither==o.dither&&!memcmp(x.uv,o.uv,sizeof x.uv)&&x.pattern==o.pattern;
    for(int i=0;i<KeptGround::kindOf(x.row.kind)->textures;i++)same=same&&x.row.texture[i].array==o.row.texture[i].array&&x.row.texture[i].layer==o.row.texture[i].layer&&x.row.sampler[i]==o.row.sampler[i];}
   if(!same){if(!stale++)std::fprintf(stderr,"SWG kept ground: a remembered pass no longer matched its shader\n");x.s=&s;x.pass=number;x.frame=frame;o=x;}
  }
@@ -201,7 +202,7 @@ bool keptTake(GLenum mode,int base,Buffer&ib,int first,int n){
   else if(i<vb->sets){++now.left;return false;}
  }
  Pass const&p=*Direct3d9_ShaderImplementationData::get(s,g.pass)->p;
- material(s,p);lightData(s.obeysLightScale(),s.containsPrecalculatedVertexLighting());
+ material(s,p);if(mine->pattern)g.ps[6][0]=3.f;lightData(s.obeysLightScale(),s.containsPrecalculatedVertexLighting());
  KeptGround::Around a;memset(&a,0,sizeof a);
  // Alpha is only free where nobody keeps it: the canvas has none.
  a.alpha=g.target!=nullptr;a.writeAlpha=mine->writeAlpha;a.dither=mine->dither;
