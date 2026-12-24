@@ -173,6 +173,10 @@ namespace ClientTerrainStaticBatchesNamespace
 
 	typedef std::multimap<Shader const *, ClientProceduralTerrainAppearance::ShaderSet const *> Waiting;
 	Waiting *s_waiting; // sets in the world that are not packed yet, by material so that one frame touches few pages
+	// Where each of them stands there. Thousands wait with the same material, and each one that comes or goes used to be
+	// compared with all of them: exchanging the ground took more than 10 s.
+	typedef std::map<std::pair<ClientProceduralTerrainAppearance::ShaderSet const *, Shader const *>, Waiting::iterator> Places;
+	Places *s_places;
 	pthread_mutex_t s_waitingMutex = PTHREAD_MUTEX_INITIALIZER;
 
 	struct Counts { unsigned sets, tiles, draws, reused, copied, packed; } s_counts;
@@ -634,6 +638,7 @@ void ClientTerrainStaticBatches::install()
 	s_counts = Counts();
 	s_packMilliseconds = std::max(0.1f, ConfigFile::getKeyFloat("ClientTerrain", "terrainStaticPackMilliseconds", 1.f));
 	s_waiting = new Waiting;
+	s_places = new Places;
 	s_pages = new Pages[cs_maximumSets + 1];
 	s_homes = new Homes[cs_maximumSets + 1];
 	s_groups = new Groups;
@@ -749,6 +754,8 @@ void ClientTerrainStaticBatches::remove()
 	pthread_mutex_lock(&s_waitingMutex);
 	delete s_waiting;
 	s_waiting = 0;
+	delete s_places;
+	s_places = 0;
 	pthread_mutex_unlock(&s_waitingMutex);
 }
 
@@ -771,14 +778,15 @@ void ClientTerrainStaticBatches::wait(ClientProceduralTerrainAppearance::ShaderS
 	pthread_mutex_lock(&s_waitingMutex);
 	if (s_waiting)
 	{
-		std::pair<Waiting::iterator, Waiting::iterator> const range = s_waiting->equal_range(shader);
-		Waiting::iterator i = range.first;
-		while (i != range.second && i->second != set)
-			++i;
-		if (add && i == range.second)
-			s_waiting->insert(Waiting::value_type(shader, set));
-		else if (!add && i != range.second)
-			s_waiting->erase(i);
+		Places::key_type const key(set, shader);
+		Places::iterator const i = s_places->find(key);
+		if (add && i == s_places->end())
+			s_places->insert(Places::value_type(key, s_waiting->insert(Waiting::value_type(shader, set))));
+		else if (!add && i != s_places->end())
+		{
+			s_waiting->erase(i->second);
+			s_places->erase(i);
+		}
 	}
 	pthread_mutex_unlock(&s_waitingMutex);
 }
@@ -800,7 +808,11 @@ namespace
 				s_pageRefused = false;
 				s_waiting->begin()->second->packStatic();
 				if (!s_pageRefused)
-					s_waiting->erase(s_waiting->begin());
+				{
+					Waiting::iterator const first = s_waiting->begin();
+					s_places->erase(Places::key_type(first->second, first->first));
+					s_waiting->erase(first);
+				}
 			}
 			s_counters[C_waitingNow] = s_waiting ? static_cast<unsigned>(s_waiting->size()) : 0;
 			pthread_mutex_unlock(&s_waitingMutex);
