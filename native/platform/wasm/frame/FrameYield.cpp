@@ -16,7 +16,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int swg_frame_yield(void) { return swg_frame_js_
 // 1: this browser can suspend the game thread. Never suspends.
 extern "C" EMSCRIPTEN_KEEPALIVE int swg_frame_can_wait(void) { return swg_frame_js_can_wait(); }
 
-// 1: about 1 ms in the event loop. 0: could not suspend, or the page is hidden.
+// 1: about 1 ms in the event loop (4 ms while the page is hidden). 0: could not suspend.
 extern "C" EMSCRIPTEN_KEEPALIVE int swg_frame_nap(void) { return swg_frame_js_nap(); }
 
 // 1: wait without making browser objects ([Direct3d9] quietFrameWait). Call it on the game thread, between two yields.

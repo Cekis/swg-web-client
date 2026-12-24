@@ -9,7 +9,8 @@
 //                                  2 = suspended, but this browser has never sent a refresh although the page is
 //                                  visible. That is what a canvas hidden by the page's style looks like.
 //   int swg_frame_nap(void)        about 1 ms in the event loop, no refresh. Markers of finished work on the card
-//                                  only change there. 1 = suspended and resumed; 0 = did not, or the page is hidden.
+//                                  only change there. 1 = suspended and resumed; 0 = did not.
+//                                  Hidden page: the same, about 4 ms, without a timer (HIDDEN-01).
 //
 // The wait ends at the next display refresh, as native's default D3DPRESENT_INTERVAL_ONE does. A single
 // trip through the event loop is not enough: the last picture before a long load then stays unseen
@@ -121,6 +122,16 @@ addToLibrary({
       SWGFRAME.last = performance.now();
       return SWGFRAME.seen || SWGFRAME.hidden() ? 1 : 2;
     },
+    // HIDDEN-01: a look at the markers while the page is hidden. The limit on unfinished pictures must hold there too:
+    // nothing else slows the game down to what the card can do, and every picture too many keeps its memory. Timers
+    // are stretched in a hidden page (up to a second), so block a little, as wait() does, then one trip through the event
+    // loop. Showing the page ends the block. If the browser slows the trip down as well, the game only gets slower.
+    async rest() {
+      var i = SWGFRAME.word / 4;
+      Atomics.wait(HEAP32, i, 1, 4);
+      await SWGFRAME.trip();
+      return 1;
+    },
     // Runs a wait with the thread kept alive; only one can exist.
     suspend(start) {
       if (SWGFRAME.busy) { err('[frame] the game is already suspended'); return 0; }
@@ -159,7 +170,8 @@ addToLibrary({
   swg_frame_js_nap__sig: 'i',
   swg_frame_js_nap__async: true,
   swg_frame_js_nap: () => {
-    if (!_swg_frame_js_can_wait() || SWGFRAME.hidden()) return 0;
+    if (!_swg_frame_js_can_wait()) return 0;
+    if (SWGFRAME.hidden()) return SWGFRAME.suspend(() => SWGFRAME.rest());
     // A clock with 15.6 ms ticks (Windows, no finer one asked for) turns 1 ms into one tick. After two such naps in a
     // row look through the event loop without a timer instead; try the timer again on every 256th nap.
     ++SWGFRAME.naps;
