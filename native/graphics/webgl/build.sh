@@ -25,6 +25,9 @@ else
   echo "graphics/webgl: building against $SWG_SRC_TREE; the checksum check of the tree this layer was measured with is skipped (that tree is not published)"
 fi
 export SWG_WASM64=1 LC_ALL=C EMCC_CORES=1 BINARYEN_CORES=1
+# As in app/build-app.sh: SWG_JSPI (default 1; 0 = off) shows pictures straight from the game's thread. Use the same value for
+# both scripts: a renderer built with it needs wasm/frame/FrameYield.cpp, which build-app.sh links only then.
+if [ "${SWG_JSPI:-1}" = 1 ]; then set -- -DSWG_DIRECT_PRESENT "$@"; fi
 mkdir -p "$OUT/objects" "$OUT/scratch" "$OUT/screen2" "$OUT/shader1"
 export TMPDIR=$OUT/scratch
 EMROOT=${EMSDK:-$HOME/emsdk}
