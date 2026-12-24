@@ -15,6 +15,7 @@
 #include "clientObject/ShadowBlobManager.h"
 #include "clientObject/ShadowVolume.h"
 #include "sharedDebug/DebugFlags.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedUtility/LocalMachineOptionManager.h"
 
@@ -129,18 +130,21 @@ using namespace ShadowManagerNamespace;
 
 void ShadowManager::install ()
 {
-	LocalMachineOptionManager::registerOption (ms_enabled, "ClientObject", "renderShadows");
+	ConfigFileEdition::read([]
+	{
+		LocalMachineOptionManager::registerOption (ms_enabled, "ClientObject", "renderShadows");
 
-	LocalMachineOptionManager::registerOption (ms_shadowDetailLevel, "ClientObject", "shadowDetailLevel");
-	setShadowDetailLevel (ms_shadowDetailLevel);
+		LocalMachineOptionManager::registerOption (ms_shadowDetailLevel, "ClientObject", "shadowDetailLevel");
+		setShadowDetailLevel (ms_shadowDetailLevel);
 
-	LocalMachineOptionManager::registerOption (ms_volumetricShadowDistanceLevel, "ClientObject", "volumetricShadowDistanceLevel");
-	setVolumetricShadowDistanceLevel (ms_volumetricShadowDistanceLevel);
+		LocalMachineOptionManager::registerOption (ms_volumetricShadowDistanceLevel, "ClientObject", "volumetricShadowDistanceLevel");
+		setVolumetricShadowDistanceLevel (ms_volumetricShadowDistanceLevel);
 
-	LocalMachineOptionManager::registerOption (ms_meshShadows, "ClientObject", "meshShadows");
-	LocalMachineOptionManager::registerOption (ms_skeletalShadows, "ClientObject", "skeletalShadows");
+		LocalMachineOptionManager::registerOption (ms_meshShadows, "ClientObject", "meshShadows");
+		LocalMachineOptionManager::registerOption (ms_skeletalShadows, "ClientObject", "skeletalShadows");
 
-	updateShadows ();
+		updateShadows ();
+	});
 
 	DebugFlags::registerFlag (ms_debugReport, "ClientObject", "reportShadowManager", debugReport);
 	ExitChain::add (ShadowManagerNamespace::remove, "ShadowManagerNamespace::remove");

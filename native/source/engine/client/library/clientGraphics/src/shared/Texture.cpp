@@ -328,6 +328,7 @@ void Texture::contentChanged() const
 Texture::~Texture(void)
 {
 	SceneChange::gone(m_sceneId);
+	Graphics::textureGone(*this);
 	delete m_graphicsData;
 }
 
@@ -814,6 +815,18 @@ void Texture::load(const char * fileName)
 	}
 
 	delete fileInterface;
+}
+
+// ----------------------------------------------------------------------
+
+void Texture::loadAgain()
+{
+	delete m_graphicsData;
+	m_graphicsData = NULL;
+	m_representativeColorComputed = 0;
+	load(m_crcString.getString());
+	contentChanged();
+	Graphics::textureLoadedAgain(*this);
 }
 
 // ----------------------------------------------------------------------

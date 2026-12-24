@@ -16,6 +16,9 @@
 #include "UIPie.h"
 #include "UIText.h"
 #include "UIMessage.h"
+#ifdef __EMSCRIPTEN__
+#include "clientGame/EditionSwap.h"
+#endif
 #include "clientGame/Game.h"
 #include "clientGame/GameNetwork.h"
 #include "clientGame/Scene.h"
@@ -129,7 +132,11 @@ void SwgCuiLoadingSpace::setupBackground(std::string const & )
 void SwgCuiLoadingSpace::OnButtonPressed(UIWidget * const context)
 {
 	if (context == m_backButton)
-	{		
+	{
+#ifdef __EMSCRIPTEN__
+		if (EditionSwap::goBack ())
+			return;
+#endif
 		deactivate ();
 		GameNetwork::setAcceptSceneCommand (false);
 		GameNetwork::disconnectConnectionServer ();

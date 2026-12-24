@@ -116,7 +116,7 @@ void DestructionSequence::DestructionChildObject::apply(Object & parent) const
 	else if (NULL != m_appearanceTemplate)
 	{
 		child = new Object;
-		child->setAppearance(m_appearanceTemplate->createAppearance());
+		child->setAppearance(AppearanceTemplateList::createFrom (*m_appearanceTemplate));
 	}
 
 	if (NULL == child)

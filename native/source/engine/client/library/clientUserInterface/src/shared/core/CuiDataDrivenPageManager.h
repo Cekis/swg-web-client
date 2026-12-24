@@ -34,6 +34,7 @@ public:
 	static void createPage        (SuiPageData const &);
 	static void closePage         (int pageId);
 	static void handleSceneChange ();
+	static bool hasPages          ();
 
 	static void receiveCreatePageMessage      (SuiCreatePageMessage const &);
 	static void receiveForceCloseMessage      (SuiForceClosePage const &);

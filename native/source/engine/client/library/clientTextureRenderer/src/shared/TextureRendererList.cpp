@@ -272,6 +272,35 @@ const TextureRendererTemplate *TextureRendererList::fetch(Iff *iff)
 
 // ----------------------------------------------------------------------
 
+namespace
+{
+	struct ChangeTextureRenderer
+	{
+		explicit ChangeTextureRenderer(FileEdition::Type const edition) : m_edition(edition) {}
+		bool operator()(CrcString const &name, TextureRendererTemplate *textureRendererTemplate) const
+		{
+			return FileEdition::compare(name.getString()) == FileEdition::Same && (textureRendererTemplate->changeEdition(m_edition), true);
+		}
+		FileEdition::Type const m_edition;
+	};
+}
+
+int TextureRendererList::changeEdition(FileEdition::Type const edition)
+{
+	ChangeTextureRenderer change(edition);
+	int const kept = FileEditionKey::changeAll(*ms_textureRendererTemplates, edition, change);
+	return kept;
+}
+
+// ----------------------------------------------------------------------
+
+void TextureRendererList::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
+{
+	FileEditionKey::listOthers(*ms_textureRendererTemplates, edition, names);
+}
+
+// ----------------------------------------------------------------------
+
 void TextureRendererList::removeFromList(const TextureRendererTemplate *textureRendererTemplate)
 {
 	DEBUG_FATAL(!ms_installed, ("TextureRendererList not installed"));

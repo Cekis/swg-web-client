@@ -129,6 +129,8 @@ public:
 	bool   isSettled () const { return m_settled; }
 	int    getWaiting () const { return static_cast<int> (m_waiting.size ()); }
 	int    getShown () const { return m_shown; }
+	bool   isAtRest () const { return !m_scanning && m_order.empty () && m_waiting.empty (); }
+	void   setMaximumWaiting (int const maximumWaiting) { m_maximumWaiting = maximumWaiting; }
 	int    getLeft () const { return m_left; }
 	double getLongestStep () const { return m_longest; }
 	void   clearNumbers () { m_shown = 0; m_longest = 0.0; }
@@ -220,7 +222,7 @@ private:
 private:
 
 	World &              m_world;
-	int const            m_maximumWaiting;
+	int                  m_maximumWaiting;
 	double const         m_rescanTime;
 	std::vector<Found>   m_found;   // of the scan that runs now
 	std::vector<Found>   m_order;   // of the last whole scan

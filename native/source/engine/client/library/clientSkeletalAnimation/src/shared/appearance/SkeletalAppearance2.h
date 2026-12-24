@@ -106,6 +106,11 @@ public:
 	virtual ~SkeletalAppearance2(void);
 
 	virtual SkeletalAppearance2 *       asSkeletalAppearance2();
+
+	// The player switches: skeleton, animation, colours, sliders and what is worn stay; the meshes of every detail level
+	// are built again from the files of this edition when they are drawn next. Each piece of clothing is asked itself.
+	void                                changeEdition(FileEdition::Type edition);
+	FileEdition::Type                   getFileEdition() const { return m_fileEdition; }
 	virtual SkeletalAppearance2 const * asSkeletalAppearance2() const;
 
 	virtual bool collide(Vector const & start_o, Vector const & end_o, CollideParameters const & collideParameters, CollisionInfo& result) const;
@@ -374,6 +379,7 @@ private:
 	bool                              rebuildIfDirtyAndAvailable(int lodIndex);
 	bool                              rebuildOrAdjustDisplayLodIndex();
 	void                              unloadUnusedResources();
+	void                              unloadLevel(int lodIndex);
 
 	void                              handleFade(float elapsedTime);
 
@@ -487,7 +493,7 @@ private:
 	mutable ShaderTemplate const *            m_holonetBumpShaderTemplate;
 
 	// What this one loads later comes from the files it was read from itself.
-	FileEdition::Type const                   m_fileEdition;
+	FileEdition::Type                         m_fileEdition;
 };
 
 // ==================================================================

@@ -19,6 +19,7 @@
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedDebug/Profiler.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedMath/Transform.h"
@@ -105,11 +106,13 @@ static bool measureReliefSets(StaticVertexBuffer const &vb, StaticIndexBuffer co
 // points at them already, or when the mesh has none, or more than one set that could be meant, or when they follow the
 // picture worse than what is read today (some far levels). Off by default (HD only).
 
-static int misplacedReliefSet(StaticShader const &shader, StaticVertexBuffer const *vb, StaticIndexBuffer const *ib)
+static int misplacedReliefSet(StaticShader const &shader, ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate const &mesh)
 {
-	static bool const on = ConfigFile::getKeyBool("NextGen/Materials", "reliefFromMeshLayout", false);
+	SWG_KEPT(bool, on, ConfigFile::getKeyBool("NextGen/Materials", "reliefFromMeshLayout", false));
+	StaticVertexBuffer const *const vb = mesh.getVertexBuffer();
+	StaticIndexBuffer const *const ib = mesh.getIndexBuffer();
 	uint8 present = 0;
-	if (!on || !vb || !shader.getTextureCoordinateSet(TAG_DOT3, present))
+	if (!vb || !shader.getTextureCoordinateSet(TAG_DOT3, present))
 		return -1;
 
 	int const sets = vb->getNumberOfTextureCoordinateSets();
@@ -124,6 +127,12 @@ static int misplacedReliefSet(StaticShader const &shader, StaticVertexBuffer con
 				return -1;
 			found = i;
 		}
+
+	// when the player switches, such a mesh is loaded again and its placed pieces are made again
+	if (found >= 0)
+		mesh.setReliefDependsOnSetting(on ? 2 : 1);
+	if (!on)
+		return -1;
 
 	if (found >= 0 && present < sets && ib)
 	{
@@ -281,7 +290,7 @@ ShaderPrimitiveSet::LocalShaderPrimitive::LocalShaderPrimitive(const Appearance 
 
 	// a customizable shader is our own copy already; one that switches between several has no static shader
 	StaticShader const *const drawnShader = m_constShader->getStaticShader();
-	int const reliefSet = drawnShader ? misplacedReliefSet(*drawnShader, m_template.getVertexBuffer(), m_template.getIndexBuffer()) : -1;
+	int const reliefSet = drawnShader ? misplacedReliefSet(*drawnShader, m_template) : -1;
 	if (reliefSet >= 0)
 	{
 		if (!m_modifiableShader && drawnShader == m_constShader)

@@ -736,4 +736,24 @@ bool MeshAppearanceTemplate::hasOnlyNonCollidableShaderTemplates () const
 	return true;
 }
 
+// ----------------------------------------------------------------------
+// The materials have changed before the models (EditionSwap): one that kept its edition would stay on this mesh.
+
+bool MeshAppearanceTemplate::changeEdition (FileEdition::Type const edition) const
+{
+	if (m_shaderPrimitiveSetTemplate)
+		for (int i = 0; i < m_shaderPrimitiveSetTemplate->getNumberOfShaderPrimitiveTemplates (); ++i)
+		{
+			ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate const & part = m_shaderPrimitiveSetTemplate->getShaderPrimitiveTemplate (i);
+			if (part.getReliefDependsOnSetting ())
+				return false;
+			ShaderTemplate const * const shaderTemplate = part.getShaderTemplate ();
+			if (shaderTemplate && !ShaderTemplateList::hasEdition (*shaderTemplate, edition))
+				return false;
+		}
+
+	m_fileEdition = edition;
+	return true;
+}
+
 // ======================================================================

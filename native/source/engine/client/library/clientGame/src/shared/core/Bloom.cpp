@@ -29,6 +29,7 @@
 #include "sharedDebug/InstallTimer.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/FloatMath.h"
 #include "sharedMath/VectorRgba.h"
@@ -181,27 +182,31 @@ void Bloom::install()
 
 	ExitChain::add(Bloom::remove, "Bloom::remove");
 
-	LocalMachineOptionManager::registerOption(ms_enable, "ClientGame/Bloom", "enable");
-
 #ifdef _DEBUG
 	DebugFlags::registerFlag(ms_enable, "ClientGame/Bloom", "enabled");
 	DebugFlags::registerFlag(ms_viewOriginalAlpha, "ClientGame/Bloom", "viewOriginalAlpha");
 	DebugFlags::registerFlag(ms_viewBlurredAlpha,  "ClientGame/Bloom", "viewBlurredAlpha");
 #endif
 
-	ms_standardDeviation = ConfigFile::getKeyFloat("ClientGame/Bloom", "standardDeviation", 6.0f);
-	ms_weightMultiplier  = ConfigFile::getKeyFloat("ClientGame/Bloom", "weightMultiplier", 1.75f);
-	ms_bloomThreshold    = ConfigFile::getKeyFloat("ClientGraphics/PostProcessing", "bloomThreshold", 1.0f);
-	ms_bloomKnee         = ConfigFile::getKeyFloat("ClientGraphics/PostProcessing", "bloomKnee", 0.5f);
-	ms_bloomIntensity    = PostProcessingEffectsManager::getBloomIntensity();
-	ms_enableAnamorphic  = PostProcessingEffectsManager::isAnamorphicEnabled();
+	ConfigFileEdition::read([]
+	{
+		LocalMachineOptionManager::registerOption(ms_enable, "ClientGame/Bloom", "enable");
+		ms_standardDeviation = ConfigFile::getKeyFloat("ClientGame/Bloom", "standardDeviation", 6.0f);
+		ms_weightMultiplier  = ConfigFile::getKeyFloat("ClientGame/Bloom", "weightMultiplier", 1.75f);
+		ms_bloomThreshold    = ConfigFile::getKeyFloat("ClientGraphics/PostProcessing", "bloomThreshold", 1.0f);
+		ms_bloomKnee         = ConfigFile::getKeyFloat("ClientGraphics/PostProcessing", "bloomKnee", 0.5f);
+		ms_bloomIntensity    = PostProcessingEffectsManager::getBloomIntensity();
+		ms_enableAnamorphic  = PostProcessingEffectsManager::isAnamorphicEnabled();
 
-	// Respect [ClientGraphics/PostProcessing] enableBloom=0 as well as ClientGame/Bloom/enable
-	if (!PostProcessingEffectsManager::isBloomEnabled())
-		ms_enable = false;
+		// Respect [ClientGraphics/PostProcessing] enableBloom=0 as well as ClientGame/Bloom/enable
+		if (!PostProcessingEffectsManager::isBloomEnabled())
+			ms_enable = false;
 
-	if (ms_enable)
-		enable();
+		if (ms_enable)
+			enable();
+		else if (ConfigFileEdition::isReadingAgain())
+			disable();
+	});
 }
 
 // ----------------------------------------------------------------------

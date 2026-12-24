@@ -9,6 +9,10 @@
 #ifndef INCLUDED_ShaderTemplateList_H
 #define INCLUDED_ShaderTemplateList_H
 
+#include "sharedFile/FileEdition.h"
+#include <string>
+#include <vector>
+
 // ======================================================================
 
 class CrcString;
@@ -26,6 +30,11 @@ class ShaderTemplateList
 	friend class ShaderTemplate;
 
 public:
+
+	// The player switches: files that are the same in both editions change over; the others keep their edition until released.
+	static int                   changeEdition(FileEdition::Type edition);
+	static bool                  hasEdition(ShaderTemplate const &shaderTemplate, FileEdition::Type edition); // true also for one without a name
+	static void                  listOthers(FileEdition::Type edition, std::vector<std::string> &names);
 
 	typedef ShaderTemplate *(*CreationFunction)(const CrcString &name, Iff &iff);
 

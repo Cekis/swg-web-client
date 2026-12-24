@@ -875,6 +875,20 @@ VectorArgb const &ParticleEffectAppearance::getGlobalColorModifier()
 }
 
 //--------------------------------------------------------------------------
+void ParticleEffectAppearance::takeEffectSettings(ParticleEffectAppearance const & other)
+{
+	setAutoDelete(other.m_autoDelete);
+	setUnBounded(other.m_unBounded);
+	setRestartOnRemoveFromWorld(other.m_restartOnRemoveFromWorld);
+	setPlayBackRate(other.m_playBackRate);
+	setLodBias(other.m_lodBias);
+	setColorModifier(other.m_colorModifier);
+	setEnabled(other.m_enabled);
+	setPaused(other.m_paused);
+}
+
+// ----------------------------------------------------------------------
+
 void ParticleEffectAppearance::setColorModifier(VectorArgb const &color)
 {
 	m_colorModifier = color;

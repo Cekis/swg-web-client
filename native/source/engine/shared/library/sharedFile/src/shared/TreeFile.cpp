@@ -22,6 +22,7 @@
 #include "sharedFile/FileManifest.h"
 #include "sharedFile/FileStreamer.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/Os.h"
 #include "sharedFoundation/Production.h"
@@ -89,6 +90,7 @@ namespace TreeFileNamespace
 	FileEdition::ReadyCheck ms_editionReadyCheck = NULL;
 	bool                 ms_worldOriginal = false;   // game thread only
 	thread_local int     ms_editionOfLoad = cms_noLoad;
+	bool                 ms_onlyHdNode;             // the search entry that is added now stands only in the HD settings
 
 	// The packs are named akilleez_hd_*.tre.
 	bool isHdPackName(char const *path)
@@ -103,6 +105,22 @@ namespace TreeFileNamespace
 			if (tolower(static_cast<unsigned char>(*name)) != *prefix)
 				return false;
 		return true;
+	}
+
+	bool isOriginalChosen()
+	{
+		return FileEdition::getChoice() == FileEdition::Original;
+	}
+
+	// Whether a start with the original files names this file or folder too.
+	bool isInOriginalSettings(char const *key, char const *value)
+	{
+		ConfigFileEdition::Scope const answer(true);
+		char const *other;
+		for (int index = 0; (other = ConfigFile::getKeyString("SharedFile", key, index, NULL)) != NULL; ++index)
+			if (!strcmp(other, value))
+				return true;
+		return false;
 	}
 
 #ifdef __EMSCRIPTEN__
@@ -149,6 +167,19 @@ void TreeFile::install(uint32 skuBits)
 
 	ExitChain::add(TreeFile::remove, "TreeFile::remove", 0, true);
 
+	//-- both editions in one run: the HD settings name all search entries, and a load of the other edition passes those by
+	//   that a start with the original files does not name
+	bool const bothEditions = ConfigFileEdition::hasBoth();
+	if (bothEditions)
+	{
+		FileEdition::setChoice(ConfigFileEdition::beginsOriginal() ? FileEdition::Original : FileEdition::Hd);
+		ConfigFileEdition::setCheck(isOriginalChosen);
+	}
+	ConfigFileEdition::Scope const answer(!bothEditions);
+	int const editionOfInstall = ms_editionOfLoad;
+	if (bothEditions)
+		ms_editionOfLoad = FileEdition::Hd;
+
 	// the value 20 is used here for legacy support
 	int const maxPriority = ConfigFile::getKeyInt("SharedFile", "maxSearchPriority", 20);
 
@@ -175,7 +206,10 @@ void TreeFile::install(uint32 skuBits)
 
 				char const * result;
 				for (int index = 0; (result = ConfigFile::getKeyString("SharedFile", buffer, index, NULL)) != NULL; ++index)
+				{
+					ms_onlyHdNode = bothEditions && !isInOriginalSettings(buffer, result);
 					TreeFile::addSearchPath(result, priority);
+				}
 			}
 
 			// add all search trees
@@ -185,7 +219,10 @@ void TreeFile::install(uint32 skuBits)
 
 				char const * result;
 				for (int index = 0; (result = ConfigFile::getKeyString("SharedFile", buffer, index, NULL)) != NULL; ++index)
+				{
+					ms_onlyHdNode = bothEditions && !isInOriginalSettings(buffer, result);
 					TreeFile::addSearchTree(result, priority);
+				}
 			}
 
 			// add in any TOCs
@@ -195,9 +232,15 @@ void TreeFile::install(uint32 skuBits)
 
 				char const * result;
 				for (int index = 0; (result = ConfigFile::getKeyString("SharedFile", buffer, index, NULL)) != NULL; ++index)
+				{
+					ms_onlyHdNode = bothEditions && !isInOriginalSettings(buffer, result);
 					TreeFile::addSearchTOC(result, priority);
+				}
 			}
 		}
+
+		ms_onlyHdNode = false;
+		ms_editionOfLoad = editionOfInstall;
 
 		// add cached files
 		{
@@ -220,7 +263,11 @@ void TreeFile::install(uint32 skuBits)
 				}
 			}
 		}
+
+		if (bothEditions)
+			ms_editionOfLoad = FileEdition::Hd;
 	}
+	ms_editionOfLoad = editionOfInstall;
 
 	//-- add an absolute search path after all search nodes
 	{
@@ -357,6 +404,8 @@ bool TreeFile::searchNodePriorityOrder(const SearchNode *a, const SearchNode *b)
 void TreeFile::addSearchNode(SearchNode *newNode)
 {
 	NOT_NULL(newNode);
+	if (ms_onlyHdNode)
+		newNode->setHd();
 	ms_criticalSection.enter();
 
 		SearchNodes::iterator insertionPoint = std::lower_bound(ms_searchNodes.begin(), ms_searchNodes.end(), newNode, searchNodePriorityOrder);
@@ -547,6 +596,15 @@ bool TreeFile::exists(const char *fileName)
 #endif
 
 	return (find(fixedFileName) != NULL);
+}
+
+// ----------------------------------------------------------------------
+
+void const *TreeFile::findPack(const char *fileName)
+{
+	char fixedFileName[Os::MAX_PATH_LENGTH];
+	fixUpFileName(fixedFileName, fileName, true);
+	return find(fixedFileName);
 }
 
 // ----------------------------------------------------------------------
@@ -1241,6 +1299,31 @@ FileEdition::Type FileEdition::getForObject(char const * const fileName)
 bool FileEdition::hasHdFiles()
 {
 	return TreeFile::hasHdPacks();
+}
+
+// ----------------------------------------------------------------------
+
+FileEdition::Difference FileEdition::compare(char const * const fileName)
+{
+	void const * original;
+	void const * hd;
+	{
+		Scope const scope(Original);
+		original = TreeFile::findPack(fileName);
+	}
+	{
+		Scope const scope(Hd);
+		hd = TreeFile::findPack(fileName);
+	}
+	return original == hd ? Same : original ? Different : OnlyHd;
+}
+
+// ----------------------------------------------------------------------
+
+bool FileEdition::exists(char const * const fileName, Type const edition)
+{
+	Scope const scope(edition);
+	return TreeFile::exists(fileName);
 }
 
 // ----------------------------------------------------------------------

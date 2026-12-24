@@ -36,6 +36,12 @@ public:
 
 	float findFloat(char const * section, char const * name, float defaultValue, const int version = 0);
 
+	// Both editions in one run (ConfigFileEdition.h). Before the switch: remembers what the player chose himself, as
+	// saving and loading the file would, and gives every option the value it has in the code. After the switch: finds
+	// all of them as a start in the new edition does, first those that a ConfigFileEdition::read function registers.
+	void rememberChoices ();
+	void readAgain ();
+
 private:
 
 	class Option
@@ -88,6 +94,14 @@ private:
 	private:
 
 		Type m_type;
+
+		// Only with both editions: the value without a choice of the player, the value found at the last registration,
+		// and whether that one was the player's.
+		double m_shipped;
+		double m_found;
+		bool   m_chosen;
+		double m_start;      // the value in the code, before the option was registered the first time
+		bool   m_readAgain;
 	};
 
 	typedef stdvector<Option>::fwd OptionList;
@@ -106,6 +120,11 @@ private:
 	int         findInt (char const * section, char const * name, int defaultValue, const int version = 0);
 	std::string findStdString (char const * section, char const * name, std::string const & defaultValue, const int version = 0);
 	Unicode::String findUnicodeString (char const * section, char const * name, Unicode::String const & defaultValue, const int version = 0);
+	bool        registerAgain (Option & option);
+	void        findAgain (Option & option);
+	void        found (Option const & option, double shipped);
+	bool        isChosen (Option const & option) const;
+	Option *    findSaved (Option const & option);
 	void        copyOptionListIntersection (const OptionList & src, OptionList & dst);
 	void        clearSavedLists ();
 

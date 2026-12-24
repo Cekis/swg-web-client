@@ -684,6 +684,27 @@ void ClientRadialFloraManager::maximumDistanceChanged ()
 
 //-------------------------------------------------------------------
 
+void ClientRadialFloraManager::initializeAgain (float const floraTileSize, float const floraTileBorderIgnoreDistance)
+{
+	// The places are computed for one tile size.
+	delete m_stablePlacement;
+	m_stablePlacement = 0;
+
+	m_floraTileSize = floraTileSize;
+	m_floraTileBorderIgnoreDistance = floraTileBorderIgnoreDistance;
+	m_lastMaximumDistance = m_maximumDistance;
+	maximumDistanceChanged ();
+}
+
+//-------------------------------------------------------------------
+
+void ClientRadialFloraManager::initializeAgain ()
+{
+	initializeAgain (m_floraTileSize, m_floraTileBorderIgnoreDistance);
+}
+
+//-------------------------------------------------------------------
+
 void ClientRadialFloraManager::alter (float time)
 {
 	UNREF(time);

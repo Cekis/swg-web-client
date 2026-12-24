@@ -1128,7 +1128,7 @@ bool CockpitCamera::createFrame(Object * & object, Transform * const cameraOffse
 {
 	if (m_frameAppearanceTemplate && m_shipTarget)
 	{
-		Appearance * const frameAppearance = m_frameAppearanceTemplate->createAppearance();
+		Appearance * const frameAppearance = AppearanceTemplateList::createFrom (*m_frameAppearanceTemplate);
 
 		if (cameraOffset_p != 0)
 		{

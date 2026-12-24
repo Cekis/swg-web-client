@@ -228,7 +228,7 @@ bool ClientDataFile::Wearable::apply(Object *wearerObject) const
 		}
 		
 		//-- Create the wearable appearance.
-		Appearance *const wearableAppearance = m_appearanceTemplate->createAppearance();
+		Appearance *const wearableAppearance = AppearanceTemplateList::createFrom (*m_appearanceTemplate);
 		NOT_NULL(wearableAppearance);
 		
 		wearableObject->setAppearance(wearableAppearance);

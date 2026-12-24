@@ -273,6 +273,39 @@ void remove(){
  GlState::forget();Layouts::forget();dropPoses(true);g=Context{};
 }
 namespace Closeup{void configure();}
+// Settings that each edition has its own values for. They are read at the start, and again when the player switches.
+#ifdef SWG_GL07_RIVER
+static void readRiver(){
+ if(!ConfigFileEdition::isReadingAgain()){River::install();return;}
+#ifdef SWG_GL07_RIVER_DEPTH
+ Tex const*const sky=River::Depth::d.approved;GLuint const id=River::Depth::d.candidate; // the engine tells them only when they change
+#endif
+ River::release(g.lost||!g.handle);
+ River::install();
+#ifdef SWG_GL07_RIVER_DEPTH
+ River::Depth::d.approved=sky;River::Depth::d.candidate=id;
+#endif
+}
+#endif
+static void readLook(){
+#ifdef SWG_CONTACT
+ if(ConfigFileEdition::isReadingAgain()&&!g.lost)Contact::remove();
+ Contact::configure();
+#endif
+ ParticleForm::configure();
+#ifdef SWG_NATIVE_MATERIALS
+ swg_material_calm(ConfigFile::getKeyBool("NextGen/Materials","calmHighlights",false)); // R5-FILAMENT-06
+ swg_material_never_darker(ConfigFile::getKeyBool("NextGen/Materials","neverDarker",false)); // R5-SHADERS-11, off: not looked at in the game
+ swg_ground_never_darker(ConfigFile::getKeyBool("NextGen/Materials","groundNeverDarker",false)); // R5-SHADERS-12, off: not looked at in the game
+ swg_material_seamless(ConfigFile::getKeyBool("NextGen/Materials","seamlessSkin",false)); // R5-SHADERS-10, off: not looked at in the game
+ swg_material_families_rest(ConfigFile::getKeyBool("NextGen/Materials","shinyReliefRest",false)); // R5-OBJECTS-14, off: not looked at in the game
+ swg_material_steady(ConfigFile::getKeyBool("NextGen/Materials","steadyFrame",false)); // R5-OBJECTS-13, off: not looked at in the game
+ swg_material_named_relief(ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false)&&ConfigFile::getKeyBool("NextGen/Materials","remasterBump",false));
+ swg_program_room_relief(ConfigFile::getKeyBool("NextGen/Materials","roomRelief",false)&&ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false)&&ConfigFile::getKeyBool("NextGen/Materials","remasterBump",false));
+ swg_material_families(ConfigFile::getKeyBool("NextGen/Materials","moreMaterialFamilies",false));
+ Closeup::configure();
+#endif
+}
 bool install(Gl_install*p){
  if(!p||g.handle||p->width<=0||p->height<=0)return fail("install","invalid parameters");
  g.handle=emscripten_webgl_get_current_context();g.owns=!g.handle;
@@ -317,7 +350,7 @@ bool install(Gl_install*p){
  for(int i=0;i<3;i++)g.vs[49+i][i]=1;
  resize(p->width,p->height);
 #ifdef SWG_GL07_RIVER
- River::install();
+ ConfigFileEdition::read(readRiver);
 #endif
  if(!g.width||!glCheckAlways("install")){remove();return fail("install","GL initialization");}
  g.lazyGL=ConfigFile::getKeyBool("Direct3d9","lazyGlChecks",true);g.strictGL=!g.lazyGL;
@@ -337,22 +370,7 @@ bool install(Gl_install*p){
 #endif
  keptConfigure();
  if(!p->skipInitialClearViewport)clear(true,0xff000000,true,1,true,0);
-#ifdef SWG_CONTACT
- Contact::configure();
-#endif
- ParticleForm::configure();
-#ifdef SWG_NATIVE_MATERIALS
- swg_material_calm(ConfigFile::getKeyBool("NextGen/Materials","calmHighlights",false)); // R5-FILAMENT-06
- swg_material_never_darker(ConfigFile::getKeyBool("NextGen/Materials","neverDarker",false)); // R5-SHADERS-11, off: not looked at in the game
- swg_ground_never_darker(ConfigFile::getKeyBool("NextGen/Materials","groundNeverDarker",false)); // R5-SHADERS-12, off: not looked at in the game
- swg_material_seamless(ConfigFile::getKeyBool("NextGen/Materials","seamlessSkin",false)); // R5-SHADERS-10, off: not looked at in the game
- swg_material_families_rest(ConfigFile::getKeyBool("NextGen/Materials","shinyReliefRest",false)); // R5-OBJECTS-14, off: not looked at in the game
- swg_material_steady(ConfigFile::getKeyBool("NextGen/Materials","steadyFrame",false)); // R5-OBJECTS-13, off: not looked at in the game
- swg_material_named_relief(ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false)&&ConfigFile::getKeyBool("NextGen/Materials","remasterBump",false));
- swg_program_room_relief(ConfigFile::getKeyBool("NextGen/Materials","roomRelief",false)&&ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false)&&ConfigFile::getKeyBool("NextGen/Materials","remasterBump",false));
- swg_material_families(ConfigFile::getKeyBool("NextGen/Materials","moreMaterialFamilies",false));
- Closeup::configure();
-#endif
+ ConfigFileEdition::read(readLook);
  return true;
 }
 void begin(){

@@ -82,6 +82,7 @@ public:
 
 	static bool                    exists(const char *fileName);
 	static bool          hasHdPacks();
+	static void const *  findPack(const char *fileName); // the pack that answers for this name; to compare only
 	static int                     getFileSize(const char *fileName);
 	static DLLEXPORT AbstractFile *open(const char *filename, AbstractFile::PriorityType, bool allowFail);
 

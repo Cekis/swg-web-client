@@ -199,6 +199,8 @@ public:
 	static void                          setObjectToWorldTransformAndScale(const Transform &objectToWorld, const Vector &scale);
 	static void                          setGlobalTexture(Tag tag, const Texture &texture);
 	static void                          releaseAllGlobalTextures();
+	static void                          textureLoadedAgain(const Texture &texture);
+	static void                          textureGone(const Texture &texture);
 	static void                          setTextureTransform(int stage, bool enabled, int dimension, bool projected, const float *transform);
 	static void                          setVertexShaderUserConstants(int index, float c0, float c1=0.f, float c2=0.f, float c3=0.f);
 	static void                          setPixelShaderUserConstants(VectorRgba const * constants, int count);

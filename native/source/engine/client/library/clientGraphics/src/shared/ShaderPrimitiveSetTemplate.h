@@ -61,6 +61,8 @@ public:
 		const Shader *fetchShader() const;
 		Shader       *fetchModifiableShader() const;
 		const Shader *fetchReliefShader(const StaticShader &original, Tag tag, uint8 textureCoordinateSet) const; // one repaired copy for the mesh
+		void          setReliefDependsOnSetting(char way) const { m_reliefDependsOnSetting = way; }
+		char          getReliefDependsOnSetting() const { return m_reliefDependsOnSetting; } // reliefFromMeshLayout. 0: no; 1, 2: placed pieces were made with it off, on
 		int           getVertexBufferSortKey() const;
 
 		const ShaderTemplate *getShaderTemplate() const;
@@ -233,6 +235,7 @@ public:
 
 		const ShaderTemplate            *m_shaderTemplate;
 		mutable StaticShader            *m_reliefShader; // NULL unless asked for
+		mutable char                     m_reliefDependsOnSetting;
 		StaticVertexBuffer              *m_vertexBuffer;
 		StaticIndexBuffer               *m_indexBuffer;
 		SortedIndexBufferList           *m_sortedIndices;

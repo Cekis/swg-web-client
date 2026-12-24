@@ -9,6 +9,7 @@
 #include "clientGraphics/StaticShaderTemplate.h"
 
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
@@ -220,6 +221,33 @@ bool StaticShaderTemplate::isCollidable() const
 
 // ----------------------------------------------------------------------
 
+// The effect decides which pictures were loaded, so another effect needs a new template. So does a companion of the MAIN
+// texture that only the new edition's settings ask for (loadMaterialMap). One too many may stay: nobody looks at it.
+
+static bool findMaterialMap(char const *name, char (&fileName)[256]);
+static bool findNamedRelief(char const *name, char (&fileName)[256]);
+
+bool StaticShaderTemplate::changeEdition(FileEdition::Type) const
+{
+	char const *const effect = m_effect ? m_effect->getName() : NULL;
+	if (effect && *effect && FileEdition::compare(effect) != FileEdition::Same)
+		return false;
+	if (!m_textureDataMap)
+		return true;
+
+	TextureDataMap const &map = *m_textureDataMap;
+	TextureDataMap::const_iterator const main = map.find(TAG(M,A,I,N));
+	if (main == map.end() || main->second.placeholder || !main->second.texture)
+		return true;
+	char const *const name = main->second.texture->getName();
+	char fileName[256];
+	if (map.find(TAG(N,R,M,L)) == map.end() && map.find(TAG(C,N,R,M)) == map.end() && map.find(TAG(R,L,F,N)) == map.end() && findNamedRelief(name, fileName))
+		return false;
+	return map.find(TAG(R,M,A,P)) != map.end() || !findMaterialMap(name, fileName);
+}
+
+// ----------------------------------------------------------------------
+
 bool StaticShaderTemplate::castsShadows() const
 {
 	NOT_NULL(m_effect);
@@ -316,8 +344,8 @@ static void skipOptionalForm(Iff &iff, Tag tag)
 
 static bool findMaterialMap(char const *name, char (&fileName)[256])
 {
-	static bool const materials = ConfigFile::getKeyBool("NextGen/Materials", "materialMaps", false);
-	static bool const eyes = ConfigFile::getKeyBool("NextGen/Materials", "eyeMaps", false);
+	SWG_KEPT(bool, materials, ConfigFile::getKeyBool("NextGen/Materials", "materialMaps", false));
+	SWG_KEPT(bool, eyes, ConfigFile::getKeyBool("NextGen/Materials", "eyeMaps", false));
 	if (!materials && !eyes)
 		return false;
 
@@ -345,7 +373,7 @@ static bool findMaterialMap(char const *name, char (&fileName)[256])
 
 static bool findNamedRelief(char const *name, char (&fileName)[256])
 {
-	static bool const on = ConfigFile::getKeyBool("NextGen/Materials", "reliefByName", false);
+	SWG_KEPT(bool, on, ConfigFile::getKeyBool("NextGen/Materials", "reliefByName", false));
 	size_t const length = on && name ? strlen(name) : 0;
 	if (length <= 12 || length > 200 || _stricmp(name + length - 4, ".dds") != 0)
 		return false;

@@ -9,6 +9,10 @@
 #ifndef INCLUDED_MeshGeneratorTemplateList_H
 #define INCLUDED_MeshGeneratorTemplateList_H
 
+#include "sharedFile/FileEdition.h"
+#include <string>
+#include <vector>
+
 // ==================================================================
 
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/Tag.h"
@@ -26,6 +30,10 @@ class MeshGeneratorTemplateList
 friend class MeshGeneratorTemplate;
 
 public:
+
+	// The player switches: files that are the same in both editions change over; the others keep their edition until released.
+	static int                   changeEdition(FileEdition::Type edition);
+	static void                  listOthers(FileEdition::Type edition, std::vector<std::string> &names);
 
 	typedef MeshGeneratorTemplate *(*CreationFunction)(Iff *iff, const CrcString &name);
 

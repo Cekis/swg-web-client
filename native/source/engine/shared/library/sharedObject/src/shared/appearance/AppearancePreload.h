@@ -19,6 +19,7 @@ class EditionPreload
 {
 public:
 
+	static void changeAll ();                           // the player switches: every one there is
 	static bool changeNext (FileEdition::Type edition); // exchanges one; false: none is left
 	static int  getNumberOfOriginals ();                // held only until they are exchanged
 
@@ -26,7 +27,7 @@ public:
 
 protected:
 
-	EditionPreload () {}
+	EditionPreload ();
 
 	void         waitForChange ();
 	virtual void change (FileEdition::Type edition) = 0;

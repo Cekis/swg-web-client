@@ -604,6 +604,50 @@ void ShaderTemplateList::stopTracking(const ShaderTemplate *shaderTemplate)
 
 // ----------------------------------------------------------------------
 
+namespace
+{
+	struct ChangeShaderTemplate
+	{
+		explicit ChangeShaderTemplate(FileEdition::Type const edition) : m_edition(edition) {}
+		bool operator()(CrcString const &name, ShaderTemplate *shaderTemplate) const
+		{
+			return FileEdition::compare(name.getString()) == FileEdition::Same && shaderTemplate->changeEdition(m_edition);
+		}
+		FileEdition::Type const m_edition;
+	};
+}
+
+int ShaderTemplateList::changeEdition(FileEdition::Type const edition)
+{
+	ms_criticalSection.enter();
+	ChangeShaderTemplate change(edition);
+	int const kept = FileEditionKey::changeAll(ms_shaderTemplateMap, edition, change);
+	ms_criticalSection.leave();
+	return kept;
+}
+
+// ----------------------------------------------------------------------
+
+bool ShaderTemplateList::hasEdition(ShaderTemplate const &shaderTemplate, FileEdition::Type const edition)
+{
+	ms_criticalSection.enter();
+	ShaderTemplateMap::iterator const i = FileEditionKey::find(ms_shaderTemplateMap, shaderTemplate.getName(), &shaderTemplate);
+	bool const has = i == ms_shaderTemplateMap.end() || i->first.getEdition() == edition;
+	ms_criticalSection.leave();
+	return has;
+}
+
+// ----------------------------------------------------------------------
+
+void ShaderTemplateList::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
+{
+	ms_criticalSection.enter();
+	FileEditionKey::listOthers(ms_shaderTemplateMap, edition, names);
+	ms_criticalSection.leave();
+}
+
+// ----------------------------------------------------------------------
+
 void ShaderTemplateList::enterCriticalSection()
 {
 	ms_criticalSection.enter();

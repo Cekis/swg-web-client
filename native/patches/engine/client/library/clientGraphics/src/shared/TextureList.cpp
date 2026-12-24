@@ -9,6 +9,8 @@
 
 #include "clientGraphics/FirstClientGraphics.h"
 #include "clientGraphics/TextureList.h"
+
+#include <cstring>
 #include "sharedThread/HelperPool.h"
 
 #include "clientGraphics/Graphics.h"
@@ -181,6 +183,64 @@ void TextureList::reloadTextures()
 		FileEdition::Scope const scope(i->first.getEdition());
 		i->second->load(i->first.getName()->getString());
 	}
+}
+
+// ----------------------------------------------------------------------
+
+bool akhdTextureTierChanged();
+
+namespace TextureListNamespace
+{
+	struct ChangeTexture
+	{
+		explicit ChangeTexture(std::vector<Texture const *> &toLoad) : m_toLoad(toLoad) {}
+		bool operator()(CrcString const &name, Texture *texture)
+		{
+			switch (FileEdition::compare(name.getString()))
+			{
+			case FileEdition::Same:
+				// the player's own limit for picture sizes counts in one edition only
+				if (akhdTextureTierChanged() && strncmp(name.getString(), "texture/", 8) == 0)
+					m_toLoad.push_back(texture);
+				return true;
+			case FileEdition::Different:
+				m_toLoad.push_back(texture);
+				return true;
+			default:
+				return false;
+			}
+		}
+		std::vector<Texture const *> &m_toLoad;
+	};
+}
+
+int TextureList::changeEdition(FileEdition::Type const edition, std::vector<Texture const *> &toLoad)
+{
+	TextureLock lock;
+	std::vector<Texture const *>::size_type const first = toLoad.size();
+	ChangeTexture change(toLoad);
+	int const kept = FileEditionKey::changeAll(*ms_namedTextures, edition, change);
+	for (std::vector<Texture const *>::size_type i = first; i < toLoad.size(); ++i)
+		++toLoad[i]->m_referenceCount;
+	return kept;
+}
+
+// ----------------------------------------------------------------------
+
+void TextureList::loadAgain(Texture const * const texture, FileEdition::Type const edition)
+{
+	FileEdition::Scope const scope(edition);
+	if (texture->getReferenceCount() > 1) // otherwise only the switch itself still holds it
+		const_cast<Texture *>(texture)->loadAgain();
+	texture->release();
+}
+
+// ----------------------------------------------------------------------
+
+void TextureList::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
+{
+	TextureLock lock;
+	FileEditionKey::listOthers(*ms_namedTextures, edition, names);
 }
 
 // ----------------------------------------------------------------------

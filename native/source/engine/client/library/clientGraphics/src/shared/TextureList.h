@@ -17,6 +17,9 @@ class Iff;
 class Texture;
 
 #include "clientGraphics/Texture.def"
+#include "sharedFile/FileEdition.h"
+#include <string>
+#include <vector>
 
 // ======================================================================
 
@@ -34,6 +37,12 @@ public:
 	static void assignAsynchronousLoaderFunctions();
 
 	static void reloadTextures();
+
+	// The player switches. The texture objects stay, so whoever holds one (sky, water, effects, materials) shows the other
+	// picture. changeEdition names them; loadAgain loads one and gives it back.
+	static int  changeEdition(FileEdition::Type edition, std::vector<Texture const *> &toLoad);
+	static void loadAgain(Texture const *texture, FileEdition::Type edition);
+	static void listOthers(FileEdition::Type edition, std::vector<std::string> &names);
 
 	static void setBuildingAsynchronousLoaderData(bool buildingAsynchronousLoaderData);
 

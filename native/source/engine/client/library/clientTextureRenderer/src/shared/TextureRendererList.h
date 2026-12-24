@@ -8,6 +8,10 @@
 #ifndef TEXTURE_RENDERER_LIST_H
 #define TEXTURE_RENDERER_LIST_H
 
+#include "sharedFile/FileEdition.h"
+#include <string>
+#include <vector>
+
 // ======================================================================
 
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/Tag.h"
@@ -23,6 +27,10 @@ class TextureRendererList
 friend class TextureRendererTemplate;
 
 public:
+
+	// The player switches: files that are the same in both editions change over; the others keep their edition until released.
+	static int                   changeEdition(FileEdition::Type edition);
+	static void                  listOthers(FileEdition::Type edition, std::vector<std::string> &names);
 
 	typedef TextureRendererTemplate *(*TemplateLoader)(Iff *iff, const char *name);
 

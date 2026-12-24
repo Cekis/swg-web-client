@@ -25,6 +25,7 @@
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include <cmath>
 #include "sharedFoundation/MemoryBlockManager.h"
 #include "sharedMath/IndexedTriangleList.h"
@@ -374,10 +375,13 @@ void ClientProceduralTerrainAppearance::ShaderSet::install ()
 	installMemoryBlockManager();
 
 	Primitive::install ();
-	s_worldUvScale = ConfigFile::getKeyBool("ClientTerrain", "terrainHexBlend", false)
-		? (ConfigFile::getKeyInt("ClientTerrain", "materialRepeat", 1) == 2 ? .5f : .25f) : 0.f;
-	s_quickGroundPicking = ConfigFile::getKeyBool("ClientTerrain", "quickGroundPicking", true);
-	s_materialWarp = 0.01f * clamp(0, ConfigFile::getKeyInt("ClientTerrain", "materialWarpPercent", 0), 100);
+	ConfigFileEdition::read([]
+	{
+		s_worldUvScale = ConfigFile::getKeyBool("ClientTerrain", "terrainHexBlend", false)
+			? (ConfigFile::getKeyInt("ClientTerrain", "materialRepeat", 1) == 2 ? .5f : .25f) : 0.f;
+		s_quickGroundPicking = ConfigFile::getKeyBool("ClientTerrain", "quickGroundPicking", true);
+		s_materialWarp = 0.01f * clamp(0, ConfigFile::getKeyInt("ClientTerrain", "materialWarpPercent", 0), 100);
+	});
 
 	ms_indexBufferList = new IndexBufferList;
 

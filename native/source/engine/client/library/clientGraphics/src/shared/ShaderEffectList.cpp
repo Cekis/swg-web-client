@@ -248,6 +248,37 @@ void ShaderEffectList::remove(const ShaderEffect *shaderEffect)
 
 // ----------------------------------------------------------------------
 
+namespace
+{
+	struct ChangeShaderEffect
+	{
+		bool operator()(CrcString const &name, ShaderEffect *) const
+		{
+			return FileEdition::compare(name.getString()) == FileEdition::Same;
+		}
+	};
+}
+
+int ShaderEffectList::changeEdition(FileEdition::Type const edition)
+{
+	ms_criticalSection.enter();
+	ChangeShaderEffect change;
+	int const kept = FileEditionKey::changeAll(*ms_shaderEffectMap, edition, change);
+	ms_criticalSection.leave();
+	return kept;
+}
+
+// ----------------------------------------------------------------------
+
+void ShaderEffectList::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
+{
+	ms_criticalSection.enter();
+	FileEditionKey::listOthers(*ms_shaderEffectMap, edition, names);
+	ms_criticalSection.leave();
+}
+
+// ----------------------------------------------------------------------
+
 void ShaderEffectList::enterCriticalSection()
 {
 	ms_criticalSection.enter();

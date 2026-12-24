@@ -32,6 +32,11 @@ public:
 
 	static bool hasHdFiles ();
 
+	// What the two editions have under this name. Same: also when neither has it.
+	enum Difference { Same, Different, OnlyHd };
+	static Difference compare (char const * fileName);
+	static bool exists (char const * fileName, Type edition);
+
 	// While a world is entered in HD: its buildings, props, plants and ground start with their original
 	// files and get the HD ones once the world is shown (EditionSwap). Only for loads that say they are
 	// for the world; all others are HD from the start. Game thread only.

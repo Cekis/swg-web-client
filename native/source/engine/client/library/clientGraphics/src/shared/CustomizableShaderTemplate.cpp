@@ -310,6 +310,7 @@ public:
 	~CachedTexture();
 
 	const Texture *fetchTexture() const;
+	void           changeEdition(FileEdition::Type edition) { m_fileEdition = edition; }
 
 private:
 
@@ -322,7 +323,7 @@ private:
 
 	PersistentCrcString     m_texturePathName;
 	mutable const Texture  *m_texture;
-	FileEdition::Type const m_fileEdition;
+	FileEdition::Type       m_fileEdition;
 };
 
 // ======================================================================
@@ -1092,6 +1093,19 @@ const Texture *CustomizableShaderTemplate::CachedTexture::fetchTexture() const
 // ======================================================================
 // class CustomizableShaderTemplate: public static member functions
 // ======================================================================
+
+bool CustomizableShaderTemplate::changeEdition(FileEdition::Type const edition) const
+{
+	if (m_baseShaderTemplate && !m_baseShaderTemplate->changeEdition(edition))
+		return false;
+	if (m_cachedTextureVector)
+		for (CachedTextureVector::iterator i = m_cachedTextureVector->begin(); i != m_cachedTextureVector->end(); ++i)
+			if (*i)
+				(*i)->changeEdition(edition);
+	return true;
+}
+
+// ----------------------------------------------------------------------
 
 void CustomizableShaderTemplate::install()
 {

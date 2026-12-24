@@ -28,6 +28,7 @@
 #include "sharedFile/AsynchronousLoader.h"
 #include "sharedFoundation/Clock.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFoundation/VoidBindSecond.h"
@@ -125,14 +126,18 @@ void DetailAppearance::install()
 	DebugFlags::registerFlag(ms_enableDetailLevelStretch, section, "enableDetailLevelStretch");
 #endif
 
-	ms_detailLevelBias = ConfigClientObject::getDetailLevelBias ();
+	ConfigFileEdition::read([]
+	{
+		ms_detailLevelBias = ConfigClientObject::getDetailLevelBias ();
 
-	//-- set any options that persist
-	LocalMachineOptionManager::registerOption (ms_forceLowDetailLevels,  section, "forceLowDetailLevels");
-	LocalMachineOptionManager::registerOption (ms_forceHighDetailLevels, section, "forceHighDetailLevels");
-	LocalMachineOptionManager::registerOption (ms_detailLevelBias,       section, "detailLevelBias");
-	LocalMachineOptionManager::registerOption (ms_fadeInEnabled,         section, "fadeInEnabled");
-	LocalMachineOptionManager::registerOption (ms_crossFadeEnabled,      section, "crossFadeEnabled");
+		//-- set any options that persist
+		char const * const section = "ClientObject";
+		LocalMachineOptionManager::registerOption (ms_forceLowDetailLevels,  section, "forceLowDetailLevels");
+		LocalMachineOptionManager::registerOption (ms_forceHighDetailLevels, section, "forceHighDetailLevels");
+		LocalMachineOptionManager::registerOption (ms_detailLevelBias,       section, "detailLevelBias");
+		LocalMachineOptionManager::registerOption (ms_fadeInEnabled,         section, "fadeInEnabled");
+		LocalMachineOptionManager::registerOption (ms_crossFadeEnabled,      section, "crossFadeEnabled");
+	});
 
 	ms_aheadEnabled = ConfigFile::getKeyBool(section, "finestAhead", ms_aheadEnabled);
 	ms_aheadMetres  = ConfigFile::getKeyFloat(section, "finestAheadMetres", ms_aheadMetres);

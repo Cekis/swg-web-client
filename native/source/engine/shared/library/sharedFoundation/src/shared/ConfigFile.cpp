@@ -7,6 +7,7 @@
 
 #include "sharedFoundation/FirstSharedFoundation.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFoundation/ExitChain.h"
@@ -15,10 +16,12 @@
 #include "sharedFoundation/Os.h"
 
 #include <cstdlib>
+#include <pthread.h>
 
 #include <list>
 #include <map>
 #include <string>
+#include <vector>
 #include <algorithm> //for find
 
 #define DO_CONFIG_FILE_TEMPLATE_CREATE 0
@@ -60,6 +63,137 @@ const char             *ConfigFile::ms_IncludeDelimiter = ".include ";
 bool                    ConfigFile::ms_installed = false;
 
 bool ConfigFile::ms_logConfigSettings = false;
+
+// ======================================================================
+// Both editions in one run, see ConfigFileEdition.h.
+
+namespace ConfigFileEditionNamespace
+{
+	char const * const cs_word = "@edition_live.cfg";
+
+	ConfigFile::SectionMap *   ms_original;     // as a start in Original finds the settings; 0: one set for all
+	ConfigFile::SectionMap *   ms_filling;      // while settings are read from files
+	bool                       ms_originalFiles;// the files that only HD has are left out now
+	bool                       ms_beginsOriginal;
+	bool                       ms_readingAgain;
+	ConfigFileEdition::Check   ms_check;
+	std::vector<std::string>   ms_files;        // read before the command line
+	std::vector<ConfigFileEdition::Read> ms_readers;
+	int                        ms_depth;        // of files that include files
+	pthread_mutex_t            ms_readersLock = PTHREAD_MUTEX_INITIALIZER;
+	thread_local int           t_answer = -1;   // ConfigFileEdition::Scope: 1 Original, 0 HD
+
+	ConfigFile::SectionMap *getMap(ConfigFile::SectionMap *all)
+	{
+		if (ms_filling)
+			return ms_filling;
+		return ms_original && ConfigFileEdition::isOriginal() ? ms_original : all;
+	}
+
+	void deleteAll(ConfigFile::SectionMap *&sections)
+	{
+		if (!sections)
+			return;
+		for (ConfigFile::SectionMap::iterator it = sections->begin(); it != sections->end(); ++it)
+			delete it->second;
+		delete sections;
+		sections = NULL;
+	}
+
+	// the word stands alone
+	char const *findWord(char const *buffer)
+	{
+		size_t const length = strlen(cs_word);
+		for (char const *at = strstr(buffer, cs_word); at; at = strstr(at + length, cs_word))
+			if ((at == buffer || isspace(static_cast<unsigned char>(at[-1]))) && (!at[length] || isspace(static_cast<unsigned char>(at[length]))))
+				return at;
+		return NULL;
+	}
+}
+
+using namespace ConfigFileEditionNamespace;
+
+// ----------------------------------------------------------------------
+
+bool ConfigFileEdition::hasBoth()
+{
+	return ms_original != NULL;
+}
+
+// ----------------------------------------------------------------------
+
+bool ConfigFileEdition::isOriginal()
+{
+	return ms_original && (t_answer >= 0 ? t_answer != 0 : ms_check ? ms_check() : ms_beginsOriginal);
+}
+
+// ----------------------------------------------------------------------
+
+bool ConfigFileEdition::beginsOriginal()
+{
+	return ms_beginsOriginal;
+}
+
+// ----------------------------------------------------------------------
+
+void ConfigFileEdition::setCheck(Check const check)
+{
+	ms_check = check;
+}
+
+// ----------------------------------------------------------------------
+
+ConfigFileEdition::Scope::Scope(bool const original) :
+	m_previous(t_answer)
+{
+	t_answer = original ? 1 : 0;
+}
+
+// ----------------------------------------------------------------------
+
+ConfigFileEdition::Scope::~Scope()
+{
+	t_answer = m_previous;
+}
+
+// ----------------------------------------------------------------------
+
+void ConfigFileEdition::read(Read const function)
+{
+	function();
+	if (!ms_original)
+		return;
+	pthread_mutex_lock(&ms_readersLock);   // a loading thread may be the first to need a setting
+	ms_readers.push_back(function);
+	pthread_mutex_unlock(&ms_readersLock);
+}
+
+// ----------------------------------------------------------------------
+
+void ConfigFileEdition::readAgain()
+{
+	pthread_mutex_lock(&ms_readersLock);
+	std::vector<Read> const readers(ms_readers);
+	pthread_mutex_unlock(&ms_readersLock);
+	ms_readingAgain = true;
+	for (unsigned int i = 0; i < readers.size(); ++i)
+		readers[i]();
+	ms_readingAgain = false;
+}
+
+// ----------------------------------------------------------------------
+
+bool ConfigFileEdition::isReadingAgain()
+{
+	return ms_readingAgain;
+}
+
+// ----------------------------------------------------------------------
+
+int ConfigFileEdition::getNumberOfReaders()
+{
+	return static_cast<int>(ms_readers.size());
+}
 
 // ======================================================================
 /** Install the command-line processor
@@ -111,6 +245,11 @@ void ConfigFile::remove(void)
 		delete it->second;
 	delete ms_sections;
 	ms_sections = NULL;
+	deleteAll(ms_original);
+	ms_files.clear();
+	ms_readers.clear();
+	ms_check = NULL;
+	ms_beginsOriginal = false;
 	ms_installed = false;
 }
 
@@ -136,6 +275,32 @@ bool ConfigFile::isEmpty()
 bool ConfigFile::loadFromCommandLine(const char *buffer)
 {
 	DEBUG_FATAL(!ms_installed, ("ConfigFile not installed"));
+
+	//-- both editions: once for each of them
+	char const *const word = ms_filling || ms_original ? NULL : findWord(buffer);
+	if (word)
+	{
+		SectionMap *const original = new SectionMap;
+		ms_filling = original;
+		ms_originalFiles = true;
+		std::vector<std::string> const files(ms_files);
+		for (unsigned int i = 0; i < files.size(); ++i)
+			IGNORE_RETURN(loadFile(files[i].c_str()));
+		bool const read = loadFromCommandLine(buffer);
+		ms_originalFiles = false;
+
+		ms_filling = ms_sections;
+		bool const readHd = loadFromCommandLine(buffer);
+		ms_filling = NULL;
+		ms_currentSection = NULL;
+
+		ms_original = original;
+		Section const *const section = ms_sections->find("EditionSwap") != ms_sections->end() ? ms_sections->find("EditionSwap")->second : NULL;
+		ms_beginsOriginal = section && section->getKeyBool("beginOriginal", 0, false);
+		return read && readHd;
+	}
+
+	bool onlyHd = false; // the files that follow
 	while (*buffer)
 	{
 		//trim off leading whitespace
@@ -163,7 +328,10 @@ bool ConfigFile::loadFromCommandLine(const char *buffer)
 			char *file = new char[static_cast<unsigned int>(fileLen+1)];
 			memcpy(file, fileBegin, static_cast<unsigned int>(fileLen));
 			file[fileLen] = '\0';
-			IGNORE_RETURN(loadFile(file));
+			if (!(onlyHd && ms_originalFiles))
+				IGNORE_RETURN(loadFile(file));
+			if (!strcmp(file, cs_word + 1))
+				onlyHd = true;
 			delete[] file;
 			buffer = fileEnd;
 		}
@@ -269,6 +437,17 @@ bool ConfigFile::loadFromCommandLine(const char *buffer)
 
 bool ConfigFile::loadFromBuffer(char const * const buffer, int const length)
 {
+	//-- both editions: a file that is read later counts for both
+	if (ms_original && !ms_filling)
+	{
+		ms_filling = ms_original;
+		IGNORE_RETURN(loadFromBuffer(buffer, length));
+		ms_filling = ms_sections;
+		bool const result = loadFromBuffer(buffer, length);
+		ms_filling = NULL;
+		return result;
+	}
+
 	//allocate here to prevent reallocation per loop
 	char const * bufferPosition = buffer;
 	char *currentLine;
@@ -312,6 +491,8 @@ bool ConfigFile::loadFile(const char *file)
 	DEBUG_FATAL(!ms_installed, ("ConfigFile not installed"));
 	NOT_NULL(file);
 	ms_currentSection = NULL;
+	if (!ms_filling && !ms_original && ms_depth == 0)
+		ms_files.push_back(file);
 	HANDLE handle = CreateFile(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 
 	if (handle != INVALID_HANDLE_VALUE)
@@ -334,7 +515,11 @@ bool ConfigFile::loadFile(const char *file)
 
 			// make sure we read all the correct stuff
 			if (result && readResult == length)
+			{
+				++ms_depth;
 				IGNORE_RETURN(loadFromBuffer(buffer, length + 2));
+				--ms_depth;
+			}
 
 			delete [] buffer;
 		}
@@ -546,8 +731,9 @@ void ConfigFile::processKeys(const char *line)
 */
 ConfigFile::Section *ConfigFile::getSection(const char *section)
 {
-	std::map<const char *, Section *, StringCompare>::const_iterator it = ms_sections->find(section);
-	if (it != ms_sections->end())
+	SectionMap *const sections = getMap(ms_sections);
+	std::map<const char *, Section *, StringCompare>::const_iterator it = sections->find(section);
+	if (it != sections->end())
 		return it->second;
 
 	return NULL;
@@ -562,7 +748,7 @@ ConfigFile::Section *ConfigFile::getSection(const char *section)
 ConfigFile::Section *ConfigFile::createSection(const char *name)
 {
 	Section *newSection = new Section(name);
-	(*ms_sections)[newSection->getName()] = newSection;
+	(*getMap(ms_sections))[newSection->getName()] = newSection;
 	return newSection;
 }
 
@@ -577,12 +763,13 @@ void ConfigFile::removeSection(const char *name)
 	NOT_NULL(name);
 	NOT_NULL(ms_sections);
 
-	SectionMap::iterator iter = ms_sections->find(name);
-	if (iter != ms_sections->end())
+	SectionMap *const sections = getMap(ms_sections);
+	SectionMap::iterator iter = sections->find(name);
+	if (iter != sections->end())
 	{
 		delete iter->second;
 		iter->second = NULL;
-		ms_sections->erase(iter);
+		sections->erase(iter);
 	}
 }
 

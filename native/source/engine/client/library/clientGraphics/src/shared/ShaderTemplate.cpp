@@ -173,4 +173,11 @@ void ShaderTemplate::setDebugName(CrcString const *debugName) const
 
 #endif
 
+// ----------------------------------------------------------------------
+
+bool ShaderTemplate::changeEdition(FileEdition::Type) const
+{
+	return true;
+}
+
 // ======================================================================

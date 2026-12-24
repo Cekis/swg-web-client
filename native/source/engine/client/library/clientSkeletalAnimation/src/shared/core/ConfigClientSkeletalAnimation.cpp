@@ -11,6 +11,7 @@
 #include "clientSkeletalAnimation/AnimationCompressor.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 
 #include <cstdlib>
 
@@ -139,7 +140,7 @@ void ConfigClientSkeletalAnimation::install()
 	KEY_BOOL      (logSameTrackTrumping, false);
 	REGISTER_FLAG (logSameTrackTrumping);
 
-	KEY_BOOL      (lodManagerEnable, true);
+	ConfigFileEdition::read([] { KEY_BOOL(lodManagerEnable, true); });
 	KEY_FLOAT     (lodManagerFirstLodCount, 2.5f);
 	KEY_INT       (lodManagerEveryOtherFrameSkinningCharacterCount, 10);
 	KEY_INT       (lodManagerHardSkinningCharacterCount, 5);

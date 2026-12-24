@@ -79,6 +79,11 @@ void StaticShader::operator delete(void *pointer)
 
 // ======================================================================
 
+namespace
+{
+	StaticShader *ms_all;
+}
+
 StaticShader::StaticShader(const StaticShaderTemplate &staticShaderTemplate)
 : Shader(staticShaderTemplate),
 	m_graphicsData(NULL),
@@ -114,6 +119,7 @@ StaticShader::StaticShader(const StaticShaderTemplate &staticShaderTemplate)
 		createGlData();
 	}
 	m_sceneId = SceneChange::born(SceneChange::shader, this, stateNumber);
+	addToAll();
 }
 
 // ----------------------------------------------------------------------
@@ -153,6 +159,7 @@ StaticShader::StaticShader(const StaticShaderTemplate &staticShaderTemplate, Mod
 		createGlData();
 	}
 	m_sceneId = SceneChange::born(SceneChange::shader, this, stateNumber);
+	addToAll();
 }
 
 // ----------------------------------------------------------------------
@@ -209,6 +216,7 @@ StaticShader::StaticShader(const StaticShader &staticShader)
 
 	createGlData();
 	m_sceneId = SceneChange::born(SceneChange::shader, this, stateNumber);
+	addToAll();
 }
 
 // ----------------------------------------------------------------------
@@ -216,6 +224,10 @@ StaticShader::StaticShader(const StaticShader &staticShader)
 StaticShader::~StaticShader()
 {
 	SceneChange::gone(m_sceneId);
+
+	(m_previous ? m_previous->m_next : ms_all) = m_next;
+	if (m_next)
+		m_next->m_previous = m_previous;
 
 	if (m_shared)
 		getStaticShaderTemplate().destroyStaticShader(*this);
@@ -256,6 +268,30 @@ StaticShader::~StaticShader()
 	if (m_stencilReferenceValueMap != getStaticShaderTemplate().m_stencilReferenceValueMap)
 		delete m_stencilReferenceValueMap;
 	m_stencilReferenceValueMap = NULL;
+}
+
+// ----------------------------------------------------------------------
+
+void StaticShader::addToAll()
+{
+	m_previous = NULL;
+	m_next = ms_all;
+	if (m_next)
+		m_next->m_previous = this;
+	ms_all = this;
+}
+
+// ----------------------------------------------------------------------
+
+void StaticShader::updateAll()
+{
+	for (StaticShader *shader = ms_all; shader; shader = shader->m_next)
+		if (shader->m_graphicsData)
+		{
+			shader->m_graphicsData->update(*shader);
+			shader->m_textureSortKey = shader->m_graphicsData->getTextureSortKey();
+			SceneChange::tell(shader->m_sceneId, 1u << SceneChange::settings);
+		}
 }
 
 // ----------------------------------------------------------------------

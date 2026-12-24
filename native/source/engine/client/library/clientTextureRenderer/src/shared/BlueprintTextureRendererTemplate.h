@@ -49,6 +49,7 @@ public:
 public:
 
 	virtual TextureRenderer       *createTextureRenderer() const;
+	virtual void                   changeEdition(FileEdition::Type edition) const { m_fileEdition = edition; }
 	virtual void                   addCustomizationVariables(CustomizationData &customizationData) const;
 
 	virtual int                    getCustomizationVariableCount() const;
@@ -125,7 +126,7 @@ private:
 	mutable SharedTextureRendererMap    *m_sharedTextureRendererMap;
 
 	// What this one loads later comes from the files it was read from itself.
-	FileEdition::Type const m_fileEdition;
+	mutable FileEdition::Type m_fileEdition;
 };
 
 // ======================================================================

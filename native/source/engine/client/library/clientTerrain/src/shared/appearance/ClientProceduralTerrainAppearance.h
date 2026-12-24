@@ -255,6 +255,9 @@ private:
 
 	//-- flora and water managers
 	FloraManagerList* const          m_floraManagerList;
+	void                             buildUnderstory ();
+	void                             getGroundCoverTile (float & size, float & border) const;
+
 	ClientDynamicRadialFloraManager* m_dynamicNearFloraManager;
 	ClientDynamicRadialFloraManager* m_dynamicFarFloraManager;
 	ClientStaticRadialFloraManager*  m_staticNonCollidableFloraManager;
@@ -468,6 +471,8 @@ public:
 	// either because all is done or because files are missing.
 	bool                 changeEditionNext (FileEdition::Type edition);
 	bool                 hasEdition (FileEdition::Type edition) const;
+	void                 plantAgain (); // the settings of the plants have changed
+	bool                 isRebuilding () const { return m_lockTerrainLevelOfDetail || !m_invalidateRegionList->empty (); }
 
 	bool                 findStaticNonCollidableFlora (float positionX, float positionZ, StaticFloraData& data, bool& floraAllowed) const;
 	bool                 findDynamicNearFlora         (float positionX, float positionZ, DynamicFloraData& data, bool& floraAllowed) const;

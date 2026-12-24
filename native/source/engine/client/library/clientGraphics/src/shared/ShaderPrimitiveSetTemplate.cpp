@@ -789,6 +789,7 @@ ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::LocalShaderPrimitiveTe
 #endif
 	m_shaderTemplate(&shaderTemplate),
 	m_reliefShader(NULL),
+	m_reliefDependsOnSetting(0),
 	m_vertexBuffer(NULL),
 	m_indexBuffer(NULL),
 	m_sortedIndices(NULL),

@@ -15,6 +15,7 @@
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/InstallTimer.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/Production.h"
 #include "sharedMath/Vector.h"
@@ -970,7 +971,7 @@ void ConfigClientGame::install(void)
 	KEY_FLOAT  (movementSpeed,                 2.f);
 
 	KEY_FLOAT  (cameraNearPlane,               0.25f);
-	KEY_FLOAT  (cameraFarPlane,                8192.f);
+	ConfigFileEdition::read([] { KEY_FLOAT(cameraFarPlane, 8192.f); });
 	KEY_FLOAT  (cameraFarPlaneSpace,           16384.f);
 	KEY_FLOAT  (cameraFieldOfView,             60.f);
 

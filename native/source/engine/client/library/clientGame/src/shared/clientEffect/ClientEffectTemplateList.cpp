@@ -288,6 +288,33 @@ ClientEffect * ClientEffectTemplateList::createClientEffect(const CrcLowerString
 
 // ----------------------------------------------------------------------
 
+namespace
+{
+	struct ChangeClientEffect
+	{
+		bool operator()(CrcString const &name, ClientEffectTemplate *) const
+		{
+			return FileEdition::compare(name.getString()) == FileEdition::Same;
+		}
+	};
+}
+
+int ClientEffectTemplateList::changeEdition(FileEdition::Type const edition)
+{
+	ChangeClientEffect change;
+	int const kept = FileEditionKey::changeAll(*ms_templates, edition, change);
+	return kept;
+}
+
+// ----------------------------------------------------------------------
+
+void ClientEffectTemplateList::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
+{
+	FileEditionKey::listOthers(*ms_templates, edition, names);
+}
+
+// ----------------------------------------------------------------------
+
 /** Stop tracking the given ClientEffectTemplate.  This should only be called from within ClientEffectTemplate::release()
  *  @post the template is not longer tracked by the templatelist
  */

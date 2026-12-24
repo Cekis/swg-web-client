@@ -522,11 +522,12 @@ export function checkLaunch(config) {
   const { edition, profileNamespace, cfgs, args, entry, present, selectedServer, udp } = config ?? {};
   const hd = edition === 'hd';
   const allowed = ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg'];
-  if (hd) allowed.push('custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg');
+  const both = hd && Array.isArray(args) && args[1] === '@edition_live.cfg';   // the game can change between Classic and HD
+  if (hd) allowed.push('custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg', ...(both ? ['edition_live.cfg'] : []));
   else if (edition !== 'source') allowed.push('historical.cfg');
   // The player's own settings files may include others.
   const mayServe = n => allowed.includes(n) || (edition !== 'historical' && PLAYER_CFG_RE.test(n) && !PAGE_CFGS.has(n));
-  const expected = hd ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--'];
+  const expected = hd ? ['--', ...(both ? ['@edition_live.cfg'] : []), '@custom.cfg', '@remaster_gfx.cfg'] : ['--'];
   if (!hd && Array.isArray(cfgs) && cfgs.includes('historical.cfg')) expected.push('@historical.cfg');
   const denseStrings = (list, ok) => {
     if (!Array.isArray(list)) return false;
@@ -544,6 +545,7 @@ export function checkLaunch(config) {
       !validSelectedServer(selectedServer) ||
       !denseStrings(cfgs, mayServe) || cfgs.length !== new Set(cfgs).size ||
       (selectedServer !== undefined && selectedServer !== null && !cfgs.includes(LOGIN_CFG)) ||
+      (both && !cfgs.includes('edition_live.cfg')) ||
       !denseStrings(args) || !sameStringList(args, expected))
     throw Error('Invalid native selection. Reload the page.');
 }
@@ -2281,12 +2283,15 @@ export async function boot(doc = document) {
         activeFrameDetach = frameDetach;
       }
     }
-    Module.swgHd = await hdChoice(config.edition === 'hd');
+    Module.swgHd = await hdChoice(config.edition === 'hd' && !config.beginClassic);
     assertCurrent();
     const launchArgs = terrain ? [...config.args, '@' + TERRAIN_CFG] : [...config.args];
     if (packsMount) launchArgs.push('@' + PACKS_CFG);
     if (fit) launchArgs.push('@' + DISPLAY_CFG);
     if (signIn) launchArgs.push('@' + ACCOUNT_CFG);
+    // What stands after edition_live.cfg counts for HD alone. The page's own lines count for both editions.
+    if (launchArgs[1] === '@edition_live.cfg')
+      launchArgs.splice(1, 0, ...[TERRAIN_CFG, DISPLAY_CFG, ACCOUNT_CFG].map(name => '@' + name).filter(arg => launchArgs.includes(arg)));
     // With -sJSPI callMain returns a promise. Not awaited: under PROXY_TO_PTHREAD the game runs
     // on its own thread, and boot must not wait for main to finish. A rejection is reported
     // like an abort instead of becoming an unhandled rejection.
@@ -2301,6 +2306,9 @@ export async function boot(doc = document) {
       unwatchCrash();
       return Module;
     }
+    // For tests and the console: swgEdition('hd'), swgEdition('classic') or swgEdition() for the other one. The same way, and
+    // the same refusals, as the row in the options. False: this start cannot switch. The game answers with EDITION lines.
+    globalThis.swgEdition = to => Boolean(Module._swg_edition_ask?.(to === 'hd' ? 1 : to === 'classic' ? 0 : -1));
     const ran = Module.callMain(launchArgs);
     if (!runtimeEnded) perf?.mark('running');
     if (ran && typeof ran.then === 'function') {

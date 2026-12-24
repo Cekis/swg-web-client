@@ -101,6 +101,7 @@ public:
 	virtual bool          isOpaqueSolid() const;
 	virtual bool          isCollidable() const;
 	virtual bool          castsShadows() const;
+	virtual bool          changeEdition(FileEdition::Type edition) const;
 	virtual bool          containsPrecalculatedVertexLighting() const;
 	
 	const ShaderEffect   &getShaderEffect() const;

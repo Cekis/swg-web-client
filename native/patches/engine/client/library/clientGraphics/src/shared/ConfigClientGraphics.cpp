@@ -11,6 +11,7 @@
 #include "clientGraphics/ConfigClientGraphics.h"
 
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "clientGraphics/Graphics.def"
 
 // ======================================================================
@@ -107,14 +108,17 @@ void ConfigClientGraphics::install (const Defaults &defaults)
 	ms_dpvsMinimumObjectOpacity = 1.0f;
 	ms_dpvsImageScale = 0.5f;
 
-	KEY_BOOL(useHardwareMouseCursor,              true);
+	ConfigFileEdition::read([] { KEY_BOOL(useHardwareMouseCursor, true); });
 	KEY_BOOL(hardwareMouseCursorUseOriginalAlpha, false);
 	KEY_BOOL(constrainMouseCursorToWindow,        true);
 
-	KEY_BOOL(enableLightScaling,                  true);
+	ConfigFileEdition::read([]
+	{
+		KEY_BOOL(enableLightScaling,                  true);
 
-	KEY_INT(discardHighestMipMapLevels,           0);
-	KEY_INT(discardHighestNormalMipMapLevels,     0);
+		KEY_INT(discardHighestMipMapLevels,           0);
+		KEY_INT(discardHighestNormalMipMapLevels,     0);
+	});
 
 	KEY_BOOL(loadAllAssetsRegardlessOfShaderCapability, false);
 

@@ -167,6 +167,8 @@ private:
 	void                  loadSurface(TextureFormat format, CubeFace face, AbstractFile *fileInterface, int numberOfHighestMipmapLevelsToDiscard, int numberOfLowestMipmapLevelsToDiscard);
 	void                  load(const char * fileName);
 
+	void                  loadAgain();   // the same name, the files of the current edition
+
 	~Texture(void);
 
 	PackedArgb            computeRepresentativeColor() const;

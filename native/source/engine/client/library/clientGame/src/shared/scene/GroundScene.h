@@ -50,6 +50,11 @@ public:
 
 	static void install ();
 
+	// Draws all directions once behind the loading page, as at the end of loading, and gives the player his view back.
+	static void lookRound ();
+	static bool isLookingRound ();
+	static void endLookRound (GroundScene * scene);
+
 	typedef void (*RenderDetailLevelFunction) (const Object* object);
 	static void setRenderDetailLevelFunction (RenderDetailLevelFunction renderDetailLevelFunction);
 

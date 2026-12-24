@@ -20,6 +20,8 @@ public:
 	static void remove ();
 
 	static void save ();
+	static void rememberChoices ();   // before the player's switch to the other edition, see OptionManager.h
+	static void readAgain ();         // after it
 
 	static void registerOption (bool & variable, char const * section, char const * name, const int version = 0);
 	static void registerOption (float & variable, char const * section, char const * name, const int version = 0);

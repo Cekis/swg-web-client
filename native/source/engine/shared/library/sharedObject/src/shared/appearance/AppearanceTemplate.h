@@ -26,6 +26,8 @@ class DebugShapeRenderer;
 
 // ======================================================================
 
+#include "sharedFile/FileEdition.h"
+
 class AppearanceTemplate
 {
 public:
@@ -46,6 +48,10 @@ public:
 	//-- we use this function to do some preloading but nothing big.  Characters use it in preloading since loading all .MGNs as done by preloadAssets() generally is too heavy.
 	virtual void             preloadAssetsLight () const;
 	virtual void             garbageCollect () const;
+
+	// The player switches, and this file is the same in both editions. True: this template can stay, and what it loads later
+	// comes from the other edition. False: it holds loaded parts, or was read differently; its objects get a new one.
+	virtual bool             changeEdition (FileEdition::Type edition) const;
 
 	const CrcLowerString    &getCrcName() const;
 	const char              *getName() const;

@@ -40,6 +40,8 @@ public:
 	static void install();
 	static void remove();
 
+	static void updateAll();   // after programs or textures were made again
+
 	static void *operator new(size_t size);
 	static void  operator delete(void *pointer);
 
@@ -147,6 +149,10 @@ private:
 	StaticShaderTemplate::StencilReferenceValueMap      *m_stencilReferenceValueMap;
 	std::vector<uint8> m_isHeatPasses;
 	std::vector<Tag> m_optionTags;
+	StaticShader *m_previous;   // in the list of all; game thread only
+	StaticShader *m_next;
+
+	void addToAll();
 };
 
 // ======================================================================

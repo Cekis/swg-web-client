@@ -18,6 +18,9 @@
 #include "UIMessage.h"
 #include "UIPage.h"
 #include "UIText.h"
+#ifdef __EMSCRIPTEN__
+#include "clientGame/EditionSwap.h"
+#endif
 #include "clientGame/Game.h"
 #include "clientGame/GameNetwork.h"
 #include "clientGame/Scene.h"
@@ -195,6 +198,10 @@ void SwgCuiLoadingGround::OnButtonPressed        (UIWidget *context)
 {
 	if (context == m_buttonBack)
 	{
+#ifdef __EMSCRIPTEN__
+		if (EditionSwap::goBack ())
+			return;
+#endif
 		deactivate ();
 		GameNetwork::setAcceptSceneCommand (false);
 		GameNetwork::disconnectConnectionServer ();

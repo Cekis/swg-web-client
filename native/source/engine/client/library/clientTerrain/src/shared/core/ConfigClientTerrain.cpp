@@ -9,6 +9,7 @@
 #include "clientTerrain/ConfigClientTerrain.h"
 
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/Production.h"
 #include "sharedTerrain/ConfigSharedTerrain.h"
 
@@ -264,40 +265,43 @@ void ConfigClientTerrain::install()
 {
 	DEBUG_REPORT_LOG_PRINT (ConfigSharedTerrain::getDebugReportInstall (), ("ConfigClientTerrain::install\n"));
 
-	KEY_BOOL   (useOcclusion,                        false);
-	KEY_BOOL   (useClientServerProceduralTerrainAppearanceTemplate, false);
-	KEY_BOOL   (useRealGeometryForOcclusion,         false);
-	KEY_FLOAT  (highLevelOfDetailThreshold,          4.5f);
+	ConfigFileEdition::read([]
+	{
+		KEY_BOOL   (useOcclusion,                        false);
+		KEY_BOOL   (useClientServerProceduralTerrainAppearanceTemplate, false);
+		KEY_BOOL   (useRealGeometryForOcclusion,         false);
+		KEY_FLOAT  (highLevelOfDetailThreshold,          4.5f);
 
-	KEY_BOOL   (terrainMultiThreaded,                true);
+		KEY_BOOL   (terrainMultiThreaded,                true);
 
-	KEY_BOOL   (radialFloraSortFrontToBack,          false);
+		KEY_BOOL   (radialFloraSortFrontToBack,          false);
 
-	//-- testing minimums
-	KEY_FLOAT  (threshold,                           4.f);
-	KEY_BOOL   (showChunkExtents,                    false);
-	KEY_BOOL   (heightBiasDisabled,                  true);
-	KEY_INT    (heightBiasMax,                       50);
-	KEY_FLOAT  (heightBiasFactor,                    8);
-	KEY_BOOL   (enableFlora,                         true);
-	KEY_BOOL   (preloadGroups,                       PRODUCTION ? true : false);
+		//-- testing minimums
+		KEY_FLOAT  (threshold,                           4.f);
+		KEY_BOOL   (showChunkExtents,                    false);
+		KEY_BOOL   (heightBiasDisabled,                  true);
+		KEY_INT    (heightBiasMax,                       50);
+		KEY_FLOAT  (heightBiasFactor,                    8);
+		KEY_BOOL   (enableFlora,                         true);
+		KEY_BOOL   (preloadGroups,                       PRODUCTION ? true : false);
 
-	KEY_BOOL   (disableTerrainClouds,                false);
+		KEY_BOOL   (disableTerrainClouds,                false);
 
-	KEY_BOOL   (disableTimeOfDay,                    false);
-	KEY_FLOAT  (environmentStartTime,                300.f);
-	KEY_BOOL   (useNormalizedTime,                   false);
-	KEY_FLOAT  (environmentNormalizedStartTime,      0.525f);
+		KEY_BOOL   (disableTimeOfDay,                    false);
+		KEY_FLOAT  (environmentStartTime,                300.f);
+		KEY_BOOL   (useNormalizedTime,                   false);
+		KEY_FLOAT  (environmentNormalizedStartTime,      0.525f);
 
-	KEY_BOOL   (disableTerrainBlending,              false);
-	KEY_BOOL   (shaderGroupUseFirstChildOnly,        false);
-	KEY_BOOL   (disableClouds,                       false);
-	KEY_BOOL   (enableLightScaling,                  true);
+		KEY_BOOL   (disableTerrainBlending,              false);
+		KEY_BOOL   (shaderGroupUseFirstChildOnly,        false);
+		KEY_BOOL   (disableClouds,                       false);
+		KEY_BOOL   (enableLightScaling,                  true);
 
-	KEY_BOOL   (dynamicFarFloraEnabled,              true);
-	KEY_BOOL   (dynamicNearFloraEnabled,             true);
-	KEY_BOOL   (staticNonCollidableFloraEnabled,     true);
-	KEY_INT    (maximumNumberOfChunksAllowed,        10 * 1024);
+		KEY_BOOL   (dynamicFarFloraEnabled,              true);
+		KEY_BOOL   (dynamicNearFloraEnabled,             true);
+		KEY_BOOL   (staticNonCollidableFloraEnabled,     true);
+		KEY_INT    (maximumNumberOfChunksAllowed,        10 * 1024);
+	});
 }
 
 //===================================================================

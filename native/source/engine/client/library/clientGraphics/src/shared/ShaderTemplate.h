@@ -17,6 +17,8 @@ class Shader;
 
 // ======================================================================
 
+#include "sharedFile/FileEdition.h"
+
 class ShaderTemplate
 {
 	friend class ShaderTemplateList;
@@ -42,6 +44,10 @@ public:
 
 	virtual const Shader          *fetchShader() const = 0;
 	virtual Shader                *fetchModifiableShader() const = 0;
+
+	// The player switches, and this file is the same in both editions: what it loads later comes from the other one.
+	// False: it holds something of which the other edition has another version; it keeps its edition.
+	virtual bool                   changeEdition(FileEdition::Type edition) const;
 
 #ifdef _DEBUG
 	void                           setDebugName(CrcString const *debugName) const;

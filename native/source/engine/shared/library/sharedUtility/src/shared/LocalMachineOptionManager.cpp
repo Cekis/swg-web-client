@@ -147,6 +147,22 @@ void LocalMachineOptionManager::save ()
 
 // ----------------------------------------------------------------------
 
+void LocalMachineOptionManager::rememberChoices ()
+{
+	DEBUG_FATAL (!ms_installed, ("LocalMachineOptionManager::rememberChoices: not installed"));
+	ms_optionManager->rememberChoices ();
+}
+
+// ----------------------------------------------------------------------
+
+void LocalMachineOptionManager::readAgain ()
+{
+	DEBUG_FATAL (!ms_installed, ("LocalMachineOptionManager::readAgain: not installed"));
+	ms_optionManager->readAgain ();
+}
+
+// ----------------------------------------------------------------------
+
 void LocalMachineOptionManager::registerOption (bool & variable, char const * const section, char const * const name, const int version)
 {
 	DEBUG_FATAL (!ms_installed, ("LocalMachineOptionManager::registerOption: not installed"));

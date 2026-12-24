@@ -13,14 +13,30 @@
 namespace AppearancePreloadNamespace
 {
 	std::set<EditionPreload *> ms_originals;
+	std::set<EditionPreload *> ms_all;
 }
 
 using namespace AppearancePreloadNamespace;
 
 // ======================================================================
 
+EditionPreload::EditionPreload ()
+{
+	IGNORE_RETURN (ms_all.insert (this));
+}
+
+// ----------------------------------------------------------------------
+
+void EditionPreload::changeAll ()
+{
+	ms_originals = ms_all;
+}
+
+// ----------------------------------------------------------------------
+
 EditionPreload::~EditionPreload ()
 {
+	IGNORE_RETURN (ms_all.erase (this));
 	IGNORE_RETURN (ms_originals.erase (this));
 }
 

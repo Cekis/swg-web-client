@@ -78,6 +78,7 @@ public:
 	virtual float                      alter(float deltaTime);
 	virtual void                       setKeepAlive(bool keepAlive);
 	void                               restart();
+	void                               takeEffectSettings(ParticleEffectAppearance const & other); // this one takes its place
 
 	bool                               isDeletable() const;
 	bool                               isEnabled() const;

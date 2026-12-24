@@ -54,6 +54,7 @@ public:
 	virtual ShaderPrimitiveSetTemplate const * getShaderPrimitiveSetTemplate(void) const;
 
 	virtual Appearance *createAppearance() const;
+	virtual bool changeEdition(FileEdition::Type edition) const; // false: a material of the loaded mesh is not the same in both
 
 	bool                isLoaded() const;
 
@@ -119,7 +120,7 @@ private:
 	mutable MeshAppearances    *m_uninitializedMeshAppearances;
 
 	// What this one loads later comes from the files it was read from itself.
-	FileEdition::Type const m_fileEdition;
+	mutable FileEdition::Type m_fileEdition;
 };
 
 // ======================================================================

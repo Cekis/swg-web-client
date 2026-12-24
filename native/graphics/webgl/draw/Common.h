@@ -4,6 +4,7 @@
 #include "KeptGround.h"
 #include "sharedFoundation/TemporaryCrcString.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 class Gl08TextureData;
 namespace Web {
  using Pass=ShaderImplementationPass;

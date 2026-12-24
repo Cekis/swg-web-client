@@ -24,6 +24,7 @@
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedMath/IndexedTriangleList.h"
 #include "sharedFoundation/MemoryBlockManager.h"
 #include "sharedObject/Object.h"
@@ -148,11 +149,14 @@ void ClientProceduralTerrainAppearance::ClientChunk::install ()
 	DEBUG_REPORT_LOG_PRINT (ConfigSharedTerrain::getDebugReportInstall (), ("ClientProceduralTerrainAppearance::ClientChunk::install\n"));
 	DEBUG_FATAL (ms_memoryBlockManager, ("ClientProceduralTerrainAppearance::ClientChunk already installed"));
 	// Use integral repeats so adjacent terrain fans agree at wrap boundaries.
-	int const repeat = ConfigFile::getKeyInt("ClientTerrain", "materialRepeat", 1);
-	s_materialRepeat = repeat == 2 ? 2.f : 1.f;
-	s_fanNormals = ConfigFile::getKeyBool("ClientTerrain", "terrainFanNormals", false);
-	s_cavityStrength = 0.01f * clamp(0, ConfigFile::getKeyInt("ClientTerrain", "terrainCavityPercent", 0), 100);
-	s_keepMaterialVariants = ConfigFile::getKeyBool("ClientTerrain", "keepMaterialVariants", false);
+	ConfigFileEdition::read([]
+	{
+		int const repeat = ConfigFile::getKeyInt("ClientTerrain", "materialRepeat", 1);
+		s_materialRepeat = repeat == 2 ? 2.f : 1.f;
+		s_fanNormals = ConfigFile::getKeyBool("ClientTerrain", "terrainFanNormals", false);
+		s_cavityStrength = 0.01f * clamp(0, ConfigFile::getKeyInt("ClientTerrain", "terrainCavityPercent", 0), 100);
+		s_keepMaterialVariants = ConfigFile::getKeyBool("ClientTerrain", "keepMaterialVariants", false);
+	});
 	ms_memoryBlockManager = new MemoryBlockManager ("ClientProceduralTerrainAppearance::ClientChunk::ms_memoryBlockManager", false, sizeof(ClientChunk), 1000, 2, 0);
 }
 

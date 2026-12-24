@@ -10,6 +10,10 @@
 #ifndef INCLUDED_ClientEffectTemplateList_H
 #define INCLUDED_ClientEffectTemplateList_H
 
+#include "sharedFile/FileEdition.h"
+#include <string>
+#include <vector>
+
 // ======================================================================
 
 class CellProperty;
@@ -33,6 +37,10 @@ class ClientEffectTemplateList
 	friend ClientEffectTemplate;
 
 public:
+
+	// The player switches: files that are the same in both editions change over; the others keep their edition until released.
+	static int                   changeEdition(FileEdition::Type edition);
+	static void                  listOthers(FileEdition::Type edition, std::vector<std::string> &names);
 
 	static void install();
 	static void remove();

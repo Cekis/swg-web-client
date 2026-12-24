@@ -1258,7 +1258,7 @@ void ClientDataFile::apply (Object* const object) const
 				objectToAdd = new Object ();
 
 				if (transformChildObject->m_appearanceTemplate)
-					objectToAdd->setAppearance (transformChildObject->m_appearanceTemplate->createAppearance ());
+					objectToAdd->setAppearance (AppearanceTemplateList::createFrom (*transformChildObject->m_appearanceTemplate));
 			}
 
 			if (transformChildObject->m_useHardpoint)
@@ -1333,7 +1333,7 @@ void ClientDataFile::apply (Object* const object) const
 			objectToAdd->setDebugName("CdfHpo");
 
 			if (hardpointChildObject->m_appearanceTemplate)
-				objectToAdd->setAppearance (hardpointChildObject->m_appearanceTemplate->createAppearance ());
+				objectToAdd->setAppearance (AppearanceTemplateList::createFrom (*hardpointChildObject->m_appearanceTemplate));
 
 			RenderWorld::addObjectNotifications (*objectToAdd);
 
@@ -1357,7 +1357,7 @@ void ClientDataFile::apply (Object* const object) const
 				Object * const objectToAdd = new Object();
 
 				if (hardpointChildObject->m_appearanceTemplate)
-					objectToAdd->setAppearance(hardpointChildObject->m_appearanceTemplate->createAppearance ());
+					objectToAdd->setAppearance(AppearanceTemplateList::createFrom (*hardpointChildObject->m_appearanceTemplate));
 
 				if (hardpointChildObject->m_recoilDistance)
 				{
@@ -1428,7 +1428,7 @@ void ClientDataFile::apply (Object* const object) const
 		if (baseAppearance)
 		{
 			SunTrackingObject* const sunTrackingObject = new SunTrackingObject (m_sunTrackingObjectData->m_sunTrackingYawMaximumRadiansPerSecond);
-			sunTrackingObject->setAppearance (m_sunTrackingObjectData->m_sunTrackingAppearanceTemplate->createAppearance ());
+			sunTrackingObject->setAppearance (AppearanceTemplateList::createFrom (*m_sunTrackingObjectData->m_sunTrackingAppearanceTemplate));
 			RenderWorld::addObjectNotifications (*sunTrackingObject);
 
 			Transform hardpointTransform;
@@ -1439,7 +1439,7 @@ void ClientDataFile::apply (Object* const object) const
 			object->addChildObject_o (sunTrackingObject);
 
 			Object* const barrelObject = new Object ();
-			barrelObject->setAppearance (m_sunTrackingObjectData->m_barrelAppearanceTemplate->createAppearance ());
+			barrelObject->setAppearance (AppearanceTemplateList::createFrom (*m_sunTrackingObjectData->m_barrelAppearanceTemplate));
 			RenderWorld::addObjectNotifications (*barrelObject);
 
 			if (!sunTrackingObject->getAppearance ()->findHardpoint (m_sunTrackingObjectData->m_barrelHardpointName, hardpointTransform))
@@ -1459,7 +1459,7 @@ void ClientDataFile::apply (Object* const object) const
 		if (baseAppearance)
 		{
 			TurretObject* const turretObject = new TurretObject (m_turretObjectData->m_turretYawMaximumRadiansPerSecond);
-			turretObject->setAppearance (m_turretObjectData->m_turretAppearanceTemplate->createAppearance ());
+			turretObject->setAppearance (AppearanceTemplateList::createFrom (*m_turretObjectData->m_turretAppearanceTemplate));
 			RenderWorld::addObjectNotifications (*turretObject);
 
 			Transform hardpointTransform;
@@ -1470,7 +1470,7 @@ void ClientDataFile::apply (Object* const object) const
 			object->addChildObject_o (turretObject);
 
 			Object* const barrelObject = new Object ();
-			barrelObject->setAppearance (m_turretObjectData->m_barrelAppearanceTemplate->createAppearance ());
+			barrelObject->setAppearance (AppearanceTemplateList::createFrom (*m_turretObjectData->m_barrelAppearanceTemplate));
 			RenderWorld::addObjectNotifications (*barrelObject);
 
 			if (!turretObject->getAppearance ()->findHardpoint (m_turretObjectData->m_barrelHardpointName, hardpointTransform))
@@ -1695,7 +1695,7 @@ void ClientDataFile::applyOnOff (Object* const object, const bool on) const
 			}
 
 			if (onOffObject->m_appearanceTemplate)
-				objectToAdd->setAppearance (onOffObject->m_appearanceTemplate->createAppearance ());
+				objectToAdd->setAppearance (AppearanceTemplateList::createFrom (*onOffObject->m_appearanceTemplate));
 
 			RenderWorld::addObjectNotifications (*objectToAdd);
 			objectToAdd->setDebugName ("on");
@@ -1727,7 +1727,7 @@ void ClientDataFile::applyOnOff (Object* const object, const bool on) const
 			}
 
 			if (onOffObject->m_appearanceTemplate)
-				objectToAdd->setAppearance (onOffObject->m_appearanceTemplate->createAppearance ());
+				objectToAdd->setAppearance (AppearanceTemplateList::createFrom (*onOffObject->m_appearanceTemplate));
 
 			RenderWorld::addObjectNotifications (*objectToAdd);
 			objectToAdd->setDebugName ("off");
@@ -1958,7 +1958,7 @@ void ClientDataFile::applyDamage (Object* const object, const int index) const
 
 			if (damageLevel->m_appearanceTemplate)
 			{
-				Appearance * const newAppearance = damageLevel->m_appearanceTemplate->createAppearance();
+				Appearance * const newAppearance = AppearanceTemplateList::createFrom (*damageLevel->m_appearanceTemplate);
 
 				if (newAppearance)
 				{
@@ -1976,7 +1976,7 @@ void ClientDataFile::applyDamage (Object* const object, const int index) const
 
 			if (damageLevel->m_appearanceTemplate)
 			{
-				Appearance * const newAppearance = damageLevel->m_appearanceTemplate->createAppearance();
+				Appearance * const newAppearance = AppearanceTemplateList::createFrom (*damageLevel->m_appearanceTemplate);
 
 				if (newAppearance)
 				{
@@ -2857,7 +2857,7 @@ Light* ClientDataFileNamespace::createLight (const LightObject& lightObject)
 	if (light)
 	{
 		if (lightObject.m_appearanceTemplate)
-			light->setAppearance (lightObject.m_appearanceTemplate->createAppearance ());
+			light->setAppearance (AppearanceTemplateList::createFrom (*lightObject.m_appearanceTemplate));
 
 		light->setConstantAttenuation (lightObject.m_constantAttenuation);
 		light->setLinearAttenuation (lightObject.m_linearAttenuation);
@@ -3071,7 +3071,7 @@ bool ClientDataFile::updateVehicleThrusters (Object & obj, int index, ObjectVect
 		
 		if (hardpointChildObject->m_appearanceTemplate)
 		{
-			Appearance * const thrusterAppearance = hardpointChildObject->m_appearanceTemplate->createAppearance ();
+			Appearance * const thrusterAppearance = AppearanceTemplateList::createFrom (*hardpointChildObject->m_appearanceTemplate);
 			thrusterAppearance->useRenderEffectsFlag(true);
 			objectToAdd->setAppearance (thrusterAppearance);
 		}

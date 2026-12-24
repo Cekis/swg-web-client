@@ -531,6 +531,30 @@ void SkeletalAppearanceTemplate::garbageCollect() const
 
 // ----------------------------------------------------------------------
 
+// The bones, the animations and the list of meshes are the same in both editions; the meshes are not.
+
+bool SkeletalAppearanceTemplate::changeEdition(FileEdition::Type const edition) const
+{
+	m_fileEdition = edition;
+	if (m_meshGenerators.empty())
+		return true;
+
+	MeshGeneratorTemplateVector old;
+	old.swap(m_meshGenerators);
+	{
+		FileEdition::Scope const editionScope(edition);
+		CrcLowerStringVector::const_iterator const endIt = m_meshGeneratorNames->end();
+		for (CrcLowerStringVector::const_iterator it = m_meshGeneratorNames->begin(); it != endIt; ++it)
+			m_meshGenerators.push_back(MeshGeneratorTemplateList::fetch(*it));
+	}
+	for (MeshGeneratorTemplateVector::iterator it = old.begin(); it != old.end(); ++it)
+		if (*it)
+			(*it)->release();
+	return true;
+}
+
+// ----------------------------------------------------------------------
+
 bool SkeletalAppearanceTemplate::hasAsgController() const
 {
 	//-- Appearance will have an asg animation controller if there's a name specified for it.

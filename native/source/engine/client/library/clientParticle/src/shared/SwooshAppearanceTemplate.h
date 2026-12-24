@@ -81,6 +81,7 @@ public:
 #endif // _DEBUG
 
 	virtual Appearance *       createAppearance() const;
+	virtual bool               changeEdition(FileEdition::Type edition) const { m_fileEdition = edition; return true; }
 	FileEdition::Type getFileEdition() const { return m_fileEdition; }
 
 	static AppearanceTemplate *create(const char *name, Iff *iff);
@@ -174,7 +175,7 @@ private:
 	unsigned int m_samplePositionCount;
 	int m_splineSubQuads;
 	// Later loads of this effect use the edition it was read in.
-	FileEdition::Type m_fileEdition;
+	mutable FileEdition::Type m_fileEdition;
 
 private:
 

@@ -43,6 +43,7 @@ public:
 	virtual ~DetailAppearanceTemplate(void);
 
 	virtual void               preloadAssets() const;
+	virtual bool               changeEdition(FileEdition::Type) const { return false; }   // holds its levels; distances are measured in HD only
 	virtual Appearance        *createAppearance() const;
 
 	int                        getDetailLevelCount(void) const;

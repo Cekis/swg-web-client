@@ -22,6 +22,9 @@ class Iff;
 
 // ======================================================================
 
+#include <string>
+#include <vector>
+
 class AppearanceTemplateList
 {
 public:
@@ -59,6 +62,13 @@ public:
 	static const char*               getDefaultAppearanceTemplateName();
 
 	static void garbageCollect ();
+
+	// The player switches: templates that can stay change over, the others keep their edition until they are released.
+	static int  changeEdition (FileEdition::Type edition);
+	// For those who hold a template for objects made later (client data: flags, turrets, damage, moving parts). As
+	// createAppearance (), but after a switch in the edition that is in use now, if it has this file.
+	static Appearance * createFrom (AppearanceTemplate const & held);
+	static void listOthers (FileEdition::Type edition, std::vector<std::string> & names);
 
 private:
 

@@ -25,6 +25,7 @@ public:
 	virtual ~ParticleEffectAppearanceTemplate();
 
 	virtual Appearance *       createAppearance() const;
+	virtual bool               changeEdition(FileEdition::Type) const { return false; }   // holds its materials
 	FileEdition::Type getFileEdition() const { return m_fileEdition; }
 
 	static AppearanceTemplate *create(const char *name, Iff *iff);
@@ -42,7 +43,7 @@ private:
 	int m_creationIndex;
 #endif // _DEBUG
 	// Later loads of this effect use the edition it was read in.
-	FileEdition::Type m_fileEdition;
+	mutable FileEdition::Type m_fileEdition;
 
 	// Disabled
 

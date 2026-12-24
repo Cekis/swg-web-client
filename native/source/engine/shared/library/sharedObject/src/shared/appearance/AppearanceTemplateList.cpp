@@ -511,6 +511,59 @@ void AppearanceTemplateList::garbageCollect ()
 	}
 }
 
+// ----------------------------------------------------------------------
+
+namespace AppearanceTemplateListNamespace
+{
+	struct ChangeTemplate
+	{
+		explicit ChangeTemplate (FileEdition::Type const edition) : m_edition (edition) {}
+		bool operator() (CrcString const & name, AppearanceTemplate * appearanceTemplate) const
+		{
+			return FileEdition::compare (name.getString ()) == FileEdition::Same && appearanceTemplate->changeEdition (m_edition);
+		}
+		FileEdition::Type const m_edition;
+	};
+
+	bool ms_editionChanged;
+}
+
+int AppearanceTemplateList::changeEdition (FileEdition::Type const edition)
+{
+	ms_editionChanged = true;
+
+	//-- those that nobody uses any more are not kept for later
+	if (ms_allowTimedTemplates)
+	{
+		setAllowTimedTemplates (false);
+		setAllowTimedTemplates (true);
+	}
+
+	ChangeTemplate change (edition);
+	return FileEditionKey::changeAll (ms_namedTemplates, edition, change);
+}
+
+// ----------------------------------------------------------------------
+
+Appearance * AppearanceTemplateList::createFrom (AppearanceTemplate const & held)
+{
+	FileEdition::Type const wanted = FileEdition::getChoice ();
+	FileEdition::Type edition;
+	if (!ms_editionChanged || !getEdition (&held, edition) || edition == wanted || !FileEdition::exists (held.getName (), wanted))
+		return held.createAppearance ();
+
+	FileEdition::Scope const editionScope (wanted);
+	return createAppearance (held.getName ());
+}
+
+// ----------------------------------------------------------------------
+
+void AppearanceTemplateList::listOthers (FileEdition::Type const edition, std::vector<std::string> & names)
+{
+	FileEditionKey::listOthers (ms_namedTemplates, edition, names);
+	FileEditionKey::listOthers (ms_namedTimedTemplates, edition, names);
+}
+
 // ======================================================================
 // STATIC PRIVATE AppearanceTemplateList
 // ======================================================================

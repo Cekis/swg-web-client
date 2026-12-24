@@ -54,6 +54,8 @@ public:
 
 	void setDebugName (const std::string& debugName);
 	void initialize (float floraTileSize, float floraTileBorderIgnoreDistance, uint32 seed);
+	void initializeAgain (float floraTileSize, float floraTileBorderIgnoreDistance);
+	void initializeAgain ();
 
 	void markExtentDirty (const BoxExtent* boxExtent);
 	void markRegionDirty (const Rectangle2d& rectangle);

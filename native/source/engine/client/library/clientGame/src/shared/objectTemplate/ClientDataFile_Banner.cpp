@@ -88,7 +88,7 @@ void ClientDataFile::Banner::apply(Object *parentObject) const
 	//-- Create and attach the appearance.
 	Appearance *bannerAppearance = 0;
 	if (m_bannerAppearanceTemplate)
-		bannerAppearance = m_bannerAppearanceTemplate->createAppearance();
+		bannerAppearance = AppearanceTemplateList::createFrom (*m_bannerAppearanceTemplate);
 	else
 		bannerAppearance = AppearanceTemplateList::createAppearance(m_bannerAppearanceTemplateName.getString());
 

@@ -85,7 +85,7 @@ void ClientDataFile::Flag::apply(Object *parentObject) const
 	//-- Create and attach the appearance.
 	Appearance *flagAppearance = 0;
 	if (m_flagAppearanceTemplate)
-		flagAppearance = m_flagAppearanceTemplate->createAppearance();
+		flagAppearance = AppearanceTemplateList::createFrom (*m_flagAppearanceTemplate);
 	else
 		flagAppearance = AppearanceTemplateList::createAppearance(m_flagAppearanceTemplateName.getString());
 

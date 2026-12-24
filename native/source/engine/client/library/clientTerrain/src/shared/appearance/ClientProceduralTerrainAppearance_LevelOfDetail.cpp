@@ -15,6 +15,7 @@
 #include "clientTerrain/ConfigClientTerrain.h"
 #include "sharedDebug/PerformanceTimer.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/VoidBindSecond.h"
 #include "sharedFoundation/VoidMemberFunction.h"
 #include "sharedObject/Object.h"
@@ -207,22 +208,25 @@ ClientProceduralTerrainAppearance::LevelOfDetail::LevelOfDetail (ClientProcedura
 {
 	if (!s_installed)
 	{
-		ms_useHeightBias     = !ConfigClientTerrain::getHeightBiasDisabled ();
-		setThreshold          (ConfigClientTerrain::getThreshold ());
-		setHeightBiasMax      (ConfigClientTerrain::getHeightBiasMax ());
-		setHeightBiasFactor   (ConfigClientTerrain::getHeightBiasFactor ());
-		setForceHighThreshold (ConfigClientTerrain::getHighLevelOfDetailThreshold ());
+		ConfigFileEdition::read([]
+		{
+			ms_useHeightBias     = !ConfigClientTerrain::getHeightBiasDisabled ();
+			ms_threshold          = ConfigClientTerrain::getThreshold ();
+			ms_heightBiasMax      = ConfigClientTerrain::getHeightBiasMax ();
+			ms_heightBiasFactor   = ConfigClientTerrain::getHeightBiasFactor ();
+			ms_forceHighThreshold = ConfigClientTerrain::getHighLevelOfDetailThreshold ();
+
+			const char * const section = "ClientProceduralTerrainAppearance_LevelOfDetail";
+			LocalMachineOptionManager::registerOption (ms_useHeightBias,       section, "useHeightBias");
+			LocalMachineOptionManager::registerOption (ms_forceHighThreshold,  section, "forceHighThreshold");
+			LocalMachineOptionManager::registerOption (ms_threshold,           section, "threshold");
+			LocalMachineOptionManager::registerOption (ms_heightBiasFactor,    section, "heightBiasFactor");
+			LocalMachineOptionManager::registerOption (ms_heightBiasMax,       section, "heightBiasMax");
 		
+		});
 		s_keepSelection      = ConfigFile::getKeyInt ("ClientTerrain", "keepTerrainSelection", 0);
 		SwgLive::at("keepTerrainSelection", s_keepSelection);
 
-		const char * const section = "ClientProceduralTerrainAppearance_LevelOfDetail";
-		LocalMachineOptionManager::registerOption (ms_useHeightBias,       section, "useHeightBias");
-		LocalMachineOptionManager::registerOption (ms_forceHighThreshold,  section, "forceHighThreshold");
-		LocalMachineOptionManager::registerOption (ms_threshold,           section, "threshold");
-		LocalMachineOptionManager::registerOption (ms_heightBiasFactor,    section, "heightBiasFactor");
-		LocalMachineOptionManager::registerOption (ms_heightBiasMax,       section, "heightBiasMax");
-		
 		s_installed = true;
 	}
 	
@@ -371,7 +375,7 @@ float ClientProceduralTerrainAppearance::LevelOfDetail::adjustFarDetail (float l
 	// Keep full-resolution tiles and their immediate neighbours unchanged.
 	// Delay the 8-to-16 and coarser size transitions by at most eight
 	// threshold steps. Keep this monotonic for quadtree neighbour stitching.
-	static int const farDetail = clamp (0, ConfigFile::getKeyInt ("ClientTerrain", "farTerrainDetailPercent", 0), 50);
+	SWG_KEPT(int, farDetail, clamp (0, ConfigFile::getKeyInt ("ClientTerrain", "farTerrainDetailPercent", 0), 50));
 	if (farDetail && lod > 8.f)
 		lod -= std::min (8.f, (lod - 8.f) * (static_cast<float>(farDetail) * 0.01f));
 	return lod;
@@ -956,7 +960,7 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::selectActualLevelOfDetail
 
 	// Preserve legacy camera coverage by default. The optional radius is a
 	// radial distance in metres, independent of the near detail thresholds.
-	static int const farRadius = clamp (0, ConfigFile::getKeyInt ("ClientTerrain", "farTerrainRadius", 0), 8192);
+	SWG_KEPT(int, farRadius, clamp (0, ConfigFile::getKeyInt ("ClientTerrain", "farTerrainRadius", 0), 8192));
 	float const legacyRadius = 4096.f * ms_sqrt_2;
 	float const requested = camera ? std::min (camera->getFarPlane (), static_cast<float>(farRadius)) : 0.f;
 	m_buildRadiusSquared = sqr (std::max (legacyRadius, requested));

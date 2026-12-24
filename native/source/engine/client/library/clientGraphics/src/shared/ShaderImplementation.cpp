@@ -116,6 +116,13 @@ void ShaderImplementation::remove()
 
 // ======================================================================
 
+namespace
+{
+	RecursiveMutex         ms_allMutex;
+	ShaderImplementation * ms_all;
+	ShaderImplementation * ms_nextToMake;
+}
+
 ShaderImplementation::ShaderImplementation(const char *name, Iff &iff)
 :
 	m_users(0),
@@ -124,9 +131,18 @@ ShaderImplementation::ShaderImplementation(const char *name, Iff &iff)
 	m_pass(new Passes),
 	m_phase(-1),
 	m_castsShadows(true),
-	m_isCollidable(true)
+	m_isCollidable(true),
+	m_previous(NULL),
+	m_next(NULL)
 {
 	load(iff);
+
+	ms_allMutex.enter();
+		m_next = ms_all;
+		if (m_next)
+			m_next->m_previous = this;
+		ms_all = this;
+	ms_allMutex.leave();
 
 #if PRODUCTION == 0
 	if (ms_convertAlphaBlendingToAlphaTesting && m_phase == 4)
@@ -140,6 +156,14 @@ ShaderImplementation::ShaderImplementation(const char *name, Iff &iff)
 ShaderImplementation::~ShaderImplementation()
 {
 	DEBUG_FATAL(m_users < 0, ("Negative user count"));
+
+	ms_allMutex.enter();
+		if (this == ms_nextToMake)
+			ms_nextToMake = m_next;
+		(m_previous ? m_previous->m_next : ms_all) = m_next;
+		if (m_next)
+			m_next->m_previous = m_previous;
+	ms_allMutex.leave();
 
 	delete [] m_name;
 	delete m_graphicsData;
@@ -2706,6 +2730,123 @@ namespace ShaderImplementationPassPixelShaderProgramNamespace
 
 	static ProgramMap      ms_programMap;
 	static RecursiveMutex  ms_criticalSection;
+}
+
+namespace ShaderImplementationPassPixelShaderProgramNamespace
+{
+	typedef std::vector<ShaderImplementationPassPixelShaderProgram *> Programs;
+
+	Programs          ms_programsToMake;
+	FileEdition::Type ms_editionToMake;
+
+	struct ChangeProgram
+	{
+		bool operator()(CrcString const &name, ShaderImplementationPassPixelShaderProgram *) const
+		{
+			return FileEdition::compare(name.getString()) != FileEdition::OnlyHd;
+		}
+	};
+}
+
+// ----------------------------------------------------------------------
+
+int ShaderImplementation::changeEdition(FileEdition::Type const edition)
+{
+	using namespace ShaderImplementationPassPixelShaderProgramNamespace;
+
+	stopMakingAgain();
+	ShaderImplementationPassPixelShaderProgramNamespace::ms_criticalSection.enter();
+		ChangeProgram change;
+		int const kept = FileEditionKey::changeAll(ms_programMap, edition, change);
+		for (ProgramMap::iterator i = ms_programMap.begin(); i != ms_programMap.end(); ++i)
+			if (i->first.getEdition() == edition)
+			{
+				i->second->fetch();
+				ms_programsToMake.push_back(i->second);
+			}
+	ShaderImplementationPassPixelShaderProgramNamespace::ms_criticalSection.leave();
+	ms_editionToMake = edition;
+
+	ms_allMutex.enter();
+		ms_nextToMake = ms_all;
+	ms_allMutex.leave();
+	return kept;
+}
+
+// ----------------------------------------------------------------------
+
+bool ShaderImplementation::makeNextAgain()
+{
+	using namespace ShaderImplementationPassPixelShaderProgramNamespace;
+
+	if (!ms_programsToMake.empty())
+	{
+		FileEdition::Scope const scope(ms_editionToMake);
+		ShaderImplementationPassPixelShaderProgram * const program = ms_programsToMake.back();
+		ms_programsToMake.pop_back();
+		program->makeAgain();
+		program->release();
+		return true;
+	}
+
+	ms_allMutex.enter();
+		ShaderImplementation * const implementation = ms_nextToMake;
+		if (implementation)
+		{
+			ms_nextToMake = implementation->m_next;
+			if (implementation->m_graphicsData)
+			{
+				delete implementation->m_graphicsData;
+				implementation->m_graphicsData = NULL;
+				implementation->m_graphicsData = Graphics::createShaderImplementationGraphicsData(*implementation);
+			}
+		}
+	ms_allMutex.leave();
+	return implementation != NULL;
+}
+
+// ----------------------------------------------------------------------
+
+void ShaderImplementation::stopMakingAgain()
+{
+	using namespace ShaderImplementationPassPixelShaderProgramNamespace;
+
+	for (Programs::iterator i = ms_programsToMake.begin(); i != ms_programsToMake.end(); ++i)
+		(*i)->release();
+	ms_programsToMake.clear();
+	ms_allMutex.enter();
+		ms_nextToMake = NULL;
+	ms_allMutex.leave();
+}
+
+// ----------------------------------------------------------------------
+
+void ShaderImplementation::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
+{
+	using namespace ShaderImplementationPassPixelShaderProgramNamespace;
+
+	ShaderImplementationPassPixelShaderProgramNamespace::ms_criticalSection.enter();
+		FileEditionKey::listOthers(ms_programMap, edition, names);
+	ShaderImplementationPassPixelShaderProgramNamespace::ms_criticalSection.leave();
+}
+
+// ----------------------------------------------------------------------
+
+void ShaderImplementationPassPixelShaderProgram::makeAgain()
+{
+	if (!m_graphicsData)
+		return;
+
+	delete m_graphicsData;
+	m_graphicsData = NULL;
+	delete [] m_exe;
+	m_exe = NULL;
+#if defined(PLATFORM_WASM)
+	m_wasmExeLength = 0;
+#endif
+	Iff iff(m_fileName.getString());
+	load(iff);
+	m_graphicsData = Graphics::createPixelShaderProgramData(*this);
 }
 
 // ======================================================================

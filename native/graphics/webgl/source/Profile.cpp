@@ -9,6 +9,7 @@ static_assert(sizeof(void*)==8, "64-bit client required");
 // with other content switches the grade off, with a line in the console.
 #include "sharedFoundation/FirstSharedFoundation.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 #include "OsFile.h"
 #include "Identity.h"
 #include <cstdio>
@@ -60,7 +61,11 @@ struct Profile {
   active=vs&&ps;
  }
 };
-Profile &current(){static Profile p;return p;}
+Profile &current(){
+ static Profile p;
+ static bool const kept=(ConfigFileEdition::read([]{p=Profile();}),true);(void)kept; // both editions: each has its own numbers
+ return p;
+}
 }
 extern "C" int swg_native_grade_profile(float *values,int n){
  if(!values||n!=count)return 0;

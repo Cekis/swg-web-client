@@ -68,6 +68,7 @@ public:
 	virtual MeshGenerator         *createMeshGenerator() const;
 	virtual void                   preloadAssets() const;
 	virtual void                   garbageCollect() const;
+	virtual void                              changeEdition(FileEdition::Type edition) const { m_fileEdition = edition; }
 	virtual bool                   hasOnlyNonCollidableShaderTemplates() const;
 
 	int                            getBlendVariableCount() const;
@@ -205,7 +206,7 @@ private:
 
 
 	// What this one loads later comes from the files it was read from itself.
-	FileEdition::Type const m_fileEdition;
+	mutable FileEdition::Type m_fileEdition;
 };
 
 // ======================================================================

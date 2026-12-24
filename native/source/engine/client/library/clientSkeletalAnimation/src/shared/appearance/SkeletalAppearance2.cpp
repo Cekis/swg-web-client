@@ -4555,18 +4555,7 @@ void SkeletalAppearance2::unloadUnusedResources()
 					continue;
 				}
 
-				//-- Free the mesh generators.
-				std::for_each(meshGenerators.begin(), meshGenerators.end(), VoidMemberFunction(&MeshGenerator::release));
-				meshGenerators.clear();
-
-				// Drop this LOD's shader primitives and mesh generators since they haven't been used in a while.
-				//-- Free the shader primitives, empty vector so we know they aren't there.
-				std::for_each(spVector.begin(), spVector.end(), PointerDeleter());
-				spVector.clear();
-
-				//-- Mark this lod as dirty so we know we have to rebuild the shader primitives when needed.
-				VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(0, lodIndex, static_cast<int>(m_appearanceDirty.size()));
-				m_appearanceDirty[static_cast<BoolVector::size_type>(lodIndex)] = true; //lint !e1058 // error 1058: (Error -- Initializing a non-const reference '_STL::_Bit_reference &' with a non-lvalue) // This is the class interface. 
+				unloadLevel(lodIndex);
 
 				//-- If we're throwing out detail levels, set display lod index to something that exists
 				if (m_displayLodIndex == lodIndex)
@@ -4574,6 +4563,41 @@ void SkeletalAppearance2::unloadUnusedResources()
 			}
 		}
 	}
+}
+
+// ----------------------------------------------------------------------
+
+void SkeletalAppearance2::unloadLevel(int const lodIndex)
+{
+	//-- Free the mesh generators.
+	if (lodIndex < static_cast<int>(m_ownedMeshGenerators->size()))
+	{
+		MeshGeneratorVector &meshGenerators = (*m_ownedMeshGenerators)[static_cast<MeshGeneratorVectorVector::size_type>(lodIndex)];
+		std::for_each(meshGenerators.begin(), meshGenerators.end(), VoidMemberFunction(&MeshGenerator::release));
+		meshGenerators.clear();
+	}
+
+	//-- Free the shader primitives, empty vector so we know they aren't there.
+	if (lodIndex < static_cast<int>(m_perLodShaderPrimitives->size()))
+	{
+		ShaderPrimitiveVector &spVector = (*m_perLodShaderPrimitives)[static_cast<ShaderPrimitiveVectorVector::size_type>(lodIndex)];
+		std::for_each(spVector.begin(), spVector.end(), PointerDeleter());
+		spVector.clear();
+	}
+
+	//-- Mark this lod as dirty so we know we have to rebuild the shader primitives when needed.
+	if (lodIndex < static_cast<int>(m_appearanceDirty.size()))
+		m_appearanceDirty[static_cast<BoolVector::size_type>(lodIndex)] = true; //lint !e1058 // error 1058: (Error -- Initializing a non-const reference '_STL::_Bit_reference &' with a non-lvalue) // This is the class interface. 
+}
+
+// ----------------------------------------------------------------------
+
+void SkeletalAppearance2::changeEdition(FileEdition::Type const edition)
+{
+	m_fileEdition = edition;
+	int const levels = std::max(static_cast<int>(m_ownedMeshGenerators->size()), static_cast<int>(m_perLodShaderPrimitives->size()));
+	for (int i = 0; i < levels; ++i)
+		unloadLevel(i);
 }
 
 // ----------------------------------------------------------------------

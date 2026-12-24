@@ -98,6 +98,13 @@ std::map<int, CuiDataDrivenPage*>CuiDataDrivenPageManager::ms_pages;
 
 //-----------------------------------------------------------------
 
+bool CuiDataDrivenPageManager::hasPages ()
+{
+	return !ms_pages.empty ();
+}
+
+//-----------------------------------------------------------------
+
 void CuiDataDrivenPageManager::install()
 {
 	DEBUG_FATAL (ms_installed, ("already installed\n"));

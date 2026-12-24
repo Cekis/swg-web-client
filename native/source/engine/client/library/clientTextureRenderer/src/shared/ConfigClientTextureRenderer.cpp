@@ -10,6 +10,7 @@
 #include "clientTextureRenderer/ConfigClientTextureRenderer.h"
 
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/ConfigFileEdition.h"
 
 //===================================================================
 
@@ -52,7 +53,7 @@ void ConfigClientTextureRenderer::install(void)
 	KEY_INT(bakedTextureMaxDimension, 2048);
 	s_bakedTextureMaxDimension = sanitizeBakedTextureMaxDimension(s_bakedTextureMaxDimension);
 	KEY_BOOL(linearizePaletteDyes, false);
-	refresh();
+	ConfigFileEdition::read(refresh);
 }
 
 // ----------------------------------------------------------------------

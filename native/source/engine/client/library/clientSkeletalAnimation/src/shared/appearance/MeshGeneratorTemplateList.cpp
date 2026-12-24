@@ -340,6 +340,56 @@ void MeshGeneratorTemplateList::leaveCriticalSection()
 
 // ----------------------------------------------------------------------
 
+namespace
+{
+	struct ChangeMeshGenerator
+	{
+		explicit ChangeMeshGenerator(FileEdition::Type const edition) : m_edition(edition) {}
+		bool operator()(CrcString const &name, MeshGeneratorTemplate *meshGeneratorTemplate) const
+		{
+			return FileEdition::compare(name.getString()) == FileEdition::Same && (meshGeneratorTemplate->changeEdition(m_edition), true);
+		}
+		FileEdition::Type const m_edition;
+	};
+}
+
+int MeshGeneratorTemplateList::changeEdition(FileEdition::Type const edition)
+{
+	//-- What they keep of each other goes first: a detail list is the same in both editions, its meshes are not.
+	{
+		std::vector<MeshGeneratorTemplate const *> all;
+		s_criticalSection.enter();
+			for (MeshGeneratorTemplateMap::const_iterator i = s_templates.begin(); i != s_templates.end(); ++i)
+			{
+				i->second->fetch();
+				all.push_back(i->second);
+			}
+		s_criticalSection.leave();
+		for (std::vector<MeshGeneratorTemplate const *>::iterator i = all.begin(); i != all.end(); ++i)
+		{
+			(*i)->garbageCollect();
+			(*i)->release();
+		}
+	}
+
+	s_criticalSection.enter();
+	ChangeMeshGenerator change(edition);
+	int const kept = FileEditionKey::changeAll(s_templates, edition, change);
+	s_criticalSection.leave();
+	return kept;
+}
+
+// ----------------------------------------------------------------------
+
+void MeshGeneratorTemplateList::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
+{
+	s_criticalSection.enter();
+	FileEditionKey::listOthers(s_templates, edition, names);
+	s_criticalSection.leave();
+}
+
+// ----------------------------------------------------------------------
+
 void MeshGeneratorTemplateList::stopTracking(const MeshGeneratorTemplate &meshGeneratorTemplate)
 {
 	DEBUG_FATAL(!s_installed, ("MeshGeneratorTemplateList not installed"));

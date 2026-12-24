@@ -112,8 +112,8 @@ struct PS final:ShaderImplementationPassPixelShaderProgramGraphicsData {
   // Same creation-time gates as Direct3d9_PixelShaderProgramData::selectSurface.
   // The WebGL2 highp route supports all three profiles, including ps_2_b.
   const char *section="NextGen/Materials";
-  static const unsigned materialMaps=(ConfigFile::getKeyBool(section,"materialMaps",false)?1u:0u)|(ConfigFile::getKeyBool(section,"eyeMaps",false)?2u:0u);
-  static const int materialShare=ConfigFile::getKeyInt(section,"materialMapPercent",50);
+  const unsigned materialMaps=(ConfigFile::getKeyBool(section,"materialMaps",false)?1u:0u)|(ConfigFile::getKeyBool(section,"eyeMaps",false)?2u:0u);
+  const int materialShare=ConfigFile::getKeyInt(section,"materialMapPercent",50);
   swg_material_maps(materialMaps,materialShare<0?0:unsigned(materialShare));
   if(ConfigFile::getKeyBool(section,"remasterBump",false)){
    const bool brdf=ConfigFile::getKeyBool(section,"remasterBrdf",false);
@@ -322,7 +322,7 @@ static bool bindNullStage(int slot,int dimension,bool mismatch=false) {
 // The HD material map of the MAIN texture on unit 15. A character part can carry another MAIN texture than its
 // template, so the names must still belong together. Without a map the unit gets the one-texel stage.
 static bool bindMaterialMap(StaticShader const&s){
- static const bool on=ConfigFile::getKeyBool("NextGen/Materials","materialMaps",false)||ConfigFile::getKeyBool("NextGen/Materials","eyeMaps",false);
+ SWG_KEPT(bool, on, ConfigFile::getKeyBool("NextGen/Materials","materialMaps",false)||ConfigFile::getKeyBool("NextGen/Materials","eyeMaps",false));
  if(!on)return true;
  StaticShaderTemplate::TextureData map={},main={};
  if(s.getTextureData(TAG(R,M,A,P),map)&&map.texture&&s.getTextureData(TAG(M,A,I,N),main)&&main.texture){
@@ -348,7 +348,7 @@ static bool bindMaterialMap(StaticShader const&s){
 // Relief the HD pack holds for the MAIN texture without a shader file naming it: unit 12, same rules as the material map.
 static GLuint reliefSampler=0;
 static bool bindNamedRelief(StaticShader const&s){
- static const bool on=ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false);
+ SWG_KEPT(bool, on, ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false));
  if(!on)return true;
  StaticShaderTemplate::TextureData map={},main={};
  if(s.getTextureData(TAG(R,L,F,N),map)&&map.texture&&s.getTextureData(TAG(M,A,I,N),main)&&main.texture){
@@ -413,10 +413,10 @@ template<class T> UnitState::Result unitState(int unitNo,StaticShader const&s,T 
   {o.why="unsupported address or filter";return UnitState::Bad;}
  int af=g.anisotropy&&(min==3||mag==3)&&td.maxAnisotropy>1?int(fmin(td.maxAnisotropy,g.maxAnisotropy)):1;
 #ifdef SWG_NATIVE_WORLD_AF
- static const int setting=ConfigFile::getKeyInt("NextGen/Renderer","anisotropyLevel",1);
+ SWG_KEPT(int, setting, ConfigFile::getKeyInt("NextGen/Renderer","anisotropyLevel",1));
  const unsigned req=World44::level(setting,g.anisotropy,g.maxAnisotropy);
  if(World44::candidate(pixel!=nullptr,localRecord,req,min,mip,mag)){
-   static const bool masks=ConfigFile::getKeyBool("NextGen/Materials","surfaceMaskFiltering",false);
+   SWG_KEPT(bool, masks, ConfigFile::getKeyBool("NextGen/Materials","surfaceMaskFiltering",false));
    if(World44::worldTextureSlot(stage.m_textureTag,td.texture,td.placeholder,globalBound,s.getShaderTemplate().getName().getString(),masks)){
      min=3;
      af=int(fmax(double(req),fmin(double(td.maxAnisotropy),double(g.maxAnisotropy))));
@@ -628,7 +628,7 @@ static bool validTexture(StaticShaderTemplate::TextureData const &td,Tag tag,cha
  for(auto &b:g.globals)if(b.tex&&b.tag==tag)return false;
  char const *name=t->getName();
  if(!name||strncmp(name,"texture/",8)||strlen(name)<=12||strcmp(name+strlen(name)-4,".dds"))return false;
- static bool const masks=ConfigFile::getKeyBool("NextGen/Materials","surfaceMaskFiltering",false);
+ SWG_KEPT(bool, masks, ConfigFile::getKeyBool("NextGen/Materials","surfaceMaskFiltering",false));
 #ifdef SWG_NATIVE_WORLD_AF
  return !World44::excludedCached<excludedWorldName>(name,masks)&&!World44::excludedCached<excludedWorldName>(shaderName,masks);
 #else
@@ -742,8 +742,8 @@ struct Row
 	static_assert(sizeof(pairs)/sizeof(pairs[0]) == extensionStart+19, "review district boundaries");
 	static size_t pairCount()
 	{
-		static bool const districts = ConfigFile::getKeyBool("NextGen/Materials","masonryDistricts",false);
-		static bool const extend = ConfigFile::getKeyBool("NextGen/Materials","masonryDistrictTrim",false);
+		SWG_KEPT(bool, districts, ConfigFile::getKeyBool("NextGen/Materials","masonryDistricts",false));
+		SWG_KEPT(bool, extend, ConfigFile::getKeyBool("NextGen/Materials","masonryDistrictTrim",false));
 		return !districts ? districtStart : extend ? sizeof(pairs)/sizeof(pairs[0]) : extensionStart;
 	}
 
@@ -773,8 +773,8 @@ struct Row
 	static_assert(sizeof(pairs)/sizeof(pairs[0]) < firstWall && lastWall < reliefBit,"review wall selectors");
 	static bool wallsEnabled()
 	{
-		static bool const enabled = ConfigFile::getKeyBool("NextGen/Materials","masonryInteriors",false) &&
-			ConfigFile::getKeyBool("NextGen/Materials","surfaceMaskFiltering",false);
+		SWG_KEPT(bool, enabled, ConfigFile::getKeyBool("NextGen/Materials","masonryInteriors",false) &&
+			ConfigFile::getKeyBool("NextGen/Materials","surfaceMaskFiltering",false));
 		return enabled;
 	}
 	static unsigned char wallIndex(StaticShader const &shader, Pixel const *pixel, char const *name, char const *program)
