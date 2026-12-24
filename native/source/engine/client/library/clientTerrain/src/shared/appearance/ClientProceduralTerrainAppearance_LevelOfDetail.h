@@ -70,6 +70,7 @@ private:
 	void          setBlockState (const TerrainQuadTree::Node & node, BlockState state);
 	bool          isBlockUnchanged (const TerrainQuadTree::Node * node, int blockLevel);
 	void          chooseKeptBlocks (int blockLevel);
+	void          collectLargestBlocks ();
 	float         getSplitDistance (int size);
 	float         adjustFarDetail (float levelOfDetail) const;
 	int           computeDesiredLevelOfDetail (TerrainQuadTree::Node & snode, float & closeness);
@@ -132,7 +133,7 @@ private:
 	BlockList        m_blocks [cs_blockLevels];        // the whole map, by position
 	BlockPointerList m_currentBlocks [cs_blockLevels]; // those this selection may have to look into
 	int              m_blocksPerSide [cs_blockLevels];
-	const TerrainQuadTree::Node * m_blocksNode;        // the map they are for
+	TerrainQuadTree::Node * m_blocksNode;        // the map they are for
 	int              m_blockOrigin;
 	int              m_largestBlock;                   // level
 	float            m_buildRadius;

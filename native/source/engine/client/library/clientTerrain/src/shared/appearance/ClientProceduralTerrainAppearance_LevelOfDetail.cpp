@@ -118,7 +118,7 @@ namespace ClientProceduralTerrainAppearanceNamespace
 	bool s_installed = false;
 
 	// 0: choose every tile again each time. 1: not when nothing it depends on has changed. 2: nor in subtrees where nothing has.
-	int s_keepSelection = 0;   // integrator J7: OFF (GROUND-BUILD 00 held until the high view test)
+	int s_keepSelection = 2;
 
 	//-------------------------------------------------------------------
 	// What the ground workers build first. The rings around the player are much larger with the HD settings than
@@ -224,7 +224,7 @@ ClientProceduralTerrainAppearance::LevelOfDetail::LevelOfDetail (ClientProcedura
 			LocalMachineOptionManager::registerOption (ms_heightBiasMax,       section, "heightBiasMax");
 		
 		});
-		s_keepSelection      = ConfigFile::getKeyInt ("ClientTerrain", "keepTerrainSelection", 0);
+		s_keepSelection      = ConfigFile::getKeyInt ("ClientTerrain", "keepTerrainSelection", 2);
 		SwgLive::at("keepTerrainSelection", s_keepSelection);
 
 		s_installed = true;
@@ -630,6 +630,8 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::processSplitList()
 	{
 		for (SplitList::const_iterator iter = m_currentSplitList.begin (); iter != m_currentSplitList.end (); ++iter)
 			setBlockState (**iter, (*iter)->isOutsideBuildRange () ? BS_outside : (*iter)->isSelectedForRender () ? BS_selected : BS_split);
+		if (blockLevel == m_largestBlock)
+			collectLargestBlocks ();
 		chooseKeptBlocks (blockLevel);
 	}
 	
@@ -817,6 +819,31 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::isBlockUnchanged (const T
 		return false;
 
 	return block.m_state != BS_split || (node->getChangeCount () <= m_previousChangeCount && block.m_slack > 0.f && m_lastPosition.magnitudeBetweenSquared (block.m_position) < sqr (block.m_slack));
+}
+
+//-----------------------------------------------------------------
+// The tiles above the largest blocks have decided by now, and one that is shown whole again has deleted the nodes below
+// its children, blocks among them. So the blocks are listed from what the tree still holds. The smaller ones are listed
+// after their parents have decided and need no such care.
+
+void ClientProceduralTerrainAppearance::LevelOfDetail::collectLargestBlocks ()
+{
+	BlockPointerList & blocks = m_currentBlocks [m_largestBlock];
+	blocks.clear ();
+	TerrainQuadTree::Node * node = 0;
+	TerrainQuadTree::Iterator iter (m_blocksNode);
+	while ((node = iter.getCurNode ()) != 0)
+	{
+		if (node->getSize () == cs_smallestBlock << m_largestBlock)
+		{
+			Block * const block = getBlock (*node, m_largestBlock);
+			block->m_node = node;
+			blocks.push_back (block);
+			IGNORE_RETURN (iter.advance ());
+		}
+		else
+			IGNORE_RETURN (iter.descend ());
+	}
 }
 
 //-----------------------------------------------------------------
