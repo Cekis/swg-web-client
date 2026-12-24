@@ -2,6 +2,10 @@
 
 #include "clientGame/FirstClientGame.h"
 #include "clientGame/GameNetworkConnection.h"
+#ifdef __EMSCRIPTEN__
+#include "MessageCost.h"
+#include "MessageReadAhead.h"
+#endif
 
 #include "Archive/ByteStream.h"
 #include "clientGame/ConfigClientGame.h"
@@ -167,6 +171,16 @@ void GameNetworkConnection::onReceive(const Archive::ByteStream & message)
 
 	ri = message.begin();
 	GameNetworkMessage m(ri);
+#ifdef __EMSCRIPTEN__
+	MessageReadAhead::handling(message.getBuffer(), static_cast<int>(message.getSize()));
+	if (MessageCost::isEnabled())
+	{
+		double const begun = MessageCost::begin();
+		emitMessage(m);
+		MessageCost::end(begun, static_cast<unsigned int>(m.getType()), m.getCmdName().c_str(), static_cast<int>(message.getSize()));
+	}
+	else
+#endif
 	emitMessage(m);
 	m_inboundTrafficBytes += static_cast<long>(message.getSize());
 

@@ -18,6 +18,11 @@
 #include "clientGame/Game.h"
 #include "clientGame/GroundScene.h"
 #include "clientGame/LoginConnection.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#include "MessageCost.h"
+#include "MessageReadAhead.h"
+#endif
 #include "clientGame/ObjectAttributeManager.h"
 #include "clientGame/ResourceTypeManager.h"
 #include "clientGame/TaskConnection.h"
@@ -512,7 +517,18 @@ void GameNetwork::update(void)
 		return;
 
 	NetworkHandler::update();
+#ifdef __EMSCRIPTEN__
+	int const waiting = NetworkHandler::getInputQueueLength();
+	double const begun = MessageCost::isEnabled() ? emscripten_get_now() : 0.0;
+#endif
 	NetworkHandler::dispatch();
+#ifdef __EMSCRIPTEN__
+	int const left = NetworkHandler::getInputQueueLength();
+	if (MessageCost::isEnabled())
+		MessageCost::endTurn(begun, waiting, left);
+	if (left == 0)
+		MessageReadAhead::caughtUp();
+#endif
 	if(s_instance->m_connectionServer)
 	{
 		s_instance->m_connectionServer->updateRates();
@@ -732,6 +748,11 @@ void GameNetwork::install()
 	DEBUG_FATAL(s_instance != 0, ("GameNetwork is already installed"));
 	s_instance = new GameNetwork;
 	ExitChain::add(remove, "GameNetwork::remove");
+#ifdef __EMSCRIPTEN__
+	MessageCost::install();
+	MessageReadAhead::install();
+	NetworkHandler::setQueueObserver(MessageReadAhead::queued);
+#endif
 }
 
 //---------------------------------------------------------------------

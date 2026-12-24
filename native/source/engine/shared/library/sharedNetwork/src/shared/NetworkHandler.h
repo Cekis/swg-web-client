@@ -50,6 +50,10 @@ public:
 	static void                 pumpTransport       ();   // R2-NET-10, browser build: see NetworkHandler.cpp
 	static int                  getPumpTransportSkips();  // R2-NET-10: pumps skipped at the input-queue limit
 	static int                  getPumpTransportRuns();   // R2-NET-10: pumps that gave the managers time
+	// Browser build: is told of each message as it is put into the input queue. Look only; NULL for none.
+	typedef void (*QueueObserver)(unsigned char const *data, int size);
+	static void                 setQueueObserver    (QueueObserver observer);
+	static int                  getInputQueueLength ();
 #endif
 	static void                 clearBytesThisFrame ();
 	static void                 reportMessage       (const std::string & message, const int size);

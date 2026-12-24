@@ -33,6 +33,11 @@
 //     port is not visible to the page. getsockname returns the emulated pair.
 //   - destinations the relay refuses (not loopback/RFC 1918, port 0) fail
 //     here with WSAENETUNREACH / WSAEADDRNOTAVAIL instead of disappearing.
+//     R2-NET-LIVE: the relay decides live. Its verdicts ("SWG-VERDICT/1
+//     allow|deny a.b.c.d" from 0.0.0.0:0) override the start-up list; a refused
+//     address is asked about ("SWG-ASK/1 a.b.c.d port" to 0.0.0.0:0) so the relay
+//     records it (approval bar) and answers once the player approves it. A
+//     datagram already queued when a deny arrives is dropped by the relay.
 //   - IP_TTL is recorded and returned, but the relay sends with its own TTL.
 //   - ICMP port-unreachable reaches recvfrom as WSAECONNRESET only when the relay
 //     reports it (control frame "SWG-ICMP/1 unreach a.b.c.d port" from 0.0.0.0:0,
@@ -103,6 +108,10 @@ extern "C"
 	EMSCRIPTEN_KEEPALIVE unsigned char *swg_winsock_web_reserve(int slot, int gen, int len, unsigned ip, int port);
 	EMSCRIPTEN_KEEPALIVE void swg_winsock_web_commit(int slot);
 	EMSCRIPTEN_KEEPALIVE int swg_winsock_web_unreachable(int slot, int gen, unsigned ip, int port);   // NET-05
+	EMSCRIPTEN_KEEPALIVE void swg_winsock_web_verdict(unsigned ip, int allow);                        // R2-NET-LIVE
+	EMSCRIPTEN_KEEPALIVE int swg_winsock_debug_verdict(unsigned ip);
+	// NET-06: hand the relay the finished Terminate datagram of one connection (len 0 withdraws it).
+	EMSCRIPTEN_KEEPALIVE int swg_winsock_web_farewell(SOCKET s, unsigned ipNet, unsigned short portNet, void const *data, int len);
 	EMSCRIPTEN_KEEPALIVE void swg_winsock_web_state(int slot, int gen, int state);
 	EMSCRIPTEN_KEEPALIVE unsigned char *swg_winsock_web_outq();  // outgoing queue block (see OutQueue)
 	EMSCRIPTEN_KEEPALIVE void *swg_winsock_web_config();         // NetConfig, read by the network Worker
@@ -525,8 +534,51 @@ namespace
 	int      s_allowCount;
 	bool     s_allowLoaded;
 
+	// R2-NET-LIVE: the relay's verdicts for single addresses (network byte order), newest wins. Written by the
+	// network thread (swg_winsock_web_verdict), read by sendto; one 64-bit word per entry: ip << 8 | 1 allow, 2 deny.
+	int const cs_maxVerdicts = 64;
+	unsigned long long s_verdicts[cs_maxVerdicts];
+	unsigned s_verdictNext;
+
+	int verdictFor(unsigned ipNet)
+	{
+		for (int i = 0; i < cs_maxVerdicts; ++i)
+		{
+			unsigned long long const v = __atomic_load_n(&s_verdicts[i], __ATOMIC_ACQUIRE);
+			if (v && static_cast<unsigned>(v >> 8) == ipNet)
+				return static_cast<int>(v & 0xff);
+		}
+		return 0;
+	}
+
+	// s_lock held. When the relay should be asked again about a refused address: at most once a second each.
+	int const cs_maxAsks = 16;
+	struct Ask { unsigned ip; double at; };
+	Ask s_asks[cs_maxAsks];
+	int s_askNext;
+
+	bool askDue(unsigned ipNet)
+	{
+		double const now = emscripten_get_now();
+		for (int i = 0; i < cs_maxAsks; ++i)
+			if (s_asks[i].ip == ipNet)
+			{
+				if (now - s_asks[i].at < 1000.0)
+					return false;
+				s_asks[i].at = now;
+				return true;
+			}
+		s_asks[s_askNext].ip = ipNet;
+		s_asks[s_askNext].at = now;
+		s_askNext = (s_askNext + 1) % cs_maxAsks;
+		return true;
+	}
+
 	bool relayAllowed(unsigned ipNet)
 	{
+		int const verdict = verdictFor(ipNet);
+		if (verdict)
+			return verdict == 1;
 		unsigned char const *b = reinterpret_cast<unsigned char const *>(&ipNet);
 		if (b[0] == 127 || b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168))
 			return true;
@@ -789,6 +841,30 @@ int swg_winsock_web_unreachable(int slot, int gen, unsigned ip, int port)
 	return 1;
 }
 
+// R2-NET-LIVE: the relay's verdict on one address (network byte order). Replaces an older verdict for it.
+void swg_winsock_web_verdict(unsigned ip, int allow)
+{
+	if (!ip)
+		return;
+	unsigned long long const v = (static_cast<unsigned long long>(ip) << 8) | (allow ? 1u : 2u);
+	for (int i = 0; i < cs_maxVerdicts; ++i)
+	{
+		unsigned long long const old = __atomic_load_n(&s_verdicts[i], __ATOMIC_ACQUIRE);
+		if (old && static_cast<unsigned>(old >> 8) == ip)
+		{
+			__atomic_store_n(&s_verdicts[i], v, __ATOMIC_RELEASE);
+			return;
+		}
+	}
+	unsigned const at = __atomic_fetch_add(&s_verdictNext, 1u, __ATOMIC_SEQ_CST) % cs_maxVerdicts;
+	__atomic_store_n(&s_verdicts[at], v, __ATOMIC_RELEASE);
+}
+
+int swg_winsock_debug_verdict(unsigned ip)
+{
+	return verdictFor(ip);
+}
+
 void swg_winsock_web_commit(int slot)
 {
 	if (slot < 0 || slot >= cs_maxSockets)
@@ -815,6 +891,30 @@ void swg_winsock_web_state(int slot, int gen, int state)
 int swg_winsock_debug_out_full()
 {
 	return aload(&s_outFull);
+}
+
+// NET-06: "SWG-TERM/1" + IPv4 (4) + port (2) + datagram, to 0.0.0.0:0 on the socket's own relay
+// session, in order with its datagrams. The relay sends it from the same UDP port when the WebSocket
+// ends while it is still held (tab closed, reloaded or crashed); the client's own Terminate, or an
+// empty one, withdraws it. Returns 0 when queued, -1 otherwise (the game carries on either way).
+int swg_winsock_web_farewell(SOCKET s, unsigned ipNet, unsigned short portNet, void const *data, int len)
+{
+	if (len < 0 || len > 512 || (len && !data) || !ipNet || !portNet)
+		return -1;
+	Lock lock;
+	if (!started())
+		return -1;
+	int slot;
+	Socket *k = lookup(s, slot);
+	if (!k || k->stream || !k->bound || aload(&k->net) == N_CLOSED || !ensureOutQueue())
+		return -1;
+	char frame[10 + 6 + 512];
+	memcpy(frame, "SWG-TERM/1", 10);
+	memcpy(frame + 10, &ipNet, 4);
+	memcpy(frame + 14, &portNet, 2);
+	if (len)
+		memcpy(frame + 16, data, static_cast<size_t>(len));
+	return pushOut(slot, aload(&k->gen), 0, 0, frame, 16 + len) ? 0 : -1;
 }
 
 int swg_winsock_debug_dropped(SOCKET s)
@@ -1215,7 +1315,17 @@ int PASCAL swg_ws_sendto(SOCKET s, const char *buf, int len, int flags, const st
 	if (a.sin_addr.s_addr == htonl(INADDR_BROADCAST) && !k->broadcast)
 		return fail(WSAEACCES);
 	if (!relayAllowed(a.sin_addr.s_addr))
+	{
+		// R2-NET-LIVE: refused as before; the relay hears about it (approval bar) and may answer "allow".
+		if (k->bound && aload(&k->net) != N_CLOSED && ensureOutQueue() && askDue(a.sin_addr.s_addr))
+		{
+			unsigned char const *ip = reinterpret_cast<unsigned char const *>(&a.sin_addr.s_addr);
+			char ask[48];
+			int const n = snprintf(ask, sizeof(ask), "SWG-ASK/1 %u.%u.%u.%u %u", ip[0], ip[1], ip[2], ip[3], static_cast<unsigned>(ntohs(a.sin_port)));
+			pushOut(slot, aload(&k->gen), 0, 0, ask, n);
+		}
 		return fail(WSAENETUNREACH);
+	}
 	if (aload(&k->net) == N_CLOSED)
 		return fail(WSAENETDOWN);
 	if (!k->bound)

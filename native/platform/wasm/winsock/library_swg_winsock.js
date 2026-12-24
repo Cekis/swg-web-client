@@ -164,7 +164,9 @@ var LibrarySwgWinsock = {
           var live = s && s.gen === gen && !s.dead;
           if (live && !SWGWS.room(s, len)) { stalled = true; break; } // NET-09: the ring holds it
           if (live) {
-            SWGWS.send(s, SWGWS.u8().slice(start, start + len)); // copy out of shared memory
+            var fr = SWGWS.u8().slice(start, start + len);          // copy out of shared memory
+            SWGWS.keepFarewell(s, fr);
+            SWGWS.send(s, fr);
             u32 = SWGWS.u32(); i32 = SWGWS.i32();
           }
           tail = (tail + ((16 + len + 15) & ~15)) >>> 0;
@@ -216,6 +218,19 @@ var LibrarySwgWinsock = {
       catch (e) { SWGWS.sendErrors = (SWGWS.sendErrors | 0) + 1; return false; }
     },
 
+    // NET-06: remember the latest "SWG-TERM/1" farewell per peer (empty = withdrawn), so a reopened
+    // WebSocket can hand it to the relay again; the relay then knows the connection came back.
+    keepFarewell: function(s, f) {
+      if (f.length < 22 || f[4] !== 0 || f[5] !== 0 || f[0] | f[1] | f[2] | f[3] || f[6] !== 0x53 || f[10] !== 0x54) return;
+      var tag = '';
+      for (var i = 6; i < 16; i++) tag += String.fromCharCode(f[i]);
+      if (tag !== 'SWG-TERM/1') return;
+      var key = f[16] + '.' + f[17] + '.' + f[18] + '.' + f[19] + ':' + ((f[20] << 8) | f[21]);
+      if (!s.farewells) s.farewells = new Map();
+      if (f.length === 22) s.farewells.delete(key);
+      else s.farewells.set(key, f);
+    },
+
     send: function(s, frame) {
       if (s.open) SWGWS.trySend(s.ws, frame);
       else { s.pending.push(frame); s.pendingBytes += frame.length; }
@@ -259,7 +274,7 @@ var LibrarySwgWinsock = {
   },
 
   swg_winsock_js_open__sig: 'vii',
-  swg_winsock_js_open__deps: ['$SWGWS', '$UTF8ToString', 'swg_winsock_web_config', 'swg_winsock_web_reserve', 'swg_winsock_web_commit', 'swg_winsock_web_state', 'swg_winsock_web_unreachable',
+  swg_winsock_js_open__deps: ['$SWGWS', '$UTF8ToString', 'swg_winsock_web_config', 'swg_winsock_web_reserve', 'swg_winsock_web_commit', 'swg_winsock_web_state', 'swg_winsock_web_unreachable', 'swg_winsock_web_verdict',
                                'swg_winsock_web_outq'],
   swg_winsock_js_open: function(slot, gen) {
     var s = { gen: gen, ws: null, lastWs: null, open: false, dead: false, pending: [], pendingBytes: 0, backoff: 100, everOpen: false, sid: null, reconnectTimer: 0 };
@@ -311,8 +326,14 @@ var LibrarySwgWinsock = {
       ws.onopen = function() {
         if (!mine() || s.ws !== ws) return;
         s.open = true; s.everOpen = true; s.backoff = 100;
+        // R2-NET-LIVE: ask the relay for its live verdicts ("SWG-LIVE/1" to 0.0.0.0:0; older relays drop it)
+        var live = new Uint8Array(16), lt = 'SWG-LIVE/1';
+        for (var q = 0; q < lt.length; q++) live[6 + q] = lt.charCodeAt(q);
+        SWGWS.trySend(ws, live);
         var hello = resumeFrame();
         if (hello) SWGWS.trySend(ws, hello);
+        // NET-06: a reopen repeats the farewells still held (only after a drop; a first open has none).
+        if (s.farewells) s.farewells.forEach(function(f) { SWGWS.trySend(ws, f); });
         for (var i = 0; i < s.pending.length; i++) SWGWS.trySend(ws, s.pending[i]);
         s.pending = []; s.pendingBytes = 0;
         _swg_winsock_web_state(slot, gen, 1);
@@ -344,6 +365,10 @@ var LibrarySwgWinsock = {
         var m = /^SWG-ICMP\/1 unreach (\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}) (\d{1,5})$/.exec(t);
         if (m && +m[1] < 256 && +m[2] < 256 && +m[3] < 256 && +m[4] < 256 && +m[5] > 0 && +m[5] < 65536)
           _swg_winsock_web_unreachable(slot, gen, (+m[1] | (+m[2] << 8) | (+m[3] << 16) | (+m[4] << 24)) >>> 0, +m[5]);
+        // R2-NET-LIVE: the relay's live decision on one address, "SWG-VERDICT/1 allow|deny a.b.c.d"
+        var v = /^SWG-VERDICT\/1 (allow|deny) (\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(t);
+        if (v && +v[2] < 256 && +v[3] < 256 && +v[4] < 256 && +v[5] < 256)
+          _swg_winsock_web_verdict((+v[2] | (+v[3] << 8) | (+v[4] << 16) | (+v[5] << 24)) >>> 0, v[1] === 'allow' ? 1 : 0);
         return;
       }
       var p = {{{ from64Expr('_swg_winsock_web_reserve(slot, gen, d.length - 6, ip, port)') }}};

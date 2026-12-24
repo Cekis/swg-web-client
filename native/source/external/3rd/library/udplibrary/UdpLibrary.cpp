@@ -6,6 +6,11 @@
 
 #include "UdpLibrary.hpp"
 
+#if defined(__EMSCRIPTEN__)
+	// NET-06: the browser build's Winsock shim (WasmWinsock.cpp) hands this to the UDP relay.
+extern "C" int swg_winsock_web_farewell(SOCKET s, unsigned ipNet, unsigned short portNet, void const *data, int len);
+#endif
+
 #if defined(WIN32)
 	#pragma warning(disable : 4710)
 	#if defined(UDPLIBRARY_WINSOCK2)
@@ -1309,6 +1314,9 @@ void UdpConnection::Init(UdpManager *udpManager, UdpIpAddress destIp, int destPo
 	mSimulateQueueBytes = 0;
 	mPassThroughData = NULL;
 	mSilentDisconnect = false;
+	mFarewellCapture = NULL;
+	mFarewellCaptureLen = 0;
+	mFarewellPublished = false;
 
 	mLastSendBin = 0;
 	mLastReceiveBin = 0;
@@ -1400,6 +1408,7 @@ void UdpConnection::InternalDisconnect(int flushTimeout, DisconnectReason reason
 				SendTerminatePacket(mConnectCode, mDisconnectReason);
 			}
 		}
+		PublishFarewell(true);
 
 		mUdpManager->RemoveConnection(this);
 		mUdpManager = NULL;
@@ -1423,6 +1432,44 @@ void UdpConnection::SendTerminatePacket(int connectCode, DisconnectReason reason
 	PhysicalSend(buf, 8, true);
 }
 
+
+	// NET-06 (browser build only): a browser tab can close, reload or crash without ever reaching
+	// InternalDisconnect, and then the server keeps the character in the world until its own timeout.
+	// Once connected, build the exact Terminate this connection would send (same connect code,
+	// encryption and CRC, which do not change for the life of the connection) and hand it to the
+	// relay, which sends it from this connection's UDP port if the page goes away first.
+	// withdraw: the connection ended here (its own Terminate, if any, has just been queued).
+void UdpConnection::PublishFarewell(bool withdraw)
+{
+#if defined(__EMSCRIPTEN__)
+	if (mUdpManager == NULL)
+		return;
+	unsigned short const portNet = htons((ushort)mPort);
+	if (withdraw)
+	{
+		if (mFarewellPublished)
+			swg_winsock_web_farewell(mUdpManager->mUdpSocket, mIp.GetAddress(), portNet, NULL, 0);
+		mFarewellPublished = false;
+		return;
+	}
+	if (mStatus != cStatusConnected)
+		return;
+	uchar packet[UdpManager::cHardMaxRawPacketSize];
+	uchar buf[8];
+	buf[0] = 0;
+	buf[1] = cUdpPacketTerminate;
+	UdpMisc::PutValue32(buf + 2, mConnectCode);
+	UdpMisc::PutValue16(buf + 6, (ushort)cDisconnectReasonApplication);
+	mFarewellCapture = packet;
+	mFarewellCaptureLen = 0;
+	PhysicalSend(buf, 8, false);
+	mFarewellCapture = NULL;
+	if (mFarewellCaptureLen > 0 && mFarewellCaptureLen <= 512)
+		mFarewellPublished = swg_winsock_web_farewell(mUdpManager->mUdpSocket, mIp.GetAddress(), portNet, packet, mFarewellCaptureLen) == 0;
+#else
+	(void)withdraw;
+#endif
+}
 
 void UdpConnection::SetSilentDisconnect(bool silent)
 {
@@ -1882,6 +1929,7 @@ void UdpConnection::ProcessCookedPacket(const uchar *data, int dataLen)
 					mConnectionConfig = config;
 					SetupEncryptModel();
 					mStatus = cStatusConnected;
+					PublishFarewell(false);
 					if (mHandler != NULL)
 						mHandler->OnConnectComplete(this);
 				}
@@ -2384,6 +2432,16 @@ int UdpConnection::TotalPendingBytes() const
 
 void UdpConnection::RawSend(const uchar *data, int dataLen)
 {
+	if (mFarewellCapture != NULL)
+	{
+			// NET-06: PublishFarewell builds the Terminate without sending it or touching the statistics
+		if (dataLen > 0 && dataLen <= UdpManager::cHardMaxRawPacketSize)
+		{
+			memcpy(mFarewellCapture, data, dataLen);
+			mFarewellCaptureLen = dataLen;
+		}
+		return;
+	}
 		// raw send resets last send time, so we need to potentially recalculate when we need time again
 		// sends the actual physical packet (usually just after it has be prepped by PacketSend, but for connect/confirm/unreachable packets are bypass that step)
 	mUdpManager->ActualSend(data, dataLen, mIp, mPort);

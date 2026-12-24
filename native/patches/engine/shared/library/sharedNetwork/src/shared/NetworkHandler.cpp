@@ -90,6 +90,7 @@ static bool s_inMainThreadUpdate = false;   // R2-NET-10
 static bool s_pumping = false;
 static int  s_pumpSkips = 0;
 static int  s_pumpRuns = 0;
+static NetworkHandler::QueueObserver s_queueObserver = 0;
 #endif
 uint64 s_currentFrame = 0;
 
@@ -292,6 +293,10 @@ void NetworkHandler::onReceive(Connection * c, const unsigned char * d, int s)
 		services.inputQueue.push_back();
 		services.inputQueue.back().connection = c;
 		services.inputQueue.back().byteStream.put(d, s);
+#if defined(__EMSCRIPTEN__)
+		if (s_queueObserver)
+			(*s_queueObserver)(d, s);
+#endif
 
 		static const bool logAllNetworkTraffic = ConfigSharedNetwork::getLogAllNetworkTraffic();
 
@@ -460,6 +465,16 @@ void NetworkHandler::pumpTransport()
 	UdpLibraryMT::setDeferCallbacks(false);
 	s_updating = false;
 	s_pumping = false;
+}
+
+void NetworkHandler::setQueueObserver(QueueObserver observer)
+{
+	s_queueObserver = observer;
+}
+
+int NetworkHandler::getInputQueueLength()
+{
+	return static_cast<int>(services.inputQueue.size());
 }
 
 int NetworkHandler::getPumpTransportSkips()

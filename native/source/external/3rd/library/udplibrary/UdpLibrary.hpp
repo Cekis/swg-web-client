@@ -1277,6 +1277,7 @@ class UdpConnection : public PriorityQueueMember, public AddressHashTableMember,
 		int ExpireSendBin();
 		int ExpireReceiveBin();
 		void SendTerminatePacket(int connectCode, DisconnectReason reason);
+		void PublishFarewell(bool withdraw);		// NET-06 (browser build): see UdpLibrary.cpp
 		void CallbackRoutePacket(const uchar *data, int dataLen);
 		void CallbackCorruptPacket(const uchar *data, int dataLen, UdpCorruptionReason reason);
 		bool IsNonEncryptPacket(const uchar *data) const;
@@ -1314,6 +1315,9 @@ class UdpConnection : public PriorityQueueMember, public AddressHashTableMember,
 		DisconnectReason mOtherSideDisconnectReason;
 		bool mFlaggedPortUnreachable;
 		bool mSilentDisconnect;
+		uchar *mFarewellCapture;		// NET-06: when set, RawSend copies the packet here instead of sending it
+		int mFarewellCaptureLen;
+		bool mFarewellPublished;
 
 		UdpReliableChannel *mChannel[UdpManager::cReliableChannelCount];
 

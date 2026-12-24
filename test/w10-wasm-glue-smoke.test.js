@@ -476,8 +476,10 @@ test('W10 winsock: ws.onopen calls SWGWS.drain() and swallows drain() errors', (
 
   ws.onopen();
   assert.equal(drainCalls, callsAfterOpen + 1);
-  assert.equal(ws.sent.length, 1);
-  assert.deepEqual([...ws.sent[0]], [...frame]);
+  // onopen first asks the relay for its live verdicts ("SWG-LIVE/1" to 0.0.0.0:0), then drains the queue.
+  assert.equal(ws.sent.length, 2);
+  assert.equal(String.fromCharCode(...ws.sent[0].slice(6, 16)), 'SWG-LIVE/1');
+  assert.deepEqual([...ws.sent[1]], [...frame]);
 
   // If drain() throws inside onopen(), onopen() must not throw out.
   SWGWS.drain = () => {
