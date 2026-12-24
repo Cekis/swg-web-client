@@ -174,7 +174,7 @@ bool fixedPipeline(StaticShader const&s,Pass const&p,bool transformed,int*map,in
     memcpy(scroll+n*4,g.vs[47]+(cg==Stage::CG_scroll1?0:2),8);
   else if(cg!=Stage::CG_passThru)return fail("fixed","coordinate generation");
   if(t->m_textureTag){
-   Tex* tex=nullptr;
+   Tex* tex=nullptr;int const own[8]={map[0],map[1],map[2],map[3],-1,-1,-1,-1};Demand::Reading const reading(0xffffffffffff3210ull,own,8); // stage n reads coordinate n, shifted at most
    if(!bindUnit(n,s,*t,&tex)||tex->type!=GL_TEXTURE_2D)return fail("fixed","missing 2D texture");
   }
   const int k=4*n;

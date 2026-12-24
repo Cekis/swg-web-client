@@ -134,7 +134,7 @@ struct PS final:ShaderImplementationPassPixelShaderProgramGraphicsData {
   if(decoded){reads=stage.reads;for(int i=0;i<16;++i)dimension[i]=static_cast<unsigned char>(stage.samplers[i]);}
  }
 };
-struct Pair { Pass const*p=nullptr;GLuint id=0;bool attempted=false;int ground=-1; // lit ground program, 0 no, -1 not asked
+struct Pair { Pass const*p=nullptr;unsigned long long reads=1;/* 1: not asked, Demand.inc */GLuint id=0;bool attempted=false;int ground=-1; // lit ground program, 0 no, -1 not asked
  bool cloud=false;unsigned cubes=0,volumes=0;
 #ifdef SWG_NATIVE_MATERIALS
  unsigned leafRole=0;
@@ -306,7 +306,7 @@ static bool bindMaterialMap(StaticShader const&s){
   if(b&&n>12&&(eye||!strncmp(b,"texture/pbr/rm/",15))&&!strncasecmp(b+folder,a+8,n-12)&&!strcmp(b+folder+n-12,eye?"_eye.dds":"_rm.dds")){
    Tex*t=texture(*map.texture);
    if(t&&t->valid&&t!=g.target&&!t->active&&t->type==GL_TEXTURE_2D){
-    glActiveTexture(GL_TEXTURE15);Demand::use(*t);glBindTexture(GL_TEXTURE_2D,t->id);
+    glActiveTexture(GL_TEXTURE15);Demand::unit=15;if(eye){Demand::needWhole(*t);if(Tex*m=texture(*main.texture))Demand::needWhole(*m);} /* looked at through the eye's lens */Demand::use(*t);glBindTexture(GL_TEXTURE_2D,t->id);
     static GLuint slot=0;
     if(!slot){
      glGenSamplers(1,&slot);
@@ -331,7 +331,7 @@ static bool bindNamedRelief(StaticShader const&s){
   if(b&&n>12&&!strncasecmp(b,a,n-4)&&!strcasecmp(b+n-4,"_w2n.dds")){
    Tex*t=texture(*map.texture);
    if(t&&t->valid&&t!=g.target&&!t->active&&t->type==GL_TEXTURE_2D){
-    glActiveTexture(GL_TEXTURE12);Demand::use(*t);glBindTexture(GL_TEXTURE_2D,t->id);
+    glActiveTexture(GL_TEXTURE12);Demand::unit=12;Demand::use(*t);glBindTexture(GL_TEXTURE_2D,t->id);
     GLuint&slot=reliefSampler;
     if(!slot){
      glGenSamplers(1,&slot);
@@ -416,7 +416,7 @@ template<class T> bool bindUnit(int unitNo,StaticShader const&s,T const&stage,Te
  if(out)*out=o.t;
  if(r==UnitState::Missing)return bindNullStage(unitNo,SwgNullStage::stageDimension(unsigned(pixel->data[0]),pixel->dimension[unitNo]));
  if(r==UnitState::OtherDimension)return bindNullStage(unitNo,pixel->dimension[unitNo],true);
- glActiveTexture(GL_TEXTURE0+unitNo);Demand::use(*o.t);glBindTexture(o.t->type,o.t->id);
+ glActiveTexture(GL_TEXTURE0+unitNo);Demand::unit=unitNo;Demand::use(*o.t);glBindTexture(o.t->type,o.t->id);
 #ifdef SWG_GL07_RIVER
  River::note(unitNo,o.t->type==GL_TEXTURE_2D);
 #endif
@@ -987,6 +987,8 @@ bool setupShader(bool transformed,int uvMap[8],bool points){
  for(int i=0;i<vs->count;i++){
   uint8 x=0;s.getTextureCoordinateSet(vs->tags[i],x);uvMap[i]=x<8?x:0;
  }
+ if(pair->reads==1)pair->reads=Demand::findReads(v.m_text,v.m_textLength,ps->data,ps->length);
+ Demand::Reading const reading(pair->reads,uvMap,vs->count);
  unsigned cubes=0,volumes=0;
  if(p.m_pixelShader->m_textureSamplers)for(auto *sam:*p.m_pixelShader->m_textureSamplers){
   Tex*t=nullptr;
@@ -1067,7 +1069,7 @@ static bool holeOf(StaticShader const&s,Buffer const&v,bool blended,Hole&h){
  if(tag==TAG(A,2,5,5))ref=255;else if(tag==TAG(A,1,2,8))ref=128;else if(tag==TAG(A,0,0,1))ref=1;else if(tag==TAG(A,0,0,0))ref=0;
  else if(!s.getAlphaTestReferenceValue(tag,ref))ref=1;
  Gl08TextureData*t=texture(*main.texture);
- if(t&&t->valid)Demand::use(*t);
+ if(t&&t->valid){Demand::needWhole(*t);Demand::use(*t);} // the shadow's own scale is not known here
  if(!t||!t->valid||!t->id||t->type!=GL_TEXTURE_2D)return false;
  h.map=t->id;h.uv=v.d.offsetTextureCoordinateSet[set];h.written=t->writes+Demand::changesOf(*t);
  h.least=soft?.5f:(float(ref)+(above?.5f:-.5f))/255.f;

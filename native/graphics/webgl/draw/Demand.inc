@@ -212,39 +212,60 @@ static float toOrigin(){ // ground and the like has its origin nowhere near
 }
 // Count only, nothing is changed by it: which level could the screen show? The largest one of which at least one texel falls on a pixel,
 // at the point of the object's box nearest to the camera, where its picture is stretched most (a fifth of its edges are stretched more).
-// Not known, so counted with all levels: moving vertices, vertices without coordinates. Only the first coordinate set is read, and changes
-// of the coordinates by the shader aren't seen. Every eighth frame.
-struct Shape{unsigned id=0;int count=0;void const*bytes=nullptr;bool box=false,good=false;float low[3],high[3],stretch=0;}; // stretch: coordinates per metre
+// Not known, so counted with all levels: moving vertices, vertices without coordinates. Without demandLevels only
+// the first coordinate set is read, and changes of the coordinates by the shader aren't seen. Every eighth frame.
+// What the program about to draw reads: one digit per unit, the vertex coordinate it uses at its own scale or a coarser one, 15: not so or not
+// known, then all levels. From measurements of the game's programs (DemandReads.inc); a changed program isn't found there.
+struct Reads{unsigned long long program,units;};
+static Reads const readsOf[]={
+#include "DemandReads.inc"
+};
+static unsigned long long const unknownReads=~0ull;
+static unsigned long long reads=unknownReads;static int sets[8]={};static int unit=0;
+static int programs[2]={}; // not found in the list, found
+static unsigned long long findReads(char const*text,size_t length,void const*tokens,size_t bytes){
+ configure();if(!bySize||!text||!tokens)return unknownReads;
+ unsigned long long x=1469598103934665603ull;for(size_t i=0;i<length;i++)x=(x^(unsigned char)text[i])*1099511628211ull;
+ for(size_t i=0;i<bytes;i++)x=(x^static_cast<unsigned char const*>(tokens)[i])*1099511628211ull;
+ size_t a=0,b=sizeof readsOf/sizeof*readsOf;while(a<b){size_t const m=(a+b)/2;if(readsOf[m].program<x)a=m+1;else b=m;}
+ bool const found=a<sizeof readsOf/sizeof*readsOf&&readsOf[a].program==x;++programs[found];return found?readsOf[a].units:unknownReads;
+}
+// Until the end of the scope: what is bound belongs to this program.
+struct Reading{Reading(unsigned long long r,int const*map,int n){reads=r;for(int i=0;i<8;i++)sets[i]=map&&i<n?map[i]:-1;}~Reading(){reads=unknownReads;}};
+static int setOf(){ // the vertex's set the bound unit reads, -1: not known
+ if(!bySize)return 0; // the counters alone: as before
+ int const k=int(reads>>(4*unit)&15);return k<8?sets[k]:-1;
+}
+struct Shape{unsigned id=0;int count=0;void const*bytes=nullptr;bool box=false;float low[3],high[3],stretch[8]={};}; // stretch: coordinates per metre
 static std::map<Buffer const*,Shape> shapes;
 static Shape const&shapeOf(Buffer const&b){
  if(shapes.size()>20000)shapes.clear();
  Shape&s=shapes[&b];if(s.id==b.id&&s.count==b.count&&s.bytes==b.bytes&&s.id)return s;
  s=Shape();s.id=b.id;s.count=b.count;s.bytes=b.bytes;
- int const at=b.d.offsetPosition,uv=b.d.offsetTextureCoordinateSet[0];
+ int const at=b.d.offsetPosition,sets=b.sets<8?b.sets:8;
  if(!b.bytes||b.count<1||at<0||b.d.offsetOoz>=0)return s;
- bool const mapped=b.sets>0&&b.dims[0]==2&&uv>=0;s.box=true;
- std::vector<float> all;float last[5]={};int const step=b.count/512+1;
+ s.box=true;std::vector<float> all[8];float last[3]={},lastUv[8][2]={};int const step=b.count/512+1;
  for(int i=0;i<b.count;i++){
-  float v[5];memcpy(v,b.bytes+size_t(i)*b.sz+at,12);
+  float v[3],w[8][2]={};memcpy(v,b.bytes+size_t(i)*b.sz+at,12);
   for(int k=0;k<3;k++){if(!i||v[k]<s.low[k])s.low[k]=v[k];if(!i||v[k]>s.high[k])s.high[k]=v[k];}
-  if(!mapped||(i%step>1&&step>1))continue;
-  memcpy(v+3,b.bytes+size_t(i)*b.sz+uv,8);
+  if(i%step>1&&step>1)continue;
+  for(int k=0;k<sets;k++)if(b.dims[k]==2&&b.d.offsetTextureCoordinateSet[k]>=0)memcpy(w[k],b.bytes+size_t(i)*b.sz+b.d.offsetTextureCoordinateSet[k],8);
   if(i&&(step<2||i%step==1)){ // two neighbours in the buffer nearly always share a triangle
-   float const x=v[0]-last[0],y=v[1]-last[1],z=v[2]-last[2],p=v[3]-last[3],q=v[4]-last[4],far2=x*x+y*y+z*z,uv2=p*p+q*q;
-   if(far2>1e-8f&&uv2>1e-12f)all.push_back(sqrtf(uv2/far2));
+   float const x=v[0]-last[0],y=v[1]-last[1],z=v[2]-last[2],far2=x*x+y*y+z*z;
+   if(far2>1e-8f)for(int k=0;k<sets;k++){float const p=w[k][0]-lastUv[k][0],q=w[k][1]-lastUv[k][1],uv2=p*p+q*q;if(uv2>1e-12f)all[k].push_back(sqrtf(uv2/far2));}
   }
-  memcpy(last,v,sizeof v);
+  memcpy(last,v,sizeof v);memcpy(lastUv,w,sizeof w);
  }
- if(all.empty())return s;
- std::sort(all.begin(),all.end());s.stretch=all[all.size()/5];s.good=true;return s;
+ for(int k=0;k<8;k++)if(!all[k].empty()){std::sort(all[k].begin(),all[k].end());s.stretch[k]=all[k][all[k].size()/5];}
+ return s;
 }
 // What is drawn now: metres from the camera to the nearest point of its box, else to its origin; and texture coordinates per pixel, 0: not known.
-struct Look{float metres,perPixel;};
+struct Look{float metres,perPixel;Shape const*shape;float coordinate()const{int const k=setOf();return shape&&k>=0&&k<8?shape->stretch[k]*perPixel:0;}}; // perPixel: metres
 static Look const&look(){
  Buffer const*b=g.streams[0];
- static Buffer const*was=nullptr;static unsigned wasFrame=0;static GlMatrix4x4 wasModel,wasView;static Look at={10,0};
+ static Buffer const*was=nullptr;static unsigned wasFrame=0;static GlMatrix4x4 wasModel,wasView;static Look at={10,0,nullptr};
  if(b==was&&wasFrame==frame&&!memcmp(&wasModel,&g.model,sizeof wasModel)&&!memcmp(&wasView,&g.view,sizeof wasView))return at;
- was=b;wasFrame=frame;wasModel=g.model;wasView=g.view;at.metres=toOrigin();at.perPixel=0;
+ was=b;wasFrame=frame;wasModel=g.model;wasView=g.view;at.metres=toOrigin();at.perPixel=0;at.shape=nullptr;
  if(!b||b->dynamic||b->own||b->bend||g.streams[1])return at;
  Shape const&s=shapeOf(*b);if(!s.box)return at;
  float a[3][4];
@@ -255,12 +276,12 @@ static Look const&look(){
  for(int i=0;i<3;i++){float const eye=-(in[i][0]*a[0][3]+in[i][1]*a[1][3]+in[i][2]*a[2][3])/det;to[i]=(eye<s.low[i]?s.low[i]:eye>s.high[i]?s.high[i]:eye)-eye;}
  for(int i=0;i<3;i++){float const v=a[i][0]*to[0]+a[i][1]*to[1]+a[i][2]*to[2];d+=v*v;}
  d=sqrtf(d);at.metres=d;if(d<.1f)d=.1f;
- if(s.good&&g.viewportH>0)at.perPixel=s.stretch/cbrtf(fabsf(det))*d*2/(fabsf(g.projection.matrix[1][1])*g.viewportH);
+ at.shape=&s;if(g.viewportH>0)at.perPixel=1/cbrtf(fabsf(det))*d*2/(fabsf(g.projection.matrix[1][1])*g.viewportH);
  return at;
 }
 static void note(Tex&t){
  Later&l=*t.later;unsigned const window=(frame>>6)+2;
- float const uv=look().perPixel,texels=uv*float(t.w<t.h?t.w:t.h);
+ float const uv=look().coordinate(),texels=uv*float(t.w<t.h?t.w:t.h);
  int level=texels>1?int(log2f(texels)):0;if(level>l.base)level=l.base;
  if(l.window!=window){bool const last=l.window+1==window;l.before=last?l.needs:127;l.sureBefore=last?l.sure:true;l.window=window;l.needs=127;l.sure=true;}
  if(level<l.needs)l.needs=level;if(uv<=0)l.sure=false;
@@ -536,6 +557,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_dds_given_back(){return Web::Deman
 extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_dds_unstored_mb(){return Web::Demand::sum(0);}
 extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_dds_refused(){return Web::Demand::counts.refused;}
 extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_dds_soft(){return Web::Demand::soft();} // drawn now with less than the screen can show
+extern "C" EMSCRIPTEN_KEEPALIVE int swg_gl_dds_programs(int found){return Web::Demand::programs[found!=0];} // with demandLevels: programs whose scale is known (1), not known (0)
 extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_dds_blank(){return double(Web::Demand::blanks.size());} // shown as one colour
 extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_dds_ask_ms(){return Web::Demand::counts.longestAsk;} // longest question to the card
 extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_dds_reduced(){return Web::Demand::counts.cut;}
