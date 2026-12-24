@@ -104,7 +104,7 @@ Open the game's graphics options and turn on **HD models and textures**.
 - The free space is what is still to be downloaded and made, and 10 GB more. The game's options say so if there is too little.
 - HD is used **from the next start after everything is complete**. An interrupted download continues at the next start.
 - Turning the option off stops the download, keeps the files that are finished, and brings back the original artwork at the next start.
-- **Once everything is complete at a start**, the row **HD (off: Classic)** changes between the original artwork and HD while you play, behind the loading picture. If it cannot change now, the row says why. `SWG_EDITION_BUTTON=0` for the gateway turns this off; a change then counts from the next start.
+- A change between the original artwork and HD counts **from the next start**. Changing while you play is off by default. It is a test setting (`SWG_EDITION_BUTTON=1` for the gateway, with complete HD files) with a known fault: the game can hang on a planet change.
 - The files go to `runtime/hd-files/` next to `server.js`, or to the folder in `SWG_HD_CACHE`. Your game folder is only read.
 - Operators can turn the download off with `SWG_HD_STREAM=0`.
 

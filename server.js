@@ -1009,7 +1009,7 @@ if (isMain) {
   const hd = nativeApp && process.env.SWG_HD_STREAM !== '0'
     ? createHd({ cacheDir: process.env.SWG_HD_CACHE || fileURLToPath(new URL('./runtime/hd-files/', import.meta.url)) }) : {};
   const native = nativeApp ? {
-    ...hd, editionButton: process.env.SWG_EDITION_BUTTON !== '0',   // Classic <-> HD in the game's options while playing
+    ...hd, editionButton: process.env.SWG_EDITION_BUTTON === '1',   // Classic <-> HD in the game's options while playing; off by default, a test setting
     followGame: true, appDir: nativeApp, present: process.env.SWG_NATIVE_PRESENT || DEFAULT_NATIVE_PRESENT,
     artworkUrl: process.env.SWG_NATIVE_ARTWORK_URL,
     // Archive ids stay valid across gateway restarts while their files are unchanged.

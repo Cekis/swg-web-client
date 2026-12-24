@@ -16,7 +16,7 @@ Source of truth: [server.js](../server.js), [native-app.js](../lib/native-app.js
 | Artwork feed | `SWG_NATIVE_ARTWORK_URL` (requires native app, HD Memory64 launch, matching `X-SWG-Boot`) | Local staged updates only; `X-SWG-Artwork` / `X-SWG-Artwork-Count` headers emitted when `feed \|\| update.count` |
 | Perf frame log (`POST /native/perf`) | `SWG_NATIVE_PERF_DIR` (default `runtime/perf/` when native app is active) | `404` JSON `{ "error": "missing" }` when `perfDir` is unset |
 | Stable archive IDs | `SWG_NATIVE_ID_KEY` (default `runtime/native-archive-id.key`, created mode `0600`) | Falls back to per-process `randomBytes(16)` IDs |
-| Change between Classic and HD while playing | On, when the HD files are complete | `SWG_EDITION_BUTTON=0` turns it off |
+| Change between Classic and HD while playing | `SWG_EDITION_BUTTON=1` (off by default, a test setting; needs the complete HD files). Known fault: the game can hang on a planet change | The edition is chosen before the start; a choice in the game's options counts from the next start |
 
 The gateway binds to `127.0.0.1:<port>` (`SWG_WEB_PORT` or `package.json` `config.webPort`). `SWG_NATIVE_PRESENT` selects `draw` (default) or `canvas`; any other value throws at startup.
 
