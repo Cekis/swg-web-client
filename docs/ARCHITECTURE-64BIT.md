@@ -117,6 +117,13 @@ alongside `attachUdpRelay()` from `lib/udp-relay.js`.
   newest. The live file is kept as `<file>.before-start.bak` before it is replaced. A file that cannot be
   read as a layout is left alone. `?render=WxH` picks a size and `?render=install` keeps the
   installed size. The size is chosen once per start.
+- **Graphics options per edition (`editionOptions()` in `public/native/boot.mjs`):** the game saves the
+  options of both editions in one `/swg/local_machine_options.iff`. Before `callMain` the page puts the
+  32 graphics and detail options that HD ships (and HD's second copy of the two plant distances) in as
+  this edition last had them. The other edition's wait in `local_machine_options.other.iff`, with a note
+  of whose values are live. All other options stay common. The first time the file changes it is kept as
+  `local_machine_options.iff.bak`, once. In a file that Classic wrote, HD drops the values that Classic
+  saves by itself. A player who only uses Classic gets no new file and no changed byte.
 - **Memory64 companion-prefix detection (`lib/native-width.js`):** exports `WIDTH_PREFIX`
   (`128 KiB`) and `importsSharedMemory64(bytes, length)`. When `entry === 'SwgClient.mjs'` and
   companion `SwgClient.wasm` exists, `hasMemory64()` in `lib/native-app.js` reads at most the
@@ -216,7 +223,7 @@ total) and audited by `npm run native:modules`.
 | Source file | Route | Size | Exports | Role & wiring |
 | --- | --- | ---: | ---: | --- |
 | `public/native/audio-zones.mjs` | `/native/native-audio-zones.mjs` | 13,321 B | 6 | OpenAL EFX → WebAudio parameter mapper & footstep surface resolver (standalone helper). |
-| `public/native/boot.mjs` | `/native/native-boot.mjs` | 121,130 B | 14 | Boot orchestrator, Memory64 `bigint` pointer support & pre-start `memory64` browser check, archive binding, profile mount that skips removed HD startup files, `savedLayoutSize()` (`PERF-02`), `SWG_UDP_ALLOW` mirror (`NET-01`), `SWG_UDP_RESOLVE` hook (`R2-NET-01`), `terminateAllThreads()` on crash (`R2-NET-06`), `JSPI` notice & non-awaited `callMain()` promise error handling, `artworkNotice`, streaming `1 KiB` cap for optional HD profiles, allow-listed `globalThis.__swgBootTelemetry`, passive frozen `screenSnapshot` / `globalThis.__swgScreenSnapshot`, parallel cfg fetches & overlapped module loads, `openFilesPanel()` (`#files`), `SWG_FULLSCREEN: ':root'` focus restore, KLID layout detection (`BH-09`/`INP-19`), and player-friendly manifest errors (loaded by `public/native/index.html`). |
+| `public/native/boot.mjs` | `/native/native-boot.mjs` | 129,585 B | 14 | Boot orchestrator, Memory64 `bigint` pointer support & pre-start `memory64` browser check, archive binding, profile mount that skips removed HD startup files, `savedLayoutSize()` (`PERF-02`), `SWG_UDP_ALLOW` mirror (`NET-01`), `SWG_UDP_RESOLVE` hook (`R2-NET-01`), `terminateAllThreads()` on crash (`R2-NET-06`), `JSPI` notice & non-awaited `callMain()` promise error handling, `artworkNotice`, streaming `1 KiB` cap for optional HD profiles, allow-listed `globalThis.__swgBootTelemetry`, passive frozen `screenSnapshot` / `globalThis.__swgScreenSnapshot`, parallel cfg fetches & overlapped module loads, `openFilesPanel()` (`#files`), `SWG_FULLSCREEN: ':root'` focus restore, KLID layout detection (`BH-09`/`INP-19`), and player-friendly manifest errors (loaded by `public/native/index.html`). |
 | `public/native/frustum-hiz-cull.mjs` | `/native/native-frustum-hiz-cull.mjs` | 55,724 B | 39 | Float64 WebGL2 frustum culling, conservative `HiZPyramid`, and 64-bit `BigInt` sort keys (standalone helper). |
 | `public/native/haptics.mjs` | `/native/native-haptics.mjs` | 11,167 B | 2 | Web Gamepad `dual-rumble` controller attached to `Module.SWGHAPTICS` before `callMain()` (imported by `boot.mjs`). |
 | `public/native/hd-files.mjs` | `/native/native-hd-files.mjs` | 2,931 B | 2 | HD files on demand: passes the client's requests to the gateway and marks finished files. |
@@ -224,7 +231,7 @@ total) and audited by `npm run native:modules`.
 | `public/native/opfs-import.mjs` | `/native/native-opfs-import.mjs` | 24,216 B | 2 | Optional archive reader and dedicated worker for checked local copies. |
 | `public/native/pbr-profile.mjs` | `/native/native-pbr-profile.mjs` | 49,004 B | 17 | `pbr_materials.json` validator and material profile resolver (standalone helper). |
 | `public/native/perf.mjs` | `/native/native-perf.mjs` | 22,282 B | 12 | frame recorder for normal play (`?perf=1` only): per-second frame stats, posts to `POST /native/perf` (gateway writes `runtime/perf/`). Imported by `boot.mjs` only when asked. |
-| `public/native/profile-import.mjs` | `/native/native-profile-import.mjs` | 54,624 B | 16 | Zero-import read-only `/swg` profile importer preserving `.uis`/`.cht` window layouts & chat windows (dynamically imported by `boot.mjs` on `#files`). |
+| `public/native/profile-import.mjs` | `/native/native-profile-import.mjs` | 54,818 B | 16 | Zero-import read-only `/swg` profile importer preserving `.uis`/`.cht` window layouts & chat windows (dynamically imported by `boot.mjs` on `#files`). |
 | `public/native/render-graph-slots.mjs` | `/native/native-render-graph-slots.mjs` | 29,008 B | 12 | Frozen WebGL2 render-graph contract, schema `2.0.0`, 16-pass DAG, `validatePassBindings()` (standalone helper). |
 | `public/native/render-graph-v3.mjs` | `/native/native-render-graph-v3.mjs` | 91,754 B | 26 | Frozen WebGL2 render-graph v3 registry, schema `3.0.0`, 23-pass DAG, 29-target VRAM budgets, `validateGraphV3()` (standalone helper; keeps 1 non-fatal `resource-alias` warning on `P06_Clouds_NightSky` unit `0`). |
 | `public/native/render-graph-v4.mjs` | `/native/native-render-graph-v4.mjs` | 94,503 B | 28 | Frozen WebGL2 render-graph v4 registry, schema `4.0.0`, 23-pass DAG, 32-target VRAM budgets, `validateGraphV4()` (`0` errors, `0` warnings; standalone helper). |

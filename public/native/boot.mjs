@@ -1223,6 +1223,130 @@ function carryLayouts(FS, target, installed, root = '/swg/profiles', classic = n
   walk(root, 0);
   return changed;
 }
+// Classic and HD use one saved options file, and each keeps its own graphics and detail options in it. Classic has no
+// settings file for them and saves every value it has, which HD would then take for choices of the player.
+// Before the game starts the page puts the values of this edition into the file. Those of the other one wait beside it,
+// with a note of whose values are in the file. An option that is not named here (sound, keys, camera view) stays common.
+const OPTIONS_FILE = '/swg/local_machine_options.iff', OPTIONS_OTHER = '/swg/local_machine_options.other.iff', OPTIONS_BACKUP = OPTIONS_FILE + '.bak';
+// Section, name and what Classic saves without being asked, where HD ships another value (null: the same in both).
+const OPTIONS_OWN = new Map([
+  ['SharedUtility/WorldSnapshot', { detailLevelBias: 0 }],
+  ['ClientObject', { forceLowDetailLevels: null, forceHighDetailLevels: 0, detailLevelBias: 1, crossFadeEnabled: 0, fadeInEnabled: null,
+    renderShadows: 0, meshShadows: null, skeletalShadows: 0, shadowDetailLevel: 0, volumetricShadowDistanceLevel: 0 }],
+  ['ClientSkeletalAnimation', { lodBias: 1 }],
+  ['ClientTerrain', { staticNonCollidableFloraEnabled: null, staticNonCollidableFloraDistance: 64, dynamicNearFloraEnabled: null, dynamicNearFloraDistance: 32,
+    dynamicFarFloraEnabled: null, specularTerrainEnabled: null, deferredSpecularTerrainEnabled: null }],
+  ['RemasterFlora', { staticNonCollidableFloraDistance: 64, dynamicNearFloraDistance: 32 }],   // HD's second copy of the two distances
+  ['ClientProceduralTerrainAppearance_LevelOfDetail', { threshold: 4, forceHighThreshold: 4.5, useHeightBias: null }],
+  ['ClientGraphics/Antialias', { enable: 0 }],
+  ['ClientGraphics/PostProcessingEffectsManager', { enable: 1 }],
+  ['ClientGame/Bloom', { enable: 1 }],
+  ['ClientGraphics', { brightness: null, contrast: null, gamma: null }],
+  ['Game', { groundBrightness: null, groundContrast: null, groundGamma: null }],
+  ['ClientGame', { cameraFarPlane: null }],
+].flatMap(([section, names]) => Object.entries(names).map(([name, value]) => [section + '\0' + name, value])));
+// No row in the options changes this one: at 0 it stands in the file only when Classic has written it.
+const byClassic = row => row.key === 'SharedUtility/WorldSnapshot\0detailLevelBias' && row.value === 0;
+// Only HD saves these, and Classic is never given them.
+const byHd = row => row.key.startsWith('RemasterFlora\0');
+
+// FORM OPTN > FORM 0003 > one BOOL, FLT, INT, STDS or UNIS per option: value, section, name, version (0002 has no version).
+function optionRows(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 24 || bytes.length > 1048576) return null;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), tag = at => String.fromCharCode(...bytes.subarray(at, at + 4));
+  const kind = tag(20);
+  if (tag(0) !== 'FORM' || tag(8) !== 'OPTN' || tag(12) !== 'FORM' || (kind !== '0003' && kind !== '0002') ||
+      v.getUint32(4) !== bytes.length - 8 || v.getUint32(16) !== bytes.length - 20) return null;
+  const rows = [];
+  for (let at = 24; at < bytes.length;) {
+    const end = at + 8 <= bytes.length ? at + 8 + v.getUint32(at + 4) : Infinity;
+    if (end > bytes.length) return null;
+    const type = tag(at), size = { 'BOOL': 1, 'FLT ': 4, 'INT ': 4 }[type];
+    let raw = bytes.slice(at, end), key = '', value;
+    if (kind === '0002') {
+      raw = new Uint8Array(end - at + 4);
+      raw.set(bytes.subarray(at, end));
+      new DataView(raw.buffer).setUint32(4, raw.length - 8);
+    }
+    if (size) {
+      const first = at + 8 + size, mid = bytes.indexOf(0, first), last = mid < 0 ? -1 : bytes.indexOf(0, mid + 1);
+      if (last < 0 || last >= end) return null;
+      key = String.fromCharCode(...bytes.subarray(first, last));
+      value = size === 1 ? bytes[at + 8] : type === 'FLT ' ? v.getFloat32(at + 8, true) : v.getInt32(at + 8, true);
+    }
+    rows.push({ key, value, raw });
+    at = end;
+  }
+  return rows;
+}
+
+function optionBytes(rows) {
+  const size = rows.reduce((sum, row) => sum + row.raw.length, 24), out = new Uint8Array(size), v = new DataView(out.buffer);
+  const tag = (at, text) => { for (let i = 0; i < 4; i++) out[at + i] = text.charCodeAt(i); };
+  tag(0, 'FORM'); v.setUint32(4, size - 8); tag(8, 'OPTN'); tag(12, 'FORM'); v.setUint32(16, size - 20); tag(20, '0003');
+  let at = 24;
+  for (const row of rows) { out.set(row.raw, at); at += row.raw.length; }
+  return out;
+}
+
+function optionNote(name, value) {
+  const text = 'PageOptions\0' + name + '\0', raw = new Uint8Array(16 + text.length), v = new DataView(raw.buffer);
+  for (let i = 0; i < 4; i++) raw[i] = 'INT '.charCodeAt(i);
+  v.setUint32(4, raw.length - 8);
+  v.setInt32(8, value, true);
+  for (let i = 0; i < text.length; i++) raw[12 + i] = text.charCodeAt(i);
+  return { raw };
+}
+
+const savedOptions = FS => [OPTIONS_FILE, OPTIONS_OTHER].map(path => { try { return FS.readFile(path); } catch { return null; } });
+
+// before: the two files as they were before the player could import others. hdCfgs: HD's settings files.
+// All writes happen in one turn, and the browser's store takes the changes of one turn together or not at all.
+function editionOptions(FS, edition, before, hdCfgs = []) {
+  if (edition !== 'hd' && edition !== 'source') return;   // Historical Preservation has a store of its own
+  const hd = edition === 'hd', now = savedOptions(FS), same = (a, b) => a === b || Boolean(a && b && sameBytes(a, b));
+  if (!hd && !now[1]) return;   // HD was never here
+  const written = [];
+  try {
+    const write = (path, data, old) => {
+      written.push([path, old]);
+      FS.writeFile(path, data);
+      if (!sameBytes(FS.readFile(path), data)) throw Error('saved options not confirmed');
+    };
+    let [disk, side] = now;
+    if (before && !(same(disk, before[0]) && same(side, before[1]))) {
+      if (same(disk, before[0])) side = before[1];        // the note came without the options file it belongs to
+      else if (same(side, before[1])) side = null;        // an options file from elsewhere: nobody knows whose values it has
+    }
+    const rows = optionRows(disk), note = optionRows(side), noted = name => note?.find(row => row.key === 'PageOptions\0' + name)?.value;
+    const common = (rows ?? []).filter(row => !OPTIONS_OWN.has(row.key)), old = (rows ?? []).filter(row => OPTIONS_OWN.has(row.key));
+    let own = old, other = (note ?? []).filter(row => OPTIONS_OWN.has(row.key)), live = noted('live'), cleaned = noted('cleaned') === 1;
+    const named = hdCfgs.some(cfg => cfg && /^[ \t]*\[SharedUtility\/WorldSnapshot\][^[]*^[ \t]*detailLevelBias[ \t]*=/im.test(new TextDecoder().decode(cfg)));
+    if (live !== 0 && live !== 1) { live = rows ? 0 : +hd; other = own; cleaned = false; }   // both begin with what is there
+    // Another window, or an earlier version of this page, saved last: the file has the values of the edition that wrote it.
+    else if (live === 0 && old.some(byHd)) { live = 1; other = old.some(byClassic) ? own : []; }
+    else if (live === 1 && (!hd || named) && old.some(byClassic) && !old.some(byHd)) { live = 0; other = own; }
+    const changes = live !== +hd;
+    if (changes) [own, other] = [other, own];
+    if (!hd) own = own.filter(row => !byHd(row));
+    // Not only once: an earlier version of this page may have run in between.
+    if (hd && own.some(byClassic) && (!cleaned || named)) {
+      if (!changes) other = own;
+      own = own.filter(row => OPTIONS_OWN.get(row.key) !== row.value);
+    }
+    // A damaged file is left to the game, unless this edition's values wait beside it.
+    if (!sameBytes(optionBytes(own), optionBytes(old))) {
+      if (disk) { try { FS.readFile(OPTIONS_BACKUP); } catch { write(OPTIONS_BACKUP, disk, null); } }
+      write(OPTIONS_FILE, optionBytes([...common, ...own]), now[0]);
+    }
+    const next = optionBytes([optionNote('live', +hd), optionNote('cleaned', +(hd || cleaned)), ...other]);
+    if (!same(next, now[1])) write(OPTIONS_OTHER, next, now[1]);
+  } catch (error) {
+    for (const [path, data] of written) { try { if (data) FS.writeFile(path, data); else FS.unlink(path); } catch {} }
+    console.warn('native client: the graphics options of this edition were not prepared:', safeErrorText(error));
+  }
+}
+
 export function savedLayoutSize(FS, root = '/swg/profiles', { backup = true } = {}) {
   const found = new Map();
   const canReadHead = typeof FS.open === 'function' && typeof FS.read === 'function' && typeof FS.close === 'function';
@@ -2247,10 +2371,12 @@ export async function boot(doc = document) {
   }
   activeProfileDetach = profileDetach.get(userProfile);
   try {
+    const optionsBefore = hasUserFs ? savedOptions(FS) : null;
     if (await openFilesPanel(doc, Module, config, bootSignal)) {
       assertCurrent();
       input.focus({ preventScroll: true });
     }
+    if (hasUserFs) editionOptions(FS, config.edition, optionsBefore, ['custom.cfg', 'remaster_gfx.cfg'].map(n => inputs[n]));
     if (terrain) {
       // The native command-line parser silently ignores missing @files.
       const staged = FS.readFile('/swg/' + TERRAIN_CFG);

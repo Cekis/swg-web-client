@@ -18,6 +18,9 @@ export const CONFLICT_POLICIES = Object.freeze([
 
 export const ALLOWED_ROOT_FILES = Object.freeze([
   'local_machine_options.iff',
+  // The graphics options of the edition that is not running, and the options file as it was before they were kept apart.
+  'local_machine_options.other.iff',
+  'local_machine_options.iff.bak',
   'options.cfg',
   'user.cfg',
 ]);
