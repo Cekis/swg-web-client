@@ -9,6 +9,7 @@
 #include "clientTextureRenderer/TextureRendererTemplate.h"
 
 #include "clientGraphics/TextureList.h"
+#include "clientTextureRenderer/CompositeDetail.h"
 #include "clientTextureRenderer/TextureRendererList.h"
 #include "sharedFoundation/CrcLowerString.h"
 
@@ -80,8 +81,16 @@ void TextureRendererTemplate::setDestinationRuntimeFormats(const TextureFormat *
 
 // ----------------------------------------------------------------------
 
-Texture *TextureRendererTemplate::fetchCompatibleTexture() const
+Texture *TextureRendererTemplate::fetchCompatibleTexture(int const size) const
 {
+	if (size != CompositeDetail::Off)
+	{
+		int width  = 0;
+		int height = 0;
+		CompositeDetail::dimensions(getDestinationPreferredWidth(), getDestinationPreferredHeight(), size, width, height);
+		return TextureList::fetch(0, width, height, CompositeDetail::levelCount(width, height), &(*m_runtimeFormats)[0], getDestinationRuntimeFormatCount());
+	}
+
 	//-- create the texture of the requested size and format
 	int textureWidth  = getDestinationPreferredWidth();
 	int textureHeight = getDestinationPreferredHeight();

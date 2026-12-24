@@ -66,6 +66,9 @@ public:
 	int   getHour () const;
 	int   getMinute () const;
 	float getTime () const;
+
+	// 0 while the weather table or the shadow ramp switches cast shadows off, 1 otherwise; follows the weather blend.
+	float getShadowWeight () const;
 	void  setTime (float time, bool force);
 	bool  isDay () const;
 	bool  isNight () const;

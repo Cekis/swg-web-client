@@ -18,6 +18,9 @@
 #include "clientGraphics/ShaderPrimitiveSorter.h"
 #include "clientGraphics/StaticShader.h"
 #include "clientGraphics/SystemIndexBuffer.h"
+#if defined(PLATFORM_WASM)
+#include "clientTerrain/ClientTerrainStaticBatches.h"
+#endif
 #include "clientGraphics/SystemVertexBuffer.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/Profiler.h"
@@ -119,7 +122,8 @@ namespace TerrainPack42
 
     static void install()
     {
-        enabled = ConfigFile::getKeyBool("ClientTerrain","terrainBatchPacking",false);
+        enabled = ConfigFile::getKeyBool("ClientTerrain","terrainBatchPacking",true);
+        if (enabled) SwgLive::at("terrainBatchPacking", enabled);
         trace = ConfigFile::getKeyBool("ClientTerrain","terrainPackTrace",false);
         counts = Counts();
         if (!enabled)
@@ -563,6 +567,9 @@ void ClientTerrainSorter::install ()
 	//-- allocate memblocks
 	PrimitiveNode::install ();
 	TerrainPack42::install();
+#if defined(PLATFORM_WASM)
+	ClientTerrainStaticBatches::install();
+#endif
 
 	//-- allocate the sorter
 	{
@@ -617,6 +624,9 @@ void ClientTerrainSorter::remove ()
 	ms_dynamicIndexBuffer = 0;
 
 	clear ();
+#if defined(PLATFORM_WASM)
+	ClientTerrainStaticBatches::remove();
+#endif
 
 	//-- remove caches
 	{
@@ -676,6 +686,9 @@ void ClientTerrainSorter::remove ()
 void ClientTerrainSorter::clear ()
 {
     TerrainPack42::report();
+#if defined(PLATFORM_WASM)
+	ClientTerrainStaticBatches::clear();
+#endif
     if (TerrainPack42::enabled)
     {
         for (int fvf=0; fvf<s_maximumNumberOfTextureCoordinates; ++fvf)
@@ -742,7 +755,16 @@ void ClientTerrainSorter::queue (const Shader* shader, const ClientProceduralTer
 	const int index            = primitive->getNumberOfTextureCoordinateSets();
     bool const batch = TerrainPack42::enabled && index>0 && index<s_maximumNumberOfTextureCoordinates;
     VertexBufferFormat const vertexBufferFormat = batch ? TerrainPack42::layouts[index].format : getVertexBufferFormat(index);
+#if defined(PLATFORM_WASM)
+    // The size of a format never changes. Look it up once instead of taking the lock for every tile.
+    static int s_vertexSizes[s_maximumNumberOfTextureCoordinates] = {};
+    bool const known = index >= 0 && index < s_maximumNumberOfTextureCoordinates;
+    if (known && !s_vertexSizes[index])
+        s_vertexSizes[index] = SystemVertexBuffer::getDescriptorVertexSize(getVertexBufferFormat(index));
+    int const vertexSize = known ? s_vertexSizes[index] : SystemVertexBuffer::getDescriptorVertexSize(vertexBufferFormat);
+#else
     int const vertexSize = batch ? TerrainPack42::layouts[index].stride : SystemVertexBuffer::getDescriptorVertexSize(vertexBufferFormat);
+#endif
     int const numberOfVertices = 9;
     int const vertexBufferSize = vertexSize * numberOfVertices;
     int const numberOfIndices = indexBuffer->getNumberOfIndices();
@@ -855,9 +877,21 @@ void ClientTerrainSorter::queue (const Shader* shader, const ClientProceduralTer
 
 //-------------------------------------------------------------------
 
+#if defined(PLATFORM_WASM)
+void ClientTerrainSorter::noteLights ()
+{
+	ms_lightBitSet |= ShaderPrimitiveSorter::getLightsAffectingShadersWithoutPrecalculatedVertexLighting();
+}
+
+//-------------------------------------------------------------------
+
+#endif
 void ClientTerrainSorter::draw ()
 {
 	NP_PROFILER_AUTO_BLOCK_DEFINE("ClientTerrainSorter::draw");
+#if defined(PLATFORM_WASM)
+	ClientTerrainStaticBatches::draw(ms_lightBitSet);
+#endif
 
 	//-- go through the fvf list
 	uint i;
@@ -957,3 +991,7 @@ void ClientTerrainSorter::debugReport ()
 }
 
 //===================================================================
+
+#if defined(PLATFORM_WASM)
+#include "ClientTerrainStaticBatches.inc"
+#endif

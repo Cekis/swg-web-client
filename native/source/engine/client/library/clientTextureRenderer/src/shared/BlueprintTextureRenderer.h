@@ -30,6 +30,7 @@ public:
 	virtual void           addCustomizationVariables(CustomizationData &customizationData) const;
 	virtual const Texture *fetchTexture() const;
 	virtual bool           isTextureReady() const;
+	virtual void           noteView() const;
 
 private:
 
@@ -46,6 +47,7 @@ private:
 
 	const BlueprintTextureRendererTemplate &getBlueprintTextureRendererTemplate() const;
 	void                                    handleCustomizationModification(const CustomizationData &customizationData);
+	bool                                    isOwn() const;
 
 
 	// disabled
@@ -66,6 +68,12 @@ private:
 	mutable bool                                  m_isModified;
 	mutable const BlueprintSharedTextureRenderer *m_sharedTextureRenderer;
 	mutable const BlueprintSharedTextureRenderer *m_previousSharedTextureRenderer;
+
+	// size of the canvas (CompositeDetail::Size) and how large it was seen
+	mutable int                                   m_size;
+	mutable int                                   m_calmFrames;
+	mutable int                                   m_seenFrame;
+	mutable float                                 m_seenPixels;
 
 };
 

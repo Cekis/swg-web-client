@@ -221,6 +221,7 @@ EnvironmentBlock::EnvironmentBlock () :
 	m_minimumFogDensity (0),
 	m_maximumFogDensity (0),
 	m_cameraAttachedObject (0),
+	m_deferredCameraAppearanceTemplateName (0),
 	m_dayEnvironmentTexture (0),
 	m_nightEnvironmentTexture (0),
 	m_day1AmbientSoundTemplateName (new PersistentCrcString),
@@ -251,7 +252,7 @@ EnvironmentBlock::~EnvironmentBlock ()
 
 //-------------------------------------------------------------------
 
-void EnvironmentBlock::setData (const EnvironmentBlockData& data)
+void EnvironmentBlock::setData (const EnvironmentBlockData& data, const EnvironmentBlock* const sameRamps, bool const deferCameraObject)
 {
 	clear ();
 
@@ -278,7 +279,10 @@ void EnvironmentBlock::setData (const EnvironmentBlockData& data)
 	m_cloudLayerTopShaderSize = data.m_cloudLayerTopShaderSize;
 	m_cloudLayerTopSpeed = data.m_cloudLayerTopSpeed;
 
-	loadColorRamps (data.m_colorRampFileName);
+	if (sameRamps)
+		copyColorRamps (*sameRamps);
+	else
+		loadColorRamps (data.m_colorRampFileName);
 
 	m_shadowsEnabled = data.m_shadowsEnabled;
 	m_fogEnabled = data.m_fogEnabled;
@@ -287,11 +291,10 @@ void EnvironmentBlock::setData (const EnvironmentBlockData& data)
 
 	if (data.m_cameraAppearanceTemplateName && *data.m_cameraAppearanceTemplateName)
 	{
-		m_cameraAttachedObject = new Object ();
-		m_cameraAttachedObject->setController (new CameraAttachedController (m_cameraAttachedObject));
-		m_cameraAttachedObject->setAppearance (AppearanceTemplateList::createAppearance (data.m_cameraAppearanceTemplateName));
-
-		RenderWorld::addObjectNotifications (*m_cameraAttachedObject);
+		if (deferCameraObject)
+			m_deferredCameraAppearanceTemplateName = DuplicateString (data.m_cameraAppearanceTemplateName);
+		else
+			createCameraAttachedObject (data.m_cameraAppearanceTemplateName);
 	}
 
 	if (data.m_dayEnvironmentTextureName && *data.m_dayEnvironmentTextureName)
@@ -577,7 +580,32 @@ const float* EnvironmentBlock::getMainTangentColorScale () const
 
 Object* EnvironmentBlock::getCameraAttachedObject () const
 {
+	if (m_deferredCameraAppearanceTemplateName)
+	{
+		char* const name = m_deferredCameraAppearanceTemplateName;
+		m_deferredCameraAppearanceTemplateName = 0;
+		createCameraAttachedObject (name);
+		delete [] name;
+	}
+
 	return m_cameraAttachedObject;
+}
+
+//-------------------------------------------------------------------
+
+Object* EnvironmentBlock::getExistingCameraAttachedObject () const
+{
+	return m_cameraAttachedObject;
+}
+
+//-------------------------------------------------------------------
+
+void EnvironmentBlock::createCameraAttachedObject (const char* const appearanceTemplateName) const
+{
+	m_cameraAttachedObject = new Object ();
+	m_cameraAttachedObject->setController (new CameraAttachedController (m_cameraAttachedObject));
+	m_cameraAttachedObject->setAppearance (AppearanceTemplateList::createAppearance (appearanceTemplateName));
+	RenderWorld::addObjectNotifications (*m_cameraAttachedObject);
 }
 
 //-------------------------------------------------------------------
@@ -689,6 +717,12 @@ void EnvironmentBlock::clear ()
 		m_cameraAttachedObject = 0;
 	}
 
+	if (m_deferredCameraAppearanceTemplateName)
+	{
+		delete [] m_deferredCameraAppearanceTemplateName;
+		m_deferredCameraAppearanceTemplateName = 0;
+	}
+
 	if (m_dayEnvironmentTexture)
 	{
 		m_dayEnvironmentTexture->release ();
@@ -708,6 +742,34 @@ void EnvironmentBlock::clear ()
 	m_firstMusicSoundTemplateName->set ("", false);
 	m_sunriseMusicSoundTemplateName->set ("", false);
 	m_sunsetMusicSoundTemplateName->set ("", false);
+}
+
+//-------------------------------------------------------------------
+
+void EnvironmentBlock::copyColorRamps (const EnvironmentBlock& source)
+{
+	for (int i = 0; i < 256; ++i)
+	{
+		m_ambientColorRamp [i] = source.m_ambientColorRamp [i];
+		m_celestialAlphaRamp [i] = source.m_celestialAlphaRamp [i];
+		m_mainDiffuseColorRamp [i] = source.m_mainDiffuseColorRamp [i];
+		m_mainDiffuseColorScale [i] = source.m_mainDiffuseColorScale [i];
+		m_mainSpecularColorRamp [i] = source.m_mainSpecularColorRamp [i];
+		m_mainSpecularColorScale [i] = source.m_mainSpecularColorScale [i];
+		m_fillColorRamp [i] = source.m_fillColorRamp [i];
+		m_fillColorScale [i] = source.m_fillColorScale [i];
+		m_bounceColorRamp [i] = source.m_bounceColorRamp [i];
+		m_bounceColorScale [i] = source.m_bounceColorScale [i];
+		m_clearColorRamp [i] = source.m_clearColorRamp [i];
+		m_sunMoonAlphaRamp [i] = source.m_sunMoonAlphaRamp [i];
+		m_fogColorRamp [i] = source.m_fogColorRamp [i];
+		m_starAlphaRamp [i] = source.m_starAlphaRamp [i];
+		m_shadowRamp [i] = source.m_shadowRamp [i];
+		m_mainBackColorRamp [i] = source.m_mainBackColorRamp [i];
+		m_mainBackColorScale [i] = source.m_mainBackColorScale [i];
+		m_mainTangentColorRamp [i] = source.m_mainTangentColorRamp [i];
+		m_mainTangentColorScale [i] = source.m_mainTangentColorScale [i];
+	}
 }
 
 //-------------------------------------------------------------------

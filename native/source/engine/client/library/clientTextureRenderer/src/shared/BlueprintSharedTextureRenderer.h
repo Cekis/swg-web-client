@@ -48,7 +48,7 @@ public:
 
 public:
 
-	BlueprintSharedTextureRenderer(const BlueprintTextureRendererTemplate &textureRendererTemplate, const IntVector &intValues);
+	BlueprintSharedTextureRenderer(const BlueprintTextureRendererTemplate &textureRendererTemplate, const IntVector &intValues, int size);
 
 	virtual bool           render();
 	virtual void           setCustomizationData(CustomizationData *customizationData);
@@ -58,6 +58,8 @@ public:
 
 	const IntVector       &getIntValues() const;
 	bool                   isBakingComplete() const;
+
+	static int             getLargeCount();
 
 private:
 
@@ -78,6 +80,7 @@ private:
 	Texture      *const m_texture;
 	ShaderVector *const m_shaders;
 	bool                m_isBakingComplete;
+	int const           m_size;
 
 };
 

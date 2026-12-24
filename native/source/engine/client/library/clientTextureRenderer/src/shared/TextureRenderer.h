@@ -78,6 +78,11 @@ public:
 	 */
 	virtual bool                   isTextureReady() const = 0;
 
+	/**
+	 * The texture is about to be used in the current view for this customized object.
+	 */
+	virtual void                   noteView() const {}
+
 	void                           fetch() const;
 	void                           release() const;
 	int                            getReferenceCount() const;

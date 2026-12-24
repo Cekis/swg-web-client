@@ -132,6 +132,7 @@ MEMORY_BLOCK_MANAGER_IMPLEMENTATION_WITHOUT_INSTALL (TerrainQuadTree::Node, fals
 //-------------------------------------------------------------------
 
 static bool ms_useDistance2d = false;
+static unsigned ms_changeCount = 0;
 
 void TerrainQuadTree::Node::install ()
 {
@@ -166,6 +167,7 @@ TerrainQuadTree::Node::Node (const int x, const int z, const int size, const flo
 	m_chunk (0), 
 	m_parent (0), 
 	m_numberOfChunks (0),
+	m_changeCount (++ms_changeCount),
 	m_worldExtent ()
 {
 	DEBUG_FATAL(x>=32768 || x<-32768, ("Chunkspace coordinates are limited to +/-32768"));
@@ -227,6 +229,8 @@ void TerrainQuadTree::Node::removeNode (TerrainQuadTree::Node * const node)
 {
 	DEBUG_FATAL (node->m_parent != this, ("Can only call removeNode for direct parent-child.\n"));
 
+	++ms_changeCount;
+
 	for (int i = 0; i < 4; ++i)
 	{
 		if (node->m_neighbors [i])
@@ -241,6 +245,7 @@ void TerrainQuadTree::Node::removeNode (TerrainQuadTree::Node * const node)
 	while (p)
 	{
 		p->m_numberOfChunks -= node->m_numberOfChunks;
+		p->m_changeCount = ms_changeCount;
 		p = p->m_parent;
 	}
 
@@ -261,6 +266,10 @@ void TerrainQuadTree::Node::addNode (TerrainQuadTree::Node * const node, const i
 	VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE (0, quadrant, 4);
 	DEBUG_FATAL(!nodeEncloses (node->getX (), node->getZ ()), ("attempt to add invalid subnode %d, %d {%d}\n", node->getX (), node->getZ (), node->getSize ()));
 	DEBUG_FATAL(quadrant<0 || quadrant>4, ("Illegal child index."));
+
+	++ms_changeCount;
+	for (Node * p = this; p; p = p->m_parent)
+		p->m_changeCount = ms_changeCount;
 
 	node->m_childIndex    = static_cast<unsigned>(quadrant);
 	node->m_parent        = this;
@@ -304,6 +313,8 @@ TerrainQuadTree::Node * TerrainQuadTree::Node::addChunk (ProceduralTerrainAppear
 
 	DEBUG_FATAL (!nodeEncloses (chunk->getChunkX (), chunk->getChunkZ ()), ("Error adding chunk to node -- chunk %d,%d does not fit in the tree!!\n", chunk->getChunkX (), chunk->getChunkZ ()));
 	
+	m_changeCount = ++ms_changeCount;
+
 	if (m_worldExtentInitialized)
 		m_worldExtent.grow (chunk->getBoxExtent ());
 	else
@@ -394,6 +405,7 @@ int TerrainQuadTree::Node::internalRemoveSubNodes (const bool deleteChunks)
 
 			delete m_subNodes [i];
 			m_subNodes [i] = 0;
+			++ms_changeCount;
 		}
 	}
 
@@ -419,6 +431,7 @@ int TerrainQuadTree::Node::removeSubNodes (const bool deleteChunks)
 	while (p)
 	{
 		p->m_numberOfChunks -= num_chunks_removed;
+		p->m_changeCount = ms_changeCount;
 		p = p->m_parent;
 	}
 
@@ -442,6 +455,7 @@ int TerrainQuadTree::Node::internalRemoveSubNodeChunks (const bool deleteChunks,
 
 				m_subNodes[i]->m_chunk = 0;
 				num_chunks_removed++;
+				++ms_changeCount;
 			}
 
 			if (recurse)
@@ -467,6 +481,7 @@ int TerrainQuadTree::Node::removeSubNodeChunks (const bool deleteChunks, const b
 	while (p)
 	{
 		p->m_numberOfChunks -= num_chunks_removed;
+		p->m_changeCount = ms_changeCount;
 		p = p->m_parent;
 	}
 
@@ -489,12 +504,14 @@ void TerrainQuadTree::Node::removeChunk (ProceduralTerrainAppearance::Chunk * co
 		if (deleteChunk)
 			delete m_chunk;
 		m_chunk = 0;
+		++ms_changeCount;
 
 		Node * p = this;
 
 		while (p)
 		{
 			p->m_numberOfChunks--;
+			p->m_changeCount = ms_changeCount;
 			p = p->m_parent;
 		}
 
@@ -923,7 +940,26 @@ TerrainQuadTree::Node * TerrainQuadTree::Node::getNeighbor (const int index)
 
 void TerrainQuadTree::setUseDistance2d (bool useDistance2d)
 {
+	// GroundScene sets this every frame; only a real change matters.
+	if (ms_useDistance2d == useDistance2d)
+		return;
+
 	ms_useDistance2d = useDistance2d;
+	++ms_changeCount;
+}
+
+//-----------------------------------------------------------------
+
+bool TerrainQuadTree::getUseDistance2d ()
+{
+	return ms_useDistance2d;
+}
+
+//-----------------------------------------------------------------
+
+unsigned TerrainQuadTree::getChangeCount ()
+{
+	return ms_changeCount;
 }
 
 //-----------------------------------------------------------------

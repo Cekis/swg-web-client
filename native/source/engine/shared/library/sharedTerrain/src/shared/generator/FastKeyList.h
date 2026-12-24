@@ -120,7 +120,7 @@ inline void FastKeyList<T, KEY, MAXSIZE>::insertIfNotExists(const T& element)
 
 		//-- make room
 		int j;
-		for (j = numberOfElements; j >= i; --j)
+		for (j = numberOfElements; j > i; --j)
 			data [j] = data [j - 1];
 
 		data [i] = element;

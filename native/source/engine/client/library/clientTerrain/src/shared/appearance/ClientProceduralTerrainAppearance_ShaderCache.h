@@ -9,7 +9,10 @@
 #define INCLUDED_ClientProceduralTerrainAppearance_ShaderCache_H
 
 #include "clientTerrain/ClientProceduralTerrainAppearance.h"
+#include "sharedFile/FileEdition.h"
 #include "sharedSynchronization/Mutex.h"
+
+#include <map>
 
 class StaticShader;
 class ShaderEffect;
@@ -71,6 +74,19 @@ private:
 
 	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
+	struct NodeKey
+	{
+		void const * parts [17]; // no padding: compared as bytes
+
+		explicit NodeKey (ShaderData const & shaderData);
+		explicit NodeKey (BlendedShaderCacheNode const & node);
+		bool operator< (NodeKey const & rhs) const;
+	};
+
+	typedef std::map<NodeKey, int> NodeIndex;
+
+	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
 private:
 
 	const ShaderGroup&     shaderGroup;
@@ -88,14 +104,29 @@ private:
 	Texture const * const  m_defaultNormal;
 	const ShaderEffect*    dot3Effect;
 
+	//-- the ground workers add and find blended shaders while the game thread drops references and cleans up
+	mutable Mutex                             nodeListLock;
 	mutable ArrayList<BlendedShaderCacheNode> nodeList;
+	mutable NodeIndex                         nodeIndex;     // place in nodeList
+	mutable bool                              hasUnusedNodes;
 
 	Texture const * m_whiteTexture;
 	Texture const * m_blackTexture;
 
+	FileEdition::Type const m_fileEdition;
+	int                    m_nextFamily; // of the next material to load
+	int                    m_nextChild;
+
 private:
 
-	void preloadShaders () const;
+
+	//-- both need nodeListLock
+	Shader const *     findNode (ShaderData const & shaderData) const;
+	const Shader*      createNode (const ShaderData& shaderData) const;
+	void preloadShaders ();
+	void loadMaterial (int family, int child) const;
+	void findCounterpart (ShaderCache const & other, StaticShader const * otherShader, Texture const * otherDiffuse, StaticShader const *& shader, Texture const *& diffuse, Texture const *& normal) const;
+	Texture const * findMask (ShaderCache const & other, Texture const * otherMask) const;
 		
 	void setupShaderData(StaticShader & shader, BlendedShaderCacheNode & node, ShaderData const & shaderData, Material const * materials, bool useSpecularBlendingShader) const;
 
@@ -108,7 +139,12 @@ private:
 
 public:
 
-	explicit ShaderCache (const ShaderGroup& shaderGroup);
+	typedef std::map<Shader const *, Shader const *> ShaderPairs;
+
+public:
+
+	// preload false: call loadNext until it returns false before the cache is used.
+	ShaderCache (const ShaderGroup& shaderGroup, FileEdition::Type edition, bool preload);
 	~ShaderCache ();
 
 	void               getTextures (const ShaderGroup::Info& sgi, StaticShader const *& baseInputShader, const Texture *&shader, const Texture *&normalTexture) const;
@@ -126,6 +162,13 @@ public:
 	void               alter (float elapsedTime);
 
 	void flushCache();
+
+	//-- Changing the edition: a second cache is loaded beside the one in use, then every blended
+	//   material in use gets its counterpart there.
+	FileEdition::Type  getFileEdition () const { return m_fileEdition; }
+	static bool        isReady (ShaderGroup const & shaderGroup); // all HD files of the ground are there
+	bool               loadNext ();
+	bool               pairNext (ShaderCache const & other, ShaderPairs & pairs) const;
 };
 
 // ======================================================================

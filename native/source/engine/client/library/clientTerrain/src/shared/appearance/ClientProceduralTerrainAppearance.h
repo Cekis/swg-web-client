@@ -10,6 +10,7 @@
 
 //-------------------------------------------------------------------
 
+#include "sharedFile/FileEdition.h"
 #include "clientTerrain/ClientRadialFloraManager.h"
 #include "sharedMath/Transform.h"
 #include "sharedMath/Volume.h"
@@ -18,6 +19,8 @@
 #include "sharedTerrain/ProceduralTerrainAppearance.h"
 #include "sharedTerrain/TerrainQuadTree.h"
 #include "sharedThread/ThreadHandle.h"
+
+#include <map>
 
 class Appearance;
 class AffectorRibbon;
@@ -130,6 +133,8 @@ public:
 	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 	struct LevelOfDetail;
+
+	struct GroundHelper;
 
 	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -256,12 +261,18 @@ private:
 	WaterManagerList*                m_waterManagerList;
 	ClientLocalWaterManager*         m_localWaterManager;
 	ShaderCache*                     m_shaderCache;
+	bool                             holdRequestThread ();
+	void                             releaseRequestThread ();
+
+	ShaderCache*                     m_nextShaderCache;  // the other edition, while it is loaded
+	std::map<const Shader*, const Shader*> m_nextShaderPairs;
 
 	//-- level of detail
 	LevelOfDetail*                   m_levelOfDetail;
 	mutable Volume                   m_worldFrustum;
 	mutable Vector                   m_lastRefPosition_w;
 	mutable bool                     m_levelOfDetailFillComplete;
+	mutable bool                     m_insertAllChunks;               // no limit per frame: until the ground is complete once after a start or a jump
 	ChunkRequestInfoList* const           m_invalidateChunkRequestInfoList;
 	RegionList* const                m_invalidateRegionList;
 
@@ -277,9 +288,18 @@ private:
 	ThreadHandle                     m_requestThread;
 	RequestThreadMode                m_requestThreadMode;
 	bool                             m_quitRequestThread;
+	bool                             m_holdRequestThread;  // no new chunk is begun, while the ground changes its edition
 	ChunkRequestInfoMap* const            m_pendingChunkRequestInfoMap;
 	ChunkRequestInfoList* const           m_completedChunkRequestInfoList;
 	bool                             m_lockTerrainLevelOfDetail;
+
+	//-- More threads for the ground. Each has rules and maps of its own, because generating a chunk writes into both. They do not
+	//   know the rules that buildings add while playing, so chunks those rules reach are left to m_requestThread.
+	Mutex                            m_chunkCreateMutex;              // m_shaderCache, ClientChunk::create
+	Gate                             m_helperGate;
+	stdvector<GroundHelper*>::fwd* const m_helperList;
+	RegionList* const                m_runTimeRuleExtentList;         // by m_requestCriticalSection
+	bool                             m_runTimeRuleEverywhere;         // by m_requestCriticalSection
 
 #ifdef RIBBON_DEBUG_FEELERS
 	ArrayList<const AffectorRibbon*>  m_debugRibbonAffectorList;
@@ -299,7 +319,8 @@ private:
 
 private:
 
-	ClientChunk*          createClientChunk (int x, int z, int chunkSize, unsigned hasLargerNeighborFlags);
+	Vector                getChunkStart (int x, int z, int chunkSize) const;
+	ClientChunk*          createClientChunk (int x, int z, int chunkSize, unsigned hasLargerNeighborFlags, GroundHelper* helper = 0);
 	virtual void          createChunk (int x, int z, int chunkSize, unsigned hasLargerNeighborFlags);
 	virtual void          removeUnnecessaryChunk ();
 	virtual DPVS::Object* getDpvsObject() const;
@@ -316,6 +337,13 @@ private:
 	void                  buildLocalWaterTables ();
 
 	void                  threadRoutine();
+
+	void                  startHelpers ();
+	void                  updateRunTimeRuleExtents ();
+	void                  openRequestGates ();
+	void                  helperRoutine (GroundHelper* helper);
+	bool                  claimChunkRequest (bool isHelper, ChunkRequestInfo& requestInfo);
+	void                  finishChunkRequest (const ChunkRequestInfo& requestInfo);
 
 	const TerrainQuadTree* getChunkTree () const;
 	TerrainQuadTree*       getChunkTree ();
@@ -433,6 +461,12 @@ public:
 
 	void                 setChunkLotShader (int chunkX, int chunkZ, const Shader* lotShader) const;
 	void                 clearLotShaders ();
+
+	// One small piece of work towards showing the ground and its plants in this edition; everything
+	// that is on screen stays as it is until its new materials are complete. False: nothing to do now,
+	// either because all is done or because files are missing.
+	bool                 changeEditionNext (FileEdition::Type edition);
+	bool                 hasEdition (FileEdition::Type edition) const;
 
 	bool                 findStaticNonCollidableFlora (float positionX, float positionZ, StaticFloraData& data, bool& floraAllowed) const;
 	bool                 findDynamicNearFlora         (float positionX, float positionZ, DynamicFloraData& data, bool& floraAllowed) const;

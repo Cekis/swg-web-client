@@ -77,6 +77,7 @@ public:
 	int                     getChunkUpperPad() const { return m_chunkUpperPad; }
 
 	const TerrainGenerator* getTerrainGenerator () const;
+	TerrainGenerator*       loadTerrainGenerator () const;
 	const BakedTerrain*     getBakedTerrain () const;
 
 	bool                    getWaterHeight (const Vector& position, float& height) const;

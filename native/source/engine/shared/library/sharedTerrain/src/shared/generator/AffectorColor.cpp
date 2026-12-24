@@ -16,7 +16,6 @@
 #include "sharedImage/Image.h"
 #include "sharedImage/ImageFormatList.h"
 #include "sharedTerrain/Affector.h"
-#include "sharedSynchronization/Mutex.h"
 
 #include <algorithm>
 #include <string>
@@ -249,6 +248,38 @@ void AffectorColorRampHeight::setHighHeight (const float newHighHeight)
 
 //-------------------------------------------------------------------
 
+// Read once here: a lock around the image for every pole held the ground workers up.
+static void readColors (const Image* const image, std::vector<PackedRgb>& colors)
+{
+	colors.clear ();
+	if (!image || image->getHeight () <= 0)
+		return;
+
+	const uint8* const row = image->lockReadOnly ();
+
+	for (int x = 0; x < image->getWidth (); ++x)
+	{
+		const uint8* const data = row + x * image->getBytesPerPixel ();
+		PackedRgb color = PackedRgb::solidBlack;
+		color.g = data [1];
+		if (image->getPixelFormat () == Image::PF_bgr_888)
+		{
+			color.b = data [0];
+			color.r = data [2];
+		}
+		else
+		{
+			color.r = data [0];
+			color.b = data [2];
+		}
+		colors.push_back (color);
+	}
+
+	image->unlock ();
+}
+
+//-------------------------------------------------------------------
+
 void AffectorColorRampHeight::setImage (const std::string& newImageName)
 {
 	*imageName = newImageName;
@@ -257,6 +288,7 @@ void AffectorColorRampHeight::setImage (const std::string& newImageName)
 		delete image;
 
 	image = ImageFormatList::loadImage (imageName->c_str ());
+	readColors (image, colors);
 	if (image)
 	{
 		DEBUG_WARNING (image->getHeight () != 1, ("height != 1"));
@@ -266,40 +298,9 @@ void AffectorColorRampHeight::setImage (const std::string& newImageName)
 
 //-------------------------------------------------------------------
 
-static const PackedRgb getPixel (const Image* image, const int x, const int y)
+static const PackedRgb getColor (std::vector<PackedRgb> const & colors, const int x)
 {
-	PackedRgb result = PackedRgb::solidBlack;
-
-	if (x >= 0 && x < image->getWidth () &&
-		y >= 0 && y < image->getHeight ())
-	{
-		static Mutex mutex;
-
-			mutex.enter ();
-
-			const uint8* data = image->lockReadOnly ();
-
-			data += y * image->getStride () + x * image->getBytesPerPixel ();
-
-			if (image->getPixelFormat () == Image::PF_bgr_888)
-			{
-				result.b = *data++;
-				result.g = *data++;
-				result.r = *data++;
-			}
-			else
-			{
-				result.r = *data++;
-				result.g = *data++;
-				result.b = *data++;
-			}
-
-			image->unlock ();
-
-		mutex.leave ();
-	}
-
-	return result;
+	return x >= 0 && x < static_cast<int> (colors.size ()) ? colors [static_cast<size_t> (x)] : PackedRgb::solidBlack;
 }
 
 //-------------------------------------------------------------------
@@ -320,7 +321,7 @@ void AffectorColorRampHeight::affect (const float /*worldX*/, const float /*worl
 		{
 			const PackedRgb oldColor = generatorChunkData.colorMap->getData (x, z);
 			const float t = (height - lowHeight) / (highHeight - lowHeight);
-			const PackedRgb color = getPixel (image, static_cast<int> (t * (image->getWidth () - 1)), 0); 
+			const PackedRgb color = getColor (colors, static_cast<int> (t * (image->getWidth () - 1)));
 			const PackedRgb newColor = computeColor (oldColor, color, operation, amount);
 
 			generatorChunkData.colorMap->setData (x, z, newColor);
@@ -456,6 +457,7 @@ void AffectorColorRampFractal::setImage (const std::string& newImageName)
 		delete image;
 
 	image = ImageFormatList::loadImage (imageName->c_str ());
+	readColors (image, colors);
 	if (image)
 	{
 		DEBUG_WARNING (image->getHeight () != 1, ("height != 1"));
@@ -486,7 +488,7 @@ void AffectorColorRampFractal::affect (const float worldX, const float worldZ, c
 
 		const PackedRgb oldColor = generatorChunkData.colorMap->getData (x, z);
 		const float t = m_multiFractal->getValueCache (worldX, worldZ, x, z);
-		const PackedRgb color = getPixel (image, static_cast<int> (t * (image->getWidth () - 1)), 0); 
+		const PackedRgb color = getColor (colors, static_cast<int> (t * (image->getWidth () - 1)));
 		const PackedRgb newColor = computeColor (oldColor, color, operation, amount);
 
 		generatorChunkData.colorMap->setData (x, z, newColor);

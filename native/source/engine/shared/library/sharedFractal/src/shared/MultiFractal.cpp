@@ -193,8 +193,10 @@ MultiFractal::MultiFractal (void) :
 	m_ooTotalAmplitude (1),
 	m_useBias (false),
 	m_bias (ms_defaultBias),
+	m_biasExponent (0.f),
 	m_useGain (false),
 	m_gain (ms_defaultGain),
+	m_gainExponent (0.f),
 	m_useSin (false),
 	m_combinationRule (CR_add),
 	m_combinationFunction_1 (0),
@@ -236,8 +238,10 @@ MultiFractal::MultiFractal (const MultiFractal& rhs) :
 	m_ooTotalAmplitude (1),
 	m_useBias (false),
 	m_bias (ms_defaultBias),
+	m_biasExponent (0.f),
 	m_useGain (false),
 	m_gain (ms_defaultGain),
+	m_gainExponent (0.f),
 	m_useSin (false),
 	m_combinationRule (CR_add),
 	m_combinationFunction_1 (0),
@@ -276,8 +280,10 @@ void MultiFractal::copy (const MultiFractal& rhs)
 	m_ooTotalAmplitude      = rhs.m_ooTotalAmplitude;
 	m_useBias               = rhs.m_useBias;
 	m_bias                  = rhs.m_bias;
+	m_biasExponent          = rhs.m_biasExponent;
 	m_useGain               = rhs.m_useGain;
 	m_gain                  = rhs.m_gain;
+	m_gainExponent          = rhs.m_gainExponent;
 	m_useSin                = rhs.m_useSin;
 	m_combinationRule       = rhs.m_combinationRule;
 	m_combinationFunction_1 = rhs.m_combinationFunction_1;
@@ -389,10 +395,40 @@ void MultiFractal::setAmplitude (float amplitude)
 
 //-------------------------------------------------------------------
 
+//bias (b, 0)  =0
+//bias (b, 0.5)=b
+//bias (b, 1)  =1
+inline float NG_biasExponent (float b)
+{
+	return logf (b) / logf (.5f);
+}
+
+//-------------------------------------------------------------------
+
+inline float NG_bias (float a, float exponent)
+{
+	return powf (a, exponent);
+}
+
+//-------------------------------------------------------------------
+
+const float NG_log_0_5f = logf (0.5f);
+
+//gain (g, t) = if (t < 0.5) then bias (1 - g, 2 * t) else 1 - bias (1 - g,2 - 2 * 2t) / 2
+inline float NG_gainExponent (float b)
+{
+	return logf (1.f - b) / NG_log_0_5f;
+}
+
+//-------------------------------------------------------------------
+
+//-------------------------------------------------------------------
+
 void MultiFractal::setBias (bool useBias, float bias)
 {
 	m_useBias = useBias;
 	m_bias    = bias;
+	m_biasExponent = NG_biasExponent (bias);
 
 	resetCache ();
 }
@@ -403,6 +439,7 @@ void MultiFractal::setGain (bool useGain, float gain)
 {
 	m_useGain = useGain;
 	m_gain    = gain;
+	m_gainExponent = NG_gainExponent (gain);
 
 	resetCache ();
 }
@@ -498,29 +535,13 @@ void MultiFractal::initTotalAmplitude (void)
 	m_ooTotalAmplitude = RECIP (m_ooTotalAmplitude);
 }
 
-//-------------------------------------------------------------------
-
-//bias (b, 0)  =0
-//bias (b, 0.5)=b
-//bias (b, 1)  =1
-inline float NG_bias (float a, float b)
-{
-	return powf (a, logf (b) / logf (.5f));
-}
-
-//-------------------------------------------------------------------
-
-const float NG_log_0_5f = logf (0.5f);
-
-//gain (g, t) = if (t < 0.5) then bias (1 - g, 2 * t) else 1 - bias (1 - g,2 - 2 * 2t) / 2
-inline float NG_gain (float a, float b)
+inline float NG_gain (float a, float p)
 {
 	if (a < .001)
 		return 0.;
 	else if (a > .999)
 		return 1.;
 
-	float p = logf (1.f - b) / NG_log_0_5f;
 
 	if (a < 0.5f)
 		return powf (2.f * a, p) * 0.5f;
@@ -633,10 +654,10 @@ float MultiFractal::getValue (float x) const
 	DEBUG_FATAL (result < 0.0f || result > 1.0f, ("result < 0.0f || result > 1.0f"));
 
 	if (m_useBias)
-		result = NG_bias (result, m_bias);
+		result = NG_bias (result, m_biasExponent);
 
 	if (m_useGain)
-		result = NG_gain (result, m_gain);
+		result = NG_gain (result, m_gainExponent);
 
 	return result;
 }
@@ -747,10 +768,10 @@ float MultiFractal::getValue2 (float x, float y) const
 	DEBUG_FATAL (result < 0.0f || result > 1.0f, ("result < 0.0f || result > 1.0f"));
 
 	if (m_useBias)
-		result = NG_bias (result, m_bias);
+		result = NG_bias (result, m_biasExponent);
 
 	if (m_useGain)
-		result = NG_gain (result, m_gain);
+		result = NG_gain (result, m_gainExponent);
 
 	return result;
 }
@@ -794,10 +815,10 @@ float MultiFractal::getValueCache2 (float x, float y, int cx, int cy) const
 	DEBUG_FATAL (result < 0.0f || result > 1.0f, ("result < 0.0f || result > 1.0f"));
 
 	if (m_useBias)
-		result = NG_bias (result, m_bias);
+		result = NG_bias (result, m_biasExponent);
 
 	if (m_useGain)
-		result = NG_gain (result, m_gain);
+		result = NG_gain (result, m_gainExponent);
 
 	cachedNode.value = result;
 
@@ -903,10 +924,10 @@ float MultiFractal::getValue (float x, float y) const
 	}
 
 	if (m_useBias)
-		result = NG_bias (result, m_bias);
+		result = NG_bias (result, m_biasExponent);
 
 	if (m_useGain)
-		result = NG_gain (result, m_gain);
+		result = NG_gain (result, m_gainExponent);
 
 	return result;
 }
@@ -1033,10 +1054,10 @@ float MultiFractal::getValueCache (float x, float y, int cx, int cy) const
 	}
 
 	if (m_useBias)
-		result = NG_bias (result, m_bias);
+		result = NG_bias (result, m_biasExponent);
 
 	if (m_useGain)
-		result = NG_gain (result, m_gain);
+		result = NG_gain (result, m_gainExponent);
 
 	cachedNode.value = result;
 

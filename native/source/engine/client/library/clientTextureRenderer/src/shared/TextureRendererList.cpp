@@ -10,6 +10,7 @@
 
 #include "clientTextureRenderer/TextureRendererTemplate.h"
 #include "sharedDebug/DataLint.h"
+#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/CrcLowerString.h"
@@ -26,7 +27,7 @@ namespace
 {
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-	typedef std::map<const CrcLowerString*, TextureRendererTemplate*, LessPointerComparator>  NamedContainer;
+	typedef std::map<FileEditionKey, TextureRendererTemplate*>                                NamedContainer;
 	typedef NamedContainer::iterator                                                          NCIterator;
 
 	typedef std::map<Tag, TextureRendererList::TemplateLoader>  LoaderContainer;
@@ -279,7 +280,7 @@ void TextureRendererList::removeFromList(const TextureRendererTemplate *textureR
 	NOT_NULL(ms_textureRendererTemplates);
 
 	const CrcLowerString &crcName = textureRendererTemplate->getCrcName();
-	NamedContainer::iterator it = ms_textureRendererTemplates->find(&crcName);
+	NamedContainer::iterator it = FileEditionKey::find(*ms_textureRendererTemplates, crcName, textureRendererTemplate);
 	if (it != ms_textureRendererTemplates->end())
 	{
 		// we've got it in our named container, release it

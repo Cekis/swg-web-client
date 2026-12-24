@@ -23,6 +23,7 @@
 #include "sharedCollision/BoxExtent.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/Profiler.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/MemoryBlockManager.h"
@@ -202,6 +203,12 @@ public:
 	virtual void prepareToDraw() const;
 	virtual void draw() const;
 
+	bool isSame(int numberOfVertices, uint64 sectionMask) const;
+
+private:
+
+	void fill(VertexBufferWriteIterator v) const;
+
 private:
 
 	LocalShaderPrimitive();
@@ -213,6 +220,8 @@ private:
 	StarAppearance const & m_owner;	
 	int const m_numberOfVertices;
 	uint64 const m_sectionMask;
+	mutable int m_numberOfDraws;
+	mutable StaticVertexBuffer * m_keptVertexBuffer;
 };
 
 // ======================================================================
@@ -252,7 +261,9 @@ StarAppearance::LocalShaderPrimitive::LocalShaderPrimitive(StarAppearance const 
 	ShaderPrimitive(),
 	m_owner(owner),
 	m_numberOfVertices(numberOfVertices),
-	m_sectionMask(sectionMask)
+	m_sectionMask(sectionMask),
+	m_numberOfDraws(0),
+	m_keptVertexBuffer(NULL)
 {
 }
 
@@ -260,6 +271,14 @@ StarAppearance::LocalShaderPrimitive::LocalShaderPrimitive(StarAppearance const 
 
 StarAppearance::LocalShaderPrimitive::~LocalShaderPrimitive()
 {
+	delete m_keptVertexBuffer;
+}
+
+// ----------------------------------------------------------------------
+
+bool StarAppearance::LocalShaderPrimitive::isSame(int const numberOfVertices, uint64 const sectionMask) const
+{
+	return m_numberOfVertices == numberOfVertices && m_sectionMask == sectionMask;
 }
 
 // ----------------------------------------------------------------------
@@ -292,17 +311,8 @@ const StaticShader &StarAppearance::LocalShaderPrimitive::prepareToView() const
 
 // ----------------------------------------------------------------------
 
-void StarAppearance::LocalShaderPrimitive::prepareToDraw() const
+void StarAppearance::LocalShaderPrimitive::fill(VertexBufferWriteIterator v) const
 {
-	Transform transform = m_owner.getTransform_w();
-	transform.setPosition_p(ShaderPrimitiveSorter::getCurrentCameraPosition());
-
-	if (!m_owner.m_allowRotate)
-		transform.resetRotate_l2p();
-
-	ms_dynamicVertexBuffer->lock(m_numberOfVertices);
-
-	VertexBufferWriteIterator v = ms_dynamicVertexBuffer->begin();
 	uint64 sectionMask = 1;
 
 	for (int i = 0; i < 4; ++i)
@@ -320,11 +330,40 @@ void StarAppearance::LocalShaderPrimitive::prepareToDraw() const
 
 				sectionMask <<= 1;
 			}
+}
 
-	ms_dynamicVertexBuffer->unlock();
+// ----------------------------------------------------------------------
+
+void StarAppearance::LocalShaderPrimitive::prepareToDraw() const
+{
+	Transform transform = m_owner.getTransform_w();
+	transform.setPosition_p(ShaderPrimitiveSorter::getCurrentCameraPosition());
+
+	if (!m_owner.m_allowRotate)
+		transform.resetRotate_l2p();
+
+	//-- a primitive lives on while the same sections stay in view (see render); from its second draw on its vertices are kept
+	if (!m_keptVertexBuffer && m_numberOfVertices > 0 && ++m_numberOfDraws > 1)
+	{
+		m_keptVertexBuffer = new StaticVertexBuffer(getVertexBufferFormat(), m_numberOfVertices);
+		m_keptVertexBuffer->lock();
+		fill(m_keptVertexBuffer->begin());
+		m_keptVertexBuffer->unlock();
+	}
+
+	if (!m_keptVertexBuffer)
+	{
+		ms_dynamicVertexBuffer->lock(m_numberOfVertices);
+		fill(ms_dynamicVertexBuffer->begin());
+		ms_dynamicVertexBuffer->unlock();
+	}
 
 	Graphics::setObjectToWorldTransformAndScale(transform, Vector::xyz111);
-	Graphics::setVertexBuffer(*ms_dynamicVertexBuffer);
+
+	if (m_keptVertexBuffer)
+		Graphics::setVertexBuffer(*m_keptVertexBuffer);
+	else
+		Graphics::setVertexBuffer(*ms_dynamicVertexBuffer);
 }
 
 // ----------------------------------------------------------------------
@@ -334,7 +373,10 @@ void StarAppearance::LocalShaderPrimitive::draw() const
 	NP_PROFILER_AUTO_BLOCK_DEFINE("StarAppearance::PrimitiveNode::draw");
 
 	const float pointSize = Graphics::getPointSize();
-	Graphics::setPointSize(2.f);
+	//-- two pixels were authored for screens about 768 lines high
+	static bool const sizeByHeight = ConfigFile::getKeyBool("ClientTerrain", "starSizeByHeight", false);
+	float const scaledPointSize = 2.f * static_cast<float>(Graphics::getCurrentRenderTargetHeight()) / 768.f;
+	Graphics::setPointSize(sizeByHeight && scaledPointSize > 2.f ? scaledPointSize : 2.f);
 
 	const bool pointSpriteEnable = Graphics::getPointSpriteEnable();
 	Graphics::setPointSpriteEnable(true);
@@ -487,14 +529,25 @@ void StarAppearance::setAlpha(bool const /* opaqueEnabled */, float const /* opa
 
 void StarAppearance::render() const
 {
-	if (!m_localShaderPrimitiveList->empty())
+	static bool const &keepVertices  = SwgLive::keep("starsKeepVertices", ConfigFile::getKeyBool("ClientTerrain", "starsKeepVertices", true));
+	static bool const &skipInvisible = SwgLive::keep("starsSkipInvisible", ConfigFile::getKeyBool("ClientTerrain", "starsSkipInvisible", true));
+
+	//-- by day the stars are blended with alpha 0. m_lastColor is only set once the factor has been written to the shader
+	bool const invisible = skipInvisible && m_lastColor != 0 && PackedArgb(m_lastColor).getA() == 0;
+
+	if (!m_localShaderPrimitiveList->empty() && (!keepVertices || invisible || ms_noRenderStars))
 	{
 		std::for_each(m_localShaderPrimitiveList->begin(), m_localShaderPrimitiveList->end(), PointerDeleter());
 		m_localShaderPrimitiveList->clear();
 	}
 
-	if (ms_noRenderStars)
+	if (ms_noRenderStars || invisible)
 		return;
+
+	//-- the sections in view, split into primitives
+	int primitiveVertices[65];
+	uint64 primitiveMasks[65];
+	size_t numberOfPrimitives = 0;
 
 	Camera const & camera = ShaderPrimitiveSorter::getCurrentCamera();
 
@@ -526,9 +579,8 @@ void StarAppearance::render() const
 						if ((numberOfVertices + systemVertexBuffer->getNumberOfVertices()) * systemVertexBuffer->getVertexSize() > cms_maximumVertexBufferSize)
 						{
 							DEBUG_REPORT_PRINT(ms_debugReport, ("vertices=%i\n", numberOfVertices));
-							LocalShaderPrimitive * const localShaderPrimitive = new LocalShaderPrimitive(*this, numberOfVertices, sectionMask);
-							m_localShaderPrimitiveList->push_back(localShaderPrimitive);
-							ShaderPrimitiveSorter::add(*localShaderPrimitive);
+							primitiveVertices[numberOfPrimitives] = numberOfVertices;
+							primitiveMasks[numberOfPrimitives++] = sectionMask;
 
 #ifdef _DEBUG
 							numberOfStars += numberOfVertices;
@@ -548,14 +600,29 @@ void StarAppearance::render() const
 	if (numberOfVertices)
 	{
 		DEBUG_REPORT_PRINT(ms_debugReport, ("vertices=%i\n", numberOfVertices));
-		LocalShaderPrimitive * const localShaderPrimitive = new LocalShaderPrimitive(*this, numberOfVertices, sectionMask);
-		m_localShaderPrimitiveList->push_back(localShaderPrimitive);
-		ShaderPrimitiveSorter::add(*localShaderPrimitive);
+		primitiveVertices[numberOfPrimitives] = numberOfVertices;
+		primitiveMasks[numberOfPrimitives++] = sectionMask;
 
 #ifdef _DEBUG
 		numberOfStars += numberOfVertices;
 #endif
 	}
+
+	//-- the primitives of the last time are used again when they show the same sections
+	bool same = m_localShaderPrimitiveList->size() == numberOfPrimitives;
+	for (size_t p = 0; same && p < numberOfPrimitives; ++p)
+		same = (*m_localShaderPrimitiveList)[p]->isSame(primitiveVertices[p], primitiveMasks[p]);
+
+	if (!same)
+	{
+		std::for_each(m_localShaderPrimitiveList->begin(), m_localShaderPrimitiveList->end(), PointerDeleter());
+		m_localShaderPrimitiveList->clear();
+		for (size_t p = 0; p < numberOfPrimitives; ++p)
+			m_localShaderPrimitiveList->push_back(new LocalShaderPrimitive(*this, primitiveVertices[p], primitiveMasks[p]));
+	}
+
+	for (size_t p = 0; p < numberOfPrimitives; ++p)
+		ShaderPrimitiveSorter::add(*(*m_localShaderPrimitiveList)[p]);
 
 	DEBUG_REPORT_PRINT(ms_debugReport, ("stars=%i/%i\n", numberOfStars, totalNumberOfStars));
 }

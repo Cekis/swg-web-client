@@ -205,8 +205,10 @@ private:
 	float                  m_ooTotalAmplitude;
 	bool                  m_useBias;
 	float                  m_bias;
+	float                  m_biasExponent; // from m_bias
 	bool                  m_useGain;
 	float                  m_gain;
+	float                  m_gainExponent; // from m_gain
 	bool                  m_useSin;
 
 	CombinationRule       m_combinationRule;

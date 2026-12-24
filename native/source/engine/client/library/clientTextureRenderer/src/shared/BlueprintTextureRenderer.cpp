@@ -8,16 +8,23 @@
 #include "clientTextureRenderer/FirstClientTextureRenderer.h"
 #include "clientTextureRenderer/BlueprintTextureRenderer.h"
 
+#include "clientGraphics/Camera.h"
 #include "clientGraphics/ConfigClientGraphics.h"
+#include "clientGraphics/Graphics.h"
+#include "clientGraphics/ShaderPrimitiveSorter.h"
 #include "clientGraphics/Texture.h"
 #include "clientGraphics/TextureList.h"
 #include "clientTextureRenderer/BlueprintSharedTextureRenderer.h"
 #include "clientTextureRenderer/BlueprintTextureRendererTemplate.h"
+#include "clientTextureRenderer/CompositeDetail.h"
 #include "clientTextureRenderer/ConfigClientTextureRenderer.h"
+#include "clientTextureRenderer/TextureRendererManager.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedObject/CustomizationData.h"
+#include "sharedObject/Object.h"
 #include "sharedObject/RangedIntCustomizationVariable.h"
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -155,7 +162,11 @@ const Texture *BlueprintTextureRenderer::fetchTexture() const
 
 		//-- texture is modified, fetch new shared texture renderer
 		const BlueprintTextureRendererTemplate &trTemplate = getBlueprintTextureRendererTemplate();
-		const BlueprintSharedTextureRenderer *const newSharedTr = trTemplate.fetchSharedTextureRenderer(*m_intValues);
+		if (!ConfigClientTextureRenderer::getSizedComposites())
+			m_size = CompositeDetail::Off;
+		else if (m_size == CompositeDetail::Off)
+			m_size = isOwn() ? CompositeDetail::Large : CompositeDetail::Middle;
+		const BlueprintSharedTextureRenderer *const newSharedTr = trTemplate.fetchSharedTextureRenderer(*m_intValues, m_size);
 		NOT_NULL(newSharedTr);
 
 		//-- Determine from which texture renderer we should grab the texture.  We'll try to use 
@@ -248,6 +259,67 @@ bool BlueprintTextureRenderer::isTextureReady() const
 	return readyStatus;
 }
 
+// ----------------------------------------------------------------------
+
+bool BlueprintTextureRenderer::isOwn() const
+{
+	return m_customizationData && TextureRendererManager::getOwnObject() == &m_customizationData->getOwnerObject();
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Choose the size of the composed texture by how large it is seen. The
+ * largest view of a frame counts (scene, mirror, windows with a figure).
+ */
+
+void BlueprintTextureRenderer::noteView() const
+{
+	if (!ConfigClientTextureRenderer::getSizedComposites())
+	{
+		// switched off while the game runs: back to the composition without levels
+		if (m_size != CompositeDetail::Off)
+			m_isModified = true;
+		return;
+	}
+
+	if (m_size == CompositeDetail::Off)
+	{
+		m_isModified = true;
+		return;
+	}
+
+	if (!m_customizationData)
+		return;
+
+	Camera const &camera = ShaderPrimitiveSorter::getCurrentCamera();
+	if (camera.getProjectionMode() != Camera::PM_Perspective)
+		return;
+
+	int const frame = Graphics::getFrameNumber();
+	if (frame != m_seenFrame)
+	{
+		if (frame == m_seenFrame + 1)
+		{
+			bool const own          = isOwn();
+			bool const largeAllowed = BlueprintSharedTextureRenderer::getLargeCount() < ConfigClientTextureRenderer::getLargeCompositeLimit();
+			int const  size         = CompositeDetail::wanted(m_size, m_seenPixels, own, largeAllowed, m_calmFrames);
+			if (size != m_size && (own || TextureRendererManager::allowSizeChange()))
+			{
+				m_size       = size;
+				m_isModified = true;
+			}
+		}
+		m_seenFrame  = frame;
+		m_seenPixels = 0.0f;
+	}
+
+	Object const &object   = m_customizationData->getOwnerObject();
+	float const   distance = object.getAppearanceSphereCenter_w().magnitudeBetween(camera.getPosition_w()) - object.getAppearanceSphereRadius();
+	float const   pixels   = CompositeDetail::pixels(distance, static_cast<float>(camera.getViewportHeight()), static_cast<float>(tan(camera.getVerticalFieldOfView() * 0.5f)));
+	if (pixels > m_seenPixels)
+		m_seenPixels = pixels;
+}
+
 // ======================================================================
 /**
  * Handle reception of CustomizationData modifications and dispatch
@@ -277,7 +349,11 @@ BlueprintTextureRenderer::BlueprintTextureRenderer(const BlueprintTextureRendere
 	m_intValues(new IntVector(static_cast<size_t>(blueprintTextureRendererTemplate.getCustomizationVariableCount()))),
 	m_isModified(true),
 	m_sharedTextureRenderer(0),
-	m_previousSharedTextureRenderer(0)
+	m_previousSharedTextureRenderer(0),
+	m_size(CompositeDetail::Off),
+	m_calmFrames(0),
+	m_seenFrame(-2),
+	m_seenPixels(0.0f)
 {
 }
 

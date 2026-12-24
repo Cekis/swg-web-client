@@ -18,6 +18,9 @@
 #include "clientObject/ShadowBlobManager.h"
 #include "clientObject/ReticleManager.h"
 #include "clientTerrain/ClientTerrainSorter.h"
+#if defined(PLATFORM_WASM)
+#include "clientTerrain/ClientTerrainStaticBatches.h"
+#endif
 #include "clientTerrain/ConfigClientTerrain.h"
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedFoundation/ExitChain.h"
@@ -26,6 +29,7 @@
 #include "sharedFoundation/MemoryBlockManager.h"
 #include "sharedMath/IndexedTriangleList.h"
 #include "sharedMath/Plane.h"
+#include "sharedMath/SegmentReject.h"
 #include "sharedMath/Vector2d.h"
 #include "sharedTerrain/ConfigSharedTerrain.h"
 
@@ -40,6 +44,15 @@ namespace ClientProceduralTerrainAppearanceShaderSetNamespace
 	static int const TRIANGLE_INDIRECTION_ARRAY_SIZE = 8;
 	float s_materialWarp = 0.f;
 	float s_worldUvScale = 0.f;
+	bool  s_quickGroundPicking = true;
+
+	// Tells a tile the line certainly misses, from the ball stored with the tile. No edge is longer than the ball is wide and
+	// no triangle covers less than an eighth of the tile seen from above, which limits how thin a triangle can be.
+	bool missesTile(SegmentReject const & line, Sphere const & ball, Rectangle2d const & tile)
+	{
+		float const width = 2.f * ball.getRadius();
+		return line.missesSphere(ball.getCenter(), ball.getRadius(), 4.f * width * width / ((tile.x1 - tile.x0) * (tile.y1 - tile.y0)));
+	}
 
 	// Phase is world-locked across all LOD levels. Only the wrapping
 	// material set moves. Keep both masks and non-material passes untouched.
@@ -363,6 +376,7 @@ void ClientProceduralTerrainAppearance::ShaderSet::install ()
 	Primitive::install ();
 	s_worldUvScale = ConfigFile::getKeyBool("ClientTerrain", "terrainHexBlend", false)
 		? (ConfigFile::getKeyInt("ClientTerrain", "materialRepeat", 1) == 2 ? .5f : .25f) : 0.f;
+	s_quickGroundPicking = ConfigFile::getKeyBool("ClientTerrain", "quickGroundPicking", true);
 	s_materialWarp = 0.01f * clamp(0, ConfigFile::getKeyInt("ClientTerrain", "materialWarpPercent", 0), 100);
 
 	ms_indexBufferList = new IndexBufferList;
@@ -407,6 +421,11 @@ void ClientProceduralTerrainAppearance::ShaderSet::remove ()
 
 ClientProceduralTerrainAppearance::ShaderSet::ShaderSet (const Shader* shader) :
 	m_shader (shader)
+#if defined(PLATFORM_WASM)
+	, m_staticBlocks (0)
+	, m_staticWaiting (false)
+	, m_stitch (0)
+#endif
 {
 }
 
@@ -414,6 +433,12 @@ ClientProceduralTerrainAppearance::ShaderSet::ShaderSet (const Shader* shader) :
 
 ClientProceduralTerrainAppearance::ShaderSet::~ShaderSet ()
 {
+#if defined(PLATFORM_WASM)
+	if (m_staticWaiting) // also when it was packed: that may be going on right now
+		ClientTerrainStaticBatches::wait(this, m_shader, false);
+	ClientTerrainStaticBatches::release(static_cast<ClientTerrainStaticBatches::Blocks *>(m_staticBlocks));
+	m_staticBlocks = 0;
+#endif
 	m_shader = 0;
 
 	uint i;
@@ -428,6 +453,30 @@ ClientProceduralTerrainAppearance::ShaderSet::~ShaderSet ()
 	}
 
 	m_primitiveList.clear();
+}
+
+//-------------------------------------------------------------------
+
+void ClientProceduralTerrainAppearance::ShaderSet::setShader (const Shader* const shader)
+{
+	for (uint i = 0; i < m_primitiveList.size(); ++i)
+		if (m_primitiveList[i]->m_materialShader == m_shader)
+			m_primitiveList[i]->m_materialShader = shader;
+
+#if defined(PLATFORM_WASM)
+	// Both are kept by material. The tiles are packed again when a frame has time; until then they are drawn the original way.
+	if (m_staticWaiting)
+		ClientTerrainStaticBatches::wait(this, m_shader, false);
+	m_staticWaiting = false;
+	ClientTerrainStaticBatches::release(static_cast<ClientTerrainStaticBatches::Blocks *>(m_staticBlocks));
+	m_staticBlocks = 0;
+#endif
+
+	m_shader = shader;
+
+#if defined(PLATFORM_WASM)
+	waitForPacking();
+#endif
 }
 
 //-------------------------------------------------------------------
@@ -461,7 +510,94 @@ void ClientProceduralTerrainAppearance::ShaderSet::addPrimitive(int const primit
 	primitive->m_extent2d       = primitiveExtent2d;
 
 	m_primitiveList.push_back(primitive);
+#if defined(PLATFORM_WASM)
+	// Tiles are only added while the chunk is built. A later one drops the packed copy.
+	if (m_staticBlocks)
+	{
+		ClientTerrainStaticBatches::release(static_cast<ClientTerrainStaticBatches::Blocks *>(m_staticBlocks));
+		m_staticBlocks = 0;
+	}
+	m_staticTiles.clear();
+#endif
 }
+
+//-------------------------------------------------------------------
+
+#if defined(PLATFORM_WASM)
+bool ClientProceduralTerrainAppearance::ShaderSet::listStaticTiles () const
+{
+	if (!m_staticTiles.empty())
+		return true;
+
+	Vector center;
+	for (uint i = 0; i < m_primitiveList.size(); ++i)
+		if (!m_primitiveList[i]->m_excluded)
+		{
+			m_staticTiles.push_back(m_primitiveList[i]);
+			center += m_primitiveList[i]->m_sphere.getCenter();
+		}
+	if (m_staticTiles.empty())
+		return false;
+
+	center /= static_cast<float>(m_staticTiles.size());
+	float radius = 0.f;
+	for (uint i = 0; i < m_staticTiles.size(); ++i)
+	{
+		Sphere const & sphere = m_staticTiles[i]->m_sphere;
+		radius = std::max(radius, center.magnitudeBetween(sphere.getCenter()) + sphere.getRadius());
+	}
+	m_staticSphere = Sphere(center, radius * 1.0001f + 0.01f);
+	return true;
+}
+
+//-------------------------------------------------------------------
+
+void ClientProceduralTerrainAppearance::ShaderSet::waitForPacking () const
+{
+	if (m_staticBlocks || m_staticWaiting || !ClientTerrainStaticBatches::enabled())
+		return;
+	m_staticWaiting = true;
+	ClientTerrainStaticBatches::wait(this, m_shader, true);
+}
+
+//-------------------------------------------------------------------
+
+void ClientProceduralTerrainAppearance::ShaderSet::packStatic () const
+{
+	if (m_staticBlocks || !listStaticTiles())
+		return;
+	ClientTerrainStaticBatches::Blocks *blocks = 0;
+	IGNORE_RETURN(ClientTerrainStaticBatches::queue(blocks, m_shader, m_staticTiles, m_stitch, false));
+	m_staticBlocks = blocks;
+}
+
+//-------------------------------------------------------------------
+
+bool ClientProceduralTerrainAppearance::ShaderSet::renderStatic (const Camera* const camera, const Shader* const lotShader, const Shader* const cloudShader) const
+{
+	if (!listStaticTiles())
+		return true;
+
+	// The original route leaves out each tile that is out of view. Here the group goes when all of it is.
+	if (!camera->testVisibility_w(m_staticSphere))
+		return true;
+
+	ClientTerrainStaticBatches::Blocks *blocks = static_cast<ClientTerrainStaticBatches::Blocks *>(m_staticBlocks);
+	bool const ok = ClientTerrainStaticBatches::queue(blocks, m_shader, m_staticTiles, m_stitch);
+	m_staticBlocks = blocks;
+	if (!ok)
+		return false;
+	ClientTerrainSorter::noteLights();
+
+	const Shader* const overlays[2] = { cloudShader, lotShader };
+	for (int k = 0; k < 2; ++k)
+		if (overlays[k] && !ClientTerrainStaticBatches::queue(blocks, overlays[k], m_staticTiles, m_stitch))
+			for (uint i = 0; i < m_staticTiles.size(); ++i)
+				ClientTerrainSorter::queue(overlays[k], m_staticTiles[i]);
+	m_staticBlocks = blocks;
+	return true;
+}
+#endif
 
 //-------------------------------------------------------------------
 
@@ -562,6 +698,10 @@ void ClientProceduralTerrainAppearance::ShaderSet::chooseIndexBuffer(unsigned ne
 		}
 				
 		//-- set the index buffer
+#if defined(PLATFORM_WASM)
+		if (primitive->m_indexBuffer != indexBuffer)
+			++m_stitch;
+#endif
 		primitive->m_indexBuffer = indexBuffer;
 	}
 }
@@ -588,6 +728,11 @@ void ClientProceduralTerrainAppearance::ShaderSet::render (const Camera* camera,
 	const bool dot3Terrain = Graphics::getShaderCapability () >= ShaderCapability(1,1) && ClientProceduralTerrainAppearance::getDot3Terrain();
 	const Shader *const cloudShader = (dot3Terrain) ? i_cloudShader : (const Shader *)0;
 	const Shader *shader = m_shader;
+#if defined(PLATFORM_WASM)
+	// The chunk is visible. The card clips and back-face culls its tiles.
+	if (ClientTerrainStaticBatches::enabled() && !ShaderPrimitiveSorter::getUseClipRectangle() && renderStatic(camera, lotShader, cloudShader))
+		return;
+#endif
 	const Vector cameraPosition = camera->getPosition_w ();
 	const Primitive *const*const primitiveList = &m_primitiveList[0];
 	const uint numPrimitives = m_primitiveList.size();
@@ -670,11 +815,16 @@ bool ClientProceduralTerrainAppearance::ShaderSet::collide (const Vector& start_
 
 	bool found = false;
 
+	SegmentReject const line(start_o, end_o);
+
 	uint i;
 	for (i = 0; i < m_primitiveList.size(); ++i)
 	{
 		const Primitive* const primitive = m_primitiveList[i];
 		if (primitive->m_excluded)
+			continue;
+
+		if (s_quickGroundPicking && missesTile(line, primitive->m_sphere, primitive->m_extent2d))
 			continue;
 
 		Vector const * const vertices = &primitive->m_positionList[0];

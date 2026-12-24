@@ -37,9 +37,14 @@ public:
 	~ShaderSet (void);
 
 	void          addPrimitive (int x, int z, Vector const * positionList, Vector const * normalList, PackedArgb const * colorList, int numberOfTextureCoordinateSets, float baseUvScale, RotationType const * rotationType, const Sphere& sphere, const Rectangle2d& extent2d, bool excluded);
+#if defined(PLATFORM_WASM)
+	void          waitForPacking () const; // the chunk is in the world
+	void          packStatic () const;     // ClientTerrainStaticBatches only
+#endif
 	void          chooseIndexBuffer(unsigned newHasLargerNeighborFlags, int numberOfTilesPerChunk);
 
 	const Shader* getShader (void) const;
+	void          setShader (const Shader* shader); // the same material in the other edition
 	void          render (const Camera* camera, const Shader* lotShader, const Shader* terrainCloudShader) const;
 	void          renderNormals (void) const;
 
@@ -138,6 +143,17 @@ private:
 	const Shader*  m_shader;
 
 	PrimitiveList  m_primitiveList;
+
+#if defined(PLATFORM_WASM)
+	bool renderStatic (const Camera* camera, const Shader* lotShader, const Shader* cloudShader) const;
+	bool listStaticTiles () const;
+
+	mutable void*                          m_staticBlocks; // ClientTerrainStaticBatches::Blocks
+	mutable std::vector<const Primitive*>  m_staticTiles;  // tiles that are not excluded
+	mutable Sphere                         m_staticSphere; // around those tiles
+	mutable bool                           m_staticWaiting; // has been put in the waiting list
+	unsigned                               m_stitch;       // changes with any tile's index buffer
+#endif
 };
 
 // ======================================================================

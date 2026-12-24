@@ -12,12 +12,15 @@
 
 #include "clientTerrain/EnvironmentBlock.h"
 #include "sharedFile/Iff.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedTerrain/EnvironmentGroup.h"
 #include "sharedUtility/DataTable.h"
 
 #include <algorithm>
 #include <map>
+#include <set>
+#include <string>
 
 //===================================================================
 
@@ -116,6 +119,12 @@ void EnvironmentBlockManager::load (const EnvironmentGroup* const environmentGro
 		DataTable dataTable;
 		dataTable.load (iff);
 
+		//-- many rows name the same few color ramp files and weather effects
+		bool const shareRamps   = ConfigFile::getKeyBool ("ClientTerrain", "environmentShareRamps", true);
+		bool const deferEffects = ConfigFile::getKeyBool ("ClientTerrain", "environmentDeferEffects", true);
+		std::map<std::string, const EnvironmentBlock*> rampOwners;
+		std::set<std::string> createdEffects;
+
 		const int numberOfRows = dataTable.getNumRows ();
 		int row;
 		for (row = 0; row < numberOfRows; ++row)
@@ -154,7 +163,22 @@ void EnvironmentBlockManager::load (const EnvironmentGroup* const environmentGro
 
 				const int key      = familyId << 16 | data.m_weatherIndex;
 				EnvironmentBlock* const environmentBlock = new EnvironmentBlock ();
-				environmentBlock->setData (data);
+
+				const EnvironmentBlock* sameRamps = 0;
+				if (shareRamps && data.m_colorRampFileName && *data.m_colorRampFileName)
+				{
+					std::map<std::string, const EnvironmentBlock*>::const_iterator const owner = rampOwners.find (data.m_colorRampFileName);
+					if (owner != rampOwners.end ())
+						sameRamps = owner->second;
+					else
+						rampOwners.insert (std::make_pair (std::string (data.m_colorRampFileName), static_cast<const EnvironmentBlock*> (environmentBlock)));
+				}
+
+				//-- the first row with an effect creates it now, which keeps its template and textures loaded for the later ones
+				bool const deferEffect = deferEffects && data.m_cameraAppearanceTemplateName && *data.m_cameraAppearanceTemplateName &&
+					!createdEffects.insert (data.m_cameraAppearanceTemplateName).second;
+
+				environmentBlock->setData (data, sameRamps, deferEffect);
 
 				m_environmentBlockMap->insert (std::make_pair (key, environmentBlock));
 			}

@@ -175,6 +175,9 @@ public:
 		bool         getHasAnyLargerNeighbors () const;
 		unsigned     getHasLargerNeighbors () const;
 
+		// The tree's change count when this node or anything below it last changed.
+		unsigned     getChangeCount () const;
+
 		bool         isOutsideBuildRange () const;
 		void         setOutsideBuildRange (bool b);
 
@@ -290,6 +293,8 @@ public:
 		*/
 		int         m_numberOfChunks;
 
+		unsigned    m_changeCount;
+
 		/**
 		* The worldspace extents of this node. This extent contains all subnodes.
 		*/
@@ -382,6 +387,10 @@ public:
 public:
 
 	static void setUseDistance2d (bool useDistance2d);
+	static bool getUseDistance2d ();
+
+	// Goes up whenever any tree gains or loses a chunk or node, or a distance rule changes.
+	static unsigned getChangeCount ();
 
 public:
 
@@ -588,6 +597,13 @@ inline bool TerrainQuadTree::Node::getHasAnyLargerNeighbors () const
 inline unsigned TerrainQuadTree::Node::getHasLargerNeighbors() const
 {
 	return hasLargerNeighborFlags;
+}
+
+//-----------------------------------------------------------------
+
+inline unsigned TerrainQuadTree::Node::getChangeCount () const
+{
+	return m_changeCount;
 }
 
 //-----------------------------------------------------------------

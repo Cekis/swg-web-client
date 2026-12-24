@@ -222,6 +222,8 @@ const StaticShader &TextureRendererShaderPrimitive::prepareToView() const
 	{
 		NOT_NULL(it->m_textureRenderer);
 
+		it->m_textureRenderer->noteView();
+
 		//-- fetch the texture
 		const Texture *const texture = it->m_textureRenderer->fetchTexture();
 		NOT_NULL(texture);

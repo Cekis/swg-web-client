@@ -13,6 +13,7 @@
 #include "clientGraphics/ShaderTemplate.h"
 #include "clientGraphics/Texture.h"
 #include "clientTextureRenderer/BlueprintTextureRendererTemplate.h"
+#include "clientTextureRenderer/CompositeDetail.h"
 #include "clientTextureRenderer/TextureRendererManager.h"
 #include "sharedFoundation/VoidMemberFunction.h"
 
@@ -21,13 +22,24 @@
 
 // ======================================================================
 
-BlueprintSharedTextureRenderer::BlueprintSharedTextureRenderer(const BlueprintTextureRendererTemplate &textureRendererTemplate, const IntVector &intValues) :
+namespace
+{
+	int s_largeCount;
+}
+
+// ======================================================================
+
+BlueprintSharedTextureRenderer::BlueprintSharedTextureRenderer(const BlueprintTextureRendererTemplate &textureRendererTemplate, const IntVector &intValues, int const size) :
 	TextureRenderer(textureRendererTemplate),
 	m_intValues(new IntVector(intValues)),
-	m_texture(textureRendererTemplate.fetchCompatibleTexture()),
+	m_texture(textureRendererTemplate.fetchCompatibleTexture(size)),
 	m_shaders(new ShaderVector()),
-	m_isBakingComplete(false)
+	m_isBakingComplete(false),
+	m_size(size)
 {
+	if (m_size == CompositeDetail::Large)
+		++s_largeCount;
+
 	//-- create the shaders
 	typedef BlueprintTextureRendererTemplate::ShaderTemplateContainer                  STContainer;
 	typedef BlueprintTextureRendererTemplate::ShaderTemplateContainer::const_iterator  STCIterator;
@@ -48,8 +60,20 @@ BlueprintSharedTextureRenderer::BlueprintSharedTextureRenderer(const BlueprintTe
 
 // ----------------------------------------------------------------------
 
+int BlueprintSharedTextureRenderer::getLargeCount()
+{
+	return s_largeCount;
+}
+
+// ----------------------------------------------------------------------
+
 bool BlueprintSharedTextureRenderer::render()
 {
+	// Several changes in one frame each ask for a composition. When only the queue still holds this one, nobody can
+	// ever see it: the queue releases it next, and it is gone.
+	if (m_size != CompositeDetail::Off && getReferenceCount() == 1)
+		return true;
+
 	const BlueprintTextureRendererTemplate *const trTemplate = safe_cast<const BlueprintTextureRendererTemplate*>(&getTextureRendererTemplate());
 	NOT_NULL(trTemplate);
 
@@ -99,6 +123,9 @@ bool BlueprintSharedTextureRenderer::isTextureReady() const
 
 BlueprintSharedTextureRenderer::~BlueprintSharedTextureRenderer()
 {
+	if (m_size == CompositeDetail::Large)
+		--s_largeCount;
+
 	//-- notify the template that this shared texture renderer is getting destroyed
 	const BlueprintTextureRendererTemplate *const trTemplate = safe_cast<const BlueprintTextureRendererTemplate*>(&getTextureRendererTemplate());
 	NOT_NULL(trTemplate);

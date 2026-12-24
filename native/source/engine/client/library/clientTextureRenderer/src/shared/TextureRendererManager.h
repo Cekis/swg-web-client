@@ -11,6 +11,7 @@
 
 // ======================================================================
 
+class Object;
 class TextureRenderer;
 
 // ======================================================================
@@ -41,6 +42,13 @@ public:
 
 	static void alter(float deltaTime);
 
+	/// The object of the player. Only compared, never used.
+	static void          setOwnObject(Object const *object);
+	static Object const *getOwnObject();
+
+	/// False when enough composed textures have changed their size in this frame.
+	static bool          allowSizeChange();
+
 private:
 
 	typedef stdvector<TextureRenderer*>::fwd  TextureRendererVector;
@@ -60,6 +68,8 @@ private:
 
 	static bool                   ms_installed;
 	static TextureRendererVector *ms_textureRenderers;
+	static Object const          *ms_ownObject;
+	static int                    ms_sizeChanges;
 
 };
 

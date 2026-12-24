@@ -18,6 +18,8 @@ namespace
 	bool  s_disableTextureBaking;
 	int   s_bakedTextureMaxDimension = 2048;
 	bool  s_linearizePaletteDyes = false;
+	bool  s_sizedComposites = false;
+	int   s_largeCompositeLimit = 8;
 
 	int sanitizeBakedTextureMaxDimension(int value)
 	{
@@ -50,6 +52,33 @@ void ConfigClientTextureRenderer::install(void)
 	KEY_INT(bakedTextureMaxDimension, 2048);
 	s_bakedTextureMaxDimension = sanitizeBakedTextureMaxDimension(s_bakedTextureMaxDimension);
 	KEY_BOOL(linearizePaletteDyes, false);
+	refresh();
+}
+
+// ----------------------------------------------------------------------
+
+void ConfigClientTextureRenderer::refresh()
+{
+	s_sizedComposites = ConfigFile::getKeyInt("ClientTextureRenderer", "compositeScale", 1) == 4;
+	if (s_sizedComposites)
+	{
+		int const limit = ConfigFile::getKeyInt("ClientTextureRenderer", "largeCompositeLimit", 8);
+		s_largeCompositeLimit = limit < 0 ? 0 : limit > 64 ? 64 : limit;
+	}
+}
+
+// ----------------------------------------------------------------------
+
+bool ConfigClientTextureRenderer::getSizedComposites()
+{
+	return s_sizedComposites;
+}
+
+// ----------------------------------------------------------------------
+
+int ConfigClientTextureRenderer::getLargeCompositeLimit()
+{
+	return s_largeCompositeLimit;
 }
 
 // ----------------------------------------------------------------------

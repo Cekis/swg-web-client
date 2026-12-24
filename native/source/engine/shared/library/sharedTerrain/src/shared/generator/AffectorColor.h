@@ -14,6 +14,8 @@
 
 #include "sharedTerrain/TerrainGenerator.h"
 
+#include <vector>
+
 class Image;
 
 //===================================================================
@@ -80,6 +82,9 @@ private:
 	float                     lowHeight;
 	float                     highHeight;
 	std::string*              imageName;
+
+	//-- the first row of image
+	std::vector<PackedRgb>    colors;
 
 private:
 
@@ -156,6 +161,9 @@ private:
 	int                         m_familyId;
 	TerrainGeneratorOperation   operation;
 	std::string*                imageName;
+
+	//-- the first row of image
+	std::vector<PackedRgb>      colors;
 
 private:
 

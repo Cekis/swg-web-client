@@ -24,6 +24,7 @@
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/PerformanceTimer.h"
 #include "sharedDebug/Profiler.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFoundation/MemoryBlockManager.h"
@@ -1023,7 +1024,9 @@ bool ClientGlobalWaterManager2::LocalShaderPrimitive::isPotentiallyVisible() con
 {
 	if (!m_usesClipRegion)
 	{
-		return true;
+		//-- prepareToDraw and draw do nothing when no quadrant is in view, so the shader setup can be saved too
+		static bool const &skipUnseen = SwgLive::keep("waterSkipUnseenSheet", ConfigFile::getKeyBool("ClientTerrain", "waterSkipUnseenSheet", true));
+		return !skipUnseen || _getPotentiallyVisibleQuadrants(ShaderPrimitiveSorter::getCurrentCamera()) != 0;
 	}
 
 	Vector meshExtents[8];

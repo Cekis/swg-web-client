@@ -1180,7 +1180,7 @@ void ProceduralTerrainAppearance::_legacyCreateFlora(const Chunk* const chunk)
 
  					Object* const object = new Object ();
 					object->yaw_o (yaw);
-					Appearance * const appearance = AppearanceTemplateList::createAppearance (FileName (FileName::P_appearance, data.familyChildData->appearanceTemplateName));
+					Appearance * const appearance = AppearanceTemplateList::createWorldAppearance (FileName (FileName::P_appearance, data.familyChildData->appearanceTemplateName));
 					appearance->setKeepAlive (true);
 					object->setAppearance (appearance);
 					object->setScale (Vector::xyz111 * scale);						
@@ -1332,7 +1332,7 @@ void ProceduralTerrainAppearance::createFlora (const Chunk* const chunk)
 
 		Object* const object = new Object ();
 		object->yaw_o (yaw);
-		Appearance * const appearance = AppearanceTemplateList::createAppearance (FileName (FileName::P_appearance, data.familyChildData->appearanceTemplateName));
+		Appearance * const appearance = AppearanceTemplateList::createWorldAppearance (FileName (FileName::P_appearance, data.familyChildData->appearanceTemplateName));
 		appearance->setKeepAlive (true);
 		object->setAppearance (appearance);
 		object->setScale (Vector::xyz111 * scale);						

@@ -11,7 +11,9 @@
 #include "clientGraphics/Graphics.h"
 #include "clientGraphics/Camera.h"
 #include "clientTerrain/ClientProceduralTerrainAppearance_ClientChunk.h"
+#include "clientTerrain/ClientRadialFloraManager.h"
 #include "clientTerrain/ConfigClientTerrain.h"
+#include "sharedDebug/PerformanceTimer.h"
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/VoidBindSecond.h"
 #include "sharedFoundation/VoidMemberFunction.h"
@@ -24,7 +26,7 @@
 
 #include <algorithm>
 #include <map>
-#include <set>
+#include <vector>
 
 // ======================================================================
 
@@ -36,11 +38,29 @@ namespace ClientProceduralTerrainAppearanceNamespace
 
 	//-------------------------------------------------------------------
 
+	// Areas whose drawn tile changes in the running selection. Plants take
+	// their height and kind from the drawn tile. Used by one thread only.
+	std::vector<Rectangle2d>* ms_shownAreas = 0;
+
+	void noteShownArea(ClientChunk const * const chunk)
+	{
+		if (ms_shownAreas)
+		{
+			Vector const & a = chunk->getBoxExtent().getMin();
+			Vector const & b = chunk->getBoxExtent().getMax();
+			ms_shownAreas->push_back(Rectangle2d(a.x, a.z, b.x, b.z));
+		}
+	}
+
+	//-------------------------------------------------------------------
+
 	void selectChunkForRender(TerrainQuadTree::Node* node)
 	{
 		if (node->getChunk ())
 		{
 			ClientChunk *chunk = safe_cast<ClientChunk*>(node->getChunk());
+			if (ms_shownAreas && !chunk->isObjectInWorld())
+				noteShownArea(chunk);
 			chunk->addObjectToWorld();
 		}
 		node->setSelectedForRender(true);
@@ -94,6 +114,55 @@ namespace ClientProceduralTerrainAppearanceNamespace
 	//-------------------------------------------------------------------
 
 	bool s_installed = false;
+
+	// 0: choose every tile again each time. 1: not when nothing it depends on has changed. 2: nor in subtrees where nothing has.
+	int s_keepSelection = 0;   // integrator J7: OFF (GROUND-BUILD 00 held until the high view test)
+
+	//-------------------------------------------------------------------
+	// What the ground workers build first. The rings around the player are much larger with the HD settings than
+	// with the original ones, and by distance alone the last tile the original would show comes near the very end.
+	enum RequestOrder
+	{
+		RO_rest,
+		RO_inView,
+		RO_near,         // where everything the player touches or aims at stands
+		RO_close,        // under the plants and the objects around the player
+		RO_original,     // the original client at its default settings would show this tile, as far out as we look
+		RO_COUNT
+	};
+
+	float const cs_originalFullDetail = 4.5f; // in chunks, defaults of the original client
+	float const cs_originalThreshold  = 4.f;
+	float const cs_closeRadius        = 200.f;
+	float const cs_nearRadius         = 608.f;
+
+	//-- A tile is only split when its neighbours are, so the coarser tiles just outside belong to a radius too.
+	float const cs_radiusMargin       = 1.5f; // of the tile's own size
+
+	//-- wider than the square of the largest build radius (8192 m)
+	int const cs_requestOrderStep     = 1 << 27;
+
+	bool orderRequests ()
+	{
+		static bool const order = ConfigFile::getKeyBool ("ClientTerrain", "orderGroundRequests", true);
+		return order;
+	}
+
+	//-------------------------------------------------------------------
+	// Time per frame for taking finished tiles into the world while playing. 0: no limit.
+	float getInsertSeconds ()
+	{
+		static float const seconds = std::max (0.f, ConfigFile::getKeyFloat ("ClientTerrain", "groundInsertMilliseconds", 1.f)) * 0.001f;
+		return seconds;
+	}
+
+	//-------------------------------------------------------------------
+
+	bool haveSameParent (ClientProceduralTerrainAppearance::ChunkRequestInfo const & a, ClientProceduralTerrainAppearance::ChunkRequestInfo const & b)
+	{
+		int const mask = ~(a.m_size * 2 - 1);
+		return a.m_size == b.m_size && (a.m_x & mask) == (b.m_x & mask) && (a.m_z & mask) == (b.m_z & mask);
+	}
 }
 
 using namespace ClientProceduralTerrainAppearanceNamespace;
@@ -118,7 +187,22 @@ ClientProceduralTerrainAppearance::LevelOfDetail::LevelOfDetail (ClientProcedura
 	m_thresholdInternal (0.0f),
 	m_heightBiasThresholdInternal (0),
 	m_forceHighRange (0.0f),
-	m_forceHighRangeSquared (0.0f)
+	m_forceHighRangeSquared (0.0f),
+	m_lastNode (0),
+	m_lastChangeCount (0),
+	m_lastPosition (),
+	m_lastBuildRadiusSquared (0.f),
+	m_lastUseDistance2d (false),
+	m_lastComplete (false),
+	m_requestGroups (),
+	m_urgentRequests (-1),
+	m_blocksNode (0),
+	m_blockOrigin (0),
+	m_largestBlock (0),
+	m_buildRadius (0.f),
+	m_selection (1),
+	m_previousChangeCount (0),
+	m_mayKeepBlocks (false)
 {
 	if (!s_installed)
 	{
@@ -128,6 +212,9 @@ ClientProceduralTerrainAppearance::LevelOfDetail::LevelOfDetail (ClientProcedura
 		setHeightBiasFactor   (ConfigClientTerrain::getHeightBiasFactor ());
 		setForceHighThreshold (ConfigClientTerrain::getHighLevelOfDetailThreshold ());
 		
+		s_keepSelection      = ConfigFile::getKeyInt ("ClientTerrain", "keepTerrainSelection", 0);
+		SwgLive::at("keepTerrainSelection", s_keepSelection);
+
 		const char * const section = "ClientProceduralTerrainAppearance_LevelOfDetail";
 		LocalMachineOptionManager::registerOption (ms_useHeightBias,       section, "useHeightBias");
 		LocalMachineOptionManager::registerOption (ms_forceHighThreshold,  section, "forceHighThreshold");
@@ -278,10 +365,61 @@ float ClientProceduralTerrainAppearance::LevelOfDetail::getForceHighThreshold ()
 
 //-------------------------------------------------------------------
 
-int ClientProceduralTerrainAppearance::LevelOfDetail::computeDesiredLevelOfDetail (TerrainQuadTree::Node & snode, float & closeness) const
+float ClientProceduralTerrainAppearance::LevelOfDetail::adjustFarDetail (float lod) const
+{
+	// Keep full-resolution tiles and their immediate neighbours unchanged.
+	// Delay the 8-to-16 and coarser size transitions by at most eight
+	// threshold steps. Keep this monotonic for quadtree neighbour stitching.
+	static int const farDetail = clamp (0, ConfigFile::getKeyInt ("ClientTerrain", "farTerrainDetailPercent", 0), 50);
+	if (farDetail && lod > 8.f)
+		lod -= std::min (8.f, (lod - 8.f) * (static_cast<float>(farDetail) * 0.01f));
+	return lod;
+}
+
+//-------------------------------------------------------------------
+// The distance below which a node of this size is split.
+
+float ClientProceduralTerrainAppearance::LevelOfDetail::getSplitDistance (int const size)
+{
+	int index = 0;
+	while ((1 << index) < size)
+		++index;
+
+	if (m_splitDistance [index] < 0.f)
+	{
+		float low = 0.f;
+		float high = 65536.f;
+		for (int i = 0; i < 40; ++i)
+		{
+			float const middle = (low + high) * 0.5f;
+			if (static_cast<int>(adjustFarDetail (middle * m_thresholdInternal)) + 1 < size)
+				low = middle;
+			else
+				high = middle;
+		}
+		m_splitDistance [index] = m_forceHighRange + low;
+	}
+	return m_splitDistance [index];
+}
+
+//-------------------------------------------------------------------
+
+int ClientProceduralTerrainAppearance::LevelOfDetail::computeDesiredLevelOfDetail (TerrainQuadTree::Node & snode, float & closeness)
 {
 	const float distanceSquaredToNode = snode.getDistanceSquared (m_referenceObject->getPosition_w ());
 	
+	if (m_mayKeepBlocks && snode.getSize () < (cs_smallestBlock << m_largestBlock))
+	{
+		// How near this distance is to where the split or the build range decision changes, less room for rounding.
+		float const distance = sqrt (distanceSquaredToNode);
+		float const slack = std::min (static_cast<float>(fabs (distance - getSplitDistance (snode.getSize ()))), static_cast<float>(fabs (distance - m_buildRadius))) - 0.05f;
+		for (int i = m_largestBlock; i >= 0 && (cs_smallestBlock << i) > snode.getSize (); --i)
+		{
+			Block * const block = getBlock (snode, i);
+			block->m_slack = std::min (block->m_slack, slack);
+		}
+	}
+
 	//-- get minimum distance to node (closest corner)
 	closeness = m_buildRadiusSquared - distanceSquaredToNode;
 
@@ -310,13 +448,7 @@ int ClientProceduralTerrainAppearance::LevelOfDetail::computeDesiredLevelOfDetai
 		levelOfDetailBias *= snode.getSize ();					
 	}
 
-	// Keep full-resolution tiles and their immediate neighbours unchanged.
-	// Delay the 8-to-16 and coarser size transitions by at most eight
-	// threshold steps. Keep this monotonic for quadtree neighbour stitching.
-	static int const farDetail = clamp (0, ConfigFile::getKeyInt ("ClientTerrain", "farTerrainDetailPercent", 0), 50);
-	float lod = dist * m_thresholdInternal;
-	if (farDetail && lod > 8.f)
-		lod -= std::min (8.f, (lod - 8.f) * (static_cast<float>(farDetail) * 0.01f));
+	float const lod = adjustFarDetail (dist * m_thresholdInternal);
 
 	int result = static_cast<int>(lod) + 1 - levelOfDetailBias;
 	if (result<1)
@@ -325,6 +457,30 @@ int ClientProceduralTerrainAppearance::LevelOfDetail::computeDesiredLevelOfDetai
 	}
 
 	return result;
+}
+
+//-----------------------------------------------------------------
+/**
+ * Higher is sooner: first by kind, then the nearest first. For the four children of node together, because they
+ * are only shown together.
+ */
+int ClientProceduralTerrainAppearance::LevelOfDetail::computeRequestPriority (const TerrainQuadTree::Node & node, bool const inFrustum) const
+{
+	float const distanceSquared = node.getDistanceSquared (m_referenceObject->getPosition_w ());
+	float const distance = static_cast<float> (sqrt (distanceSquared));
+	float const chunkWidth = m_cpta.getChunkWidthInMeters ();
+	float const margin = cs_radiusMargin * static_cast<float> (node.getSize ()) * chunkWidth;
+
+	RequestOrder order = inFrustum ? RO_inView : RO_rest;
+
+	if (static_cast<int> (std::max (0.f, distance - cs_originalFullDetail * chunkWidth) / (cs_originalThreshold * chunkWidth)) + 1 < node.getSize ())
+		order = RO_original;
+	else if (distance <= cs_closeRadius + margin)
+		order = RO_close;
+	else if (distance <= cs_nearRadius + margin)
+		order = RO_near;
+
+	return order * cs_requestOrderStep + clamp (0, static_cast<int> (m_buildRadiusSquared - distanceSquared), cs_requestOrderStep - 1);
 }
 
 //-----------------------------------------------------------------
@@ -372,13 +528,6 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::attemptSplit (TerrainQuad
 	//-- size in chunk-space.
 	const int desiredSize = computeDesiredLevelOfDetail (*node, closeness);
 
-	//-- double the priority of chunks inside the frustum
-	const bool frustum_intersects = !node->isBoxExtentInitialized () || m_frustum->intersects (node->getBoxExtent ().getSphere ());
-	if (frustum_intersects)
-	{
-		closeness *= 2;
-	}
-
 	//-- if the node was marked as outstide the build range
 	//-- free up its sub-tree, starting with grandchildren.
 	if (node->isOutsideBuildRange ())
@@ -393,8 +542,18 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::attemptSplit (TerrainQuad
 	//-- size, then split it.
 	if (desiredSize < node->getSize())
 	{
-		const bool wasFilled = 0 == requestSubNodeChunks(*node, static_cast<int>(closeness));
+		const int requests = requestSubNodeChunks(*node, 0); // refreshRequestPriorities sets the priority
+		const bool wasFilled = 0 == requests;
 		
+		if (requests)
+		{
+			RequestGroup const group = { node, closeness, requests };
+			m_requestGroups.push_back (group);
+			if (m_mayKeepBlocks)
+				for (int i = m_largestBlock; i >= 0 && (cs_smallestBlock << i) >= node->getSize (); --i)
+					getBlock (*node, i)->m_complete = false;
+		}
+
 		if (wasFilled)
 		{
 			// This is the only non-terminal exit case.
@@ -460,6 +619,14 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::processSplitList()
 		}
 	}
 	
+	int const blockLevel = m_mayKeepBlocks && !m_currentSplitList.empty () ? getBlockLevel (m_currentSplitList.front ()->getSize ()) : -1;
+	int const childBlockLevel = m_mayKeepBlocks && !m_currentSplitList.empty () ? getBlockLevel (m_currentSplitList.front ()->getSize () / 2) : -1;
+	if (blockLevel >= 0)
+	{
+		for (SplitList::const_iterator iter = m_currentSplitList.begin (); iter != m_currentSplitList.end (); ++iter)
+			setBlockState (**iter, (*iter)->isOutsideBuildRange () ? BS_outside : (*iter)->isSelectedForRender () ? BS_selected : BS_split);
+		chooseKeptBlocks (blockLevel);
+	}
 	
 	{
 		for (SplitList::iterator iter = m_currentSplitList.begin (); iter != m_currentSplitList.end (); ++iter)
@@ -469,6 +636,9 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::processSplitList()
 			
 			NOT_NULL (node);
 			
+			if (blockLevel >= 0 && getBlock (*node, blockLevel)->m_kept == m_selection)
+				continue;
+
 			if (node->isOutsideBuildRange())
 			{
 				continue;
@@ -527,9 +697,12 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::processSplitList()
 							 )
 						{
 							safe_cast <ClientChunk *>(snode->getChunk ())->resetIndices (snode->getHasLargerNeighbors());
+							noteShownArea(safe_cast <ClientChunk *>(snode->getChunk ())); // its edge triangles moved
 						}
 
 						selectChunkForRender(snode);
+						if (childBlockLevel >= 0)
+							setBlockState (*snode, BS_selected);
 
 						// make sure there are no children selected for render
 						// Not sure if this is needed....
@@ -574,6 +747,7 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::processSplitList()
 					 )
 				{
 					safe_cast <ClientChunk *>(node->getChunk ())->resetIndices (node->getHasLargerNeighbors());
+					noteShownArea(safe_cast <ClientChunk *>(node->getChunk ())); // its edge triangles moved
 				}
 				
 			}
@@ -587,6 +761,188 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::processSplitList()
 
 
 //-----------------------------------------------------------------
+// Which tiles a block (a node of one of the block sizes) shows depends on its own nodes' decisions and on the tiles
+// touching it. Those tiles belong to the eight blocks around it, and their own choice comes from there or from coarser
+// levels, which show in the nine blocks' states. So when all nine have the state they had, no node in them can have
+// crossed one of its distances and none gained or lost a chunk, the block's tiles, edges and world objects are what
+// they already are.
+
+int ClientProceduralTerrainAppearance::LevelOfDetail::getBlockLevel (int const size) const
+{
+	for (int i = 0; i <= m_largestBlock; ++i)
+		if (size == cs_smallestBlock << i)
+			return i;
+	return -1;
+}
+
+//-----------------------------------------------------------------
+
+ClientProceduralTerrainAppearance::LevelOfDetail::Block * ClientProceduralTerrainAppearance::LevelOfDetail::getBlock (const TerrainQuadTree::Node & node, int const blockLevel)
+{
+	int const size = cs_smallestBlock << blockLevel;
+	return &m_blocks [blockLevel][static_cast<size_t>(((node.getZ () - m_blockOrigin) / size) * m_blocksPerSide [blockLevel] + (node.getX () - m_blockOrigin) / size)];
+}
+
+//-----------------------------------------------------------------
+
+void ClientProceduralTerrainAppearance::LevelOfDetail::setBlockState (const TerrainQuadTree::Node & node, BlockState const state)
+{
+	Block * const block = getBlock (node, getBlockLevel (node.getSize ()));
+	block->m_lastState = static_cast<uint8>(block->m_selection + 1 == m_selection ? block->m_state : BS_none);
+	block->m_state = static_cast<uint8>(state);
+	block->m_selection = m_selection;
+}
+
+//-----------------------------------------------------------------
+
+bool ClientProceduralTerrainAppearance::LevelOfDetail::isBlockUnchanged (const TerrainQuadTree::Node * const node, int const blockLevel)
+{
+	if (!node)
+		return false;
+
+	for (int i = blockLevel + 1; i <= m_largestBlock; ++i)
+		if (getBlock (*node, i)->m_kept == m_selection)
+			return true;
+
+	Block const & block = *getBlock (*node, blockLevel);
+	if (block.m_selection != m_selection)
+		return block.m_selection + 1 != m_selection; // not reached now: was it before?
+
+	if (block.m_state != block.m_lastState)
+		return false;
+
+	return block.m_state != BS_split || (node->getChangeCount () <= m_previousChangeCount && block.m_slack > 0.f && m_lastPosition.magnitudeBetweenSquared (block.m_position) < sqr (block.m_slack));
+}
+
+//-----------------------------------------------------------------
+
+void ClientProceduralTerrainAppearance::LevelOfDetail::chooseKeptBlocks (int const blockLevel)
+{
+	BlockPointerList const & blocks = m_currentBlocks [blockLevel];
+	for (BlockPointerList::const_iterator i = blocks.begin (); i != blocks.end (); ++i)
+	{
+		Block & block = **i;
+		TerrainQuadTree::Node const * const node = block.m_node;
+		if (block.m_selection != m_selection || block.m_state != BS_split || !block.m_complete || !isBlockUnchanged (node, blockLevel))
+			continue;
+
+		TerrainQuadTree::Node const * const north = node->getNeighbor (TerrainQuadTree::Node::NORTH);
+		TerrainQuadTree::Node const * const south = node->getNeighbor (TerrainQuadTree::Node::SOUTH);
+		if (north && south &&
+			isBlockUnchanged (north, blockLevel) && isBlockUnchanged (south, blockLevel) &&
+			isBlockUnchanged (node->getNeighbor (TerrainQuadTree::Node::WEST), blockLevel) && isBlockUnchanged (node->getNeighbor (TerrainQuadTree::Node::EAST), blockLevel) &&
+			isBlockUnchanged (north->getNeighbor (TerrainQuadTree::Node::WEST), blockLevel) && isBlockUnchanged (north->getNeighbor (TerrainQuadTree::Node::EAST), blockLevel) &&
+			isBlockUnchanged (south->getNeighbor (TerrainQuadTree::Node::WEST), blockLevel) && isBlockUnchanged (south->getNeighbor (TerrainQuadTree::Node::EAST), blockLevel))
+		{
+			block.m_kept = m_selection;
+			// The larger blocks around it are being looked into: they can move no further than this one can.
+			float const slack = block.m_slack - sqrt (m_lastPosition.magnitudeBetweenSquared (block.m_position)) - 0.01f;
+			for (int j = blockLevel + 1; j <= m_largestBlock; ++j)
+			{
+				Block * const larger = getBlock (*node, j);
+				larger->m_slack = std::min (larger->m_slack, slack);
+			}
+		}
+	}
+
+	for (BlockPointerList::const_iterator i = blocks.begin (); i != blocks.end (); ++i)
+	{
+		Block & block = **i;
+		if (block.m_kept == m_selection)
+			continue;
+
+		// While a block is kept, the smaller ones in it are not looked at: bring those it had up to date.
+		int const lastState = block.m_selection == m_selection ? block.m_lastState : block.m_selection + 1 == m_selection ? block.m_state : BS_none;
+		if (blockLevel > 0 && lastState == BS_split && block.m_opened + 1 != m_selection)
+		{
+			for (int j = 0; j < 4; ++j)
+				if (block.m_node->getSubNode (j))
+				{
+					Block * const smaller = getBlock (*block.m_node->getSubNode (j), blockLevel - 1);
+					if (smaller->m_selection == block.m_opened)
+						smaller->m_selection = m_selection - 1;
+				}
+		}
+
+		block.m_opened = m_selection;
+		block.m_position = m_lastPosition;
+		block.m_slack = 1.e9f;
+		block.m_complete = block.m_state != BS_selected;
+		for (int j = 0; j < 4; ++j)
+			if (block.m_node->getSubNode (j))
+				prepareNodes (block.m_node->getSubNode (j), blockLevel - 1);
+	}
+}
+
+//-----------------------------------------------------------------
+// Clears the last selection's flags down to the blocks of this level, which chooseKeptBlocks takes care of.
+
+void ClientProceduralTerrainAppearance::LevelOfDetail::prepareNodes (TerrainQuadTree::Node * const node, int const blockLevel)
+{
+	TerrainQuadTree::Node *snode = 0;
+	TerrainQuadTree::Iterator clean_node_iter (node);
+	while ((snode = clean_node_iter.getCurNode()) != 0)
+	{
+		snode->setOutsideBuildRange(false);
+		snode->setSelectedForRender(false);
+		snode->clearHasLargerNeighbors();
+
+		if (blockLevel >= 0 && snode->getSize () == cs_smallestBlock << blockLevel)
+		{
+			Block * const block = getBlock (*snode, blockLevel);
+			block->m_node = snode;
+			m_currentBlocks [blockLevel].push_back (block);
+			IGNORE_RETURN(clean_node_iter.advance());
+		}
+		else
+			IGNORE_RETURN(clean_node_iter.descend());
+	}
+}
+
+//-----------------------------------------------------------------
+// The selection follows from the settings (setDirty), the tree, the build radius and where the reference object is.
+// The camera only sets the order in which missing chunks are built.
+
+bool ClientProceduralTerrainAppearance::LevelOfDetail::isLastSelectionCurrent (const Vector & position, float const buildRadiusSquared, const TerrainQuadTree::Node * const node) const
+{
+	return s_keepSelection && !m_dirty && node == m_lastNode && TerrainQuadTree::getChangeCount () == m_lastChangeCount && buildRadiusSquared == m_lastBuildRadiusSquared && position == m_lastPosition;
+}
+
+//-----------------------------------------------------------------
+// Gives the last selection's requests the priorities a new selection would, for this frame and view.
+
+void ClientProceduralTerrainAppearance::LevelOfDetail::refreshRequestPriorities ()
+{
+	m_urgentRequests = 0;
+
+	ChunkRequestInfoList::iterator request = m_chunkRequestInfoList->begin ();
+	for (RequestGroupList::const_iterator i = m_requestGroups.begin (); i != m_requestGroups.end (); ++i)
+	{
+		float closeness = i->m_closeness;
+		bool const inFrustum = !i->m_node->isBoxExtentInitialized () || m_frustum->intersects (i->m_node->getBoxExtent ().getSphere ());
+		if (inFrustum)
+			closeness *= 2;
+
+		int const priority = orderRequests () ? computeRequestPriority (*i->m_node, inFrustum) : Graphics::getFrameNumber () + static_cast<int>(closeness);
+		for (int j = 0; j < i->m_count; ++j, ++request)
+			request->m_priority = priority;
+
+		if (priority >= RO_close * cs_requestOrderStep)
+			m_urgentRequests += i->m_count;
+	}
+}
+
+//-----------------------------------------------------------------
+/**
+ * True when the ground is final where plants and nearby objects stand, and everywhere at least what the original client
+ * shows at its default settings. The rest comes while playing.
+ */
+bool ClientProceduralTerrainAppearance::LevelOfDetail::isGoodEnoughToPlay () const
+{
+	return orderRequests () && m_urgentRequests == 0;
+}
+
+//-----------------------------------------------------------------
 
 bool ClientProceduralTerrainAppearance::LevelOfDetail::selectActualLevelOfDetail(const Camera* const camera,
 																											const Object* const referenceObject, 
@@ -594,22 +950,6 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::selectActualLevelOfDetail
 																											TerrainQuadTree::Node* const node
 																											)
 {
-	TerrainQuadTree::Node *snode = 0;
-	TerrainQuadTree::Iterator clean_node_iter (node);
-
-	//--------------------------------------------------------------------------
-	//-- iterate through the quadtree and remove all the chunks from the world.
-	//-- also, prepare each node for LOD calculation by clearing relevant flags.
-	while ((snode = clean_node_iter.getCurNode()) != 0)
-	{
-		snode->setOutsideBuildRange(false);
-		snode->setSelectedForRender(false);
-		snode->clearHasLargerNeighbors();
-
-		IGNORE_RETURN(clean_node_iter.descend());
-	}
-	//--------------------------------------------------------------------------
- 	
 	m_referenceObject = referenceObject;
 	m_frustum = frustum;
 
@@ -620,7 +960,56 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::selectActualLevelOfDetail
 	float const requested = camera ? std::min (camera->getFarPlane (), static_cast<float>(farRadius)) : 0.f;
 	m_buildRadiusSquared = sqr (std::max (legacyRadius, requested));
 
+	Vector const position = referenceObject->getPosition_w ();
+	if (isLastSelectionCurrent (position, m_buildRadiusSquared, node))
+	{
+		refreshRequestPriorities ();
+		m_referenceObject = 0;
+		m_frustum = 0;
+		return m_lastComplete;
+	}
+
+	// What the last selection decided holds for this one only under the same rules.
+	bool const sameRules = !m_dirty && node == m_lastNode && m_buildRadiusSquared == m_lastBuildRadiusSquared && TerrainQuadTree::getUseDistance2d () == m_lastUseDistance2d;
+	m_buildRadius = sqrt (m_buildRadiusSquared);
+	m_mayKeepBlocks = s_keepSelection > 1 && node->getSize () > cs_smallestBlock && !(ms_useHeightBias && m_heightBiasThresholdInternal);
+	++m_selection;
+	if (!sameRules || !m_mayKeepBlocks)
+	{
+		m_selection += 2; // no block remembers the selection before this one
+		std::fill (m_splitDistance, m_splitDistance + 16, -1.f);
+	}
+	if (m_mayKeepBlocks && node != m_blocksNode) // m_lastNode also changes while no blocks are kept
+	{
+		m_blocksNode = node;
+		Block const empty = { 0, Vector (), 0.f, 0, 0, 0, BS_none, BS_none, false };
+		m_blockOrigin = node->getX ();
+		m_largestBlock = 0;
+		while (m_largestBlock + 1 < cs_blockLevels && (cs_smallestBlock << (m_largestBlock + 1)) < node->getSize ())
+			++m_largestBlock;
+		for (int i = 0; i <= m_largestBlock; ++i)
+		{
+			m_blocksPerSide [i] = node->getSize () / (cs_smallestBlock << i);
+			m_blocks [i].assign (static_cast<size_t>(m_blocksPerSide [i]) * static_cast<size_t>(m_blocksPerSide [i]), empty);
+		}
+	}
+	m_previousChangeCount = m_lastChangeCount;
+
+	// Taken before the selection, which can drop chunks itself: then the next call selects again, as it always did.
+	m_lastNode = node;
+	m_lastChangeCount = TerrainQuadTree::getChangeCount ();
+	m_lastPosition = position;
+	m_lastBuildRadiusSquared = m_buildRadiusSquared;
+	m_lastUseDistance2d = TerrainQuadTree::getUseDistance2d ();
+	m_requestGroups.clear ();
+
 	//--------------------------------------------------------------------------
+	//-- prepare each node for LOD calculation by clearing relevant flags.
+	for (int i = 0; i < cs_blockLevels; ++i)
+		m_currentBlocks [i].clear ();
+	prepareNodes (node, m_mayKeepBlocks ? m_largestBlock : -1);
+	//--------------------------------------------------------------------------
+
 	m_chunkRequestInfoList->clear ();
 
 	bool complete = true;
@@ -631,6 +1020,7 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::selectActualLevelOfDetail
 	{
 		complete = processSplitList() && complete;
 	}
+	refreshRequestPriorities ();
 	//--------------------------------------------------------------------------
 
 #ifdef _DEBUG
@@ -638,6 +1028,7 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::selectActualLevelOfDetail
 	//-- iterate through the quadtree and remove all the chunks from the world.
 	//-- also, prepare each node for LOD calculation by clearing relevant flags.
 	{
+		TerrainQuadTree::Node *snode = 0;
 		TerrainQuadTree::Iterator test_node_iter (node);
 		while ((snode = test_node_iter.getCurNode()) != 0)
 		{
@@ -663,6 +1054,7 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::selectActualLevelOfDetail
 	m_frustum = 0;
 
 	setDirty (false);
+	m_lastComplete = complete;
 
 	return complete;
 }
@@ -734,7 +1126,18 @@ bool ClientProceduralTerrainAppearance::selectActualLevelOfDetail (const Camera*
 		DEBUG_REPORT_LOG_PRINT (ConfigSharedTerrain::getDebugReportLogPrint (),(" INIT chunk count %d\n", getChunkTree ()->getNumberOfChunks ()));		
 	}
 
+	std::vector<Rectangle2d> shownAreas;
+	if (ClientRadialFloraManager::followsShownGround ())
+		ms_shownAreas = &shownAreas;
+
 	bool complete = m_levelOfDetail->selectActualLevelOfDetail (camera, referenceObject, frustum, startNode);
+
+	ms_shownAreas = 0;
+	if (!shownAreas.empty ())
+	{
+		for (FloraManagerList::const_iterator i = m_floraManagerList->begin (); i != m_floraManagerList->end (); ++i)
+			(*i)->markGroundShown (shownAreas);
+	}
 
 #if _DEBUG
 
@@ -775,7 +1178,8 @@ bool ClientProceduralTerrainAppearance::selectActualLevelOfDetail (const Camera*
 	//-- todo remove this when the level of detail system proactively pre-requests chunks
 	DEBUG_FATAL (complete && requestInfoList.size (), ("terrain level of detail claimed to be complete but requested more chunks.\n"));
 	
-	if (!requestInfoList.empty ())
+	//-- in order, the list replaces what is waiting, so an empty one counts too
+	if (!requestInfoList.empty () || (ms_multiThreadedTerrainGeneration && orderRequests ()))
 	{
 		if (ms_multiThreadedTerrainGeneration)
 			insertChunkCreationRequests (requestInfoList);
@@ -794,6 +1198,96 @@ bool ClientProceduralTerrainAppearance::selectActualLevelOfDetail (const Camera*
 
 // ======================================================================
 
+// Called with m_requestCriticalSection held.
+
+void ClientProceduralTerrainAppearance::openRequestGates ()
+{
+	m_requestGate.open ();
+	if (!m_helperList->empty ())
+		m_helperGate.open ();
+}
+
+//-----------------------------------------------------------------
+/**
+ * Takes the most urgent request, for a helper the most urgent one that it can do. Called with m_requestCriticalSection held.
+ * @return false if there is none, or while the ground changes its edition.
+ */
+bool ClientProceduralTerrainAppearance::claimChunkRequest (const bool isHelper, ChunkRequestInfo& requestInfo)
+{
+	if (m_holdRequestThread)
+		return false;
+
+	ChunkRequestInfoMap::iterator iter = m_pendingChunkRequestInfoMap->end ();
+
+	if (isHelper && (m_runTimeRuleEverywhere || !m_runTimeRuleExtentList->empty ()))
+	{
+		if (m_runTimeRuleEverywhere)
+			return false;
+
+		int tries = 64;
+		for (;;)
+		{
+			if (iter == m_pendingChunkRequestInfoMap->begin () || !tries--)
+				return false;
+
+			--iter;
+
+			//-- the same area as in TerrainGenerator::affect, which leaves out rules that do not touch it
+			const ChunkRequestInfo& candidate = iter->second;
+			const Vector start = getChunkStart (candidate.m_x, candidate.m_z, candidate.m_size);
+			const float width = static_cast<float> (numberOfPoles - 1) * (proceduralTerrainAppearanceTemplate->getTileWidthInMeters () * 0.5f * candidate.m_size);
+			const Rectangle2d extent (start.x, start.z, start.x + width, start.z + width);
+
+			RegionList::const_iterator rule = m_runTimeRuleExtentList->begin ();
+			while (rule != m_runTimeRuleExtentList->end () && !rule->intersects (extent))
+				++rule;
+
+			if (rule == m_runTimeRuleExtentList->end ())
+				break;
+		}
+	}
+	else
+	{
+		if (iter == m_pendingChunkRequestInfoMap->begin ())
+			return false;
+
+		--iter;
+	}
+
+	//-- make a copy
+	requestInfo = iter->second;
+	m_pendingChunkRequestInfoMap->erase (iter);
+
+	DEBUG_FATAL (requestInfo.m_chunk, ("pending chunk request had non-null chunk\n"));
+
+	//-- go ahead and insert the chunkless request on the completed set
+	m_completedChunkRequestInfoList->push_back (requestInfo);
+
+	return true;
+}
+
+//-----------------------------------------------------------------
+/**
+ * Fills in the chunk of a claimed request. Several can be under way, so it need not be the last one. Called with
+ * m_requestCriticalSection held.
+ */
+void ClientProceduralTerrainAppearance::finishChunkRequest (const ChunkRequestInfo& requestInfo)
+{
+	for (size_t i = m_completedChunkRequestInfoList->size (); i-- > 0; )
+	{
+		const ChunkRequestInfo& claimed = (*m_completedChunkRequestInfoList) [i];
+		if (!claimed.m_chunk && claimed == requestInfo)
+		{
+			claimed.m_chunk = requestInfo.m_chunk;
+			return;
+		}
+	}
+
+	DEBUG_FATAL (true, ("finished chunk was not requested\n"));
+}
+
+//-----------------------------------------------------------------
+
 void ClientProceduralTerrainAppearance::threadRoutine()
 {
 	for (;;)
@@ -810,25 +1304,12 @@ void ClientProceduralTerrainAppearance::threadRoutine()
 				return; // A4, B5, C5 terminate thread
 			}
 
-			if (m_pendingChunkRequestInfoMap->empty ())
-			{
+			ChunkRequestInfo requestInfo;
+			if (!claimChunkRequest (false, requestInfo))
 				break;
-			}
-			
-			TerrainQuadTree::Node * const startNode = getChunkTree ()->getTopNode ();
-			if (startNode->getChunk () == 0)		
+
+			if (getChunkTree ()->getTopNode ()->getChunk () == 0)
 				WARNING(true, ("ClientProceduralTerrainAppearance_LevelOfDetail processing threadRoutine with no master chunk"));
-			
-			
-			ChunkRequestInfoMap::reverse_iterator riter = m_pendingChunkRequestInfoMap->rbegin ();
-			//-- make a copy
-			ChunkRequestInfo requestInfo = (*riter).second;
-			m_pendingChunkRequestInfoMap->erase ((++riter).base ());
-
-			DEBUG_FATAL (requestInfo.m_chunk, ("pending chunk request had non-null chunk\n"));
-
-			//-- go ahead and insert the chunkless request on the completed set
-			m_completedChunkRequestInfoList->push_back (requestInfo);
 
 			//-- we can desynchronize while we do the actual (expensive) work of creating the chunk
 			m_requestCriticalSection.leave ();
@@ -840,13 +1321,47 @@ void ClientProceduralTerrainAppearance::threadRoutine()
 			//-- resync to modify the completed chunk request info
 			m_requestCriticalSection.enter (); // B1 - enters here when the destructor releases the lock
 
-			//-- this is valid because inserting/removing elements into a set does not invalidate iterators
-			m_completedChunkRequestInfoList->back ().m_chunk = requestInfo.m_chunk; // B2 - useless
+			finishChunkRequest (requestInfo); // B2 - useless
 		}
 
 		m_requestGate.close();
 		m_requestCriticalSection.leave();
 		// If the terminate request happens here before we wait on the gate, path C
+	}
+}
+
+//-----------------------------------------------------------------
+// As threadRoutine.
+
+void ClientProceduralTerrainAppearance::helperRoutine (GroundHelper* const helper)
+{
+	for (;;)
+	{
+		m_helperGate.wait ();
+
+		m_requestCriticalSection.enter ();
+		for (;;)
+		{
+			if (m_quitRequestThread)
+			{
+				m_requestCriticalSection.leave ();
+				return;
+			}
+
+			ChunkRequestInfo requestInfo;
+			if (!claimChunkRequest (true, requestInfo))
+				break;
+
+			m_requestCriticalSection.leave ();
+			requestInfo.m_chunk = createClientChunk (requestInfo.m_x, requestInfo.m_z, requestInfo.m_size, 0, helper);
+			m_requestCriticalSection.enter ();
+
+			finishChunkRequest (requestInfo);
+		}
+
+		//-- The next requests open it again. While the ground is incomplete those come every frame.
+		m_helperGate.close ();
+		m_requestCriticalSection.leave ();
 	}
 }
 
@@ -871,8 +1386,14 @@ void ClientProceduralTerrainAppearance::retrieveCompletedChunkCreationRequests (
 					boxExtent.setMin (Vector::maxXYZ);
 					boxExtent.setMax (Vector::negativeMaxXYZ);
 
+					//-- The rest waits for the next frame, in the order it was asked for. At least one group of four goes in.
+					float const limit = m_insertAllChunks ? 0.f : getInsertSeconds ();
+					PerformanceTimer timer;
+					timer.start ();
+
 					ChunkRequestInfoList::iterator iter = m_completedChunkRequestInfoList->begin ();
 					ChunkRequestInfoList::iterator end = m_completedChunkRequestInfoList->end ();
+					bool inserted = false;
 					for (; iter != end; ++iter)
 					{
 						const ChunkRequestInfo& requestInfo = *iter;
@@ -883,6 +1404,9 @@ void ClientProceduralTerrainAppearance::retrieveCompletedChunkCreationRequests (
 						if (!requestInfo.m_chunk)
 							break;
 
+						if (limit > 0.f && iter != m_completedChunkRequestInfoList->begin () && !haveSameParent (*(iter - 1), requestInfo) && timer.getSplitTime () > limit)
+							break;
+
 						// add it to the terrain
 						if (getChunkTree ()->findChunk (requestInfo.m_x, requestInfo.m_z, requestInfo.m_size) == 0)
 						{
@@ -891,6 +1415,7 @@ void ClientProceduralTerrainAppearance::retrieveCompletedChunkCreationRequests (
 
 							//-- tell the flora system the chunk has changed
 							boxExtent.grow (requestInfo.m_chunk->getBoxExtent ());
+							inserted = true;
 						}
 						else
 						{
@@ -903,10 +1428,16 @@ void ClientProceduralTerrainAppearance::retrieveCompletedChunkCreationRequests (
 
 					IGNORE_RETURN (m_completedChunkRequestInfoList->erase (m_completedChunkRequestInfoList->begin (), iter));
 
-					//-- tell the flora system what regions have changed
-					std::for_each (m_floraManagerList->begin (), m_floraManagerList->end (), VoidBindSecond (VoidMemberFunction (&ClientRadialFloraManager::markExtentDirty), &boxExtent));
+					//-- Tell the flora system what regions have changed. With nothing taken in, the box is still inside out, and
+					//   its owners would take that for the whole world and place every plant again.
+					if (inserted)
+					{
+						//-- unless the plants follow the drawn tiles: these are not drawn yet
+						if (!ClientRadialFloraManager::followsShownGround ())
+							std::for_each (m_floraManagerList->begin (), m_floraManagerList->end (), VoidBindSecond (VoidMemberFunction (&ClientRadialFloraManager::markExtentDirty), &boxExtent));
 
-					TerrainObject::terrainChanged (Rectangle2d (boxExtent.getLeft (), boxExtent.getBack (), boxExtent.getRight (), boxExtent.getFront ()));
+						TerrainObject::terrainChanged (Rectangle2d (boxExtent.getLeft (), boxExtent.getBack (), boxExtent.getRight (), boxExtent.getFront ()));
+					}
 				}
 			}
 			break;
@@ -1021,22 +1552,63 @@ void ClientProceduralTerrainAppearance::retrieveCompletedChunkCreationRequests (
 
 //-----------------------------------------------------------------
 
-// The HD settings ask for thousands of chunks each frame while the scene loads. Finding each one by walking all waiting requests
-// took longer than making the chunks, and the generator thread had to wait for the lock meanwhile.
-struct ChunkRequestOrder
+// Finds requests by position and size. insertChunkCreationRequests used to walk the whole completed list and pending
+// map for every request, on every frame until the terrain was filled in, while holding the lock the build thread needs.
+// With thousands of requests that took up to a second a frame. One table for each call gives the same answers.
+class ChunkRequestTable
 {
-	bool operator () (const ClientProceduralTerrainAppearance::ChunkRequestInfo & lhs, const ClientProceduralTerrainAppearance::ChunkRequestInfo & rhs) const
-	{
-		if (lhs.m_x != rhs.m_x)
-			return lhs.m_x < rhs.m_x;
-		if (lhs.m_z != rhs.m_z)
-			return lhs.m_z < rhs.m_z;
-		return lhs.m_size < rhs.m_size;
-	}
-};
+public:
+	typedef ClientProceduralTerrainAppearance::ChunkRequestInfo ChunkRequestInfo;
+	typedef ClientProceduralTerrainAppearance::ChunkRequestInfoMap ChunkRequestInfoMap;
 
-typedef std::map<ClientProceduralTerrainAppearance::ChunkRequestInfo, ClientProceduralTerrainAppearance::ChunkRequestInfoMap::iterator, ChunkRequestOrder> PendingChunkRequests;
-typedef std::set<ClientProceduralTerrainAppearance::ChunkRequestInfo, ChunkRequestOrder> CompletedChunkRequests;
+	struct Slot
+	{
+		int m_x;
+		int m_z;
+		int m_size; // 0: empty, no chunk has this size
+		bool m_completed;
+		ChunkRequestInfoMap::iterator m_pending;
+	};
+
+	// Room for this many requests at half load.
+	explicit ChunkRequestTable (size_t const requests) :
+		m_slots (),
+		m_mask (0)
+	{
+		size_t slots = 16;
+		while (slots < requests * 2)
+			slots *= 2;
+		Slot const empty = { 0, 0, 0, false, ChunkRequestInfoMap::iterator () };
+		m_slots.resize (slots, empty);
+		m_mask = slots - 1;
+	}
+
+	// The request's slot, or the empty one where it belongs.
+	Slot & find (ChunkRequestInfo const & requestInfo)
+	{
+		size_t h = static_cast<size_t> (requestInfo.m_x) * 73856093u ^ static_cast<size_t> (requestInfo.m_z) * 19349663u ^ static_cast<size_t> (requestInfo.m_size) * 83492791u;
+		h ^= h >> 15;
+		for (;; ++h)
+		{
+			Slot & slot = m_slots [h & m_mask];
+			if (!slot.m_size || (slot.m_x == requestInfo.m_x && slot.m_z == requestInfo.m_z && slot.m_size == requestInfo.m_size))
+				return slot;
+		}
+	}
+
+	static void set (Slot & slot, ChunkRequestInfo const & requestInfo, bool const completed, ChunkRequestInfoMap::iterator const pending)
+	{
+		slot.m_x = requestInfo.m_x;
+		slot.m_z = requestInfo.m_z;
+		slot.m_size = requestInfo.m_size;
+		slot.m_completed = completed;
+		slot.m_pending = pending;
+	}
+
+private:
+	std::vector<Slot> m_slots;
+	size_t m_mask;
+};
 
 //-----------------------------------------------------------------
 
@@ -1045,23 +1617,58 @@ void ClientProceduralTerrainAppearance::insertChunkCreationRequests (const Chunk
 	// todo: make non-multithread terrain queue up requests and amortize chunk creation over time in single thread
 	DEBUG_FATAL (!ms_multiThreadedTerrainGeneration, ("insertChunkCreationRequests should only be called for multi-threaded terrain.\n"));
 
+	if (orderRequests ())
+	{
+		//-- The list names every tile that is still missing, so it replaces what was waiting: tiles nobody wants any more
+		//   are dropped, and the rest takes its new place. Sorted before the lock, so the workers keep going meanwhile.
+		ChunkRequestInfoMap requests;
+		ChunkRequestTable table (requestInfoList.size ());
+		for (ChunkRequestInfoList::const_iterator i = requestInfoList.begin (); i != requestInfoList.end (); ++i)
+			ChunkRequestTable::set (table.find (*i), *i, false, requests.insert (std::make_pair (i->m_priority, *i)));
+
+		m_requestCriticalSection.enter ();
+
+			//-- finished or being built, but not in the tree yet
+			for (ChunkRequestInfoList::const_iterator i = m_completedChunkRequestInfoList->begin (); i != m_completedChunkRequestInfoList->end (); ++i)
+			{
+				ChunkRequestTable::Slot const & slot = table.find (*i);
+				if (slot.m_size)
+					requests.erase (slot.m_pending);
+			}
+
+			m_pendingChunkRequestInfoMap->swap (requests);
+
+			if (!m_pendingChunkRequestInfoMap->empty ())
+				openRequestGates ();
+
+		m_requestCriticalSection.leave ();
+		return;
+	}
+
 	int numberOfRequests = 0;
 
 	m_requestCriticalSection.enter ();
 	{
 		int lowPriority = 9999999;
 
-		CompletedChunkRequests const completed (m_completedChunkRequestInfoList->begin (), m_completedChunkRequestInfoList->end ());
-		PendingChunkRequests pending;
+		ChunkRequestTable table (m_completedChunkRequestInfoList->size () + m_pendingChunkRequestInfoMap->size () + requestInfoList.size ());
+		for (ChunkRequestInfoList::const_iterator i = m_completedChunkRequestInfoList->begin (); i != m_completedChunkRequestInfoList->end (); ++i)
+			ChunkRequestTable::set (table.find (*i), *i, true, m_pendingChunkRequestInfoMap->end ());
 		for (ChunkRequestInfoMap::iterator i = m_pendingChunkRequestInfoMap->begin (); i != m_pendingChunkRequestInfoMap->end (); ++i)
-			IGNORE_RETURN (pending.insert (std::make_pair (i->second, i)));
+		{
+			ChunkRequestTable::Slot & slot = table.find (i->second);
+			if (!slot.m_size)
+				ChunkRequestTable::set (slot, i->second, false, i);
+		}
 
 		ChunkRequestInfoList::const_iterator iter = requestInfoList.begin ();
 		for (; iter != requestInfoList.end (); ++iter)
 		{
 			const ChunkRequestInfo& requestInfo = (*iter);
+			ChunkRequestTable::Slot & slot = table.find (requestInfo);
+
 			//-- if it is already on the completed set, skip it
-			if (completed.find (requestInfo) != completed.end ())
+			if (slot.m_size && slot.m_completed)
 			{
 				continue;
 			}
@@ -1070,25 +1677,23 @@ void ClientProceduralTerrainAppearance::insertChunkCreationRequests (const Chunk
 			if (getChunkTree ()->findChunk (requestInfo.m_x, requestInfo.m_z, requestInfo.m_size) != 0)
 				continue;
 
-			const PendingChunkRequests::iterator piter = pending.find (requestInfo);
-
 			//-- request is already on the pending map.  bump up the priority
-			if (piter != pending.end ())
+			if (slot.m_size)
 			{
-				m_pendingChunkRequestInfoMap->erase (piter->second);
+				m_pendingChunkRequestInfoMap->erase (slot.m_pending);
 
 				//-- make a copy
 				ChunkRequestInfo newChunkRequestInfo = requestInfo;
 				++newChunkRequestInfo.m_priority;
 				lowPriority = std::min (lowPriority, newChunkRequestInfo.m_priority);
-				piter->second = m_pendingChunkRequestInfoMap->insert (std::make_pair (newChunkRequestInfo.m_priority, newChunkRequestInfo));
+				slot.m_pending = m_pendingChunkRequestInfoMap->insert (std::make_pair (newChunkRequestInfo.m_priority, newChunkRequestInfo));
 			}
 
 			//-- simply add it to the pending set
 			else
 			{
 				lowPriority = std::min (lowPriority, requestInfo.m_priority);
-				IGNORE_RETURN (pending.insert (std::make_pair (requestInfo, m_pendingChunkRequestInfoMap->insert (std::make_pair (requestInfo.m_priority, requestInfo)))));
+				ChunkRequestTable::set (slot, requestInfo, false, m_pendingChunkRequestInfoMap->insert (std::make_pair (requestInfo.m_priority, requestInfo)));
 				++numberOfRequests;
 			}
 		}
@@ -1101,7 +1706,7 @@ void ClientProceduralTerrainAppearance::insertChunkCreationRequests (const Chunk
 
 	// signal the worker thread that some new requests are waiting
 	if (numberOfRequests)
-		m_requestGate.open();
+		openRequestGates ();
 
 	m_requestCriticalSection.leave ();
 }
@@ -1126,7 +1731,7 @@ void ClientProceduralTerrainAppearance::insertChunkRebuildRequests (const ChunkR
 		}
 
 		//-- signal the worker thread that some new requests are waiting
-		m_requestGate.open();
+		openRequestGates ();
 
 	m_requestCriticalSection.leave ();
 }

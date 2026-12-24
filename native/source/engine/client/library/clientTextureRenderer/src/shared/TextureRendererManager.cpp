@@ -10,6 +10,7 @@
 #include "clientTextureRenderer/TextureRendererManager.h"
 
 #include "clientGraphics/Graphics.h"
+#include "clientTextureRenderer/ConfigClientTextureRenderer.h"
 #include "clientTextureRenderer/TextureRenderer.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/Profiler.h"
@@ -49,6 +50,8 @@ using namespace TextureRendererManagerNamespace;
 
 bool                                           TextureRendererManager::ms_installed;
 TextureRendererManager::TextureRendererVector *TextureRendererManager::ms_textureRenderers;
+Object const                                  *TextureRendererManager::ms_ownObject;
+int                                            TextureRendererManager::ms_sizeChanges;
 
 // ======================================================================
 // namespace TextureRendererManagerNamespace
@@ -155,6 +158,9 @@ void TextureRendererManager::alter(float deltaTime)
 
 	NP_PROFILER_AUTO_BLOCK_DEFINE("TextureRendererManager::alter");
 
+	ConfigClientTextureRenderer::refresh();
+	ms_sizeChanges = 0;
+
 #if PRODUCTION == 0
 	//-- Record processing start time.
 	ProfilerTimer::Type  startTime;
@@ -199,6 +205,31 @@ void TextureRendererManager::alter(float deltaTime)
 #endif
 
 	DEBUG_REPORT_LOG(!ms_textureRenderers->empty(), ("TextureRendererManager: failed to bake %d textures, trying again next frame.", static_cast<int>(ms_textureRenderers->size())));
+}
+
+// ----------------------------------------------------------------------
+
+void TextureRendererManager::setOwnObject(Object const *const object)
+{
+	ms_ownObject = object;
+}
+
+// ----------------------------------------------------------------------
+
+Object const *TextureRendererManager::getOwnObject()
+{
+	return ms_ownObject;
+}
+
+// ----------------------------------------------------------------------
+
+bool TextureRendererManager::allowSizeChange()
+{
+	int const cs_changesPerFrame = 2;
+	if (ms_sizeChanges >= cs_changesPerFrame)
+		return false;
+	++ms_sizeChanges;
+	return true;
 }
 
 // ======================================================================

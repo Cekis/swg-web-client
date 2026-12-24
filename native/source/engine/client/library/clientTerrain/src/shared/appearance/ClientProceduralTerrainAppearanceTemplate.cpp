@@ -16,11 +16,58 @@
 #include "clientTerrain/ClientProceduralTerrainAppearance.h"
 #include "sharedFile/Iff.h"
 #include "sharedFoundation/ExitChain.h"
+#include "sharedObject/AppearancePreload.h"
 #include "sharedObject/AppearanceTemplateList.h"
 #include "sharedTerrain/ConfigSharedTerrain.h"
 #include "sharedUtility/FileName.h"
 
+#include <string>
 #include <vector>
+
+//===================================================================
+// a material of the ground or of its plants
+//===================================================================
+
+namespace ClientProceduralTerrainAppearanceTemplateNamespace
+{
+	class ShaderPreload : public EditionPreload
+	{
+	public:
+
+		explicit ShaderPreload (const char* const fileName) :
+			EditionPreload (),
+			m_fileName (fileName),
+			m_template (0)
+		{
+			FileEdition::Scope const editionScope (FileEdition::getForWorldObject (fileName));
+			m_template = ShaderTemplateList::fetch (fileName);
+			if (FileEdition::isWorldOriginal ())
+				waitForChange ();
+		}
+
+		virtual ~ShaderPreload ()
+		{
+			m_template->release ();
+		}
+
+	protected:
+
+		virtual void change (FileEdition::Type const edition)
+		{
+			FileEdition::Scope const editionScope (edition);
+			const ShaderTemplate* const oldTemplate = m_template;
+			m_template = ShaderTemplateList::fetch (m_fileName.c_str ());
+			oldTemplate->release ();
+		}
+
+	private:
+
+		std::string const     m_fileName;
+		const ShaderTemplate* m_template;
+	};
+}
+
+using namespace ClientProceduralTerrainAppearanceTemplateNamespace;
 
 //===================================================================
 // ClientProceduralTerrainAppearanceTemplate::PreloadManager
@@ -41,18 +88,13 @@ private:
 
 private:
 
-	typedef std::vector<const AppearanceTemplate*> PreloadAppearanceTemplateList;
-	PreloadAppearanceTemplateList m_preloadAppearanceTemplateList;
-
-	typedef std::vector<const ShaderTemplate*> PreloadShaderTemplateList;
-	PreloadShaderTemplateList m_preloadShaderTemplateList;
+	std::vector<EditionPreload*> m_preloads;
 };
 
 //-------------------------------------------------------------------
 
 ClientProceduralTerrainAppearanceTemplate::PreloadManager::PreloadManager (const ClientProceduralTerrainAppearanceTemplate* const clientProceduralTerrainAppearanceTemplate) :
-	m_preloadAppearanceTemplateList (),
-	m_preloadShaderTemplateList ()
+	m_preloads ()
 {
 	const TerrainGenerator* const generator = clientProceduralTerrainAppearanceTemplate->getTerrainGenerator ();
 
@@ -67,7 +109,7 @@ ClientProceduralTerrainAppearanceTemplate::PreloadManager::PreloadManager (const
 			for (j = 0; j < shaderGroup.getNumberOfChildren (i); ++j)
 			{
 				const ShaderGroup::FamilyChildData fcd = shaderGroup.getChild (i, j);
-				m_preloadShaderTemplateList.push_back (ShaderTemplateList::fetch (FileName (FileName::P_shader, fcd.shaderTemplateName)));
+				m_preloads.push_back (new ShaderPreload (FileName (FileName::P_shader, fcd.shaderTemplateName)));
 			}
 		}
 	}
@@ -83,9 +125,7 @@ ClientProceduralTerrainAppearanceTemplate::PreloadManager::PreloadManager (const
 			for (j = 0; j < floraGroup.getNumberOfChildren (i); ++j)
 			{
 				const FloraGroup::FamilyChildData fcd = floraGroup.getChild (i, j);
-				const AppearanceTemplate* const appearanceTemplate = AppearanceTemplateList::fetch (FileName (FileName::P_appearance, fcd.appearanceTemplateName));
-				appearanceTemplate->preloadAssets ();
-				m_preloadAppearanceTemplateList.push_back (appearanceTemplate);
+				m_preloads.push_back (new AppearancePreload (FileName (FileName::P_appearance, fcd.appearanceTemplateName)));
 			}
 		}
 	}
@@ -101,7 +141,7 @@ ClientProceduralTerrainAppearanceTemplate::PreloadManager::PreloadManager (const
 			for (j = 0; j < radialGroup.getNumberOfChildren (i); ++j)
 			{
 				const RadialGroup::FamilyChildData fcd = radialGroup.getChild (i, j);
-				m_preloadShaderTemplateList.push_back (ShaderTemplateList::fetch (FileName (FileName::P_shader, fcd.shaderTemplateName)));
+				m_preloads.push_back (new ShaderPreload (FileName (FileName::P_shader, fcd.shaderTemplateName)));
 			}
 		}
 	}
@@ -111,21 +151,11 @@ ClientProceduralTerrainAppearanceTemplate::PreloadManager::PreloadManager (const
 
 ClientProceduralTerrainAppearanceTemplate::PreloadManager::~PreloadManager ()
 {
-	{
-		uint i;
-		for (i = 0; i < m_preloadAppearanceTemplateList.size (); ++i)
-			AppearanceTemplateList::release (m_preloadAppearanceTemplateList [i]);
+	uint i;
+	for (i = 0; i < m_preloads.size (); ++i)
+		delete m_preloads [i];
 
-		m_preloadAppearanceTemplateList.clear ();
-	}
-
-	{
-		uint i;
-		for (i = 0; i < m_preloadShaderTemplateList.size (); ++i)
-			m_preloadShaderTemplateList [i]->release ();
-
-		m_preloadShaderTemplateList.clear ();
-	}
+	m_preloads.clear ();
 }
 
 //===================================================================

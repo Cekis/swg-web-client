@@ -34,6 +34,9 @@ public:
 	static void                    clear ();
 	static void                    queue (const Shader* shader, const ClientProceduralTerrainAppearance::ShaderSet::Primitive* primitive);
 	static void                    draw ();
+#if defined(PLATFORM_WASM)
+	static void                    noteLights ();
+#endif
 
 private:
 

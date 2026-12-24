@@ -21,6 +21,7 @@
 #include "clientGraphics/TextureList.h"
 #include "clientTextureRenderer/BlueprintSharedTextureRenderer.h"
 #include "clientTextureRenderer/BlueprintTextureRenderer.h"
+#include "clientTextureRenderer/CompositeDetail.h"
 #include "clientTextureRenderer/ConfigClientTextureRenderer.h"
 #include "clientTextureRenderer/TextureRendererList.h"
 #include "sharedFile/Iff.h"
@@ -43,6 +44,21 @@
 #include <map>
 #include <string>
 #include <vector>
+
+// ======================================================================
+
+#ifdef __EMSCRIPTEN__
+// the renderer's Demand.inc: what a picture is composed of is complete while it's drawn
+extern "C" void swg_texture_demand_now(int change) __attribute__((weak));
+namespace
+{
+	struct CompletePictures
+	{
+		CompletePictures()  { if (&swg_texture_demand_now) swg_texture_demand_now(1); }
+		~CompletePictures() { if (&swg_texture_demand_now) swg_texture_demand_now(-1); }
+	};
+}
+#endif
 
 // ======================================================================
 
@@ -226,7 +242,7 @@ public:
 	CameraSetup() {}
 	virtual ~CameraSetup() {}
 
-	virtual const Camera *getCamera(const Texture &destTexture, const IntVector &intValues, int mipmapLevel) const = 0;
+	virtual const Camera *getCamera(const Texture &destTexture, const IntVector &intValues, int mipmapLevel, float shiftX, float shiftY) const = 0;
 	
 };
 
@@ -674,7 +690,7 @@ namespace
 
 		ParallelProjectionCameraSetup();
 
-		virtual const Camera *getCamera(const Texture &destTexture, const IntVector &intValues, int mipmapLevel) const;
+		virtual const Camera *getCamera(const Texture &destTexture, const IntVector &intValues, int mipmapLevel, float shiftX, float shiftY) const;
 		void                  load_0001(Iff *iff);
 
 	private:
@@ -1138,7 +1154,7 @@ ParallelProjectionCameraSetup::ParallelProjectionCameraSetup()
 
 // ----------------------------------------------------------------------
 
-const Camera *ParallelProjectionCameraSetup::getCamera(const Texture &destTexture, const IntVector &intValues, int mipmapLevel) const
+const Camera *ParallelProjectionCameraSetup::getCamera(const Texture &destTexture, const IntVector &intValues, int mipmapLevel, float const shiftX, float const shiftY) const
 {
 	UNREF(intValues);
 
@@ -1153,7 +1169,9 @@ const Camera *ParallelProjectionCameraSetup::getCamera(const Texture &destTextur
 	const int viewportHeight = std::max(1, static_cast<int>(uTextureHeight >> uMipmapLevel));
 	ms_camera->setViewport(0, 0, viewportWidth, viewportHeight);
 
-	ms_camera->setParallelProjection(CONST_REAL(0), CONST_REAL(0), m_normalizedLength, m_normalizedLength);
+	real const moveX = shiftX * m_normalizedLength;
+	real const moveY = shiftY * m_normalizedLength;
+	ms_camera->setParallelProjection(CONST_REAL(0) - moveX, CONST_REAL(0) - moveY, m_normalizedLength - moveX, m_normalizedLength - moveY);
 
 	return ms_camera;
 }
@@ -2196,8 +2214,14 @@ int BlueprintTextureRendererTemplate::submitPaletteColorVariable(const std::stri
  *          given customization attributes.
  */
 
-const BlueprintSharedTextureRenderer *BlueprintTextureRendererTemplate::fetchSharedTextureRenderer(const IntVector &intValues) const
+const BlueprintSharedTextureRenderer *BlueprintTextureRendererTemplate::fetchSharedTextureRenderer(const IntVector &customizationValues, int const size) const
 {
+	//-- the same face in another size is another texture: the size follows the values in the key
+	IntVector key(customizationValues);
+	if (size != CompositeDetail::Off)
+		key.push_back(size);
+	IntVector const &intValues = key;
+
 	//-- check if we already have a shared texture for the given customization values
 	BlueprintSharedTextureRenderer *tr = 0;
 
@@ -2210,7 +2234,7 @@ const BlueprintSharedTextureRenderer *BlueprintTextureRendererTemplate::fetchSha
 	else
 	{
 		//-- we need to create a new shared texture for the given customization values
-		tr = new BlueprintSharedTextureRenderer(*this, intValues);
+		tr = new BlueprintSharedTextureRenderer(*this, intValues, size);
 
 		//-- add to map
 		IGNORE_RETURN(m_sharedTextureRendererMap->insert(lowerBoundResult, SharedTextureRendererMap::value_type(&tr->getIntValues(), tr)));
@@ -2275,7 +2299,8 @@ BlueprintTextureRendererTemplate::BlueprintTextureRendererTemplate(Iff *iff, con
 	m_vertexBuffers(new VertexBufferContainer()),
 	m_indexBuffers(new IndexBufferContainer()),
 	m_variableFactories(new VariableFactoryVector()),
-	m_sharedTextureRendererMap(new SharedTextureRendererMap())
+	m_sharedTextureRendererMap(new SharedTextureRendererMap()),
+	m_fileEdition(FileEdition::getCurrent())
 {
 	DEBUG_FATAL(!ms_installed, ("BlueprintTextureRendererTemplate not installed"));
 
@@ -2838,6 +2863,10 @@ bool BlueprintTextureRendererTemplate::render(Texture *destinationTexture, const
 	NOT_NULL(m_cameraSetup);
 	NOT_NULL(destinationTexture);
 
+#ifdef __EMSCRIPTEN__
+	CompletePictures const complete;
+#endif
+
 	//-- set the camera
 	// NOTE: below it looks like I'm doing all the work that the Camera::renderScene() was
 	//       designed to do; this is not without reason.  I can receive a user-defined
@@ -2848,13 +2877,29 @@ bool BlueprintTextureRendererTemplate::render(Texture *destinationTexture, const
 	const int mipmapLevelCount = destinationTexture->getMipmapLevelCount();
 	for (int mipmapLevel = 0; (mipmapLevel < mipmapLevelCount) && endFrameSucceeded; ++mipmapLevel)
 	{
-		// get camera from setup
-		const Camera *const camera = m_cameraSetup->getCamera(*destinationTexture, intValues, mipmapLevel);
+		//-- With levels every level is composed anew from the layers and placed where the canvas of scale 2 has it.
+		int   rounds = 1;
+		float shiftX = 0.0f;
+		float shiftY = 0.0f;
+		if (mipmapLevelCount > 1)
+		{
+			int const width  = std::max(1, destinationTexture->getWidth() >> mipmapLevel);
+			int const height = std::max(1, destinationTexture->getHeight() >> mipmapLevel);
+			rounds = CompositeDetail::rounds(getDestinationPreferredWidth(), getDestinationPreferredHeight(), width, height);
+			shiftX = CompositeDetail::shift(getDestinationPreferredWidth(), width);
+			shiftY = CompositeDetail::shift(getDestinationPreferredHeight(), height);
+		}
 
 		//-- render with this camera
 		Graphics::beginScene();
 		Graphics::setRenderTarget(destinationTexture, CF_none, mipmapLevel);
+		for (int round = 0; round < rounds; ++round)
 		{
+			bool const placed = (round == rounds - 1);
+
+			// get camera from setup
+			const Camera *const camera = m_cameraSetup->getCamera(*destinationTexture, intValues, mipmapLevel, placed ? shiftX : 0.0f, placed ? shiftY : 0.0f);
+
 			// set the camera
 			camera->beginScene();
 
@@ -2911,6 +2956,7 @@ const Texture *BlueprintTextureRendererTemplate::fetchTexture(int index) const
 	if (!texture)
 	{
 		// we need to fetch this one
+		FileEdition::Scope const editionScope(m_fileEdition);
 		texture = TextureList::fetch((*m_textureNames)[uIndex].c_str());
 		NOT_NULL(texture);
 

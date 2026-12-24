@@ -61,7 +61,7 @@ public:
 	void                     fetch() const;
 	void                     release() const;
 
-	Texture                 *fetchCompatibleTexture() const;
+	Texture                 *fetchCompatibleTexture(int size = 0) const;
 
 protected:
 

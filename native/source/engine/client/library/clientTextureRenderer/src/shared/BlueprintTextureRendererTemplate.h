@@ -11,6 +11,7 @@
 
 // ======================================================================
 
+#include "sharedFile/FileEdition.h"
 #include "clientTextureRenderer/TextureRendererTemplate.h"
 
 class BlueprintSharedTextureRenderer;
@@ -70,7 +71,7 @@ public:
 	int                            submitRangedIntVariable(const std::string &variableName, int minValueInclusive, int maxValueExclusive, bool variableIsPrivate = true);
 	int                            submitPaletteColorVariable(const std::string &variableName, const char *palettePathName, bool variableIsPrivate = true);
 
-	const BlueprintSharedTextureRenderer *fetchSharedTextureRenderer(const IntVector &intValues) const;
+	const BlueprintSharedTextureRenderer *fetchSharedTextureRenderer(const IntVector &intValues, int size = 0) const;
 	void                                  notifySharedTextureDestruction(const BlueprintSharedTextureRenderer *sharedTextureRenderer) const;
 
 private:
@@ -122,6 +123,9 @@ private:
 	VariableFactoryVector               *m_variableFactories;
 
 	mutable SharedTextureRendererMap    *m_sharedTextureRendererMap;
+
+	// What this one loads later comes from the files it was read from itself.
+	FileEdition::Type const m_fileEdition;
 };
 
 // ======================================================================

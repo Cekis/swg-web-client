@@ -23,6 +23,7 @@
 #include "clientTerrain/Triangulate.h"
 #include "sharedCollision/BoxExtent.h"
 #include "sharedDebug/DebugFlags.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/Crc.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedMath/Rectangle2d.h"
@@ -38,6 +39,7 @@
 #include <functional>
 #include <vector>
 #include <cstdio>
+#include <cstring>
 
 //===================================================================
 
@@ -1100,6 +1102,81 @@ static int findOrAdd (std::vector<Vector>& vertices, const Vector& vector)
 }
 
 //-------------------------------------------------------------------
+/**
+ * Finds points like findOrAdd, with the same result, through a hash table instead of a walk over all points.
+ */
+
+class WaterPointIndex
+{
+public:
+
+	explicit WaterPointIndex (std::vector<Vector>& vertices) :
+		m_vertices (vertices),
+		m_slots (1024, -1)
+	{
+	}
+
+	int findOrAdd (const Vector& vector)
+	{
+		if ((m_vertices.size () + 1) * 2 > m_slots.size ())
+			grow ();
+
+		size_t slot = hash (vector) & (m_slots.size () - 1);
+		for (; m_slots [slot] >= 0; slot = (slot + 1) & (m_slots.size () - 1))
+			if (m_vertices [static_cast<size_t> (m_slots [slot])] == vector)
+				return m_slots [slot];
+
+		int const result = static_cast<int> (m_vertices.size ());
+		m_slots [slot] = result;
+		m_vertices.push_back (vector);
+
+		return result;
+	}
+
+private:
+
+	static unsigned int bits (float const value)
+	{
+		//-- 0 and -0 compare equal, so they need the same hash
+		float const plain = value == 0.f ? 0.f : value;
+		unsigned int result;
+		memcpy (&result, &plain, sizeof (result));
+		return result;
+	}
+
+	static size_t hash (const Vector& vector)
+	{
+		unsigned int h = bits (vector.x) * 0x9e3779b1u;
+		h = (h ^ (h >> 15) ^ bits (vector.y)) * 0x85ebca77u;
+		h = (h ^ (h >> 13) ^ bits (vector.z)) * 0xc2b2ae3du;
+		return h ^ (h >> 16);
+	}
+
+	void grow ()
+	{
+		std::vector<int> slots (m_slots.size () * 2, -1);
+		for (size_t i = 0; i < m_vertices.size (); ++i)
+		{
+			size_t slot = hash (m_vertices [i]) & (slots.size () - 1);
+			while (slots [slot] >= 0)
+				slot = (slot + 1) & (slots.size () - 1);
+			slots [slot] = static_cast<int> (i);
+		}
+		m_slots.swap (slots);
+	}
+
+private:
+
+	WaterPointIndex (WaterPointIndex const&);
+	WaterPointIndex& operator= (WaterPointIndex const&);
+
+private:
+
+	std::vector<Vector>& m_vertices;
+	std::vector<int>     m_slots;
+};
+
+//-------------------------------------------------------------------
 
 static void retriangulate (std::vector<Vector>& vertices, std::vector<int>& indices, float maximumLength)
 {
@@ -1254,15 +1331,26 @@ static void retriangulate (std::vector<Vector>& vertices, std::vector<int>& indi
 	{
 		std::vector<int>    compactIndices;
 		std::vector<Vector> compactVertices;
+		static bool const usePointIndex = ConfigFile::getKeyBool ("ClientTerrain", "waterPointIndex", true);
+		WaterPointIndex pointIndex (compactVertices);
 
 		unsigned int i;
 		for (i = 0; i < faceList.size (); ++i)
 		{
 			if (faceList [i])
 			{
-				compactIndices.push_back (findOrAdd (compactVertices, vertices [static_cast<unsigned int> (indices [i * 3 + 0])]));
-				compactIndices.push_back (findOrAdd (compactVertices, vertices [static_cast<unsigned int> (indices [i * 3 + 1])]));
-				compactIndices.push_back (findOrAdd (compactVertices, vertices [static_cast<unsigned int> (indices [i * 3 + 2])]));
+				{
+					Vector const & v = vertices [static_cast<unsigned int> (indices [i * 3 + 0])];
+					compactIndices.push_back (usePointIndex ? pointIndex.findOrAdd (v) : findOrAdd (compactVertices, v));
+				}
+				{
+					Vector const & v = vertices [static_cast<unsigned int> (indices [i * 3 + 1])];
+					compactIndices.push_back (usePointIndex ? pointIndex.findOrAdd (v) : findOrAdd (compactVertices, v));
+				}
+				{
+					Vector const & v = vertices [static_cast<unsigned int> (indices [i * 3 + 2])];
+					compactIndices.push_back (usePointIndex ? pointIndex.findOrAdd (v) : findOrAdd (compactVertices, v));
+				}
 			}
 		}
 

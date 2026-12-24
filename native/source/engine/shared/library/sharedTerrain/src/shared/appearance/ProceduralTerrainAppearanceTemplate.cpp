@@ -358,6 +358,34 @@ const TerrainGenerator* ProceduralTerrainAppearanceTemplate::getTerrainGenerator
 	return m_terrainGenerator;
 }
 
+//-------------------------------------------------------------------
+/**
+ * Loads the rules of this terrain once more, for a thread that needs its own. The caller owns the result.
+ * @return 0 if the file cannot be opened.
+ */
+TerrainGenerator* ProceduralTerrainAppearanceTemplate::loadTerrainGenerator () const
+{
+	const char* const fileName = AppearanceTemplate::getName ();
+
+	Iff iff;
+	if (!fileName || !iff.open (fileName, true))
+		return 0;
+
+	if (iff.getCurrentName () != TAG (M,P,T,A) && iff.getCurrentName () != TAG (P,T,A,T))
+		return 0;
+
+	iff.enterForm ();
+	iff.enterForm ();
+
+		iff.enterChunk (TAG_DATA);
+		iff.exitChunk (TAG_DATA, true);
+
+		TerrainGenerator* const terrainGenerator = new TerrainGenerator ();
+		terrainGenerator->load (iff);
+
+	return terrainGenerator;
+}
+
 //-----------------------------------------------------------------
 
 const BakedTerrain* ProceduralTerrainAppearanceTemplate::getBakedTerrain () const

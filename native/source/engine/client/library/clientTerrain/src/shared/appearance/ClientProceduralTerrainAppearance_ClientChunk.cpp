@@ -370,6 +370,20 @@ struct PrioritizedFamily
 
 //-------------------------------------------------------------------
 
+void ClientProceduralTerrainAppearance::ClientChunk::useShaderCache (const ShaderCache& newShaderCache, std::map<const Shader*, const Shader*> const & pairs)
+{
+	shaderCache = &newShaderCache;
+
+	for (uint i = 0; i < m_shaderSetList.size(); ++i)
+	{
+		std::map<const Shader*, const Shader*>::const_iterator const pair = pairs.find (m_shaderSetList[i]->getShader ());
+		FATAL (pair == pairs.end (), ("terrain material without its other edition"));
+		m_shaderSetList[i]->setShader (pair->second);
+	}
+}
+
+//-------------------------------------------------------------------
+
 void ClientProceduralTerrainAppearance::ClientChunk::createTileShader (ShaderData& shaderData, int x, int z, bool useFirstChild) const
 {
 	NOT_NULL (shaderCache);
@@ -392,7 +406,9 @@ void ClientProceduralTerrainAppearance::ClientChunk::createTileShader (ShaderDat
 	}
 
 	//-- find out how many unique families there are other than me
-	FastKeyList<PrioritizedFamily, int, 3> familyList;
+	//   A tile has room for four grounds (terrain_blend3). Up to eight neighbours can have a higher priority; the list
+	//   used to have three places and wrote past its end. Now all fit, and the three highest, which lie on top, are drawn.
+	FastKeyList<PrioritizedFamily, int, 8> familyList;
 
 	if (!ConfigClientTerrain::getDisableTerrainBlending ())
 	{
@@ -417,12 +433,14 @@ void ClientProceduralTerrainAppearance::ClientChunk::createTileShader (ShaderDat
 	//-- set up the base
 	{
 		shaderCache->getTextures (sgi [1][1], shaderData.inputShaders[0], shaderData.textures[0], shaderData.normals[0]);
-		shaderData.numberOfTextures = 1 + familyList.getNumberOfElements ();
+		shaderData.numberOfTextures = 1 + (familyList.getNumberOfElements () < 3 ? familyList.getNumberOfElements () : 3);
 	}
 
 	//-- find out how we blend. in the following examples, A is higher priority than B
 	if (shaderData.numberOfTextures > 0)
 	{
+		const int firstFamily = familyList.getNumberOfElements () - (shaderData.numberOfTextures - 1);
+
 		const int upperLeft   = sgi [0][0].getFamilyId ();
 		const int upper       = sgi [1][0].getFamilyId ();
 		const int upperRight  = sgi [2][0].getFamilyId ();
@@ -435,7 +453,7 @@ void ClientProceduralTerrainAppearance::ClientChunk::createTileShader (ShaderDat
 		//-- add unique shaders with a higher priority than me
 		for (int i = 1; i < shaderData.numberOfTextures; ++i)
 		{
-			int familyIndex = i - 1;
+			int familyIndex = firstFamily + i - 1;
  			const int familyId = familyList [familyIndex].familyId;
 
 			ShaderGroup::Info next_sgi = sgi [1][1];
@@ -1102,6 +1120,10 @@ void ClientProceduralTerrainAppearance::ClientChunk::addObjectToWorld ()
 	{
 		RenderWorld::addObjectToWorld(m_dpvsObject, getOwner());
 		m_inWorld=true;
+#if defined(PLATFORM_WASM)
+		for (uint i = 0; i < m_shaderSetList.size(); ++i)
+			m_shaderSetList[i]->waitForPacking();
+#endif
 	}
 }
 

@@ -70,7 +70,9 @@ public:
 	EnvironmentBlock ();
 	~EnvironmentBlock ();
 
-	void                  setData (const EnvironmentBlockData& data);
+	// sameRamps: a loaded block with the same color ramp file; its tables are copied instead of read again.
+	// deferCameraObject: create the weather effect on first use instead of now.
+	void                  setData (const EnvironmentBlockData& data, const EnvironmentBlock* sameRamps = 0, bool deferCameraObject = false);
 
 	const char*           getName () const;
 	int                   getFamilyId () const;
@@ -108,6 +110,7 @@ public:
 	const PackedRgb*      getMainTangentColorRamp () const;
 	const float*          getMainTangentColorScale () const;
 	Object*               getCameraAttachedObject () const;
+	Object*               getExistingCameraAttachedObject () const;
 	const Texture*        getDayEnvironmentTexture () const;
 	const Texture*        getNightEnvironmentTexture () const;
 	const CrcString*      getDay1AmbientSoundTemplateName () const;
@@ -122,6 +125,8 @@ public:
 private:
 
 	void                  loadColorRamps (const char* fileName);
+	void                  copyColorRamps (const EnvironmentBlock& source);
+	void                  createCameraAttachedObject (const char* appearanceTemplateName) const;
 	void                  clear ();
 
 private:
@@ -165,7 +170,8 @@ private:
 	float                 m_mainBackColorScale [256];
 	PackedRgb             m_mainTangentColorRamp [256];
 	float                 m_mainTangentColorScale [256];
-	Watcher<Object>       m_cameraAttachedObject;
+	mutable Watcher<Object> m_cameraAttachedObject;
+	mutable char*         m_deferredCameraAppearanceTemplateName;
 	const Texture*        m_dayEnvironmentTexture;
 	const Texture*        m_nightEnvironmentTexture;
 	PersistentCrcString* const m_day1AmbientSoundTemplateName;

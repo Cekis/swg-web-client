@@ -1016,24 +1016,8 @@ bool TerrainGenerator::Layer::prune(unsigned &mapMask, const Rectangle2d &chunkE
 void TerrainGenerator::Layer::affect (const float * previousAmountMap, const GeneratorChunkData& generatorChunkData) const
 {
 	//-----------------------------------------------------------------------
-	//-- scan filters to see if we need to generate plane and vertex normals
 	if (m_hasActiveFilters)
 	{
-		for (int i = 0; i < m_filterList.getNumberOfElements (); i++)
-		{
-			if (m_filterList [i]->isActive () && m_filterList [i]->needsNormals ())
-			{
-				if (generatorChunkData.normalsDirtyIUO)
-				{
-					TerrainGenerator::generatePlaneAndVertexNormals (generatorChunkData);
-
-					generatorChunkData.normalsDirtyIUO = false;
-				}
-
-				break;
-			}
-		}
-
 		//-----------------------------------------------------------------------
 		//-- scan filters to see if we need to stamp shader families
 		if (m_hasActiveAffectors)
@@ -1093,6 +1077,39 @@ void TerrainGenerator::Layer::affect (const float * previousAmountMap, const Gen
 				}
 
 				b->scanConvertGT(boundaryMap, generatorChunkData.chunkExtentIUO, numberOfPoles);
+			}
+
+			//-- The extent of a layer is a box. A chunk in its corner can be outside all of the areas: nothing below
+			//   would change it, and no layer in here would run.
+			if (boundaryMap && !m_invertBoundaries)
+			{
+				const int n = numberOfPoles * numberOfPoles;
+				int i = 0;
+				while (i < n && !(boundaryMap [i] > 0.f))
+					++i;
+				if (i == n)
+					return;
+			}
+		}
+		//---------------------------------------------------------------------------------------------
+
+		//-- Scan filters to see if we need to generate plane and vertex normals. A skipped layer leaves them out of date
+		//   for the next layer that needs them, or for the end.
+		if (m_hasActiveFilters)
+		{
+			for (int i = 0; i < m_filterList.getNumberOfElements (); i++)
+			{
+				if (m_filterList [i]->isActive () && m_filterList [i]->needsNormals ())
+				{
+					if (generatorChunkData.normalsDirtyIUO)
+					{
+						TerrainGenerator::generatePlaneAndVertexNormals (generatorChunkData);
+
+						generatorChunkData.normalsDirtyIUO = false;
+					}
+
+					break;
+				}
 			}
 		}
 		//---------------------------------------------------------------------------------------------
