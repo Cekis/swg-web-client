@@ -179,7 +179,7 @@ public:
  // those pairs (c_punchout.eft, membrane.sht, holonet.sht, intro_text.eft), so no implementation is declined here.
  std::vector<Web::Pair> passes;
  explicit Direct3d9_ShaderImplementationData(ShaderImplementation const&i){
-  if(i.m_pass)for(auto*p:*i.m_pass)passes.push_back(Web::Pair{p,0,false});
+  if(i.m_pass)for(auto*p:*i.m_pass){passes.push_back(Web::Pair());passes.back().p=p;} // by name: the other fields keep their start values
   for(auto const&a:passes)Web::Ahead::created(a.p); // R5-MATS-10
  }
  ~Direct3d9_ShaderImplementationData()override{
