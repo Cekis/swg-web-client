@@ -29,7 +29,7 @@ class FrameBudget
 {
 public:
 
-	enum Kind { K_finishedLoad, K_expiredTemplate, K_snapshotDelete, K_snapshotCreate, K_count };
+	enum Kind { K_finishedLoad, K_expiredTemplate, K_snapshotDelete, K_snapshotCreate, K_exchange, K_count };
 
 	struct Report          // since the last call of takeReport
 	{
@@ -45,6 +45,10 @@ public:
 
 	static void configure(bool on, double budgetMs, double loadingMs, double catchUpMs = 8.0) { State &s = state(); s.on = on; s.catchUpMs = catchUpMs; s.budgetMs = budgetMs; s.loadingMs = loadingMs; }
 	static bool isOn() { return state().on; }
+	// for a while, whatever the configuration says
+	static void setOn(bool const on) { State &s = state(); if (on && !s.on) s.frameStart = 0.0; s.on = on; }
+	// what is left for all kinds in this frame, in milliseconds
+	static double getLeft() { State const &s = state(); return s.on ? s.allowedMs - s.spentMs : 1.0e9; }
 
 	static void beginFrame(bool loading) { beginFrame(loading, now()); }
 	static void beginFrame(bool const loading, double const time)

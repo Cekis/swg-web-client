@@ -8,6 +8,8 @@
 #ifndef CONFIG_FILE_H
 #define CONFIG_FILE_H
 
+#include "SwgLive.h"   // switches a test may change while the game runs
+
 // ======================================================================
 
 class StringCompare;
