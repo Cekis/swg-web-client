@@ -29,8 +29,10 @@
 
 #define V3_TO_VECTOR(a)  (reinterpret_cast<Vector *>(&a)[0])
 
+#include <algorithm>
 #include <typeinfo>
 #include <map>
+#include <vector>
 
 
 // ======================================================================
@@ -48,8 +50,23 @@ namespace RenderWorldCommanderNamespace
 	bool                      ms_renderSpheres;
 #endif
 
-	typedef std::set<NetworkId> NetworkIdSet;
-	NetworkIdSet m_objectRenderedThisFrame;
+	// The ids reported since the last main query. Writing is one append per visible object and allocates nothing once warm;
+	// the one reader (target cycling) sorts the list on its first lookup after a write. Most scenery has the invalid id,
+	// so that id is only a flag.
+	std::vector<NetworkId::NetworkIdType> ms_renderedIds;
+	bool                      ms_renderedIdsSorted;
+	bool                      ms_renderedInvalidId;
+
+	inline void rememberRendered(NetworkId const & id)
+	{
+		if (id == NetworkId::cms_invalid)
+			ms_renderedInvalidId = true;
+		else
+		{
+			ms_renderedIds.push_back(id.getValue());
+			ms_renderedIdsSorted = false;
+		}
+	}
 
 #if COMMANDER_USE_DPVS_TRANSFORMS
 	bool                      ms_useDpvsTransform;
@@ -99,8 +116,14 @@ int RenderWorldCommander::getNumberOfPortalsCrossed()
 
 bool RenderWorldCommander::wasObjectRenderedThisFrame(NetworkId const & id)
 {
-	NetworkIdSet::const_iterator ii = m_objectRenderedThisFrame.find(id);
-	return ii != m_objectRenderedThisFrame.end();
+	if (id == NetworkId::cms_invalid)
+		return ms_renderedInvalidId;
+	if (!ms_renderedIdsSorted)
+	{
+		std::sort(ms_renderedIds.begin(), ms_renderedIds.end());
+		ms_renderedIdsSorted = true;
+	}
+	return std::binary_search(ms_renderedIds.begin(), ms_renderedIds.end(), id.getValue());
 }
 
 // ----------------------------------------------------------------------
@@ -240,7 +263,11 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 			ms_numberOfPortalsCrossed = 0;
 #endif
 
-			if (!akhdReflectingWater) m_objectRenderedThisFrame.clear();
+			if (!akhdReflectingWater)
+			{
+				ms_renderedIds.clear();
+				ms_renderedInvalidId = false;
+			}
 
 			ShaderPrimitiveSorter::pushCell(*ms_cameraCell);
 		} break;
@@ -360,7 +387,7 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 				// portal appearances don't have objects
 				if (ourObject)
 				{
-					if (!akhdReflectingWater) m_objectRenderedThisFrame.insert(ourObject->getNetworkId());
+					if (!akhdReflectingWater) rememberRendered(ourObject->getNetworkId());
 
 #if COMMANDER_USE_DPVS_TRANSFORMS
 					if (m_useDpvsTransform)
@@ -436,7 +463,7 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 				++ms_numberOfVisibleObjects;
 #endif
 
-				if (!akhdReflectingWater) m_objectRenderedThisFrame.insert(ourObject->getNetworkId());
+				if (!akhdReflectingWater) rememberRendered(ourObject->getNetworkId());
 
 #if COMMANDER_USE_DPVS_TRANSFORMS
 				if (ms_useDpvsTransform)
