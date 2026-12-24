@@ -172,7 +172,7 @@ int SwgCuiExpertiseNamespace::getTreeIdForTab(long tab)
 		return 0;
 
 	// bounds check
-	if (tab >= 0 || static_cast<ClientExpertiseManager::TreeIdList::size_type>(tab) < treeIdList.size())
+	if (tab >= 0 && static_cast<ClientExpertiseManager::TreeIdList::size_type>(tab) < treeIdList.size())
 	{
 		result = treeIdList[tab];
 	}
@@ -394,7 +394,6 @@ void SwgCuiExpertise::performActivate()
 	displayExpertisePoints();
 	displayExpertiseTabs();
 	displayExpertiseTree();
-	updateButtonStatus();
 
 	updateExpertiseDisplayName();
 	updateExpertiseDescriptionSection();

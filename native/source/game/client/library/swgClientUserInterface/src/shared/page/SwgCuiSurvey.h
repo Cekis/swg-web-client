@@ -116,6 +116,7 @@ private:
 	Vector                                         m_surveyLoc;
 	stdvector<CuiWidget3dObjectListViewer*>::fwd   m_resourceIcons;
 	stdvector<UIPage*>::fwd                        m_icons;
+	int                                            m_iconsUsed; // the first ones of m_icons show the last survey
 	stdmap<Unicode::String, UIDataSourceContainer*>::fwd m_resourceTreeMapping;
 //	stdmap<NetworkId, CuiWidget3dObjectListViewer*>::fwd m_iconMap;
 };

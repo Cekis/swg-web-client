@@ -17,6 +17,7 @@
 #include "clientUserInterface/CuiStringIdsShipView.h"
 #include "clientUserInterface/CuiWidget3dObjectListViewer.h"
 #include "clientUserInterface/CuiWorkspaceIcon.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedGame/SharedCreatureObjectTemplate.h"
 #include "sharedMessageDispatch/Transceiver.h"
 #include "sharedObject/NetworkIdManager.h"
@@ -41,6 +42,20 @@ namespace SwgCuiStatusSpaceNamespace
 	TangibleObject const * getAtmosphericGroundTarget(TangibleObject const * tangible)
 	{
 		return ClientShipTargeting::isAtmosphericGroundTarget(tangible) ? tangible : NULL;
+	}
+
+	//-- setting a text measures and lays it out again even if it is the same text. A text that unrolls starts again
+	//-- with every write, so it is always written
+	bool mustWrite (UIText const & text, Unicode::String const & shown, Unicode::String const & str)
+	{
+		static bool const &writeOnChange = SwgLive::keep("textWriteOnChange", ConfigFile::getKeyBool ("ClientUserInterface", "textWriteOnChange", true));
+		return !writeOnChange || text.GetTextUnroll () || shown != str;
+	}
+
+	void setIfChanged (UIText & text, Unicode::String const & str)
+	{
+		if (mustWrite (text, text.GetLocalText (), str))
+			text.SetLocalText (str);
 	}
 
 	void textClear(UIText * const widget)
@@ -626,12 +641,12 @@ void SwgCuiStatusSpace::updateTargetDamage(ShipObject const & ship)
 
 				if(ship.getShieldHitpointsFrontMaximum() <= 0.0f && ship.getShieldHitpointsBackMaximum() <= 0.0f)
 				{
-					m_shieldsPercent->SetLocalText(CuiStringIdsShipView::na.localize());
+					setIfChanged(*m_shieldsPercent, CuiStringIdsShipView::na.localize());
 				}
 				else
 				{
 					snprintf (buffer, 63,  "%d%%", shieldsAveragePercent);
-					m_shieldsPercent->SetLocalText(Unicode::narrowToWide(buffer));
+					setIfChanged(*m_shieldsPercent, Unicode::narrowToWide(buffer));
 				}
 			}
 		}
@@ -647,12 +662,12 @@ void SwgCuiStatusSpace::updateTargetDamage(ShipObject const & ship)
 
 				if(ship.getComponentArmorHitpointsMaximum(ShipChassisSlotType::SCST_armor_0) <= 0.0f && ship.getComponentArmorHitpointsMaximum(ShipChassisSlotType::SCST_armor_1) <= 0.0f)
 				{
-					m_armorPercent->SetLocalText(CuiStringIdsShipView::na.localize());
+					setIfChanged(*m_armorPercent, CuiStringIdsShipView::na.localize());
 				}
 				else
 				{
 					snprintf (buffer, 63,  "%d%%", armorAveragePercent);
-					m_armorPercent->SetLocalText(Unicode::narrowToWide(buffer));
+					setIfChanged(*m_armorPercent, Unicode::narrowToWide(buffer));
 				}
 			}
 		}
@@ -667,7 +682,7 @@ void SwgCuiStatusSpace::updateTargetDamage(ShipObject const & ship)
 				m_systemPercent->SetVisible(true);
 
 				snprintf (buffer, 63,  "%d%%", systemRatioPercent);
-				m_systemPercent->SetLocalText(Unicode::narrowToWide(buffer));
+				setIfChanged(*m_systemPercent, Unicode::narrowToWide(buffer));
 			}
 		}
 		if(m_chassisPercent)
@@ -682,12 +697,12 @@ void SwgCuiStatusSpace::updateTargetDamage(ShipObject const & ship)
 
 				if(ship.getMaximumChassisHitPoints() <= 0.0f)
 				{
-					m_chassisPercent->SetLocalText(CuiStringIdsShipView::na.localize());
+					setIfChanged(*m_chassisPercent, CuiStringIdsShipView::na.localize());
 				}
 				else
 				{
 					snprintf (buffer, 63,  "%d%%", chassisRatioPercent);
-					m_chassisPercent->SetLocalText(Unicode::narrowToWide(buffer));
+					setIfChanged(*m_chassisPercent, Unicode::narrowToWide(buffer));
 				}
 			}
 		}
@@ -714,7 +729,7 @@ void SwgCuiStatusSpace::updateTargetDamage(ShipObject const & ship)
 					Unicode::String text = sid.localize();
 					snprintf (buffer, 63,  " %d%%", componentRatioPercent);
 					text += Unicode::narrowToWide(buffer);
-					m_textComponent->SetLocalText(text); 
+					setIfChanged(*m_textComponent, text); 
 				}
 			}
 		}

@@ -17,6 +17,7 @@
 #include "clientUserInterface/CuiStringIdsGroup.h"
 #include "clientUserInterface/CuiWorkspace.h"
 #include "sharedFoundation/CalendarTime.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/Crc.h"
 #include "clientUserInterface/CuiMenuInfoTypes.h"
 #include "sharedMessageDispatch/Transceiver.h"
@@ -68,6 +69,7 @@ namespace SwgCuiGroupNamespace
 							};
 
 	Unicode::String getLootString(GroupObject::LootRule const lootRule);
+	void refreshMember(SwgCuiMfdStatus & mfdStatus, NetworkId const & member, std::string const & memberName, Unicode::String const & prefixString);
 	
 	namespace Settings
 	{
@@ -91,6 +93,21 @@ Unicode::String SwgCuiGroupNamespace::getLootString(GroupObject::LootRule const 
 	}
 
 	return Unicode::String();
+}
+
+//----------------------------------------------------------------------
+
+void SwgCuiGroupNamespace::refreshMember(SwgCuiMfdStatus & mfdStatus, NetworkId const & member, std::string const & memberName, Unicode::String const & prefixString)
+{
+	mfdStatus.setTargetNamePrefix(prefixString);
+
+	ClientObject const * const memberObject = safe_cast<ClientObject *>(NetworkIdManager::getObjectById(member));
+	if (!memberObject)
+	{
+		const Unicode::String & s_out_of_range_suffix = CuiStringIdsGroup::out_of_range_suffix.localize();
+		mfdStatus.setTargetName(StringId::decodeString(Unicode::narrowToWide(memberName)) + Unicode::narrowToWide("\\#aaaaaa") + s_out_of_range_suffix + Unicode::narrowToWide("\\#."));
+		mfdStatus.setObjectName(Unicode::narrowToWide(memberName));
+	}
 }
 
 //======================================================================
@@ -288,9 +305,62 @@ void SwgCuiGroup::update(float deltaTimeSecs)
 
 void SwgCuiGroup::updateGroupMembers()
 {
+	CreatureObject const * const player = Game::getPlayerCreature();
+
+	static bool const s_keepGroupPanels = ConfigFile::getKeyBool("ClientUserInterface", "keepGroupPanels", true);
+	if (s_keepGroupPanels && player && m_sceneType != static_cast<int>(Game::ST_space))
+	{
+		CachedNetworkId const groupId(player->getGroup());
+		GroupObject const * const sameGroup = safe_cast<const GroupObject *>(groupId.getObject());
+
+		if (sameGroup && !m_mfds->empty())
+		{
+			// Same members at the same places, window not resized: only the leader and loot marks can differ.
+			GroupObject::GroupMemberVector const & members = sameGroup->getGroupMembers();
+			UIScalar const panelHeight = getPage().GetSizeIncrement().y;
+			UIScalar expectedHeight = panelHeight * clamp(s_minGroupSize, static_cast<UIScalar>(members.size() - 1), s_maxGroupSize);
+			if (s_groupPickupTimerActive)
+				expectedHeight += m_timerPage->GetSize().y;
+
+			bool same = members.size() == m_mfds->size() + 1 && getPage().GetSize().y == expectedHeight;
+			UIScalar place = 0;
+
+			for (GroupObject::GroupMemberVector::const_iterator it = members.begin(); same && it != members.end(); ++it)
+			{
+				if (it->first == player->getNetworkId())
+					continue;
+
+				MfdStatusVector::const_iterator const panel = m_mfds->find(it->first);
+				same = panel != m_mfds->end() && panel->second->getTarget() == it->first && panel->second->getPage().GetLocation().y == place * panelHeight;
+				++place;
+			}
+
+			if (same && static_cast<size_t>(place) == m_mfds->size())
+			{
+				if (m_mouseIsDown)
+				{
+					for (MfdStatusVector::iterator it = m_mfds->begin(); it != m_mfds->end(); ++it)
+						it->second->getPage().SetActivated(false);
+				}
+
+				m_mouseIsDown = false;
+				m_heightManuallySet = false;
+				resizeGroupWindow(static_cast<int>(members.size()) - 1);
+
+				for (GroupObject::GroupMemberVector::const_iterator it = members.begin(); it != members.end(); ++it)
+				{
+					if (it->first != player->getNetworkId())
+						refreshMember(*(*m_mfds)[it->first], it->first, it->second, buildNamePrefix(sameGroup, it->first));
+				}
+
+				updateSelection();
+				return;
+			}
+		}
+	}
+
 	clear();
 
-	CreatureObject const * const player = Game::getPlayerCreature();
 	if (player) 
 	{
 		CachedNetworkId const id(player->getGroup());

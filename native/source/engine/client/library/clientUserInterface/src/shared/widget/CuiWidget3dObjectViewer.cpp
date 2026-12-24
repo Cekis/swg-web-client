@@ -24,6 +24,7 @@
 #include "clientSkeletalAnimation/SkeletalAppearance2.h"
 #include "clientSkeletalAnimation/Skeleton.h"
 #include "clientUserInterface/CuiLayerRenderer.h"
+#include "clientUserInterface/CuiManager.h"
 #include "sharedCollision/BoxExtent.h"
 #include "sharedFoundation/Clock.h"
 #include "sharedMath/Vector2d.h"
@@ -31,6 +32,7 @@
 #include "sharedObject/AppearanceTemplate.h"
 #include "sharedObject/Object.h"
 #include "sharedObject/ObjectList.h"
+#include "sharedFoundation/FrameRule.h"
 
 // ======================================================================
 
@@ -504,7 +506,7 @@ void CuiWidget3dObjectViewer::RenderStart   (UICanvas & canvas) const
 	
 	rect += point;
 	
-	if (!UIUtils::ClipRect (rect, UIRect (0, 0, Graphics::getCurrentRenderTargetWidth (), Graphics::getCurrentRenderTargetHeight ())))
+	if (!UIUtils::ClipRect (rect, UIRect (0, 0, CuiManager::getVirtualWidth (), CuiManager::getVirtualHeight ())))
 		return;
 	
 	DEBUG_FATAL (rect.Width () <= 0 || rect.Height () <= 0, ("cliprect fubar'd\n"));
@@ -550,7 +552,26 @@ void CuiWidget3dObjectViewer::RenderStart   (UICanvas & canvas) const
 	if (hasFlags (F_wireFrame))
 		Graphics::setFillMode (GFM_wire);
 
+	// The camera draws in pixels; layout and picking stay in interface units (as in CuiWidget3dObjectListViewer).
+	bool const scaleViewer = CuiManager::getUiScalingFactor () != 1.0f;
+	if (scaleViewer)
+	{
+		int left   = static_cast<int>(rect.left);
+		int top    = static_cast<int>(rect.top);
+		int right  = static_cast<int>(rect.right);
+		int bottom = static_cast<int>(rect.bottom);
+		CuiManager::uiToScreen (left, top);
+		CuiManager::uiToScreen (right, bottom);
+		right  = std::min (right, Graphics::getCurrentRenderTargetWidth ());
+		bottom = std::min (bottom, Graphics::getCurrentRenderTargetHeight ());
+		if (right > left && bottom > top)
+			m_camera->setViewport (left, top, right - left, bottom - top);
+	}
+
 	m_camera->renderScene ();
+
+	if (scaleViewer)
+		m_camera->setViewport (rect.left, rect.top, rect.Width (), rect.Height ());
 
 	if (hasFlags (F_wireFrame))
 		Graphics::setFillMode (oldFillMode);
@@ -850,7 +871,7 @@ void CuiWidget3dObjectViewer::Notify( UINotificationServer *notifyingObject, UIB
 			static const real MAX_ROTATE_SPEED = 5.00f;
 
 			if (fabs (m_rotateSpeed) > MAX_ROTATE_SPEED)
-				m_rotateSpeed *= 0.9f;
+				m_rotateSpeed *= FrameRule::keep (0.9f);
 				
 			m_objectYaw += m_rotateSpeed * frameTime;
 		}

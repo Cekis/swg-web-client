@@ -28,7 +28,8 @@ public:
 		UINotification  (),
 		UIEventCallback (),
 		mSliderbase     (sliderbase),
-		mListening      (false)
+		mListening      (false),
+		mArrowActivated (true)
 	{
 		mSliderbase.AddCallback (this);
 		setListening            (true);
@@ -42,6 +43,13 @@ public:
 
 	void  OnActivate        (UIWidget *Context)
 	{
+		// every change to pressed arrives here, so the arrows need no look per frame until one does
+		if (Context == mSliderbase.mButtons [BT_start] || Context == mSliderbase.mButtons [BT_end])
+		{
+			mArrowActivated = true;
+			setListening (true);
+		}
+
 		mSliderbase.PrivateOnActivate (Context);
 	}
 
@@ -52,10 +60,24 @@ public:
 
 	void  Notify(UINotificationServer *notifyingObject, UIBaseObject *contextObject, UINotification::Code notificationCode)
 	{
+		const bool fromStyle = notifyingObject == mSliderbase.mStyle;
+
+		if (!fromStyle && !mArrowActivated)
+		{
+			if (!mSliderbase.HasPerFrameUpdate ())
+				setListening (false);
+			else if (mSliderbase.IsEnabled() || mSliderbase.WillDraw()) 
+				mSliderbase.UpdatePerFrame ();
+			return;
+		}
+
 		if (mSliderbase.IsEnabled() || mSliderbase.WillDraw()) 
 		{
 			mSliderbase.PrivateNotify(notifyingObject, contextObject, notificationCode);
 		}
+
+		if (!fromStyle)
+			mArrowActivated = mSliderbase.mButtons [BT_start]->IsPressed () || mSliderbase.mButtons [BT_end]->IsPressed ();
 	}
 
 	void setListening (bool b)
@@ -80,6 +102,7 @@ private:
 	UISliderbase & mSliderbase;
 
 	bool           mListening : 1;
+	bool           mArrowActivated : 1;
 };
 
 //----------------------------------------------------------------------
@@ -438,6 +461,13 @@ void UISliderbase::PrivateNotify (UINotificationServer *notifyingObject, UIBaseO
 
 void UISliderbase::UpdatePerFrame               ()
 {
+}
+
+//----------------------------------------------------------------------
+
+bool UISliderbase::HasPerFrameUpdate            () const
+{
+	return false;
 }
 
 //----------------------------------------------------------------------

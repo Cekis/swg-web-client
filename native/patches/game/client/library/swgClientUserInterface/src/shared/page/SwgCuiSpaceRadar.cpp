@@ -44,6 +44,7 @@
 #include "clientUserInterface/CuiSoundManager.h"
 #include "clientUserInterface/CuiSounds.h"
 #include "clientUserInterface/CuiWorkspaceIcon.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedGame/PlanetMapManager.h"
 #include "sharedTerrain/TerrainObject.h"
 #include "sharedUtility/Callback.h"
@@ -65,6 +66,20 @@ namespace SwgCuiSpaceRadarNamespace
 	namespace Settings
 	{
 		const std::string range = "range";
+	}
+
+	//-- setting a text measures and lays it out again even if it is the same text. A text that unrolls starts again
+	//-- with every write, so it is always written
+	bool mustWrite (UIText const & text, Unicode::String const & shown, Unicode::String const & str)
+	{
+		static bool const &writeOnChange = SwgLive::keep("textWriteOnChange", ConfigFile::getKeyBool ("ClientUserInterface", "textWriteOnChange", true));
+		return !writeOnChange || text.GetTextUnroll () || shown != str;
+	}
+
+	void setIfChanged (UIText & text, Unicode::String const & str)
+	{
+		if (mustWrite (text, text.GetLocalText (), str))
+			text.SetLocalText (str);
 	}
 
 	char const * const c_radarSphericalPage = "radarSpherical";
@@ -370,7 +385,7 @@ void  SwgCuiSpaceRadar::updateRadar(const Vector & pos, bool )
 		const UIPoint pt(static_cast<long>(fictionalPos.x), static_cast<long>(fictionalPos.z));
 	
 		snprintf(buf, buf_size, "%ld", pt.x);
-		m_textLong->SetLocalText(Unicode::narrowToWide(buf));
+		setIfChanged(*m_textLong, Unicode::narrowToWide(buf));
 		
 		float elevation = fictionalPos.y;
 		if (!Game::isSpace())
@@ -383,13 +398,13 @@ void  SwgCuiSpaceRadar::updateRadar(const Vector & pos, bool )
 
 		long const y = static_cast<long>(elevation);
 		snprintf(buf, buf_size, "%ld", y);
-		m_textHeight->SetLocalText(Unicode::narrowToWide(buf));
+		setIfChanged(*m_textHeight, Unicode::narrowToWide(buf));
 		
 		snprintf(buf, buf_size, "%ld", pt.y);
-		m_textLat->SetLocalText(Unicode::narrowToWide(buf));
+		setIfChanged(*m_textLat, Unicode::narrowToWide(buf));
 
 		snprintf(buf, buf_size, "%d", static_cast<int>(Game::getRadarRange()));
-		m_rangeIndicatorText->SetLocalText(Unicode::narrowToWide(buf));
+		setIfChanged(*m_rangeIndicatorText, Unicode::narrowToWide(buf));
 		
 		m_lastCoord = pt;
 	}

@@ -38,9 +38,11 @@
 #include "clientUserInterface/CuiStringIdsCraft.h"
 #include "clientUserInterface/CuiStringVariablesData.h"
 #include "clientUserInterface/CuiStringVariablesManager.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ConstCharCrcString.h"
 #include "sharedFoundation/Crc.h"
 #include "sharedFoundation/Production.h"
+#include "sharedGame/SharedCreatureObjectTemplate.h"
 #include "sharedGame/CraftingData.h"
 #include "sharedGame/GameObjectTypes.h"
 #include "sharedGame/ResourceClassObject.h"
@@ -51,6 +53,7 @@
 #include "sharedNetworkMessages/AttributeListMessage.h"
 #include "sharedNetworkMessages/MessageQueueDraftSlotsData.h"
 #include "sharedObject/ObjectTemplateList.h"
+#include "LocalizationManager.h"
 
 #include <vector>
 #include <map>
@@ -132,7 +135,10 @@ m_cachedExpAttribWeightMap   (new CachedExpAttribWeightMap),
 m_assemblyWeights            (new AttribWeightVector),
 m_resourceMaxWeights         (new AttribWeightVector),
 m_weightsRequested           (false),
-m_weightsReceived            (false)
+m_weightsReceived            (false),
+m_templateState              (0),
+m_templateGameObjectType     (0),
+m_templateLocalizedName      ()
 {
 }
 
@@ -152,7 +158,10 @@ m_cachedExpAttribWeightMap   (new CachedExpAttribWeightMap),
 m_assemblyWeights            (new AttribWeightVector),
 m_resourceMaxWeights         (new AttribWeightVector),
 m_weightsRequested           (false),
-m_weightsReceived            (false)
+m_weightsReceived            (false),
+m_templateState              (0),
+m_templateGameObjectType     (0),
+m_templateLocalizedName      ()
 {
 }
 
@@ -172,7 +181,10 @@ m_cachedExpAttribWeightMap   (new CachedExpAttribWeightMap),
 m_assemblyWeights            (new AttribWeightVector),
 m_resourceMaxWeights         (new AttribWeightVector),
 m_weightsRequested           (false),
-m_weightsReceived            (false)
+m_weightsReceived            (false),
+m_templateState              (0),
+m_templateGameObjectType     (0),
+m_templateLocalizedName      ()
 {
 }
 
@@ -315,8 +327,73 @@ void DraftSchematicInfo::createClientObject   () const
 
 //----------------------------------------------------------------------
 
+/**
+* Read the name and the game object type from the templates that createClientObject would use, without creating the
+* object (model, textures, detail levels). False means that only the client object can answer: missing templates (its
+* fallback object has a name of its own), objects whose name depends on their state (vehicles, creatures), single player.
+*/
+
+bool DraftSchematicInfo::readFromTemplates () const
+{
+	static bool const enabled = ConfigFile::getKeyBool ("ClientGame", "craftingListFromTemplates", true);
+
+	if (m_clientObject || !enabled || Game::getSinglePlayer ())
+		return false;
+
+	if (m_templateState == 0)
+	{
+		m_templateState = 2;
+
+		const ConstCharCrcString & schematicName = ObjectTemplateList::lookUp (getSharedDraftSchematicTemplate ());
+		const ObjectTemplate * const ot = schematicName.isEmpty () ? 0 : ObjectTemplateList::fetch (schematicName);
+		const SharedDraftSchematicObjectTemplate * const sdsot = dynamic_cast<const SharedDraftSchematicObjectTemplate *>(ot);
+		const SharedObjectTemplate * const sot = sdsot ? sdsot->fetchCraftedSharedObjectTemplate () : 0;
+
+		if (sot)
+		{
+			const StringId nameId (sdsot->getCraftedName ());
+			const int got = static_cast<int>(sot->getGameObjectType ());
+
+			//-- a creature changes its own name (CreatureObject::filterLocalizedName)
+			if (!nameId.isInvalid () &&
+				!dynamic_cast<const SharedCreatureObjectTemplate *>(sot) &&
+				!GameObjectTypes::isTypeOf (got, SharedObjectTemplate::GOT_vehicle) &&
+				!GameObjectTypes::isTypeOf (got, SharedObjectTemplate::GOT_creature))
+			{
+				//-- the same call as ClientObject::updateLocalizedName
+				IGNORE_RETURN (LocalizationManager::getManager ().getLocalizedStringValue (nameId, m_templateLocalizedName));
+				m_templateGameObjectType = got;
+				m_templateState          = 1;
+			}
+
+			sot->releaseReference ();
+		}
+
+		if (ot)
+			ot->releaseReference ();
+	}
+
+	return m_templateState == 1;
+}
+
+//----------------------------------------------------------------------
+
+int DraftSchematicInfo::getGameObjectType () const
+{
+	if (readFromTemplates ())
+		return m_templateGameObjectType;
+
+	const ClientObject * const clientObject = getClientObject ();
+	return clientObject ? clientObject->getGameObjectType () : 0;
+}
+
+//----------------------------------------------------------------------
+
 const Unicode::String & DraftSchematicInfo::getLocalizedName     () const
 {
+	if (readFromTemplates ())
+		return m_templateLocalizedName;
+
 	const ClientObject * const clientObject = getClientObject ();
 	if (clientObject)
 		return clientObject->getLocalizedName ();

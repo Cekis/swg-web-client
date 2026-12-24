@@ -52,6 +52,7 @@ public:
 
 	void                    performActivate                  ();
 	void                    performDeactivate                ();
+	virtual void            update                           (float deltaTimeSecs);
 
 	void                    OnButtonPressed                  (UIWidget *context );
 	bool                    OnMessage                        (UIWidget *context, const UIMessage & msg );
@@ -99,6 +100,8 @@ private:
 	void                                onDoneAssembling             (const int & stage);
 
 	void                                resetSlots             ();
+	void                                slotsChanged           ();
+	void                                flushSlots             ();
 	void                                enableSlots            ();
 	void                                updateIconState        (const ClientObject * const obj, bool showBlocked, bool handleViewer);
 	bool                                objectCanGoInSlot      (const ClientObject & obj, int slotNum, int & slotContents, int & slotMaxContents, int & optionIndex);
@@ -180,6 +183,9 @@ private:
 	UIVolumePage *                    m_volumeSlots;
 
 	std::pair<uint32, uint32>         m_currentDraftSchematic;
+
+	bool                              m_slotsDirty;
+	int                               m_slotsUpdateFrame;
 };
 
 //======================================================================

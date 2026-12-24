@@ -584,7 +584,7 @@ void SwgCuiInventory::setContainerObject (ClientObject * containerObject, const 
 		{		
 			// Screen-space UI input and layout share logical coordinates.
 			// Keep the same 10px right inset and the authored center offset.
-			static bool const logicalLoot = ConfigFile::getKeyBool("ClientUserInterface","logicalLootPosition",false);
+			static bool const logicalLoot = ConfigFile::getKeyBool("ClientUserInterface","logicalLootPosition",true);
 			if (logicalLoot && CuiManager::getUiScalingFactor() != 1.0f)
 			{
 				int const x = CuiManager::getVirtualWidth() - 410;

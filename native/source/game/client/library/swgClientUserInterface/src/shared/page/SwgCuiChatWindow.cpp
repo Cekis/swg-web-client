@@ -57,6 +57,8 @@
 #include "clientUserInterface/CuiPreferences.h"
 #include "clientUserInterface/CuiPrelocalizedChatMessage.h"
 #include "clientUserInterface/CuiSettings.h"
+#include "clientUserInterface/CuiChatHistory.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "clientUserInterface/CuiSocialsManager.h"
 #include "clientUserInterface/CuiSpatialChatManager.h"
 #include "clientUserInterface/CuiStringIds.h"
@@ -289,6 +291,22 @@ namespace SwgCuiChatWindowNamespace
 		const std::string subWindows = "subWindows";
 		const std::string subWindowIndex = "subWindowIndex";
 		const std::string activeTab = "activeTab";
+	}
+
+	//----------------------------------------------------------------------
+
+	// Torn-off windows without tabs: close them for good, do not save them, drop saved ones. Off: hide them only, as before.
+	bool closeEmptyWindows()
+	{
+		return ConfigFile::getKeyBool("SwgClientUserInterface", "chatCloseEmptyWindows", true);
+	}
+
+	//----------------------------------------------------------------------
+
+	// A main window saved without tabs gets the default tabs at login. Off: it stays empty, as before.
+	bool restoreDefaultTabs()
+	{
+		return ConfigFile::getKeyBool("SwgClientUserInterface", "chatRestoreDefaultTabs", false);
 	}
 
 	//----------------------------------------------------------------------
@@ -3026,6 +3044,14 @@ void SwgCuiChatWindow::onChatBoxKeyClickChanged()
 
 void SwgCuiChatWindow::saveSettings() const
 {
+	bool const closeEmpty = closeEmptyWindows();
+	if (closeEmpty && !isRootChatWindow() && m_tabVector->empty())
+	{
+		CuiSettings::clearDataForOwner(getMediatorDebugName());
+		CuiChatHistory::clearDataForOwner(getMediatorDebugName());
+		return;
+	}
+
 	SwgCuiLockableMediator::saveSettings();
 
 	//-- setup for all windows
@@ -3047,7 +3073,15 @@ void SwgCuiChatWindow::saveSettings() const
 	{
 		SwgCuiChatWindow::ChatWindowSet const & chatWindodws = ms_activeChatWindows[m_sceneType];
 		
-		int const numWindowsTornOff = static_cast<int>(chatWindodws.size() - 1);
+		int numWindowsTornOff = static_cast<int>(chatWindodws.size() - 1);
+		if (closeEmpty)
+		{
+			for (ChatWindowSet::const_iterator it = chatWindodws.begin(); it != chatWindodws.end(); ++it)
+			{
+				if (!(*it)->isRootChatWindow() && (*it)->m_tabVector->empty())
+					--numWindowsTornOff;
+			}
+		}
 		CuiSettings::saveInteger(getMediatorDebugName(), Settings::subWindows, numWindowsTornOff);
 		
 		char key[128];
@@ -3058,7 +3092,7 @@ void SwgCuiChatWindow::saveSettings() const
 		{
 			SwgCuiChatWindow const * const chatWindow = *it;
 			
-			if (!chatWindow->isRootChatWindow()) 
+			if (!chatWindow->isRootChatWindow() && !(closeEmpty && chatWindow->m_tabVector->empty())) 
 			{
 				snprintf(key, key_size, "%s_%d", Settings::subWindowIndex.c_str(), chatIndex++);
 				CuiSettings::saveData(getMediatorDebugName(), key, chatWindow->getMediatorDebugName());
@@ -3121,16 +3155,42 @@ void SwgCuiChatWindow::loadSettings()
 	if (isRootChatWindow()) 
 	{
 		// no tabs? add the defaults.
-		if (numTabs == -1) 
-		{
-			setupDefaultTabs(false);
-		}
-
 		char key[128];
 		const size_t key_size = sizeof(key);
 		
 		int numWindowsTornOff = 0;
-		if (CuiSettings::loadInteger(getMediatorDebugName(), Settings::subWindows, numWindowsTornOff))
+		bool const hasWindowsTornOff = CuiSettings::loadInteger(getMediatorDebugName(), Settings::subWindows, numWindowsTornOff);
+
+		if (numTabs == -1) 
+		{
+			setupDefaultTabs(false);
+		}
+		else if (getTabCount() < 1 && restoreDefaultTabs())
+		{
+			//-- the torn-off windows load later with their saved tab ids: the new tabs must not take one of those
+			Tab usedIds;
+			for (int chatIndex = 0; chatIndex < numWindowsTornOff; ++chatIndex)
+			{
+				std::string mediatorName;
+				int savedTabs = 0;
+				snprintf(key, key_size, "%s_%d", Settings::subWindowIndex.c_str(), chatIndex);
+				if (!CuiSettings::loadData(getMediatorDebugName(), key, mediatorName) || !CuiSettings::loadInteger(mediatorName, Settings::tabCount, savedTabs))
+					continue;
+
+				for (int i = 0; i < savedTabs; ++i)
+				{
+					int tabId = 0;
+					snprintf(key, key_size, "tabId_%d", i);
+					if (CuiSettings::loadInteger(mediatorName, key, tabId))
+						usedIds.setTabId(tabId);
+				}
+			}
+
+			setupDefaultTabs(false);
+			setActiveTab(0);
+		}
+
+		if (hasWindowsTornOff)
 		{
 			for (int chatIndex = 0; chatIndex < numWindowsTornOff; ++chatIndex)
 			{
@@ -3139,6 +3199,15 @@ void SwgCuiChatWindow::loadSettings()
 				std::string mediatorName;
 				if (CuiSettings::loadData(getMediatorDebugName(), key, mediatorName))
 				{
+					//-- saved without tabs: nothing to show, forget it
+					int savedTabs = -1;
+					if (closeEmptyWindows() && CuiSettings::loadInteger(mediatorName, Settings::tabCount, savedTabs) && savedTabs == 0)
+					{
+						CuiSettings::clearDataForOwner(mediatorName);
+						CuiChatHistory::clearDataForOwner(mediatorName);
+						continue;
+					}
+
 					//-- after creating the window with the appropriate name, 
 					// the window will load its own settings
 					IGNORE_RETURN(createInto(getContainingWorkspace(), m_sceneType, mediatorName));
@@ -3179,7 +3248,12 @@ void SwgCuiChatWindow::deactivateIfEmpty()
 {
 	if (!isRootChatWindow() && (getTabCount() < 1))
 	{
-		deactivate();
+		//-- closeNextFrame hides at once and removes the window from the workspace in the next frame, outside of the
+		//-- drop, menu or load that is still running; deactivate alone leaves it there, receiving chat until logout
+		if (closeEmptyWindows())
+			closeNextFrame();
+		else
+			deactivate();
 	}
 }
 

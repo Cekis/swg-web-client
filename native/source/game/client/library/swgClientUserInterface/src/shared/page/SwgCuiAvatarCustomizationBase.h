@@ -167,6 +167,7 @@ private:
 	ClientObjectSet *                m_ownedHairSet;
 
 	bool                             m_transitionFinished;
+	float                            m_transitionWait;
 
 	int                              m_lastShouldUpdateYawFromColorIndex;
 

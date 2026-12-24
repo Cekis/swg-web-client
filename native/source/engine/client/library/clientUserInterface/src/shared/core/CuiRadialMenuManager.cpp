@@ -756,6 +756,7 @@ void CuiRadialMenuManager::update()
 			Vector screenVect;
 			if (camera->projectInWorldSpace(worldPosition, &screenVect.x, &screenVect.y, 0, false))
 			{
+				CuiManager::screenToUi(screenVect.x, screenVect.y);
 				UIPoint screenPoint(static_cast<UIScalar>(screenVect.x), static_cast<UIScalar>(screenVect.y));
 				ms_radial->Center(screenPoint);
 				s_originalPosition = ms_radial->GetLocation();

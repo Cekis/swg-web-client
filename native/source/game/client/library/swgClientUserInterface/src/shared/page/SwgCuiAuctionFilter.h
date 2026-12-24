@@ -168,6 +168,7 @@ private:
 	std::string                 m_resourceTypeListVersion;
 
 	void *                      m_currentlySelectedRowDSC;
+	bool                        m_treeBuilt;
 
 	Unicode::String             m_checkpointTextFilterAll;
 	Unicode::String             m_checkpointTextFilterAny;

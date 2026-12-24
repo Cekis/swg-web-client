@@ -41,6 +41,7 @@
 #include "sharedCollision/BoxExtent.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFoundation/Clock.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/MemoryBlockManager.h"
 #include "sharedGame/GameObjectTypes.h"
@@ -48,6 +49,7 @@
 #include "sharedObject/AlterResult.h"
 #include "sharedObject/NetworkIdManager.h"
 #include "sharedObject/ObjectWatcherList.h"
+#include "sharedFoundation/FrameRule.h"
 
 #include "UICanvas.h"
 #include "UIClock.h"
@@ -60,6 +62,9 @@
 #include "UITextStyleManager.h"
 #include "UIUtils.h"
 #include "UnicodeUtils.h"
+
+extern bool g_ui3dGridBackgroundsFirst;   // UIRenderHelper.cpp
+extern int  g_ui3dViewerStage;
 
 //======================================================================
 
@@ -558,6 +563,15 @@ void CuiWidget3dObjectListViewer::install ()
 
 void CuiWidget3dObjectListViewer::Render( UICanvas & canvas) const
 {
+	static bool const s_backgroundsFirst = ConfigFile::getKeyBool ("ClientUserInterface", "iconBackgroundsFirst", false);
+	g_ui3dGridBackgroundsFirst = s_backgroundsFirst;
+
+	if (g_ui3dViewerStage == 1)
+	{
+		UIWidget::Render (canvas);
+		return;
+	}
+
 	if (boolEqual(m_renderObjectEffects, false))
 	{
 		Appearance::enableRenderEffects(false);
@@ -579,7 +593,8 @@ void CuiWidget3dObjectListViewer::Render( UICanvas & canvas) const
 
 void CuiWidget3dObjectListViewer::RenderStart   (UICanvas & canvas) const
 {
-	UIWidget::Render (canvas);
+	if (g_ui3dViewerStage != 2)
+		UIWidget::Render (canvas);
 
 	CuiLayerRenderer::flushRenderQueue (); //-- do not use UICanvas::flush (), it is ignored by the Cui
 
@@ -1355,7 +1370,7 @@ void  CuiWidget3dObjectListViewer::Notify( UINotificationServer *, UIBaseObject 
 
 		if (fabs(m_rotateSpeed) > MAX_ROTATE_SPEED)
 		{
-			setRotateSpeed(m_rotateSpeed * 0.96f);
+			setRotateSpeed(m_rotateSpeed * FrameRule::keep(0.96f));
 		}
 
 		m_cameraYawPitchZoom.x += m_rotateSpeed * frameTime;

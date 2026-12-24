@@ -15,6 +15,7 @@
 #include "clientGame/GuildObject.h"
 #include "clientUserInterface/CuiManager.h"
 #include "sharedFoundation/CalendarTime.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/NetworkId.h"
 #include "sharedGame/GroundZoneManager.h"
 #include "sharedMessageDispatch/Receiver.h"
@@ -514,13 +515,16 @@ void SwgCuiGalacticCivilWar::AdvanceHistoryGraph()
 
 	ms_lastKey = iter->first;
 
+	// The original shows the score as a date here and swaps the two bars, unlike updateHistoryGraph.
+	static bool const s_repairWarHistory = ConfigFile::getKeyBool("ClientUserInterface", "repairWarHistory", false);
+
 	int imperialScore = iter->second;
 	UIScalar impSize = static_cast<UIScalar>( static_cast<float>(ms_historyTotalSize.y) * (static_cast<float>(imperialScore) * 0.01f) );
 
 	char buffer[32];
 	sprintf(buffer, "R:%d%% I:%d%% ", 100 - imperialScore, imperialScore);
 
-	Unicode::String toolTip = Unicode::narrowToWide(buffer) + Unicode::narrowToWide(CalendarTime::convertEpochToTimeStringLocal(iter->second));
+	Unicode::String toolTip = Unicode::narrowToWide(buffer) + Unicode::narrowToWide(CalendarTime::convertEpochToTimeStringLocal(s_repairWarHistory ? iter->first.second : iter->second));
 
 	UISize newImpSize = ms_historyTotalSize;
 	newImpSize.y = impSize;
@@ -528,8 +532,8 @@ void SwgCuiGalacticCivilWar::AdvanceHistoryGraph()
 	UISize newRebSize = ms_historyTotalSize;
 	newRebSize.y -= impSize;
 
-	m_historyBars[0].first->SetSize(newImpSize);
-	m_historyBars[0].second->SetSize(newRebSize);
+	m_historyBars[0].first->SetSize(s_repairWarHistory ? newRebSize : newImpSize);
+	m_historyBars[0].second->SetSize(s_repairWarHistory ? newImpSize : newRebSize);
 
 	m_historyBars[0].first->SetLocalTooltip(toolTip);
 	m_historyBars[0].second->SetLocalTooltip(toolTip);

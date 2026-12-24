@@ -34,13 +34,14 @@ const UILowerString UITabbedPane::PropertyName::TabObject = UILowerString("TabOb
 
 //-----------------------------------------------------------------
 
+// Names spelled out, not copied from UIWidget::PropertyName: UIWidget.cpp starts later in this build, the copies were empty.
 const UILowerString UITabbedPane::DataProperties::DATA_TARGET = UILowerString("Target");
 const UILowerString UITabbedPane::DataProperties::DATA_NAME = UILowerString("Name");
-const UILowerString UITabbedPane::DataProperties::DATA_DRAGTYPE = UIWidget::PropertyName::DragType;
+const UILowerString UITabbedPane::DataProperties::DATA_DRAGTYPE = UILowerString("DragType");
 const UILowerString UITabbedPane::DataProperties::DATA_EXTRA_PROPS = UILowerString("DATA_EXTRA_PROPS");
-const UILowerString UITabbedPane::DataProperties::DATA_CONTEXT_CAPABLE = UIWidget::PropertyName::ContextCapable;
-const UILowerString UITabbedPane::DataProperties::DATA_CONTEXT_TO_PARENT = UIWidget::PropertyName::ContextToParent;
-const UILowerString UITabbedPane::DataProperties::DATA_DROP_TO_PARENT = UIWidget::PropertyName::DropToParent;
+const UILowerString UITabbedPane::DataProperties::DATA_CONTEXT_CAPABLE = UILowerString("ContextCapable");
+const UILowerString UITabbedPane::DataProperties::DATA_CONTEXT_TO_PARENT = UILowerString("ContextToParent");
+const UILowerString UITabbedPane::DataProperties::DATA_DROP_TO_PARENT = UILowerString("DropToParent");
 const UILowerString UITabbedPane::DataProperties::DATA_ICON_PATH = UILowerString("IconPath");
 const UILowerString UITabbedPane::DataProperties::DATA_ICON_COLOR = UILowerString("IconColor");
 const UILowerString UITabbedPane::DataProperties::Text = UIButton::PropertyName::Text;

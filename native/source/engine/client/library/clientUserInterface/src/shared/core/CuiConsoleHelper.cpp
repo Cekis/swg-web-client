@@ -18,6 +18,7 @@
 #include "clientUserInterface/CuiConsoleHelperOutputGenerated.h"
 #include "sharedCommandParser/CommandParser.h"
 #include "sharedCommandParser/CommandParserHistory.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedMessageDispatch/Transceiver.h"
 #include "clientUserInterface/CuiSoundManager.h"
 #include "clientUserInterface/CuiSounds.h"
@@ -25,6 +26,8 @@
 
 #include <algorithm>
 #include <list>
+
+extern bool g_uiTextFastLines;   // UIText.cpp
 
 //#include "DejaLib.h"
 
@@ -134,6 +137,9 @@ m_aliasHandler           (0),
 m_escapeErasesInput      (true),
 m_eatEnterMessageOnInput (true)
 {
+	static bool const s_fastLines = ConfigFile::getKeyBool ("ClientUserInterface", "fastChatLines", true);
+	g_uiTextFastLines = s_fastLines;
+
 	m_containerPage.AddCallback  (this);
 	m_outputText.SetPreLocalized (true);
 	textbox.SetLocalText         (Unicode::emptyString);

@@ -1674,6 +1674,10 @@ void UIManager::Notify( UINotificationServer *NotifyingObject, UIBaseObject *Con
 
 	ms_effectorListLock = false;
 
+	//-- the rest is once per frame
+	if (UIClock::IsRepeatedTick ())
+		return;
+
 	static long LastUpdateTime = mCurrentTick;
 	
 	if (mUpdateUnderMouse)

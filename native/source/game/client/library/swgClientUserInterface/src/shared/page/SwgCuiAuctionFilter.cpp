@@ -27,6 +27,7 @@
 #include "clientGame/ClientObject.h"
 #include "clientGame/ObjectAttributeManager.h"
 #include "clientUserInterface/CuiMessageBox.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/Crc.h"
 #include "sharedFoundation/NetworkIdArchive.h"
 #include "sharedGame/CommoditiesAdvancedSearchAttribute.h"
@@ -63,19 +64,23 @@ namespace
 	// if the display string is the same, then compare based on the item's crc;
 	// this way, same named items will always appear in the same order in the
 	// object type filter tree
+	// the lower case name is kept with the entry instead of being made again
+	// for both sides of every comparison
+	struct SubTypeGotName
+	{
+		SubTypeGotName(Unicode::String const & _name, int const _crc) : lowerCaseName(Unicode::toLower(_name)), name(_name), crc(_crc) {}
+
+		Unicode::String lowerCaseName;
+		Unicode::String name;
+		int             crc;
+	};
+
 	struct SubTypeGotNameMapLessCompare
 	{
-		bool operator()(std::pair<Unicode::String, int> s1, std::pair<Unicode::String, int> s2) const
+		bool operator()(SubTypeGotName const & s1, SubTypeGotName const & s2) const
 		{
-			const Unicode::String lowerCase1 = Unicode::toLower(s1.first);
-			const Unicode::String lowerCase2 = Unicode::toLower(s2.first);
-
-			if (lowerCase1 < lowerCase2)
-				return true;
-			else if (lowerCase1 == lowerCase2)
-				return (s1.second < s2.second);
-
-			return false;
+			int const result = s1.lowerCaseName.compare(s2.lowerCaseName);
+			return (result != 0) ? (result < 0) : (s1.crc < s2.crc);
 		}
 	};
 
@@ -129,7 +134,7 @@ namespace
 
 	//----------------------------------------------------------------------
 
-	typedef std::multimap<std::pair<Unicode::String, int>, std::pair<int, std::string>, SubTypeGotNameMapLessCompare> SubTypeGotNameMap;
+	typedef std::multimap<SubTypeGotName, std::pair<int, std::string>, SubTypeGotNameMapLessCompare> SubTypeGotNameMap;
 
 	//----------------------------------------------------------------------
 
@@ -166,23 +171,23 @@ namespace
 						continue;
 				}
 				
-				IGNORE_RETURN(gotNamesMap.insert (std::make_pair (std::make_pair (GameObjectTypes::getLocalizedName (got), 0), std::make_pair (got, GameObjectTypes::getCanonicalName (got)))));
+				IGNORE_RETURN(gotNamesMap.insert (std::make_pair (SubTypeGotName (GameObjectTypes::getLocalizedName (got), 0), std::make_pair (got, GameObjectTypes::getCanonicalName (got)))));
 			}
 
 			if (!isSpecialGeneralGot)
 			{
 				const AuctionManagerClient::ItemTypeNameList & itemTypeNameList = AuctionManagerClient::getItemTypeNameList(generalGot);
 				for (AuctionManagerClient::ItemTypeNameList::const_iterator it2 = itemTypeNameList.begin(); it2 != itemTypeNameList.end(); ++it2)
-					IGNORE_RETURN(gotNamesMap.insert (std::make_pair (std::make_pair (it2->first, it2->second.first), std::make_pair (generalGot, it2->second.second))));
+					IGNORE_RETURN(gotNamesMap.insert (std::make_pair (SubTypeGotName (it2->first, it2->second.first), std::make_pair (generalGot, it2->second.second))));
 			}
 		}
 
 		for (SubTypeGotNameMap::const_iterator it = gotNamesMap.begin (); it != gotNamesMap.end (); ++it)
 		{
-			const Unicode::String & localName = (*it).first.first;
+			const Unicode::String & localName = (*it).first.name;
 			const std::string & canonicalName = (*it).second.second;
 			const int                     got = (*it).second.first;
-			const int         itemTemplateCrc = (*it).first.second;
+			const int         itemTemplateCrc = (*it).first.crc;
 
 			UIDataSourceContainer * const dsc_got = new UIDataSourceContainer;
 			dsc.AddChild         (dsc_got);
@@ -456,6 +461,7 @@ m_ignoreFilterChangeRequestUpdate  (false),
 m_itemTypeListVersion(),
 m_resourceTypeListVersion(),
 m_currentlySelectedRowDSC(NULL),
+m_treeBuilt(false),
 m_checkpointTextFilterAll(),
 m_checkpointTextFilterAny(),
 m_checkpointPriceFilterMin(0),
@@ -549,14 +555,24 @@ m_currentlySelectedObjectIsSpecialGeneralGot(false)
 		dsc->Attach (0);
 		m_treeTypes->SetDataSourceContainer (0);
 		dsc->Clear ();
-		updateTypeTreeLabels (*dsc);
+
+		//-- every tab of the bazaar has a filter with a tree of its own; a tab that is never opened needs none
+		static bool const treeOnActivate = ConfigFile::getKeyBool ("ClientUserInterface", "bazaarTreeOnActivate", true);
+
+		if (!treeOnActivate)
+			updateTypeTreeLabels (*dsc);
+
 		m_treeTypes->SetDataSourceContainer (dsc);
 		dsc->Detach (0);
 
-		m_treeTypes->SelectRow (0);
+		if (!treeOnActivate)
+		{
+			m_treeTypes->SelectRow (0);
 
-		m_itemTypeListVersion = AuctionManagerClient::getItemTypeListVersion ();
-		m_resourceTypeListVersion = AuctionManagerClient::getResourceTypeListVersion ();
+			m_treeBuilt = true;
+			m_itemTypeListVersion = AuctionManagerClient::getItemTypeListVersion ();
+			m_resourceTypeListVersion = AuctionManagerClient::getResourceTypeListVersion ();
+		}
 	}
 
 	if (m_radioCity)
@@ -1647,8 +1663,9 @@ void SwgCuiAuctionFilter::reset ()
 
 void SwgCuiAuctionFilter::updateFilterTree()
 {
-	if (m_treeTypes && ((m_itemTypeListVersion != AuctionManagerClient::getItemTypeListVersion()) || (m_resourceTypeListVersion != AuctionManagerClient::getResourceTypeListVersion())))
+	if (m_treeTypes && (!m_treeBuilt || (m_itemTypeListVersion != AuctionManagerClient::getItemTypeListVersion()) || (m_resourceTypeListVersion != AuctionManagerClient::getResourceTypeListVersion())))
 	{
+		m_treeBuilt = true;
 		m_currentlySelectedRowDSC = NULL;
 
 		int const selectedObjectType = getSelectedObjectType();
@@ -2411,6 +2428,9 @@ void SwgCuiAuctionFilter::setSelectedObjectType         (int type, bool requestR
 {
 	if (m_treeTypes)
 	{
+		if (!m_treeBuilt)
+			updateFilterTree ();
+
 		int got = 0;
 		m_ignoreFilterChangeRequestUpdate = !requestRefresh;
 

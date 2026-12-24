@@ -47,7 +47,10 @@ public:
 
 	void         removeSelectedItemsFromList(UIList &list, StringVector &names) const;
 	void         removeSelectedItemsFromList(UIList &list, UnicodeStringVector &labels) const;
+	typedef stdvector<std::pair<Unicode::String, std::string> >::fwd ListItemVector; // shown text, name
+
 	void         addItemToSortedList(UIList &list, Unicode::String const &localizedString, std::string const &nameString) const;
+	void         addItemsToSortedList(UIList &list, ListItemVector const &items) const;
 	void         addItem(UIDataSource &dataSource, Unicode::String const &localText, std::string const &name) const;
 
 	PlayerCreatureController *getLocalPlayerCreatureController() const;

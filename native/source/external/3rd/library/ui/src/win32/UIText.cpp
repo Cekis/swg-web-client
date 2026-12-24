@@ -367,6 +367,37 @@ int UIText::GetLineCount () const
 
 //-----------------------------------------------------------------
 
+// Off: every appended or removed line copies the whole text again, removing also wraps it all again.
+bool g_uiTextFastLines = true;
+
+namespace UITextFastLinesNamespace
+{
+	// Lines can only stand as they are if nothing reaches from one line into a later one: an indentation
+	// (\\>nnn, \\^nnn, \\%nnn), an escaped backslash, or a zero (the old way stopped copying there).
+	bool linesStandAlone (const UIString & text)
+	{
+		const size_t size = text.size ();
+		const UIString::value_type * const data = text.data ();
+
+		for (size_t i = 0; i < size; ++i)
+		{
+			if (data [i] == 0)
+				return false;
+
+			if (data [i] == '\\' && i + 1 < size)
+			{
+				const UIString::value_type next = data [i + 1];
+				if (next == '\\' || next == '>' || next == '^' || next == '%')
+					return false;
+			}
+		}
+
+		return true;
+	}
+}
+
+//-----------------------------------------------------------------
+
 void UIText::RemoveLeadingLines( int LinesToRemove )
 {
 	if( LinesToRemove < 1 )
@@ -379,13 +410,52 @@ void UIText::RemoveLeadingLines( int LinesToRemove )
 
 	if( mLines->linePointers.size() && ((int)mLines->linePointers.size() > (LinesToRemove - 2)) )
 	{
-		UIString LinesRemaining( mLines->linePointers[LinesToRemove] );
+		const int linesKept = static_cast<int>(mLines->linePointers.size ()) - 1 - LinesToRemove;
 
-		mLocalText = LinesRemaining;	
-		mLines->clear();
-		SyncRenderDataToLocalText();
-		mStyle->GetWrappedTextInfo( mRenderData, mMaxLines, GetWidth(), mTextExtent, &mLines->linePointers, &mLines->lineWidths);
-		
+		if (g_uiTextFastLines && mStyle && linesKept > 0 &&
+			mLines->lineWidths.size () == mLines->linePointers.size () &&
+			mLines->wrapWidth == GetWidth () &&
+			mLines->linePointers [LinesToRemove] != mLines->linePointers.back () &&
+			(mMaxLines <= 0 || static_cast<long>(mLines->linePointers.size ()) < mMaxLines) &&
+			mComposition.empty () && mRenderData.size () == mLocalText.size () &&
+			UITextFastLinesNamespace::linesStandAlone (mLocalText))
+		{
+			// The lines that stay are wrapped already: only cut off the front.
+			const UIString::const_iterator oldBase = mRenderData.begin ();
+			const size_t cut = static_cast<size_t>(mLines->linePointers [LinesToRemove] - oldBase);
+
+			UIStringConstIteratorVector & pointers = mLines->linePointers;
+			LongVector                  & widths   = mLines->lineWidths;
+
+			std::vector<size_t> offsets (linesKept + 1);
+			for (int i = 0; i <= linesKept; ++i)
+				offsets [i] = static_cast<size_t>(pointers [LinesToRemove + i] - oldBase) - cut;
+
+			mLocalText.erase (0, cut);
+			mRenderData.erase (0, cut);
+			pointers.resize (linesKept + 1);
+			widths.erase (widths.begin (), widths.begin () + LinesToRemove);
+
+			const UIString::const_iterator newBase = mRenderData.begin ();
+			mTextExtent.x = 0;
+			for (int i = 0; i <= linesKept; ++i)
+			{
+				pointers [i] = newBase + offsets [i];
+				mTextExtent.x = std::max (mTextExtent.x, static_cast<UIScalar>(widths [i]));
+			}
+			mTextExtent.y = linesKept * mStyle->GetLeading ();
+		}
+		else
+		{
+			UIString LinesRemaining( mLines->linePointers[LinesToRemove] );
+
+			mLocalText = LinesRemaining;	
+			mLines->clear();
+			SyncRenderDataToLocalText();
+			mStyle->GetWrappedTextInfo( mRenderData, mMaxLines, GetWidth(), mTextExtent, &mLines->linePointers, &mLines->lineWidths);
+			mLines->wrapWidth = GetWidth ();
+		}
+
 		if( mStyle )
 		{
 			// DON_FIXME: ScrollExtent.x could be too large now...
@@ -428,8 +498,17 @@ void UIText::AppendLocalText( const UIString &StringToAppend )
 		//@TODO this is crap.  this now assumes that all mLines->linePointers pointers are pointers into mRenderData,
 		// which happens to be true right now.
 		UIString::iterator OldBase = mRenderData.begin();
+		const size_t oldSize = mLocalText.size ();
+		const bool   inStep  = g_uiTextFastLines && mComposition.empty () && mRenderData.size () == oldSize;
 		mLocalText.append(StringToAppend);
-		SyncRenderDataToLocalText();
+		if (inStep)
+			mRenderData.append (mLocalText, oldSize, mLocalText.size () - oldSize);
+		else
+		{
+			// The stored lines belong to another text (typing in an Asian input window): wrap all again at the next cut.
+			SyncRenderDataToLocalText();
+			mLines->wrapWidth = -1;
+		}
 		UIString::iterator NewBase = mRenderData.begin();
 
 		// Rebase iterators
@@ -471,6 +550,10 @@ void UIText::AppendLocalText( const UIString &StringToAppend )
 
 					SetScrollExtent( mTextExtent + marginSize);
 
+					// (an empty last line is dropped here, a full wrap would keep it)
+					if (mLines->wrapWidth != GetWidth () || TextToLineWrap.empty ())
+						mLines->wrapWidth = -1;
+
 					mLines->linePointers.pop_back();
 					mLines->linePointers.pop_back();
 
@@ -486,6 +569,7 @@ void UIText::AppendLocalText( const UIString &StringToAppend )
 				mLines->clear();
 				SyncRenderDataToLocalText();
 				mStyle->GetWrappedTextInfo( mRenderData, mMaxLines, GetWidth(), mTextExtent, &mLines->linePointers, &mLines->lineWidths);
+				mLines->wrapWidth = GetWidth ();
 
 				SetScrollExtent( mTextExtent + marginSize);
 			}
@@ -1630,6 +1714,7 @@ void UIText::CacheTextMeasurements ()
 		mLines->clear();
 		SyncRenderDataToLocalText();
 		mStyle->GetWrappedTextInfo( mRenderData, mMaxLines, renderWidth, mTextExtent, &mLines->linePointers, &mLines->lineWidths);
+		mLines->wrapWidth = renderWidth;
 		mTextExtent.x = std::min (mTextExtent.x, renderWidth);
 
 		SetTextFlag (TF_dirty, false);
@@ -1652,6 +1737,7 @@ void UIText::SizeToContent ()
 	{
 		SyncRenderDataToLocalText();
 		mStyle->GetWrappedTextInfo( mRenderData, mMaxLines, GetMaximumSize ().x - mMargin.left - mMargin.right, mTextExtent, &mLines->linePointers, &mLines->lineWidths );
+		mLines->wrapWidth = -1;
 
 		// @todo: figure out why the MeasureText always seems a pixel too narrow
 		SetSize( mTextExtent + UISize (mMargin.left + mMargin.right + 1L , mMargin.top + mMargin.bottom ) );

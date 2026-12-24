@@ -59,6 +59,7 @@
 #include "UIText.h"
 
 #include "UnicodeUtils.h"
+#include "sharedFoundation/ConfigFile.h"
 
 #include <map>
 
@@ -67,6 +68,16 @@
 namespace
 {
 	Unicode::String s_toolTip;
+
+	//-- setting a text measures and lays it out again even if it is the same text
+	void setIfChanged (UIText & text, const Unicode::String & str)
+	{
+		static bool const &writeOnChange = SwgLive::keep("textWriteOnChange", ConfigFile::getKeyBool ("ClientUserInterface", "textWriteOnChange", true));
+
+		//-- a text that unrolls starts again with every write
+		if (!writeOnChange || text.GetTextUnroll () || text.GetLocalText () != str)
+			text.SetLocalText (str);
+	}
 }
 
 //----------------------------------------------------------------------
@@ -150,7 +161,7 @@ void  SwgCuiLocationDisplay::update (float deltaTimeSecs)
 			{
 				long const y = static_cast<long>(fictionalPos.y);
 				snprintf (buf, buf_size, "%d", SWG_W64_FMT(int, y));
-				m_textHeight->SetLocalText (Unicode::narrowToWide (buf));
+				setIfChanged (*m_textHeight, Unicode::narrowToWide (buf));
 			}
 
 			if (m_lastCoord.y != pt.y)

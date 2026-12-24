@@ -112,8 +112,11 @@ void SwgCuiNetStatus::update                        (float deltaTimeSecs)
 	const uint32 clusterId = CuiLoginManager::getConnectedClusterId();
 	const CuiLoginManager::ClusterInfo * ci = NULL;
 	if (clusterId)
-	{
 		ci = CuiLoginManager::findClusterInfo(clusterId);
+
+	//-- the server can be missing from the list
+	if (ci)
+	{
 		const int ping = static_cast<int>(ci->getLatencyMs());
 		if (m_performanceClear || ping != m_cachedPing)
 		{

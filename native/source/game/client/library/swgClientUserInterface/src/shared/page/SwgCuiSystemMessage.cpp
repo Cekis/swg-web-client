@@ -63,7 +63,7 @@ m_updatePack   (false)
 
 SwgCuiSystemMessage::~SwgCuiSystemMessage ()
 {
-	m_callback->connect    (*this, &SwgCuiSystemMessage::onInstantMessageReceived,        static_cast<CuiInstantMessageManager::Messages::MessageReceived *>     (0));
+	m_callback->disconnect (*this, &SwgCuiSystemMessage::onInstantMessageReceived,        static_cast<CuiInstantMessageManager::Messages::MessageReceived *>     (0));
 	m_callback->disconnect (*this, &SwgCuiSystemMessage::onSystemMessageReceived,         static_cast<CuiSystemMessageManager::Messages::Received*>     (0));
 
 	m_sampleText = 0;

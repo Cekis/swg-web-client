@@ -63,7 +63,7 @@ using namespace UITextStyleNamespace;
 //======================================================================================
 
 bool UITextStyle::ms_dropShadowEnabled = true;
-UIPoint UITextStyle::ms_dropShadowDepth = UIPoint::one;
+UIPoint UITextStyle::ms_dropShadowDepth (1L, 1L); // not UIPoint::one: UITypes.cpp starts later in this build
 bool UITextStyle::ms_autoDropShadow = false;
 
 //http://msdn.microsoft.com/library/default.asp?url=/library/en-us/wcefonts5/html/wce50conenablingasianlinebreaking.asp

@@ -57,6 +57,8 @@
 #include "clientUserInterface/CuiStringIds.h"
 #include "clientUserInterface/CuiStringIdsCraft.h"
 #include "clientUserInterface/CuiWidget3dObjectListViewer.h"
+#include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/Os.h"
 #include "sharedGame/SharedObjectTemplate.h"
 #include "sharedMessageDispatch/Transceiver.h"
 #include "sharedNetworkMessages/AttributeListMessage.h"
@@ -243,7 +245,9 @@ m_containerProviderHopper       (new SwgCuiContainerProviderDefault),
 m_tabs                          (0),
 m_checkFilter                   (0),
 m_volumeSlots                   (0),
-m_currentDraftSchematic         ()
+m_currentDraftSchematic         (),
+m_slotsDirty                    (false),
+m_slotsUpdateFrame              (-1)
 {
 	safe_cast<ContainerFilter::IconCallback *>(m_containerFilter->iconCallback)->m_assembly = this;
 	m_providerFilter->m_assembly = this;
@@ -639,12 +643,20 @@ void SwgCuiCraftAssembly::performActivate   ()
 	m_viewer->setPaused (false);
 
 	checkSizes ();
+
+	//-- for slotsChanged only, see update
+	m_slotsUpdateFrame = -1;
+	setIsUpdating (true);
 }
 
 //----------------------------------------------------------------------
 
 void SwgCuiCraftAssembly::performDeactivate ()
 {
+	m_slotsDirty = false;
+
+	setIsUpdating (false);
+
 	CuiManager::requestPointer (false);
 
 	m_viewer->setPaused (true);
@@ -688,6 +700,8 @@ void SwgCuiCraftAssembly::performDeactivate ()
 
 void SwgCuiCraftAssembly::OnButtonPressed( UIWidget *context )
 {
+	flushSlots ();
+
 	if (context == m_buttonBack)
 	{
 		const ClientObject * const craftingTool = CuiCraftManager::getCraftingTool ();
@@ -719,6 +733,7 @@ bool SwgCuiCraftAssembly::close ()
 
 bool SwgCuiCraftAssembly::OnMessage( UIWidget *context, const UIMessage & msg )
 {
+	flushSlots ();
 
 	//----------------------------------------------------------------------
 
@@ -1105,6 +1120,8 @@ Vector SwgCuiCraftAssembly::findSlotPosition_o (int index)
 
 void SwgCuiCraftAssembly::onComplexityChange (const ClientObject & target)
 {
+	flushSlots ();
+
 	if (&target == CuiCraftManager::getManufactureSchematic ())
 	{
 		Unicode::String str;
@@ -1121,7 +1138,7 @@ void SwgCuiCraftAssembly::onManufactureSchematicChange (const ManufactureSchemat
 {
 	if (&schem == CuiCraftManager::getManufactureSchematic ())
 	{
-		resetSlots ();
+		slotsChanged ();
 	}
 }
 
@@ -1129,6 +1146,8 @@ void SwgCuiCraftAssembly::onManufactureSchematicChange (const ManufactureSchemat
 
 void SwgCuiCraftAssembly::onStageChange (const int & stage)
 {
+	flushSlots ();
+
 	if (stage == Crafting::CS_experiment || stage == Crafting::CS_customize)
 	{
 		deactivate ();
@@ -1659,6 +1678,8 @@ void SwgCuiCraftAssembly::createObjectTooltipString (const ClientObject & obj, U
 
 void SwgCuiCraftAssembly::onSelectionChanged      (const CuiContainerSelectionChanged::Payload & payload)
 {
+	flushSlots ();
+
 	ClientObject * const obj = payload.second;
 	updateIconState (obj, true, false);
 
@@ -1669,6 +1690,8 @@ void SwgCuiCraftAssembly::onSelectionChanged      (const CuiContainerSelectionCh
 
 void SwgCuiCraftAssembly::OnTabbedPaneChanged (UIWidget * context)
 {
+	flushSlots ();
+
 	if (m_tabs == context)
 	{
 		if (m_tabs->GetActiveTab () == 0)
@@ -1698,6 +1721,8 @@ void SwgCuiCraftAssembly::OnTabbedPaneChanged (UIWidget * context)
 
 void SwgCuiCraftAssembly::OnCheckboxSet   (UIWidget *context)
 {
+	flushSlots ();
+
 	if (context == m_checkFilter)
 	{
 		m_containerProviderInventory->setContentDirty (true);
@@ -1709,6 +1734,8 @@ void SwgCuiCraftAssembly::OnCheckboxSet   (UIWidget *context)
 
 void SwgCuiCraftAssembly::OnCheckboxUnset (UIWidget *context)
 {
+	flushSlots ();
+
 	if (context == m_checkFilter)
 	{
 		m_containerProviderInventory->setContentDirty (true);
@@ -1727,6 +1754,8 @@ void SwgCuiCraftAssembly::onSessionEnded (const bool &)
 
 void SwgCuiCraftAssembly::onAssembling(const int &)
 {
+	flushSlots ();
+
 	m_buttonNext->SetEnabled(false);
 }
 
@@ -1734,6 +1763,8 @@ void SwgCuiCraftAssembly::onAssembling(const int &)
 
 void SwgCuiCraftAssembly::onDoneAssembling(const int &)
 {
+	flushSlots ();
+
 	m_buttonNext->SetEnabled(true);
 }
 
@@ -1763,7 +1794,50 @@ void SwgCuiCraftAssembly::checkSizes ()
 
 void SwgCuiCraftAssembly::onSlotTransferStatusChanged (const CuiCraftManager::Messages::SlotTransferStatusChanged::Payload & )
 {
-	resetSlots ();
+	slotsChanged ();
+}
+
+//----------------------------------------------------------------------
+/**
+* Placing one ingredient sends several changes (transfer status, schematic), each of which filled all slots again.
+* The slots are filled once, in the update of this window, which runs later in the same frame. A change that comes after
+* that update fills them at once, so it never shows a frame later. The error cases of resetSlots stay where they are.
+*/
+
+void SwgCuiCraftAssembly::slotsChanged ()
+{
+	static bool const oncePerFrame = ConfigFile::getKeyBool ("ClientUserInterface", "craftingSlotsOncePerFrame", true);
+
+	if (!oncePerFrame || !isActive () || !isUpdating () || m_slotsUpdateFrame == Os::getNumberOfUpdates () || !CuiCraftManager::getManufactureSchematic () || !CuiCraftManager::getSchematicPrototype ())
+	{
+		m_slotsDirty = false;
+		resetSlots ();
+		return;
+	}
+
+	m_slotsDirty = true;
+}
+
+//----------------------------------------------------------------------
+
+void SwgCuiCraftAssembly::flushSlots ()
+{
+	if (!m_slotsDirty)
+		return;
+
+	m_slotsDirty = false;
+
+	if (CuiCraftManager::getManufactureSchematic () && CuiCraftManager::getSchematicPrototype ())
+		resetSlots ();
+}
+
+//----------------------------------------------------------------------
+
+void SwgCuiCraftAssembly::update (float)
+{
+	//-- the update of the base class (range check) is not called: this window never had an update before
+	m_slotsUpdateFrame = Os::getNumberOfUpdates ();
+	flushSlots ();
 }
 
 //----------------------------------------------------------------------
@@ -1810,7 +1884,6 @@ void SwgCuiCraftAssembly::updateQualityBar(int i)
 		return;
 
 	const CuiCraftManager::SlotVector & sv = CuiCraftManager::getSlots ();
-	const CuiCraftManager::Slot & slot     = sv [i];
 
 	UIPage * const qualityBarParent        = (*m_qualityBarSlots)  [i];
 	
@@ -1823,6 +1896,13 @@ void SwgCuiCraftAssembly::updateQualityBar(int i)
 	Crafting::IngredientSlot ingredient;
 	
 	qualityBar->SetVisible(false);
+
+	//-- the window has more places than most schematics have slots
+	if (i < 0 || i >= static_cast<int>(sv.size ()))
+		return;
+
+	const CuiCraftManager::Slot & slot = sv [i];
+
 	ManufactureSchematicObject * const manf_schem = CuiCraftManager::getManufactureSchematic ();
 	NetworkId resourceTypeId;
 	bool foundResource = false;

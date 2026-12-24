@@ -8,6 +8,7 @@
 #include "swgClientUserInterface/FirstSwgClientUserInterface.h"
 #include "swgClientUserInterface/SwgCuiSurvey.h"
 
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedGame/Command.h"
 #include "sharedGame/CommandTable.h"
 #include "sharedGame/ResourceClassObject.h"
@@ -64,6 +65,13 @@ namespace SwgCuiSurveyNamespace
 	}
 
 	const float mapBuffer = 1.333333f;
+
+	//-- the original keeps every mark of every survey in the window (hidden) and updates the window while it is closed
+	bool reuseMarks ()
+	{
+		static bool const enabled = ConfigFile::getKeyBool ("ClientUserInterface", "surveyReuseMarks", true);
+		return enabled;
+	}
 }
 
 using namespace SwgCuiSurveyNamespace;
@@ -98,7 +106,8 @@ SwgCuiSurvey::SwgCuiSurvey  (UIPage & page)
   m_groundMap               (0),
   m_surveyLoc               (),
   m_resourceIcons           (),
-  m_icons                   ()
+  m_icons                   (),
+  m_iconsUsed               (0)
 {
 	IGNORE_RETURN(setState    (MS_closeable));
 	IGNORE_RETURN(setState    (MS_closeDeactivates));
@@ -166,6 +175,13 @@ void SwgCuiSurvey::performActivate ()
 	m_mapBack->AddCallback             (this);
 
 	m_resourceTree->AddCallback        (this);
+
+	if (!isUpdating ())
+	{
+		setIsUpdating (true);
+		if (hasSurvey () && Game::getPlayer ())
+			setHere ();
+	}
 }
 
 //-----------------------------------------------------------------------
@@ -178,6 +194,10 @@ void SwgCuiSurvey::performDeactivate ()
 	CuiManager::requestPointer (false);
 	m_surveyButton->RemoveCallback  (this);
 	m_getCoreSampleButton->RemoveCallback  (this);
+
+	//-- the update only moves the mark of the player
+	if (reuseMarks ())
+		setIsUpdating (false);
 }
 
 //-----------------------------------------------------------------------
@@ -477,7 +497,8 @@ int SwgCuiSurvey::getRange(const std::vector<SurveyMessage::DataItem>& data) con
 void SwgCuiSurvey::addSurveyIcon(const Vector& loc, float efficiency)
 {
 	//duplicate our sample icon
-	UIPage * const dupe   = safe_cast<UIPage *>(m_sampleIcon->DuplicateObject ());
+	const bool isOldMark  = m_iconsUsed < static_cast<int>(m_icons.size ());
+	UIPage * const dupe   = isOldMark ? m_icons [static_cast<size_t>(m_iconsUsed)] : safe_cast<UIPage *>(m_sampleIcon->DuplicateObject ());
 	dupe->SetVisible(true);
 	
 	//find the UI point on the map on which to center this icon
@@ -506,17 +527,27 @@ void SwgCuiSurvey::addSurveyIcon(const Vector& loc, float efficiency)
 	DEBUG_FATAL(efficiency > m_maxEfficiency, ("data point efficiency is greater than max efficiency"));
 
 	//0 to 1 value is (eff - min) / (the range)
-	const float rangeValue = (efficiency - m_minEfficiency) / (m_maxEfficiency - m_minEfficiency);
+	float rangeValue = (efficiency - m_minEfficiency) / (m_maxEfficiency - m_minEfficiency);
+
+	//-- all points equal: the original divides by zero here
+	static bool const repairEqualMarks = ConfigFile::getKeyBool ("ClientUserInterface", "repairSurveyEqualMarks", false);
+	if (repairEqualMarks && m_maxEfficiency <= m_minEfficiency)
+		rangeValue = 1.0f;
 
 	UIColor c = UIColor::lerp (UIColor::cyan, UIColor::red, rangeValue);
 	text->SetTextColor(c);
 
-	//add it to the UI
-	IGNORE_RETURN (m_mapBack->AddChild (dupe));
-	dupe->Link();
+	if (!isOldMark)
+	{
+		//add it to the UI
+		IGNORE_RETURN (m_mapBack->AddChild (dupe));
+		dupe->Link();
 
-	//add it to our maintenence list
-	m_icons.push_back(dupe);
+		//add it to our maintenence list
+		m_icons.push_back(dupe);
+	}
+
+	++m_iconsUsed;
 }
 
 //-----------------------------------------------------------------
@@ -528,7 +559,9 @@ void SwgCuiSurvey::clearPoints()
 		(*i)->SetVisible(false);
 	}
 	
-	m_icons.clear();
+	m_iconsUsed = 0;
+	if (!reuseMarks ())
+		m_icons.clear();
 }
 
 //-----------------------------------------------------------------

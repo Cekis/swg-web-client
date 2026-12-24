@@ -47,6 +47,7 @@ protected:
 	virtual void              IncrementValue               (bool page, bool upDown, bool notify = true);
 	virtual void              UpdateValueFromThumbPosition (long position, long range, bool notify = true);
 	virtual void              UpdatePerFrame               ();
+	virtual bool              HasPerFrameUpdate            () const;
 
 private:
 	                          UIScrollbar        (const UIScrollbar &);

@@ -13,6 +13,7 @@
 #include "clientGame/QuestJournalManager.h"
 #include "clientUserInterface/CuiSoundManager.h"
 #include "clientUserInterface/CuiSounds.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedMessageDispatch/Transceiver.h"
 
 #include "UIComposite.h"
@@ -57,6 +58,9 @@ SwgCuiQuestHelper::Task::Task(UIPage & page)
  , m_playerPosition()
  , m_needsResize(false)
  , m_indicatorImage(II_none)
+ , m_progressPending(false)
+ , m_distancePending(false)
+ , m_indicatorPending(false)
 {
 	getCodeDataObject(TUIText, m_taskTitle, "taskTitle");
 	getCodeDataObject(TUIText, m_taskProgress, "taskProgress");
@@ -111,8 +115,24 @@ void SwgCuiQuestHelper::Task::performDeactivate()
 
 // ----------------------------------------------------------------------
 
+/**
+* Missions and player quests set all their data every frame. With this switch a text that is already shown is not
+* written, measured and laid out again.
+*/
+
+bool SwgCuiQuestHelper::Task::writeOnChange()
+{
+	static bool const &enabled = SwgLive::keep("questHelperWriteOnChange", ConfigFile::getKeyBool("ClientUserInterface", "questHelperWriteOnChange", true));
+	return enabled;
+}
+
+// ----------------------------------------------------------------------
+
 void SwgCuiQuestHelper::Task::setTaskTitle(UIString const & taskTitle)
 {
+	if (writeOnChange() && !m_taskTitle->GetTextUnroll() && m_taskTitle->GetLocalText() == taskTitle)
+		return;
+
 	m_taskTitle->SetLocalText(taskTitle);
 	m_needsResize = true;
 }
@@ -121,9 +141,14 @@ void SwgCuiQuestHelper::Task::setTaskTitle(UIString const & taskTitle)
 
 void SwgCuiQuestHelper::Task::setTaskProgress(UIString const & taskProgress, ProgressHighlight const ph)
 {
-	m_taskProgress->SetVisible(true);
-	m_taskProgress->SetLocalText(taskProgress);
-	m_needsResize = true;
+	m_progressPending = false;
+
+	if (!writeOnChange() || !m_taskProgress->IsVisible() || m_taskProgress->GetTextUnroll() || m_taskProgress->GetLocalText() != taskProgress)
+	{
+		m_taskProgress->SetVisible(true);
+		m_taskProgress->SetLocalText(taskProgress);
+		m_needsResize = true;
+	}
 
 	switch (ph)
 	{
@@ -144,9 +169,14 @@ void SwgCuiQuestHelper::Task::setTaskProgress(UIString const & taskProgress, Pro
 
 void SwgCuiQuestHelper::Task::setWaypointDistance(UIString const & waypointDistance)
 {
-	m_waypointDistance->SetVisible(true);
-	m_waypointDistance->SetLocalText(waypointDistance);
-	m_needsResize = true;
+	m_distancePending = false;
+
+	if (!writeOnChange() || !m_waypointDistance->IsVisible() || m_waypointDistance->GetTextUnroll() || m_waypointDistance->GetLocalText() != waypointDistance)
+	{
+		m_waypointDistance->SetVisible(true);
+		m_waypointDistance->SetLocalText(waypointDistance);
+		m_needsResize = true;
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -160,13 +190,30 @@ void SwgCuiQuestHelper::Task::setWaypointRotation(float rotation)
 
 void SwgCuiQuestHelper::Task::setQuestTaskData(uint32 questCrc, int taskId)
 {
+	bool const repeated = writeOnChange() && isSameHelperTask(questCrc, taskId);
+
 	m_questCrc = questCrc;
 	m_taskId = taskId;
-	m_taskProgress->SetVisible(false);
 	cancelProgressEffectors();
-	m_waypointDistance->SetVisible(false);
-	setIndicatorImage(II_taskDot);
-	m_needsResize = true;
+
+	if (repeated)
+	{
+		//-- hide only what is not shown again before the layout
+		m_progressPending = true;
+		m_distancePending = true;
+		m_indicatorPending = true;
+	}
+	else
+	{
+		m_progressPending = false;
+		m_distancePending = false;
+
+		m_taskProgress->SetVisible(false);
+		m_waypointDistance->SetVisible(false);
+		setIndicatorImage(II_taskDot);
+		m_needsResize = true;
+	}
+
 	m_timerValue = -1;
 	m_counterValue = -1;
 	m_counterMax = -1;
@@ -197,7 +244,7 @@ void SwgCuiQuestHelper::Task::setCameraPosition(Vector const & cameraPosition)
 
 bool SwgCuiQuestHelper::Task::timerValueChanged(float timerValue) const
 {
-	return !WithinEpsilonInclusive(m_timerValue, timerValue, 0.1f) || !m_taskProgress->IsVisible();
+	return !WithinEpsilonInclusive(m_timerValue, timerValue, 0.1f) || !m_taskProgress->IsVisible() || m_progressPending;
 }
 
 // ----------------------------------------------------------------------
@@ -211,7 +258,7 @@ void SwgCuiQuestHelper::Task::setTimerValue(float timerValue)
 
 bool SwgCuiQuestHelper::Task::counterValuesChanged(int counterValue, int counterMax) const
 {
-	return m_counterValue != counterValue || m_counterMax != counterMax || !m_taskProgress->IsVisible();
+	return m_counterValue != counterValue || m_counterMax != counterMax || !m_taskProgress->IsVisible() || m_progressPending;
 }
 
 // ----------------------------------------------------------------------
@@ -226,7 +273,7 @@ void SwgCuiQuestHelper::Task::setCounterValues(int counterValue, int counterMax)
 
 bool SwgCuiQuestHelper::Task::playerPositionChanged(Vector const & playerPosition) const
 {
-	return m_playerPosition != playerPosition || !m_waypointDistance->IsVisible();
+	return m_playerPosition != playerPosition || !m_waypointDistance->IsVisible() || m_distancePending;
 }
 
 // ----------------------------------------------------------------------
@@ -270,8 +317,34 @@ bool SwgCuiQuestHelper::Task::OnMessage(UIWidget * context, const UIMessage & ms
 
 // ----------------------------------------------------------------------
 
+void SwgCuiQuestHelper::Task::finishTaskData()
+{
+	if (m_progressPending && m_taskProgress->IsVisible())
+	{
+		m_taskProgress->SetVisible(false);
+		m_needsResize = true;
+	}
+
+	if (m_distancePending && m_waypointDistance->IsVisible())
+	{
+		m_waypointDistance->SetVisible(false);
+		m_needsResize = true;
+	}
+
+	if (m_indicatorPending)
+		setIndicatorImage(II_taskDot);
+
+	m_progressPending = false;
+	m_distancePending = false;
+	m_indicatorPending = false;
+}
+
+// ----------------------------------------------------------------------
+
 void SwgCuiQuestHelper::Task::sizeToContent(boolean forceResize)
 {
+	finishTaskData();
+
 	if (m_needsResize || forceResize)
 	{
 		UIScalar spacing = getComposite().GetSpacing();
@@ -332,6 +405,8 @@ void SwgCuiQuestHelper::Task::cancelProgressEffectors()
 
 void SwgCuiQuestHelper::Task::setIndicatorImage(IndicatorImage const indicatorImage)
 {
+	m_indicatorPending = false;
+
 	if (m_indicatorImage == indicatorImage)
 		return;
 
@@ -348,7 +423,7 @@ void SwgCuiQuestHelper::Task::setIndicatorImage(IndicatorImage const indicatorIm
 
 SwgCuiQuestHelper::Task::IndicatorImage SwgCuiQuestHelper::Task::getIndicatorImage() const
 {
-	return m_indicatorImage;
+	return m_indicatorPending ? II_taskDot : m_indicatorImage;
 }
 
 

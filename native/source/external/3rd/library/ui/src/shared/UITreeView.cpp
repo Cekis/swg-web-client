@@ -20,6 +20,7 @@
 #include "UIText.h"
 #include "UITreeViewStyle.h"
 #include "UIUtils.h"
+#include "UIVisibleRows.h"
 
 #include <numeric>
 #include <vector>
@@ -430,9 +431,21 @@ void UITreeView::Render( UICanvas & canvas ) const
 
 	pt.x = 0L;
 
+	const long rowHeight = cellHeight + cellPadding.y;
+	const bool skipRows  = rowHeight > 0 && UIVisibleRows::canSkip (canvas.GetCurrentState ());
+
 	for (DataNode * cur = it.next (); cur; cur = it.next (), pt.y += cellHeight + cellPadding.y, pt.x = 0L)
 	{
 		canvas.RestoreState ();
+
+		if (skipRows)
+		{
+			const UIVisibleRows::Place place = UIVisibleRows::getPlace (canvas.GetCurrentState (), pt.y, rowHeight);
+			if (place == UIVisibleRows::above)
+				continue;
+			if (place == UIVisibleRows::below)
+				break;
+		}
 
 		canvas.Translate (pt);
 

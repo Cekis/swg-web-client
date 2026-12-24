@@ -16,6 +16,7 @@
 #include "libMozilla/libMozilla.h"
 #endif
 
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/Os.h"
 #include "sharedFoundation/Timer.h"
 #include "swgClientUserInterface/SwgCuiWebBrowserWidget.h"
@@ -25,6 +26,8 @@
 #include "UIManager.h"
 #include "UiPage.h"
 #include "UIText.h"
+
+#include "SwgCuiWebLinkCleaner.h"
 
 #include <list>
 
@@ -278,6 +281,20 @@ void SwgCuiWebBrowserManager::setURL(std::string url, bool clearCachedURL, char 
 
 		s_timer.reset();
 	}
+#else
+	// The embedded browser is not part of this build. Open the page in the player's own browser instead, without
+	// anything that follows the path: the game adds the session key, account number and character details there.
+	UNREF (clearCachedURL);
+	UNREF (postData);
+	UNREF (postDataLength);
+
+	static bool const openInTab = ConfigFile::getKeyBool ("ClientUserInterface", "openWebLinksInNewTab", false);
+	if (!openInTab)
+		return;
+
+	std::string const cleaned (SwgCuiWebLinkCleaner::clean (url));
+	if (!cleaned.empty ())
+		IGNORE_RETURN (Os::launchBrowser (cleaned));
 #endif
 }
 

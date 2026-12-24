@@ -7,6 +7,7 @@
 
 #include "clientUserInterface/FirstClientUserInterface.h"
 #include "clientUserInterface/CuiLayerRenderer.h"
+#include "CuiLayerBatcher.h"
 
 #include "clientGraphics/DynamicVertexBuffer.h"
 #include "clientGraphics/Graphics.h"
@@ -17,9 +18,12 @@
 #include "clientGraphics/VertexBuffer.h"
 #include "clientUserInterface/CuiManager.h"
 #include "sharedDebug/InstallTimer.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedMath/VectorArgb.h"
 
 #include "UITypes.h"
+
+#include <algorithm>
 
 // ======================================================================
 
@@ -52,6 +56,14 @@ namespace CuiLayerRendereNamespace
 	int                       s_numberOfVertices;
 	int                       s_maxNumberOfVertices;
 
+	// [ClientUserInterface] joinSheets: quads of one sheet share a draw call where nothing overlaps in between
+	typedef CuiLayerBatcher<const Shader *> Batcher;
+	bool                      s_joinSheets;
+	Batcher                   s_batcher;
+
+	void addQuad              (const Shader * shader, Batcher::Vertex const vertices [4]);
+	void drawBatches          ();
+	void writeVertex          (Batcher::Vertex const & vertex);
 	void lockDynamicVertexBuffer();
 	bool lockDynamicVertexBuffer(int minVerticesRequired);
 }
@@ -90,6 +102,116 @@ bool CuiLayerRendereNamespace::lockDynamicVertexBuffer(int minVerticesRequired)
 	return true;
 }
 
+//----------------------------------------------------------------------
+
+inline void CuiLayerRendereNamespace::writeVertex(Batcher::Vertex const & vertex)
+{
+	s_vertexBufferWriteIterator.setPosition(vertex.x, vertex.y, vertex.z);
+	s_vertexBufferWriteIterator.setOoz(vertex.ooz);
+	s_vertexBufferWriteIterator.setColor0(static_cast<uint32>(vertex.color));
+	s_vertexBufferWriteIterator.setTextureCoordinates(0, vertex.u, vertex.v);
+	++s_vertexBufferWriteIterator;
+}
+
+//----------------------------------------------------------------------
+
+void CuiLayerRendereNamespace::addQuad(const Shader * const shader, Batcher::Vertex const vertices [4])
+{
+	//-- lines or triangles waiting in the vertex buffer come first
+	if (s_numberOfVertices != 0)
+		CuiLayerRenderer::flushRenderQueue ();
+
+	s_vertexType = VIT_quad;
+
+	Batcher::Rect const rect = Batcher::getRect(vertices);
+	int index = s_batcher.find(shader, rect);
+	if (index < 0)
+	{
+		drawBatches();
+		index = s_batcher.find(shader, rect);
+	}
+
+	if (s_batcher.add(index, shader, rect, vertices))
+		shader->fetch ();
+}
+
+//----------------------------------------------------------------------
+
+void CuiLayerRendereNamespace::drawBatches()
+{
+	int const count = s_batcher.getCount();
+	if (count == 0)
+		return;
+
+	int i;
+
+#if PRODUCTION == 0
+	s_metrics.quadCallCount += count;
+	s_metrics.quadCount     += s_batcher.getNumberOfVertices() / 4;
+#endif
+
+#ifdef __EMSCRIPTEN__
+	// One upload for all batches. Two triangles per quad, cut along the same corner as drawQuadList does.
+	int const total = s_batcher.getNumberOfVertices() / 4 * 6;
+	if (count > 1 && total <= s_vertexBuffer->getNumberOfLockableDynamicVertices(true))
+	{
+		static const int s_corners [6] = { 0, 1, 2, 0, 2, 3 };
+
+		s_vertexBuffer->lock(total);
+		s_vertexBufferWriteIterator = s_vertexBuffer->begin();
+		for (i = 0; i < count; ++i)
+		{
+			Batcher::VertexVector const & vertices = s_batcher.getVertices(i);
+			for (size_t quad = 0; quad < vertices.size(); quad += 4)
+				for (int corner = 0; corner < 6; ++corner)
+					writeVertex(vertices[quad + s_corners[corner]]);
+		}
+		s_vertexBuffer->unlock(total);
+
+		int start = 0;
+		for (i = 0; i < count; ++i)
+		{
+			int const corners = static_cast<int>(s_batcher.getVertices(i).size()) / 4 * 6;
+			Graphics::setStaticShader (s_batcher.getKey(i)->prepareToView());
+			Graphics::setVertexBuffer (*s_vertexBuffer);
+			Graphics::drawTriangleList (start, corners / 3);
+			start += corners;
+		}
+	}
+	else
+#endif
+	{
+		for (i = 0; i < count; ++i)
+		{
+			Batcher::VertexVector const & vertices = s_batcher.getVertices(i);
+			int const size = static_cast<int>(vertices.size());
+			for (int first = 0; first < size; )
+			{
+				int room = s_vertexBuffer->getNumberOfLockableDynamicVertices(false);
+				if (room < size - first && room < 128)
+					room = s_vertexBuffer->getNumberOfLockableDynamicVertices(true);
+				int const part = std::min(size - first, room & ~3);
+				if (part <= 0)
+					break;
+
+				s_vertexBuffer->lock(part);
+				s_vertexBufferWriteIterator = s_vertexBuffer->begin();
+				for (int vertex = first; vertex < first + part; ++vertex)
+					writeVertex(vertices[vertex]);
+				s_vertexBuffer->unlock(part);
+
+				Graphics::setStaticShader (s_batcher.getKey(i)->prepareToView());
+				Graphics::setVertexBuffer (*s_vertexBuffer);
+				Graphics::drawQuadList    ();
+				first += part;
+			}
+		}
+	}
+
+	for (i = 0; i < count; ++i)
+		s_batcher.getKey(i)->release ();
+	s_batcher.clear();
+}
 
 //-----------------------------------------------------------------
 
@@ -101,6 +223,8 @@ void           CuiLayerRenderer::install ()
 
 	s_curShader = 0;
 	s_installed = true;
+	s_joinSheets = ConfigFile::getKeyBool("ClientUserInterface", "joinSheets", true);
+	SwgLive::at("joinSheets", s_joinSheets);
 
 	//-- build vertexarray
 	VertexBufferFormat format;
@@ -119,6 +243,10 @@ void           CuiLayerRenderer::remove ()
 	DEBUG_FATAL (!s_installed, ("not installed.\n"));
 
 	s_installed = false;
+
+	for (int i = 0; i < s_batcher.getCount(); ++i)
+		s_batcher.getKey(i)->release ();
+	s_batcher.clear();
 
 	if (s_curShader)
 	{
@@ -169,6 +297,21 @@ void           CuiLayerRenderer::setZ (real z, real ooz)
 
 void CuiLayerRenderer::render (const Shader * shader, const UIFloatPoint verts [4], const UIFloatPoint UVs [4], const UIColor Colors [4])
 {
+	if (s_joinSheets && shader)
+	{
+		const real pixelOffset = CuiManager::getPixelOffset ();
+		static const int s_order [4] = { 0, 1, 3, 2 };
+		Batcher::Vertex vertices [4];
+		for (int corner = 0; corner < 4; ++corner)
+		{
+			int const from = s_order [corner];
+			Batcher::Vertex const vertex = { verts [from].x + pixelOffset, verts [from].y + pixelOffset, s_z, s_ooz, static_cast<uint32>(Colors [from].FormatRGBA ()), UVs [from].x, UVs [from].y };
+			vertices [corner] = vertex;
+		}
+		addQuad (shader, vertices);
+		return;
+	}
+
 	if (s_vertexType != VIT_quad || (s_curShader && shader != s_curShader || s_numberOfVertices+4 > s_maxNumberOfVertices))
 		flushRenderQueue ();
 
@@ -220,6 +363,22 @@ void CuiLayerRenderer::render (const Shader * shader, const UIFloatPoint verts [
 
 	UNREF (verts);
 	UNREF (UVs);
+
+	if (s_joinSheets && shader)
+	{
+		const real pixelOffset = CuiManager::getPixelOffset ();
+		uint32 const packed = color.convertToUint32NoClamp ();
+		static const int s_order [4] = { 0, 1, 3, 2 };
+		Batcher::Vertex vertices [4];
+		for (int corner = 0; corner < 4; ++corner)
+		{
+			int const from = s_order [corner];
+			Batcher::Vertex const vertex = { verts [from].x + pixelOffset, verts [from].y + pixelOffset, s_z, s_ooz, packed, UVs [from].x, UVs [from].y };
+			vertices [corner] = vertex;
+		}
+		addQuad (shader, vertices);
+		return;
+	}
 
 	if (s_vertexType != VIT_quad || (s_curShader && shader != s_curShader || s_numberOfVertices+4 > s_maxNumberOfVertices))
 		flushRenderQueue ();
@@ -509,7 +668,7 @@ void CuiLayerRenderer::renderLine (const Shader * shader, const UILine & verts, 
 
 void CuiLayerRenderer::flushRenderQueueIfCurShader (const Shader & shader)
 {
-	if (s_curShader == &shader)
+	if (s_curShader == &shader || s_batcher.has(&shader))
 		flushRenderQueue ();
 }
 
@@ -578,6 +737,8 @@ void CuiLayerRenderer::flushRenderQueueTriangles ()
 
 void CuiLayerRenderer::flushRenderQueue ()
 {
+	drawBatches ();
+
 	if (s_curShader == 0 || s_numberOfVertices == 0)
 		return;
 

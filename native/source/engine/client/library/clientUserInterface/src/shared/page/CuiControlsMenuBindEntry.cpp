@@ -252,7 +252,10 @@ void CuiControlsMenuBindEntry::performActivate ()
 	UIRect rect;
 	m_bindResultText->GetWorldRect (rect);
 
-	CuiManager::getIoWin ().warpCursor ((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+	int cursorX = static_cast<int>((rect.left + rect.right) / 2);
+	int cursorY = static_cast<int>((rect.top + rect.bottom) / 2);
+	CuiManager::uiToScreen (cursorX, cursorY);
+	CuiManager::getIoWin ().warpCursor (cursorX, cursorY);
 
 	m_oldDiscardIdenticalJoystickMotionEvents = IoWinManager::isDiscardIdenticalJoystickMotionEvents();
 	IoWinManager::setDiscardIdenticalJoystickMotionEvents(true);

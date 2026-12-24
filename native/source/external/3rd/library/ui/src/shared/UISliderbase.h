@@ -57,6 +57,7 @@ protected:
 	virtual void              IncrementValue               (bool page, bool upDown, bool notify = true) = 0;
 	virtual void              UpdateValueFromThumbPosition (long position, long range, bool notify = true) = 0;
 	virtual void              UpdatePerFrame               ();
+	virtual bool              HasPerFrameUpdate            () const; // must be true where UpdatePerFrame is overridden
 
 	virtual bool              GetDesiredDisabledTrackPosition (long range, long & pos) const;
 

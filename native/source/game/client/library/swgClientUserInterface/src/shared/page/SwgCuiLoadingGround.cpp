@@ -388,7 +388,7 @@ void SwgCuiLoadingGround::Notify( UINotificationServer *, UIBaseObject *, Code )
 	if (m_textLoad)
 	{
 		const Unicode::String & str = CuiLoadingManager::getFullscreenLoadingString ();
-		if (str != m_text->GetText ())
+		if (str != m_textLoad->GetText ())
 			m_textLoad->SetText (str);
 	}
 

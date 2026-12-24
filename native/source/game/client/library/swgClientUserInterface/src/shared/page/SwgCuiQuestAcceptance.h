@@ -59,6 +59,8 @@ private:
 
 private:
 	void                     updateDecriptionReward  (Quest const & quest);
+	void                     updateRewardItem        (Quest const & quest, int currentItem);
+	bool                     updateRewardItemsNamed  (Quest const & quest, std::string const & itemName);
 	std::string const &      getRewardSelection      () const;
 
 private:

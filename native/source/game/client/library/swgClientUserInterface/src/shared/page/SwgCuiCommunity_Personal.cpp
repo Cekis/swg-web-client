@@ -170,7 +170,10 @@ SwgCuiCommunity::Personal::Personal(UIPage &page, SwgCuiCommunity const &communi
 
 		int const rowCount = dataTable.getNumRows();
 
-		// Get all the categories from the data table
+		// Get all the categories from the data table (the lists outlive the window: start them again)
+
+		s_categoryEntries.clear();
+		s_typeEntries.clear();
 
 		for (int i = 0; i < rowCount; ++i)
 		{
@@ -690,6 +693,7 @@ void SwgCuiCommunity::Personal::rebuildList(UIList &list)
 
 	list.Clear();
 
+	SwgCuiCommunity::ListItemVector items;
 	TypeEntries::const_iterator iterTypeEntries = s_typeEntries.begin();
 
 	for (; iterTypeEntries != s_typeEntries.end(); ++iterTypeEntries)
@@ -707,9 +711,11 @@ void SwgCuiCommunity::Personal::rebuildList(UIList &list)
 			StringId typeStringId("ui_cmnty", typeName);
 			itemText += typeStringId.localize();
 		
-			m_communityMediator.addItemToSortedList(list, itemText, typeName);
+			items.push_back(std::make_pair(itemText, typeName));
 		}
 	}
+
+	m_communityMediator.addItemsToSortedList(list, items);
 }
 
 //-----------------------------------------------------------------

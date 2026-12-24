@@ -293,6 +293,7 @@ bool CuiConversationMenu::updatePosition (const Camera & camera)
 	UIFloatPoint headScreenFloatPt;
 	if (camera.projectInWorldSpace (headPoint, &headScreenFloatPt.x, &headScreenFloatPt.y, 0, false))
 	{
+		CuiManager::screenToUi (headScreenFloatPt.x, headScreenFloatPt.y);
 		m_lastDesiredHeadScreenPoint = headScreenFloatPt;
 		if (!m_headPointsInitialized)
 		{
@@ -309,6 +310,7 @@ bool CuiConversationMenu::updatePosition (const Camera & camera)
 
 		if (camera.projectInWorldSpace (chinPoint, &chinScreenVect.x, &chinScreenVect.y, 0, false))
 		{
+			CuiManager::screenToUi (chinScreenVect.x, chinScreenVect.y);
 			const UIPoint headScreenPt (static_cast<long>(headScreenFloatPt.x), static_cast<long>(headScreenFloatPt.y));
 			const UIPoint chinScreenPt (static_cast<long>(chinScreenVect.x),    static_cast<long>(chinScreenVect.y));
 			

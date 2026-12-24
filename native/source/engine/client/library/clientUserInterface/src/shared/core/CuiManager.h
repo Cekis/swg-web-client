@@ -20,6 +20,7 @@ class StringId;
 class UICanvas;
 class UIManager;
 class UIPage;
+struct UIPoint;
 
 //-------------------------------------------------------------------
 
@@ -97,6 +98,12 @@ public:
 	static int                          getVirtualHeight        ();
 	static void                         screenToUi              (int & x, int & y);
 	static void                         uiToScreen              (int & x, int & y);
+
+	// Rule: every position has a unit. World projection, viewports, the real cursor and Graphics::draw* use
+	// render target pixels; widgets, UIMessage and UIManager::GetLastMouseCoord use interface units. Convert
+	// where a position crosses. Both are the same at factor 1 (nothing below changes a value there).
+	static void                         screenToUi              (float & x, float & y);
+	static void                         screenToUi              (UIPoint & point);
 
 	static void                         resetLocalizedStrings   ();
 

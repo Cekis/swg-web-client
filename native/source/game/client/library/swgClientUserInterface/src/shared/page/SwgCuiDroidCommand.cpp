@@ -17,6 +17,7 @@
 #include "clientUserInterface/CuiManager.h"
 #include "clientUserInterface/CuiMessageBox.h"
 #include "clientUserInterface/CuiStringIdsDroidProgramming.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/GameControllerMessage.h"
 #include "sharedGame/sharedObjectTemplate.h"
 #include "sharedMessageDispatch/Transceiver.h"
@@ -587,7 +588,12 @@ void SwgCuiDroidCommand::update (float const deltaTimeSecs)
 	}
 
 	int const selectedLeftRow = m_listLeft->GetLastSelectedRow();
-	m_buttonLoad->SetEnabled(selectedLeftRow != -1 ? true : false);
+
+	// The original switches the button on for any chosen row, also when OnGenericSelectionChanged found no room.
+	static bool const s_repairDroidLoadButton = ConfigFile::getKeyBool("ClientUserInterface", "repairDroidLoadButton", false);
+	if(!s_repairDroidLoadButton || selectedLeftRow == -1)
+		m_buttonLoad->SetEnabled(selectedLeftRow != -1 ? true : false);
+
 	int const selectedRightRow = m_listRight->GetLastSelectedRow();
 	m_buttonUnload->SetEnabled(selectedRightRow != -1 ? true : false);
 }

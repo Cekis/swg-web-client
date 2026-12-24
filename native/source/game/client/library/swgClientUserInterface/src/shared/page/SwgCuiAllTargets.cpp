@@ -403,11 +403,11 @@ void SwgCuiAllTargets::update(const Camera & camera)
 	removeUnusedStatusPages(false);
 
 	UIPoint screenCenter;
-	CuiManager::getIoWin().getScreenCenter(screenCenter);
+	CuiManager::getIoWin().getScreenCenterUi(screenCenter);
 	getPage().SetLocation(screenCenter, true);
 
 	UIPoint screenCenterOffset;
-	CuiManager::getIoWin().getScreenCenterOffset(screenCenterOffset);
+	CuiManager::getIoWin().getScreenCenterOffsetUi(screenCenterOffset);
 
 	CreatureObject const * const player = Game::getPlayerCreature ();
 	if (!player)
@@ -479,6 +479,7 @@ void SwgCuiAllTargets::update(const Camera & camera)
 		UIPoint parentHeadPt;
 		if ((!tangible->asShipObject() || drawNetworkIds) && CuiObjectTextManager::getObjectHeadPoint(*tangible, camera, 0.0f, parentHeadPt))
 		{
+			CuiManager::screenToUi(parentHeadPt);
 			UIPoint pt;
 			SwgCuiStatusGround * const status = addStatus(*tangible);
 			if (status)

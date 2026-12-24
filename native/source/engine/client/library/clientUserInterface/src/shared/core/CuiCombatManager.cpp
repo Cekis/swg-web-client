@@ -2781,9 +2781,10 @@ void CuiCombatManager::updateDeferredCombatActions(float deltaTime)
 
 		if (combatActions.begin() == combatActions.end())
 		{
-			s_delayedDamageAction.erase(itr);
+			s_delayedDamageAction.erase(itr++);
 		}
-		++itr;
+		else
+			++itr;
 	}
 }
 

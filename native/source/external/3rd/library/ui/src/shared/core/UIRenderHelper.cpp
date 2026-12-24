@@ -22,6 +22,43 @@ namespace UIRenderHelperNamespace
 	}
 }
 
+// A grid of 3D icons: on, all icon backgrounds are drawn first and the objects after them, so the interface draws
+// the backgrounds in one go instead of being interrupted by every object.
+bool g_ui3dGridBackgroundsFirst = false;
+// Read by the 3D list viewer: 0 draw all, 1 only the background, 2 all but the background.
+int  g_ui3dViewerStage = 0;
+
+namespace UIRenderHelperNamespace
+{
+	// Only where the order cannot be seen: nothing but such viewers, none over another, nothing deforming or turned.
+	bool isPlain3dGrid (UICanvas & canvas, const UIRenderHelper::UIWidgetVector & widgets)
+	{
+		if (canvas.IsDeforming ())
+			return false;
+
+		static std::vector<UIRect> rects;
+		rects.clear ();
+
+		for (UIRenderHelper::UIWidgetVector::const_iterator i = widgets.begin (); i != widgets.end (); ++i)
+		{
+			UIWidget * const w = *i;
+			if (!w || !w->WillDraw ())
+				continue;
+
+			if (!w->IsA (TUI3DObjectListViewer) || w->GetDeformer () || w->GetRotation () != 0.0f)
+				return false;
+
+			const UIRect r = w->GetRect ();
+			for (std::vector<UIRect>::const_iterator j = rects.begin (); j != rects.end (); ++j)
+				if (r.left < j->right && j->left < r.right && r.top < j->bottom && j->top < r.bottom)
+					return false;
+			rects.push_back (r);
+		}
+
+		return rects.size () > 1;
+	}
+}
+
 using namespace UIRenderHelperNamespace;
 
 inline void UIRenderHelper::RenderWidget (UICanvas & DestinationCanvas, UIWidget & w, int stage, bool textPass)
@@ -128,6 +165,19 @@ void UIRenderHelper::RenderObjects( UICanvas &DestinationCanvas, const UIWidgetV
 
 	bool needTextPass = false;
 	UIWidgetVector drawLastUIText;
+
+	const bool backgroundsFirst = g_ui3dGridBackgroundsFirst && !scratch && g_ui3dViewerStage == 0 && isPlain3dGrid (DestinationCanvas, WidgetsToRender);
+	if (backgroundsFirst)
+	{
+		g_ui3dViewerStage = 1;
+		for (UIWidgetVector::const_reverse_iterator i = WidgetsToRender.rbegin (); i != WidgetsToRender.rend (); ++i)
+		{
+			if (*i && (*i)->WillDraw ())
+				RenderWidget (DestinationCanvas, **i, 0);
+		}
+		g_ui3dViewerStage = 2;
+	}
+
 	{
 		for( UIWidgetVector::const_reverse_iterator i = WidgetsToRender.rbegin(); i != WidgetsToRender.rend(); ++i ) //lint !e55 !e81 // bad type STL bug in lint
 		{
@@ -164,6 +214,9 @@ void UIRenderHelper::RenderObjects( UICanvas &DestinationCanvas, const UIWidgetV
 			}
 		}
 	}
+
+	if (backgroundsFirst)
+		g_ui3dViewerStage = 0;
 
 	if(needTextPass)
 	{

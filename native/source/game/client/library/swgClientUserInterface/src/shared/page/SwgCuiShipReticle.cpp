@@ -191,7 +191,7 @@ void SwgCuiShipReticle::update(float const deltaTimeSecs)
 {
 	//-- Center before the update to prevent frame lag.
 	UIPoint screenCenter;
-	CuiManager::getIoWin().getScreenCenter(screenCenter);
+	CuiManager::getIoWin().getScreenCenterUi(screenCenter);
 	getPage().SetLocation(screenCenter, true);
 
 	CuiMediator::update(deltaTimeSecs);

@@ -15,6 +15,7 @@
 #include "clientUserInterface/CuiManager.h"
 #include "clientUserInterface/CuiStringIdsShipComponent.h"
 #include "clientUserInterface/CuiWidget3dObjectListViewer.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedGame/ShipChassis.h"
 #include "sharedGame/ShipChassisSlot.h"
 #include "sharedGame/ShipChassisSlotType.h"
@@ -41,6 +42,20 @@ namespace SwgCuiShipComponentDetailNamespace
 	UILowerString cms_slotNameProperty("slotname");
 
 	std::vector<UIButton *> ms_slotButtons;
+
+	//-- setting a text measures and lays it out again even if it is the same text. A text that unrolls starts again
+	//-- with every write, so it is always written
+	bool mustWrite (UIText const & text, Unicode::String const & shown, Unicode::String const & str)
+	{
+		static bool const &writeOnChange = SwgLive::keep("textWriteOnChange", ConfigFile::getKeyBool ("ClientUserInterface", "textWriteOnChange", true));
+		return !writeOnChange || text.GetTextUnroll () || shown != str;
+	}
+
+	void setIfChanged (UIText & text, Unicode::String const & str)
+	{
+		if (mustWrite (text, text.GetLocalText (), str))
+			text.SetLocalText (str);
+	}
 }
 
 using namespace SwgCuiShipComponentDetailNamespace;
@@ -397,7 +412,6 @@ void SwgCuiShipComponentDetail::updateUI()
 	if(!m_ship)
 		return;
 
-	m_shipInfoText->Clear();
 	Unicode::String newText;
 	StringId noUnits;
 
@@ -434,7 +448,11 @@ void SwgCuiShipComponentDetail::updateUI()
 	appendShipItemToText(newText, CuiStringIdsShipComponent::capacitor_recharge_rate, m_ship->getCapacitorEnergyRechargeRate() * m_ship->getComponentEfficiencyGeneral(ShipChassisSlotType::SCST_capacitor), noUnits);
 
 	newText += cms_newline;
-	m_shipInfoText->SetText(newText);
+	if (mustWrite(*m_shipInfoText, m_shipInfoText->GetText(), newText))
+	{
+		m_shipInfoText->Clear();
+		m_shipInfoText->SetText(newText);
+	}
 
 	//update selected slot healthbar
 	if(!m_selectedSlotName.empty())
@@ -447,14 +465,16 @@ void SwgCuiShipComponentDetail::updateUI()
 			data->getAttributes(attribs);
 			Unicode::String result;
 			ObjectAttributeManager::formatAttributes(attribs, result, NULL, NULL, false);
-			m_slotInfoText->SetLocalText(result);
+			setIfChanged(*m_slotInfoText, result);
 			ShipChassis const * const shipChassis = ShipChassis::findShipChassisByCrc (m_ship->getChassisType());
 			if (shipChassis)
 			{
 				ShipChassisSlot const * const slot = shipChassis->getSlot(slotType);
 				if(slot)
 				{
-					m_slotName->SetText(m_ship->getComponentName(slotType));
+					Unicode::String const & componentName = m_ship->getComponentName(slotType);
+					if (mustWrite(*m_slotName, m_slotName->GetText(), componentName))
+						m_slotName->SetText(componentName);
 					if(data->m_hitpointsCurrent >= 0.0f)
 					{
 						float const ratio = data->m_hitpointsCurrent / data->m_hitpointsMaximum;
@@ -463,7 +483,7 @@ void SwgCuiShipComponentDetail::updateUI()
 						float const ratioPercent = ratio * 100.0f;
 						char buffer[20];
 						sprintf (buffer, "%.0f%%", ratioPercent);
-						m_damageText->SetLocalText(Unicode::narrowToWide(buffer));
+						setIfChanged(*m_damageText, Unicode::narrowToWide(buffer));
 					}
 				}
 			}

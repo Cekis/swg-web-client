@@ -24,6 +24,7 @@
 #include "clientUserInterface/CuiStringIdsQuest.h"
 #include "clientUserInterface/CuiUtils.h"
 #include "clientUserInterface/CuiWidget3dObjectListViewer.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ConstCharCrcString.h"
 #include "sharedFoundation/Crc.h"
 #include "sharedGame/ProsePackage.h"
@@ -477,6 +478,101 @@ void SwgCuiQuestAcceptance::setData(WindowType const type, uint32 const questCrc
 //----------------------------------------------------------------------
 
 /**
+ * Build one row of the rewards: the object with its model, name and tooltip
+ */
+void SwgCuiQuestAcceptance::updateRewardItem(Quest const & quest, int const currentItem)
+{
+	std::vector<int> const & lootCounts = (!quest.getInclusiveStaticLootItemNames().empty()) ? quest.getInclusiveStaticLootItemCounts() : quest.getExclusiveStaticLootItemCounts();
+
+	bool showedItem = false;
+	std::string const & lootItem = ms_itemRewards[currentItem];
+
+	m_rewardItemViewers[currentItem]->setObject(NULL);
+	delete ms_itemRewardObjects[currentItem];
+	m_rewardItemPages[currentItem]->SetVisible(true);
+
+	if(!lootItem.empty())
+	{
+		CuiStaticLootItemManager::ItemDictionary const * const dataDict = CuiStaticLootItemManager::getItemData(lootItem);
+		if(dataDict)
+		{
+			CuiStaticLootItemManager::ItemDictionary::const_iterator const i = dataDict->find(Unicode::narrowToWide("template_name"));
+			if(i != dataDict->end())
+			{
+				std::string const & sharedTemplateName = convertServerObjectTemplateNameToSharedObjectTemplateName(Unicode::wideToNarrow(i->second));
+				ConstCharCrcString const & crcString = ObjectTemplateList::lookUp(sharedTemplateName.c_str());
+				ms_itemRewardObjects[currentItem] = ObjectTemplateList::createObject(crcString);
+				if(ms_itemRewardObjects[currentItem])
+				{
+					ClientObject * const co = ms_itemRewardObjects[currentItem]->asClientObject();
+					if(co)
+						co->endBaselines();
+					RenderWorld::addObjectNotifications(*ms_itemRewardObjects[currentItem]);
+				}
+				showedItem = true;
+			}
+			else
+			{
+				DEBUG_WARNING(true, ("SwgCuiQuestAcceptance::updateDecriptionReward: items [%s] has itemData, but not a template_name", lootItem.c_str()));
+			}
+		}
+		else
+		{
+			DEBUG_WARNING(true, ("SwgCuiQuestAcceptance::updateDecriptionReward: items [%s] does not exist in CuiStaticLootItemManager", lootItem.c_str()));
+		}
+	}
+	else
+	{
+		DEBUG_WARNING(true, ("SwgCuiQuestAcceptance::updateDecriptionReward: LootItem is empty"));
+	}
+
+	if(!showedItem)
+	{
+		ms_needsUpdateIn = cms_itemWaitTime;
+		ms_itemRewardObjects[currentItem] = NULL;
+	}
+
+	m_rewardItemViewers[currentItem]->setObject(ms_itemRewardObjects[currentItem]);
+	Unicode::String const & result = CuiStaticLootItemManager::getTooltipAttributeString(lootItem);
+	m_rewardItemViewers[currentItem]->GetParentWidget()->GetParentWidget()->GetParentWidget()->SetLocalTooltip(result);
+	m_rewardItemViewers[currentItem]->recomputeZoom();
+	m_rewardItemViewers[currentItem]->setViewDirty(true);
+
+	if (lootCounts[currentItem] > 1) {
+		char pr[16];
+		snprintf(pr, sizeof(pr) - 1, "%d", lootCounts[currentItem]);
+		std::string countMessage = "(";
+		countMessage += pr;
+		countMessage += "x) ";
+		m_rewardItemNames[currentItem]->SetLocalText(Unicode::narrowToWide(countMessage) + StringId("static_item_n", lootItem).localize());
+	}
+	else {
+		m_rewardItemNames[currentItem]->SetLocalText(StringId("static_item_n", lootItem).localize());
+	}
+}
+
+//----------------------------------------------------------------------
+
+/**
+ * Build the rows of one item again after its data arrived; the other rows keep their objects. False: not built here
+ */
+bool SwgCuiQuestAcceptance::updateRewardItemsNamed(Quest const & quest, std::string const & itemName)
+{
+	static bool const rowsOnly = ConfigFile::getKeyBool("ClientUserInterface", "questRewardRowsOnly", false);
+	if(!rowsOnly || itemName.empty())
+		return false;
+
+	for(int i = 0; i < cms_maxItems; ++i)
+	{
+		if(ms_itemRewards[i] == itemName)
+			updateRewardItem(quest, i);
+	}
+	return true;
+}
+
+//----------------------------------------------------------------------
+
+/**
  * Update the reward portion of the quest description window
  */
 void SwgCuiQuestAcceptance::updateDecriptionReward(Quest const & quest)
@@ -546,85 +642,18 @@ void SwgCuiQuestAcceptance::updateDecriptionReward(Quest const & quest)
 	int currentItem = 0;
 	std::vector<std::string> const & inclusiveLootItemNames = quest.getInclusiveStaticLootItemNames();
 	std::vector<std::string> const & exclusiveLootItemNames = quest.getExclusiveStaticLootItemNames();
-	std::vector<int> const & inclusiveLootCounts = quest.getInclusiveStaticLootItemCounts();
-	std::vector<int> const & exclusiveLootCounts = quest.getExclusiveStaticLootItemCounts();
 	DEBUG_FATAL(!inclusiveLootItemNames.empty() && !exclusiveLootItemNames.empty(), ("Both AND and OR rewards type set in quest [%s], this is not allowed.  Use only one!", quest.getName().getString()));
 
 	std::vector<std::string> const & lootItems = (!inclusiveLootItemNames.empty()) ? inclusiveLootItemNames : exclusiveLootItemNames;
-	std::vector<int> const & lootCounts = (!inclusiveLootItemNames.empty()) ? inclusiveLootCounts : exclusiveLootCounts;
 
 	for(int i = 0; i < cms_maxItems; ++i)
 		ms_itemRewards[i].clear();
 
-	for(std::vector<std::string>::const_iterator it = lootItems.begin(); it != lootItems.end(); ++it)
+	//the window has a fixed number of rows
+	for(std::vector<std::string>::const_iterator it = lootItems.begin(); it != lootItems.end() && currentItem < cms_maxItems; ++it)
 	{
-		bool showedItem = false;
-		std::string const & lootItem = *it;
-		ms_itemRewards[currentItem] = lootItem;
-
-		m_rewardItemViewers[currentItem]->setObject(NULL);
-		delete ms_itemRewardObjects[currentItem];
-		m_rewardItemPages[currentItem]->SetVisible(true);
-
-		if(!lootItem.empty())
-		{
-			CuiStaticLootItemManager::ItemDictionary const * const dataDict = CuiStaticLootItemManager::getItemData(lootItem);
-			if(dataDict)
-			{
-				CuiStaticLootItemManager::ItemDictionary::const_iterator const i = dataDict->find(Unicode::narrowToWide("template_name"));
-				if(i != dataDict->end())
-				{
-					std::string const & sharedTemplateName = convertServerObjectTemplateNameToSharedObjectTemplateName(Unicode::wideToNarrow(i->second));
-					ConstCharCrcString const & crcString = ObjectTemplateList::lookUp(sharedTemplateName.c_str());
-					ms_itemRewardObjects[currentItem] = ObjectTemplateList::createObject(crcString);
-					if(ms_itemRewardObjects[currentItem])
-					{
-						ClientObject * const co = ms_itemRewardObjects[currentItem]->asClientObject();
-						if(co)
-							co->endBaselines();
-						RenderWorld::addObjectNotifications(*ms_itemRewardObjects[currentItem]);
-					}
-					showedItem = true;
-				}
-				else
-				{
-					DEBUG_WARNING(true, ("SwgCuiQuestAcceptance::updateDecriptionReward: items [%s] has itemData, but not a template_name", lootItem.c_str()));
-				}
-			}
-			else
-			{
-				DEBUG_WARNING(true, ("SwgCuiQuestAcceptance::updateDecriptionReward: items [%s] does not exist in CuiStaticLootItemManager", lootItem.c_str()));
-			}
-		}
-		else
-		{
-			DEBUG_WARNING(true, ("SwgCuiQuestAcceptance::updateDecriptionReward: LootItem is empty"));
-		}
-
-		if(!showedItem)
-		{
-			ms_needsUpdateIn = cms_itemWaitTime;
-			ms_itemRewardObjects[currentItem] = NULL;
-		}
-
-		m_rewardItemViewers[currentItem]->setObject(ms_itemRewardObjects[currentItem]);
-		Unicode::String const & result = CuiStaticLootItemManager::getTooltipAttributeString(lootItem);
-		m_rewardItemViewers[currentItem]->GetParentWidget()->GetParentWidget()->GetParentWidget()->SetLocalTooltip(result);
-		m_rewardItemViewers[currentItem]->recomputeZoom();
-		m_rewardItemViewers[currentItem]->setViewDirty(true);
-
-		int p = std::distance(lootItems.begin(), it);
-		if (lootCounts[p] > 1) {
-			char pr[16];
-			snprintf(pr, sizeof(pr) - 1, "%d", lootCounts[p]);
-			std::string countMessage = "(";
-			countMessage += pr;
-			countMessage += "x) ";
-			m_rewardItemNames[currentItem]->SetLocalText(Unicode::narrowToWide(countMessage) + StringId("static_item_n", lootItem).localize());
-		}
-		else {
-			m_rewardItemNames[currentItem]->SetLocalText(StringId("static_item_n", lootItem).localize());
-		}
+		ms_itemRewards[currentItem] = *it;
+		updateRewardItem(quest, currentItem);
 		showedSomeReward = true;
 		++currentItem;
 	}
@@ -651,7 +680,8 @@ void SwgCuiQuestAcceptance::onAttributesChanged (const ObjectAttributeManager::M
 			Quest const * const q = QuestManager::getQuest(m_questCrc);
 			if(q)
 			{
-				updateDecriptionReward(*q);
+				if(!updateRewardItemsNamed(*q, modifiedStaticItemName))
+					updateDecriptionReward(*q);
 				break;
 			}
 		}

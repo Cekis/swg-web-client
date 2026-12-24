@@ -21,6 +21,9 @@ public:
 
 	UIStringConstIteratorVector linePointers;
 	LongVector                  lineWidths;
+	long                        wrapWidth;     // the width every stored line was wrapped with, -1 when mixed or unknown
+
+	UITextStyleWrappedText () : linePointers (), lineWidths (), wrapWidth (-1) {}
 
 	//----------------------------------------------------------------------
 	

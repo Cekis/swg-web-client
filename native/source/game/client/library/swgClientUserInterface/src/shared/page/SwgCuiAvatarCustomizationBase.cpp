@@ -27,6 +27,7 @@
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/PerformanceTimer.h"
 #include "sharedFoundation/Clock.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedGame/CustomizationManager.h"
 #include "sharedGame/SharedImageDesignerManager.h"
@@ -204,6 +205,7 @@ m_allowBald            (true),
 m_defaultHairIndex     (0),
 m_ownedHairSet         (new ClientObjectSet),
 m_transitionFinished   (false),
+m_transitionWait       (0.0f),
 m_lastShouldUpdateYawFromColorIndex (-1),
 m_customizationGroupNameVisible(false),
 m_disableSubPagesWhenNotSelected(false),
@@ -387,6 +389,7 @@ void SwgCuiAvatarCustomizationBase::performActivate   ()
 	}
 
 	m_transitionFinished = false;
+	m_transitionWait     = 0.0f;
 }
 
 //-----------------------------------------------------------------
@@ -815,7 +818,7 @@ void SwgCuiAvatarCustomizationBase::update (float const deltaTimeSecs)
 					//-- preload all lod assets
 					const int count = skelApp->getDetailLevelCount ();
 					for (int i = 0; i < count; ++i)
-						finished == skelApp->isDetailLevelAvailable (i) && finished;
+						finished = skelApp->isDetailLevelAvailable (i) && finished;
 				}
 			}
 		}
@@ -830,14 +833,21 @@ void SwgCuiAvatarCustomizationBase::update (float const deltaTimeSecs)
 					//-- preload all lod assets
 					const int count = skelApp->getDetailLevelCount ();
 					for (int i = 0; i < count; ++i)
-						finished == skelApp->isDetailLevelAvailable (i) && finished;
+						finished = skelApp->isDetailLevelAvailable (i) && finished;
 					//make sure to set the highest lod level, otherwise zooming won't work when certain bones aren't availabe to zoom in on
 					skelApp->setDetailLevel(0);
 				}
 			}
 		}
 
-		if (finished)
+		//-- the original never waits: it compared the results above instead of keeping them. A missing file must not
+		//-- keep the page away, so the wait has a limit
+		static bool const  waitForModels = ConfigFile::getKeyBool ("ClientUserInterface", "customizeWaitForModels", false);
+		static float const maximumWait   = 3.0f;
+
+		m_transitionWait += deltaTimeSecs;
+
+		if (finished || !waitForModels || m_transitionWait >= maximumWait)
 		{
 			m_transitionFinished = true;
 			CuiTransition::signalTransitionReady (CuiMediatorTypes::AvatarCustomize);

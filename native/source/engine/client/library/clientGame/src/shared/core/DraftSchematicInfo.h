@@ -46,6 +46,7 @@ public:
 	ClientObject *                    getClientObject                  () const;
 	const SlotVector &                getSlots                         () const;
 	const Unicode::String &           getLocalizedName                 () const;
+	int                               getGameObjectType                () const;
 	const std::pair<uint32, uint32> & getDraftSchematicTemplate        () const;
 	uint32                            getServerDraftSchematicTemplate  () const;
 	uint32                            getSharedDraftSchematicTemplate  () const;
@@ -86,6 +87,7 @@ private:
 
 	                              ~DraftSchematicInfo        ();
 	void                           createClientObject        () const;
+	bool                           readFromTemplates         () const;
 
 	std::pair<uint32, uint32>      m_draftSchematicTemplate;
 	std::string                    m_craftedSharedTemplate;
@@ -111,6 +113,11 @@ private:
 
 	mutable bool                   m_weightsRequested;
 	mutable bool                   m_weightsReceived;
+
+	//-- name and game object type read from the templates, so that a list of schematics needs no client objects
+	mutable int                    m_templateState;      // 0 not read, 1 read, 2 the client object must answer
+	mutable int                    m_templateGameObjectType;
+	mutable Unicode::String        m_templateLocalizedName;
 };
 
 //----------------------------------------------------------------------

@@ -62,6 +62,7 @@
 #include "sharedTerrain/TerrainObject.h"
 #include "sharedUtility/DataTable.h"
 #include "sharedUtility/DataTableManager.h"
+#include "sharedFoundation/FrameRule.h"
 #include "swgClientUserInterface/SwgCuiMediatorTypes.h"
 #include <list>
 #include <map>
@@ -1013,7 +1014,17 @@ void SwgCuiPlanetMap::update (float deltaTimeSecs)
 		UIPoint newPoint = oldScrollLocation;
 		
 		static float factor = 1000.0f;
-		const long delta = static_cast<long>(std::max (10.0f, deltaTimeSecs * factor));
+		long delta = static_cast<long>(std::max (10.0f, deltaTimeSecs * factor));
+		if (FrameRule::isPartial ())
+		{
+			//-- short frames: same speed as at 60, carry the part of a pixel
+			static float s_carry = 0.0f;
+			s_carry += (factor / 60.0f) * FrameRule::steps ();
+			delta = static_cast<long>(s_carry);
+			s_carry -= static_cast<float>(delta);
+			if (delta < 1)
+				delta = 1;
+		}
 
 		if (scrollLocationTarget.x > newPoint.x)
 			newPoint.x = std::min (scrollLocationTarget.x, newPoint.x + delta);

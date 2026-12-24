@@ -1459,6 +1459,28 @@ void CuiManager::screenToUi (int & x, int & y)
 
 //-----------------------------------------------------------------
 
+void CuiManager::screenToUi (float & x, float & y)
+{
+	const float scale = ms_uiScalingFactor;
+	if (scale == 1.0f)
+		return;
+
+	x /= scale;
+	y /= scale;
+}
+
+//-----------------------------------------------------------------
+
+void CuiManager::screenToUi (UIPoint & point)
+{
+	int x = static_cast<int>(point.x);
+	int y = static_cast<int>(point.y);
+	screenToUi (x, y);
+	point.Set (x, y);
+}
+
+//-----------------------------------------------------------------
+
 void CuiManager::uiToScreen (int & x, int & y)
 {
 	const float scale = ms_uiScalingFactor;

@@ -57,6 +57,7 @@ protected:
 	virtual void update(float deltaTimeSecs);
 
 	void updateBooks(bool const restoreSelectedBook);
+	void booksChanged();
 	void updatePages(bool const restoreScrollLocation);
 
 	void addBook(std::string const & bookName);
@@ -87,6 +88,9 @@ private:
 	UIImageStyle * m_imageStyleUnknown;
 	UINamespace * m_imageStyleNamespace;
 	Watcher<CreatureObject> * m_target;
+	bool m_booksDirty;
+	int m_booksUpdateFrame;
+	void flushBooks();
 };
 
 // ======================================================================

@@ -32,6 +32,7 @@
 #include "clientUserInterface/CuiStringIdsQuest.h"
 #include "clientUserInterface/CuiUtils.h"
 #include "clientUserInterface/CuiWidget3dObjectListViewer.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ConstCharCrcString.h"
 #include "sharedFoundation/Crc.h"
 #include "sharedFoundation/GameControllerMessage.h"
@@ -96,8 +97,6 @@ namespace SwgCuiQuestJournalNamespace
 
 	int const cms_taskSpacerHeight = 10;
 
-	UIText const * ms_lastCounter = NULL;
-
 	bool ms_isFirstOpen = true;
 
 	std::set<std::string> ms_openedRows;
@@ -111,6 +110,134 @@ namespace SwgCuiQuestJournalNamespace
 	float const cms_itemWaitTime = 0.5f;
 
 	float ms_needsUpdateIn = 0.0f;
+
+	//-- what the quest page shows now, so that the check once a second writes only what changed
+	Unicode::String ms_shownPages;        // everything the task pages were built from, without counters and clocks; empty: nothing kept
+	Unicode::String ms_shownRewards;      // everything the reward rows were built from; empty: nothing kept
+	std::vector<UIText *> ms_shownClocks; // the counter and clock texts in the order of getClockTexts (0: page is not shown)
+
+	Unicode::String getCounterText(QuestJournalManager::CounterData const & data)
+	{
+		Unicode::String resultStr = StringId(Unicode::wideToNarrow(data.sourceName)).localize();
+		resultStr += Unicode::narrowToWide(": ");
+		char buffer[256];
+		_itoa(data.counter, buffer, 10);
+		resultStr += Unicode::narrowToWide(buffer);
+		resultStr += Unicode::narrowToWide("/");
+		_itoa(data.counterMax, buffer, 10);
+		resultStr += Unicode::narrowToWide(buffer);
+		return resultStr;
+	}
+
+	Unicode::String getTimerText(QuestJournalManager::TimerData const & data, PlayerObject const & playerObj)
+	{
+		Unicode::String resultStr = StringId(Unicode::wideToNarrow(data.sourceName)).localize();
+
+		int const playedTimeTimerEnd = data.playedTimeTimerEnd;
+		int const playedTime = static_cast<int>(playerObj.getPlayedTime());
+		int timeLeftSeconds = playedTimeTimerEnd - playedTime;
+		timeLeftSeconds = std::max(0, timeLeftSeconds);
+		Unicode::String timeWide;
+		IGNORE_RETURN(CuiUtils::FormatTimeDuration(timeWide, static_cast<unsigned int>(timeLeftSeconds), false, false, true, true, true));
+		resultStr += Unicode::narrowToWide(" ");
+		resultStr += timeWide;
+		resultStr += Unicode::narrowToWide(".");
+		return resultStr;
+	}
+
+	void addToState(Unicode::String & state, int const value)
+	{
+		char buffer[32];
+		_itoa(value, buffer, 10);
+		state += Unicode::narrowToWide(buffer);
+		state.append(1, ';');
+	}
+
+	void addToState(Unicode::String & state, Unicode::String const & value)
+	{
+		addToState(state, static_cast<int>(value.size()));
+		state += value;
+	}
+
+	Unicode::String getPagesState(Quest const & quest, PlayerObject const & playerObj, std::string const & questColor)
+	{
+		Unicode::String state;
+		addToState(state, static_cast<int>(quest.getId()));
+		addToState(state, Unicode::narrowToWide(questColor));
+		addToState(state, playerObj.questHasActiveQuest(quest.getId()) ? 1 : 0);
+		addToState(state, playerObj.questHasCompletedQuest(quest.getId()) ? 1 : 0);
+		addToState(state, playerObj.isAdmin() ? 1 : 0); //lint !e1705
+
+		for(int taskId = 0; taskId < quest.getNumberOfTasks(); ++taskId)
+		{
+			addToState(state, playerObj.questHasActiveQuestTask(quest.getId(), taskId) ? 1 : 0);
+			addToState(state, playerObj.questHasCompletedQuestTask(quest.getId(), taskId) ? 1 : 0);
+			addToState(state, static_cast<int>(QuestJournalManager::getCounters(quest.getId(), taskId).size()));
+			addToState(state, static_cast<int>(QuestJournalManager::getTimers(quest.getId(), taskId).size()));
+		}
+		return state;
+	}
+
+	Unicode::String getRewardsState(Quest const & quest)
+	{
+		Unicode::String state;
+		addToState(state, static_cast<int>(quest.getId()));
+
+		std::vector<std::string> const & lootItems = !quest.getInclusiveStaticLootItemNames().empty() ? quest.getInclusiveStaticLootItemNames() : quest.getExclusiveStaticLootItemNames();
+		for(std::vector<std::string>::const_iterator it = lootItems.begin(); it != lootItems.end(); ++it)
+		{
+			CuiStaticLootItemManager::ItemDictionary const * const dataDict = it->empty() ? 0 : CuiStaticLootItemManager::getItemData(*it);
+			if(dataDict)
+			{
+				CuiStaticLootItemManager::ItemDictionary::const_iterator const i = dataDict->find(Unicode::narrowToWide("template_name"));
+				addToState(state, i != dataDict->end() ? i->second : Unicode::emptyString);
+			}
+			else
+				addToState(state, -1);
+
+			addToState(state, CuiStaticLootItemManager::getTooltipAttributeString(*it));
+		}
+		return state;
+	}
+
+	//the same walk as updateDecriptionTasks
+	void getClockTexts(Quest const & quest, PlayerObject const & playerObj, std::vector<Unicode::String> & texts)
+	{
+		if(playerObj.questHasCompletedQuest(quest.getId()))
+			return;
+
+		for(int taskId = 0; taskId < quest.getNumberOfTasks(); ++taskId)
+		{
+			if(!quest.getTask(taskId)->isVisible() || !playerObj.questHasActiveQuestTask(quest.getId(), taskId) || playerObj.questHasCompletedQuestTask(quest.getId(), taskId))
+				continue;
+
+			std::vector<QuestJournalManager::CounterData> const & counters = QuestJournalManager::getCounters(quest.getId(), taskId);
+			for(std::vector<QuestJournalManager::CounterData>::const_iterator i = counters.begin(); i != counters.end(); ++i)
+				texts.push_back(getCounterText(*i));
+
+			std::vector<QuestJournalManager::TimerData> const & timers = QuestJournalManager::getTimers(quest.getId(), taskId);
+			for(std::vector<QuestJournalManager::TimerData>::const_iterator j = timers.begin(); j != timers.end(); ++j)
+				texts.push_back(getTimerText(*j, playerObj));
+		}
+	}
+
+	bool ms_keepPages()
+	{
+		static bool const keepPages = ConfigFile::getKeyBool("ClientUserInterface", "questJournalKeepPages", true);
+		return keepPages;
+	}
+
+	//the original makes the reward models again every second, so an effect on a model starts again; kept models play on
+	bool ms_keepRewards()
+	{
+		static bool const keepRewards = ConfigFile::getKeyBool("ClientUserInterface", "questJournalKeepRewards", false);
+		return keepRewards;
+	}
+
+	bool hasRewardModels(Quest const & quest)
+	{
+		return !quest.getInclusiveStaticLootItemNames().empty() || !quest.getExclusiveStaticLootItemNames().empty();
+	}
 
 	std::string convertServerObjectTemplateNameToSharedObjectTemplateName (std::string const & serverObjectTemplateName)
 	{
@@ -344,6 +471,10 @@ SwgCuiQuestJournal::~SwgCuiQuestJournal()
 
 	QuestJournalManager::clearTimerData();
 
+	ms_shownPages.clear();
+	ms_shownRewards.clear();
+	ms_shownClocks.clear();
+
 	setIsUpdating(false);
 
 	deleteTaskData();
@@ -400,6 +531,10 @@ SwgCuiQuestJournal::~SwgCuiQuestJournal()
 
 void SwgCuiQuestJournal::performActivate()
 {
+	//one full build for every opening
+	ms_shownPages.clear();
+	ms_shownRewards.clear();
+
 	//clear UI to be re-initialized
 	if(m_description)
 		m_description->Clear();
@@ -564,6 +699,8 @@ void SwgCuiQuestJournal::updateSelection()
  */
 void SwgCuiQuestJournal::updateDescription()
 {
+	ms_shownPages.clear();
+
 	std::string const & selectedQuest = getSelectedQuest();
 	uint32 const questCrc = getSelectedQuestCrc();
 	NetworkId const & missionNid = getSelectedMission();
@@ -667,10 +804,18 @@ void SwgCuiQuestJournal::updateQuestDescription()
 	if(!playerObj->questHasCompletedQuest(q->getId()))
 	{
 		updateDecriptionTasks(*q);
-		updateDecriptionReward(*q);
+
+		//the reward rows hold objects with models: keep them while nothing they are built from changed
+		Unicode::String const & rewardsState = getRewardsState(*q);
+		if(rewardsState != ms_shownRewards || !ms_keepPages() || (hasRewardModels(*q) && !ms_keepRewards()))
+		{
+			updateDecriptionReward(*q);
+			ms_shownRewards = rewardsState;
+		}
 	}
 	else
 	{
+		ms_shownRewards.clear();
 		m_rewardLabel->SetVisible(false);
 		m_experienceRewardText->SetVisible(false);
 		m_factionRewardText->SetVisible(false);
@@ -682,12 +827,61 @@ void SwgCuiQuestJournal::updateQuestDescription()
 	}
 
 	m_descriptionComp->Link();
+
+	if(!Game::getSinglePlayer())
+		ms_shownPages = getPagesState(*q, *playerObj, questColor);
+}
+
+//----------------------------------------------------------------------
+
+/**
+ * The check once a second: if the shown quest only needs other numbers in its counters and clocks, write those and
+ * keep the pages. False: the description has to be built again.
+ */
+bool SwgCuiQuestJournal::refreshShownQuest()
+{
+	if(ms_shownPages.empty() || !ms_keepPages() || Game::getSinglePlayer())
+		return false;
+
+	PlayerObject const * const playerObj = Game::getPlayerObject();
+	std::string const & selectedQuest = getSelectedQuest();
+	if(!playerObj || selectedQuest.empty() || getSelectedMission().isValid() || getSelectedPlayerQuest().isValid())
+		return false;
+
+	Quest const * const q = QuestManager::getQuest(selectedQuest);
+	if(!q || getPagesState(*q, *playerObj, getQuestColor(q->getId())) != ms_shownPages)
+		return false;
+
+	if(!playerObj->questHasCompletedQuest(q->getId()) && ((hasRewardModels(*q) && !ms_keepRewards()) || getRewardsState(*q) != ms_shownRewards))
+		return false;
+
+	std::vector<Unicode::String> texts;
+	getClockTexts(*q, *playerObj, texts);
+	if(texts.size() != ms_shownClocks.size())
+		return false;
+
+	//a longer or shorter text could need another line, so it goes through the full layout
+	size_t i = 0;
+	for(i = 0; i < texts.size(); ++i)
+	{
+		if(ms_shownClocks[i] && ms_shownClocks[i]->GetLocalText().size() != texts[i].size())
+			return false;
+	}
+
+	for(i = 0; i < texts.size(); ++i)
+	{
+		if(ms_shownClocks[i] && ms_shownClocks[i]->GetLocalText() != texts[i])
+			ms_shownClocks[i]->SetLocalText(texts[i]);
+	}
+
+	return true;
 }
 
 //----------------------------------------------------------------------
 
 void SwgCuiQuestJournal::clearQuestDescription()
 {
+	ms_shownRewards.clear();
 	m_titleText->SetVisible(false);
 	m_typePage->SetVisible(false);
 	m_typeText->SetVisible(false);
@@ -902,8 +1096,12 @@ void SwgCuiQuestJournal::updateDecriptionTasks(Quest const & quest)
 
 			//add the counter or timer to the task widget
 			int numberOfCounters = 0;
+			std::vector<UIText *> clockTexts;
 			if(!questCompleted && !taskCompleted)
 			{
+				//the last counter of this task; the pages of earlier tasks and quests are deleted
+				UIText const * lastCounter = NULL;
+
 				std::vector<QuestJournalManager::CounterData> const & result = QuestJournalManager::getCounters(quest.getId(), taskId);
 				for(std::vector<QuestJournalManager::CounterData>::const_iterator ii = result.begin(); ii != result.end(); ++ii)
 				{
@@ -911,10 +1109,10 @@ void SwgCuiQuestJournal::updateDecriptionTasks(Quest const & quest)
 					newCounter->SetVisible(true);
 					dupePage->AddChild(newCounter);
 					//set below last existing counter
-					if(ms_lastCounter)
+					if(lastCounter)
 					{
-						UIPoint counterLocation = ms_lastCounter->GetLocation();
-						counterLocation.y += ms_lastCounter->GetHeight();
+						UIPoint counterLocation = lastCounter->GetLocation();
+						counterLocation.y += lastCounter->GetHeight();
 						newCounter->SetLocation(counterLocation);
 					}
 					pageHeight += newCounter->GetHeight();
@@ -930,16 +1128,9 @@ void SwgCuiQuestJournal::updateDecriptionTasks(Quest const & quest)
 					dupePage->SetHeight(pageHeight);
 
 					QuestJournalManager::CounterData const data = *ii;
-					Unicode::String resultStr = StringId(Unicode::wideToNarrow(data.sourceName)).localize();
-					resultStr += Unicode::narrowToWide(": ");
-					char buffer[256];
-					_itoa(data.counter, buffer, 10);
-					resultStr += Unicode::narrowToWide(buffer);
-					resultStr += Unicode::narrowToWide("/");
-					_itoa(data.counterMax, buffer, 10);
-					resultStr += Unicode::narrowToWide(buffer);
-					newCounter->SetLocalText(resultStr);
-					ms_lastCounter = newCounter;
+					newCounter->SetLocalText(getCounterText(data));
+					clockTexts.push_back(newCounter);
+					lastCounter = newCounter;
 					++numberOfCounters;
 				}
 
@@ -950,10 +1141,10 @@ void SwgCuiQuestJournal::updateDecriptionTasks(Quest const & quest)
 					newCounter->SetVisible(true);
 					dupePage->AddChild(newCounter);
 					//set below last existing counter
-					if(ms_lastCounter)
+					if(lastCounter)
 					{
-						UIPoint counterLocation = ms_lastCounter->GetLocation();
-						counterLocation.y += ms_lastCounter->GetHeight();
+						UIPoint counterLocation = lastCounter->GetLocation();
+						counterLocation.y += lastCounter->GetHeight();
 						newCounter->SetLocation(counterLocation);
 					}
 					pageHeight += newCounter->GetHeight();
@@ -969,20 +1160,9 @@ void SwgCuiQuestJournal::updateDecriptionTasks(Quest const & quest)
 					dupePage->SetHeight(pageHeight);
 
 					QuestJournalManager::TimerData const data = *ii2;
-					Unicode::String resultStr = StringId(Unicode::wideToNarrow(data.sourceName)).localize();
-
-					int const playedTimeTimerEnd = data.playedTimeTimerEnd;
-					int const playedTime = static_cast<int>(playerObj->getPlayedTime());
-					int timeLeftSeconds = playedTimeTimerEnd - playedTime;
-					timeLeftSeconds = std::max(0, timeLeftSeconds);
-					Unicode::String timeWide;
-					IGNORE_RETURN(CuiUtils::FormatTimeDuration(timeWide, static_cast<unsigned int>(timeLeftSeconds), false, false, true, true, true));
-					resultStr += Unicode::narrowToWide(" ");
-					resultStr += timeWide;
-					resultStr += Unicode::narrowToWide(".");
-					newCounter->SetLocalText(resultStr);
-					ms_lastCounter = newCounter;
-					ms_lastCounter = newCounter;
+					newCounter->SetLocalText(getTimerText(data, *playerObj));
+					clockTexts.push_back(newCounter);
+					lastCounter = newCounter;
 					++numberOfCounters;
 				}
 			}
@@ -995,6 +1175,10 @@ void SwgCuiQuestJournal::updateDecriptionTasks(Quest const & quest)
 				dupePage->SetName(cms_task);
 				IGNORE_RETURN(m_descriptionComp->InsertChildBefore(dupePage, m_postTaskSpacer));
 			}
+			else
+				std::fill(clockTexts.begin(), clockTexts.end(), static_cast<UIText *>(0));
+
+			ms_shownClocks.insert(ms_shownClocks.end(), clockTexts.begin(), clockTexts.end());
 		}
 	}
 }
@@ -1096,7 +1280,8 @@ void SwgCuiQuestJournal::updateDecriptionReward(Quest const & quest)
 		m_chooseOneText->SetVisible(false);
 	}
 
-	for(std::vector<std::string>::const_iterator it = lootItems.begin(); it != lootItems.end(); ++it)
+	//the window has a fixed number of rows
+	for(std::vector<std::string>::const_iterator it = lootItems.begin(); it != lootItems.end() && currentItem < cms_maxItems; ++it)
 	{
 		bool showedItem = false;
 		std::string const & lootItem = *it;
@@ -1747,7 +1932,8 @@ void SwgCuiQuestJournal::deleteTaskData()
 void SwgCuiQuestJournal::onCountersChanged(const bool & payload)
 {
 	UNREF(payload);
-	updateDescription();
+	if(!refreshShownQuest())
+		updateDescription();
 }
 
 //----------------------------------------------------------------------
@@ -1755,7 +1941,8 @@ void SwgCuiQuestJournal::onCountersChanged(const bool & payload)
 void SwgCuiQuestJournal::onTimersChanged(const bool & payload)
 {
 	UNREF(payload);
-	updateDescription();
+	if(!refreshShownQuest())
+		updateDescription();
 }
 
 //----------------------------------------------------------------------
@@ -1774,7 +1961,7 @@ void SwgCuiQuestJournal::updateTimers(float const deltaTimeSecs)
 	ms_timeSinceUpdate += deltaTimeSecs;
 	if(ms_timeSinceUpdate >= cms_updateTime)
 	{
-		if(isActive())
+		if(isActive() && !refreshShownQuest())
 			updateDescription();
 		ms_timeSinceUpdate = 0.0f;
 	}
@@ -1808,6 +1995,9 @@ std::string SwgCuiQuestJournal::getQuestColor(uint32 const questCrc)
  */
 void SwgCuiQuestJournal::clearTaskPages()
 {
+	ms_shownPages.clear();
+	ms_shownClocks.clear();
+
 	//all task pages are named "task" so find and delete them
 	UIBaseObject * taskPage = m_descriptionComp->GetChild(cms_task.c_str());
 	while(taskPage)

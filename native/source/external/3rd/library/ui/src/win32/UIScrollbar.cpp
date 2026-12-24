@@ -354,6 +354,13 @@ void UIScrollbar::UpdateValueFromThumbPosition (long position, long range, bool)
 
 //----------------------------------------------------------------------
 
+bool UIScrollbar::HasPerFrameUpdate            () const
+{
+	return true;
+}
+
+//----------------------------------------------------------------------
+
 void UIScrollbar::UpdatePerFrame               ()
 {
 //	if ((mState & BF_AutoVisibility) != 0)
@@ -363,9 +370,10 @@ void UIScrollbar::UpdatePerFrame               ()
 			UISize scrollExtent;
 			mAttachedControl->GetScrollExtent (scrollExtent);
 			const bool enabled = scrollExtent != mAttachedControl->GetSize ();
-			SetEnabled (enabled);
+			if (enabled != IsEnabled ())
+				SetEnabled (enabled);
 			UIButton * const thumb = GetThumb ();
-			if (thumb)
+			if (thumb && enabled != thumb->IsVisible ())
 				thumb->SetVisible (enabled);
 		}
 		else

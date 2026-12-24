@@ -427,7 +427,7 @@ void UIDeformerRotate::OnTargetChanged(UIWidget * const newTarget, UIWidget * co
 		
 		if (newTarget)
 		{
-			UIClock::gUIClock().Listen(this);
+			UIClock::gUIClock().ListenPerFrame(this); // adds the time of the whole frame itself
 		}
 		else
 		{

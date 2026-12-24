@@ -14,6 +14,7 @@
 #include "clientUserInterface/CuiMediatorFactory.h"
 #include "clientUserInterface/CuiSkillManager.h"
 #include "sharedFile/Iff.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedGame/MatchMakingId.h"
 #include "sharedUtility/DataTable.h"
 #include "swgClientUserInterface/SwgCuiCommunity_Character.h"
@@ -322,6 +323,32 @@ void SwgCuiCommunity::removeSelectedItemsFromList(UIList &list, UnicodeStringVec
 
 void SwgCuiCommunity::addItemToSortedList(UIList &list, Unicode::String const &localizedString, std::string const &nameString) const
 {
+	addItemsToSortedList(list, ListItemVector(1, std::make_pair(localizedString, nameString)));
+}
+
+//----------------------------------------------------------------------
+/**
+* The same result as adding the items one after the other (sorted, a text that is already there stays as it is, the last
+* item is selected and in view), but the rows are made once.
+*/
+
+void SwgCuiCommunity::addItemsToSortedList(UIList &list, ListItemVector const &items) const
+{
+	if (items.empty())
+		return;
+
+	static bool const rowsOnce = ConfigFile::getKeyBool("ClientUserInterface", "communityListRowsOnce", true);
+
+	if (!rowsOnce && items.size() > 1)
+	{
+		for (ListItemVector::const_iterator iterItem = items.begin(); iterItem != items.end(); ++iterItem)
+			addItemToSortedList(list, iterItem->first, iterItem->second);
+
+		return;
+	}
+
+	std::string const &nameString = items.back().second;
+
 	// We need to keep everything sorted in this list, so pull
 	// everything out to a sorted container, then insert the 
 	// new item, then put everything back in the list
@@ -348,9 +375,10 @@ void SwgCuiCommunity::addItemToSortedList(UIList &list, Unicode::String const &l
 		}
 	}
 
-	// Insert the new item
+	// Insert the new items
 
-	IGNORE_RETURN(listItems.insert(std::make_pair(localizedString, nameString)));
+	for (ListItemVector::const_iterator iterNew = items.begin(); iterNew != items.end(); ++iterNew)
+		IGNORE_RETURN(listItems.insert(std::make_pair(iterNew->first, iterNew->second)));
 
 	// Now put everything back into the list
 

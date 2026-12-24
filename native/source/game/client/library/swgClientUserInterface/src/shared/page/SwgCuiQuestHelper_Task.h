@@ -103,12 +103,15 @@ public:
 
 	bool hasCounter() const;
 
+	static bool writeOnChange();
+
 protected:
 	virtual void performActivate();
 	virtual void performDeactivate();
 
 private:
 	void cancelProgressEffectors();
+	void finishTaskData();
 
 private:
 	MessageDispatch::Callback * m_callback;
@@ -133,6 +136,11 @@ private:
 	Vector m_playerPosition;
 	boolean m_needsResize;
 	IndicatorImage m_indicatorImage;
+
+	//-- set by a repeated setQuestTaskData, cleared by the calls that show the thing again (see finishTaskData)
+	bool m_progressPending;
+	bool m_distancePending;
+	bool m_indicatorPending;
 
 private: //-- disabled
 	Task();

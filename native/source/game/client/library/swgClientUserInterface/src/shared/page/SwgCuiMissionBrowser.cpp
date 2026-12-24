@@ -27,6 +27,8 @@
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/NetworkId.h"
 #include "sharedMessageDispatch/Transceiver.h"
+#include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/Os.h"
 #include "sharedNetworkMessages/MessageQueueMissionDetailsResponse.h"
 #include "sharedNetworkMessages/MessageQueueMissionDetailsResponseData.h"
 #include "sharedNetworkMessages/MessageQueueMissionListResponse.h"
@@ -102,7 +104,9 @@ m_requestListType                  (0),
 m_currentTab                       (-1L),
 m_details                          (0),
 m_detailsRequestListResponse       (new MessageQueueMissionListResponseData),
-m_terminal                         ()
+m_terminal                         (),
+m_changedTypes                     (0),
+m_missionsUpdateFrame              (-1)
 {
 	m_tableModel->Attach (0);
 
@@ -177,6 +181,10 @@ void SwgCuiMissionBrowser::performActivate   ()
 	setAssociatedObjectId(CuiMissionManager::getTerminalId());
 	setMaxRangeFromObject(maxRange);
 
+	//-- also without a terminal, for missionsChanged; the range check of the base class then does nothing
+	m_missionsUpdateFrame = -1;
+	setIsUpdating(true);
+
 	if (m_details)
 		m_details->deactivate ();
 
@@ -188,6 +196,8 @@ void SwgCuiMissionBrowser::performActivate   ()
 
 void SwgCuiMissionBrowser::performDeactivate ()
 {
+	flushMissions ();
+
 	if (m_details)
 		m_details->deactivate ();
 
@@ -212,6 +222,8 @@ void SwgCuiMissionBrowser::performDeactivate ()
 
 bool SwgCuiMissionBrowser::OnMessage (UIWidget * context, const UIMessage & msg)
 {
+	flushMissions ();
+
 	if (context == m_table)
 	{
 		if (msg.Type == UIMessage::LeftMouseDoubleClick)
@@ -227,6 +239,8 @@ bool SwgCuiMissionBrowser::OnMessage (UIWidget * context, const UIMessage & msg)
 
 void SwgCuiMissionBrowser::OnButtonPressed (UIWidget *context)
 {
+	flushMissions ();
+
 	if (context == m_buttonExit)
 	{
 		deactivate ();
@@ -328,6 +342,8 @@ void SwgCuiMissionBrowser::OnTabbedPaneChanged (UIWidget * context)
 
 void SwgCuiMissionBrowser::refreshList ()
 {
+	flushMissions ();
+
 	//hide details screen if open to prevent stale data from being shown
 	if (m_details && m_details->isActive ())
 	{
@@ -397,8 +413,7 @@ void SwgCuiMissionBrowser::viewMission ()
 			m_details = NON_NULL(dynamic_cast<SwgCuiMissionDetails*>(CuiMediatorFactory::activateInWorkspace (CuiMediatorTypes::MissionDetails)));
 	
 		m_details->deactivate();
-		m_details->updateDetails();
-		m_details->activate();
+		m_details->activate(); // fills in the details
 	}
 }
 
@@ -413,6 +428,8 @@ void SwgCuiMissionBrowser::displayNoSelection () const
 
 void SwgCuiMissionBrowser::onReceiveList    (const PopulateMissionBrowserMessage & )
 {
+	flushMissions ();
+
 	switch (m_requestListType)
 	{	
 	case TableModel::T_Destroy:
@@ -469,10 +486,125 @@ void SwgCuiMissionBrowser::onReceiveDetails (const MessageQueueMissionDetailsRes
 
 void SwgCuiMissionBrowser::onMissionAccept(const MessageQueueMissionGenericResponse&)
 {
+	flushMissions ();
+
 	//return to destroy page after an accept
 	m_tableModel->setData (TableModel::T_Destroy, CuiMissionManager::getCurrentDestroyMissions());
 	m_tableModel->updateTableColumnSizes (*m_table);
 	m_tableModel->fireColumnsChanged();
+}
+
+//-----------------------------------------------------------------
+
+void SwgCuiMissionBrowser::setMissions(int const type)
+{
+	switch (type)
+	{
+	case TableModel::T_Destroy:
+		m_tableModel->setData (TableModel::T_Destroy, CuiMissionManager::getCurrentDestroyMissions());
+		break;
+	case TableModel::T_Deliver:
+		m_tableModel->setData (TableModel::T_Deliver, CuiMissionManager::getCurrentDeliverMissions());
+		break;
+	case TableModel::T_Bounty:
+		m_tableModel->setData (TableModel::T_Bounty, CuiMissionManager::getCurrentBountyMissions());
+		break;
+	case TableModel::T_Hunting:
+		m_tableModel->setData (TableModel::T_Hunting, CuiMissionManager::getCurrentHuntingMissions());
+		break;
+	case TableModel::T_Assassin:
+		m_tableModel->setData (TableModel::T_Assassin, CuiMissionManager::getCurrentAssassinMissions());
+		break;
+	case TableModel::T_Recon:
+		m_tableModel->setData (TableModel::T_Recon, CuiMissionManager::getCurrentReconMissions());
+		break;
+	case TableModel::T_Dancer:
+		m_tableModel->setData (TableModel::T_Dancer, CuiMissionManager::getCurrentDancerMissions());
+		break;
+	case TableModel::T_Musician:
+		m_tableModel->setData (TableModel::T_Musician, CuiMissionManager::getCurrentMusicianMissions());
+		break;
+	case TableModel::T_Crafting:
+		m_tableModel->setData (TableModel::T_Crafting, CuiMissionManager::getCurrentCraftingMissions());
+		break;
+	case TableModel::T_Survey:
+		m_tableModel->setData (TableModel::T_Survey, CuiMissionManager::getCurrentSurveyMissions());
+		break;
+	default:
+		break;
+	}
+}
+
+//-----------------------------------------------------------------
+/**
+* A mission arrived in the list of this type. The table is built once for all missions that arrive in a frame, in the
+* update of this window, which runs later in the same frame. After that update it is built at once, so it never shows a
+* frame later.
+*/
+
+void SwgCuiMissionBrowser::missionsChanged(int const type)
+{
+	static bool const oncePerFrame = ConfigFile::getKeyBool("ClientUserInterface", "missionListOncePerFrame", true);
+
+	if (oncePerFrame && isActive () && isUpdating () && m_missionsUpdateFrame != Os::getNumberOfUpdates ())
+	{
+		m_changedTypes |= 1 << type;
+		return;
+	}
+
+	setMissions (type);
+	if (isActive ())
+	{
+		m_tableModel->updateTableColumnSizes (*m_table);
+		m_tableModel->fireColumnsChanged();
+	}
+}
+
+//-----------------------------------------------------------------
+
+void SwgCuiMissionBrowser::flushMissions()
+{
+	if (!m_changedTypes)
+		return;
+
+	int const changedTypes = m_changedTypes;
+	m_changedTypes = 0;
+
+	for (int type = 0; type < TableModel::T_Count; ++type)
+	{
+		if (changedTypes & (1 << type))
+			setMissions (type);
+	}
+
+	m_tableModel->updateTableColumnSizes (*m_table);
+	m_tableModel->fireColumnsChanged();
+
+	showCurrentTab ();
+}
+
+//-----------------------------------------------------------------
+
+void SwgCuiMissionBrowser::showCurrentTab()
+{
+	//make sure the correct tab is showing
+	long numTabs = m_tabbedPane->GetTabCount();
+	//only change tabs if we have tabs
+	if(numTabs > 0 && m_currentTab < numTabs)
+	{
+		m_tabbedPane->SetActiveTab (-1);
+		m_tabbedPane->SetActiveTab(m_currentTab);
+		OnTabbedPaneChanged(m_tabbedPane);
+	}
+}
+
+//-----------------------------------------------------------------
+
+void SwgCuiMissionBrowser::update(float const deltaTimeSecs)
+{
+	m_missionsUpdateFrame = Os::getNumberOfUpdates ();
+	flushMissions ();
+
+	CuiMediator::update (deltaTimeSecs);
 }
 
 //-----------------------------------------------------------------
@@ -498,12 +630,7 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 		}
 
 		CuiMissionManager::addCurrentDestroyMission(&mission);
-		m_tableModel->setData (TableModel::T_Destroy, CuiMissionManager::getCurrentDestroyMissions());
-		if (isActive ())
-		{
-			m_tableModel->updateTableColumnSizes (*m_table);
-			m_tableModel->fireColumnsChanged();
-		}
+		missionsChanged (TableModel::T_Destroy);
 	}
 
 	//see if it's a deliver-type mission
@@ -520,12 +647,7 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 		}
 
 		CuiMissionManager::addCurrentDeliverMission(&mission);
-		m_tableModel->setData (TableModel::T_Deliver, CuiMissionManager::getCurrentDeliverMissions());
-		if (isActive ())
-		{
-			m_tableModel->updateTableColumnSizes (*m_table);
-			m_tableModel->fireColumnsChanged();
-		}
+		missionsChanged (TableModel::T_Deliver);
 	}
 
 	//see if it's a bounty-type mission
@@ -543,12 +665,7 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 
 		CuiMissionManager::addCurrentBountyMission(&mission);
 
-		m_tableModel->setData (TableModel::T_Bounty, CuiMissionManager::getCurrentBountyMissions());
-		if (isActive ())
-		{
-			m_tableModel->updateTableColumnSizes (*m_table);
-			m_tableModel->fireColumnsChanged();
-		}
+		missionsChanged (TableModel::T_Bounty);
 	}
 	else if(mission.getType() == MissionTypes::survey)
 	{
@@ -564,12 +681,7 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 
 		CuiMissionManager::addCurrentSurveyMission(&mission);
 
-		m_tableModel->setData (TableModel::T_Survey, CuiMissionManager::getCurrentSurveyMissions());
-		if (isActive ())
-		{
-			m_tableModel->updateTableColumnSizes (*m_table);
-			m_tableModel->fireColumnsChanged();
-		}
+		missionsChanged (TableModel::T_Survey);
 	}
 	else if(mission.getType() == MissionTypes::dancer)
 	{
@@ -585,12 +697,7 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 
 		CuiMissionManager::addCurrentDancerMission(&mission);
 
-		m_tableModel->setData (TableModel::T_Dancer, CuiMissionManager::getCurrentDancerMissions());
-		if (isActive ())
-		{
-			m_tableModel->updateTableColumnSizes (*m_table);
-			m_tableModel->fireColumnsChanged();
-		}
+		missionsChanged (TableModel::T_Dancer);
 	}
 	else if(mission.getType() == MissionTypes::musician)
 	{
@@ -606,12 +713,7 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 
 		CuiMissionManager::addCurrentMusicianMission(&mission);
 
-		m_tableModel->setData (TableModel::T_Musician, CuiMissionManager::getCurrentMusicianMissions());
-		if (isActive ())
-		{
-			m_tableModel->updateTableColumnSizes (*m_table);
-			m_tableModel->fireColumnsChanged();
-		}
+		missionsChanged (TableModel::T_Musician);
 	}
 	else if(mission.getType() == MissionTypes::crafting)
 	{
@@ -627,12 +729,7 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 
 		CuiMissionManager::addCurrentCraftingMission(&mission);
 
-		m_tableModel->setData (TableModel::T_Crafting, CuiMissionManager::getCurrentCraftingMissions());
-		if (isActive ())
-		{
-			m_tableModel->updateTableColumnSizes (*m_table);
-			m_tableModel->fireColumnsChanged();
-		}
+		missionsChanged (TableModel::T_Crafting);
 	}
 	else if(mission.getType() == MissionTypes::hunting)
 	{
@@ -648,12 +745,7 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 
 		CuiMissionManager::addCurrentHuntingMission(&mission);
 
-		m_tableModel->setData (TableModel::T_Hunting, CuiMissionManager::getCurrentHuntingMissions());
-		if (isActive ())
-		{
-			m_tableModel->updateTableColumnSizes (*m_table);
-			m_tableModel->fireColumnsChanged();
-		}
+		missionsChanged (TableModel::T_Hunting);
 	}
 	else if(mission.getType() == MissionTypes::assassin)
 	{
@@ -669,12 +761,7 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 
 		CuiMissionManager::addCurrentAssassinMission(&mission);
 
-		m_tableModel->setData (TableModel::T_Assassin, CuiMissionManager::getCurrentAssassinMissions());
-		if (isActive ())
-		{
-			m_tableModel->updateTableColumnSizes (*m_table);
-			m_tableModel->fireColumnsChanged();
-		}
+		missionsChanged (TableModel::T_Assassin);
 	}
 	else if(mission.getType() == MissionTypes::recon)
 	{
@@ -690,26 +777,14 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 
 		CuiMissionManager::addCurrentReconMission(&mission);
 
-		m_tableModel->setData (TableModel::T_Recon, CuiMissionManager::getCurrentReconMissions());
-		if (isActive ())
-		{
-			m_tableModel->updateTableColumnSizes (*m_table);
-			m_tableModel->fireColumnsChanged();
-		}
+		missionsChanged (TableModel::T_Recon);
 	}
 	else
 		DEBUG_WARNING(true, ("Unknown mission type: %lu received", mission.getType()));
 
 	m_currentTab = tempCurrentTab;
-	//make sure the correct tab is showing
-	long numTabs = m_tabbedPane->GetTabCount();
-	//only change tabs if we have tabs
-	if(numTabs > 0 && m_currentTab < numTabs)
-	{
-		m_tabbedPane->SetActiveTab (-1);
-		m_tabbedPane->SetActiveTab(m_currentTab);
-		OnTabbedPaneChanged(m_tabbedPane);
-	}
+	if(!m_changedTypes)
+		showCurrentTab ();
 	if(!getPage().IsEnabled())
 		getPage().SetEnabled(true);
 }
@@ -718,7 +793,12 @@ void SwgCuiMissionBrowser::onClientMissionObjectReadyForDisplay(const ClientMiss
 
 void SwgCuiMissionBrowser::onClientMissionObjectRemovedFromBrowser(const ClientMissionObject & mission)
 {
-	if(mission.getType() == MissionTypes::destroy || mission.getType() == MissionTypes::recon)
+	flushMissions ();
+
+	// The original looks for removed recon missions in the destroy list, so they stay in the recon list.
+	static bool const s_repairReconList = ConfigFile::getKeyBool("ClientUserInterface", "repairReconList", false);
+
+	if(mission.getType() == MissionTypes::destroy || (!s_repairReconList && mission.getType() == MissionTypes::recon))
 	{
 		CuiMissionManager::removeDestroyMission(&mission);
 		m_tableModel->setData (TableModel::T_Destroy, CuiMissionManager::getCurrentDestroyMissions());

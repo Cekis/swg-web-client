@@ -37,6 +37,7 @@
 #include "sharedUtility/DataTableManager.h"
 #include "swgClientUserInterface/SwgCuiActions.h"
 
+#include "sharedFoundation/ConfigFile.h"
 #include "UIButton.h"
 #include "UICheckbox.h"
 #include "UIColorEffector.h"
@@ -54,6 +55,21 @@
 namespace
 {
 	Unicode::String s_toolTip;
+}
+
+//----------------------------------------------------------------------
+
+namespace
+{
+	//-- setting a text measures and lays it out again even if it is the same text
+	void setIfChanged (UIText & text, const Unicode::String & str)
+	{
+		static bool const &writeOnChange = SwgLive::keep("textWriteOnChange", ConfigFile::getKeyBool ("ClientUserInterface", "textWriteOnChange", true));
+
+		//-- a text that unrolls starts again with every write
+		if (!writeOnChange || text.GetTextUnroll () || text.GetLocalText () != str)
+			text.SetLocalText (str);
+	}
 }
 
 //----------------------------------------------------------------------
@@ -130,13 +146,13 @@ void  SwgCuiDpsMeter::update (float deltaTimeSecs)
 	CuiCombatManager::getCurrentDps(damageDone, damageTaken, totalDamageDone, totalDamageTaken);
 
 	snprintf (buf, buf_size, "%6.2f", damageDone);
-	m_textDps->SetLocalText (Unicode::narrowToWide (buf));
+	setIfChanged (*m_textDps, Unicode::narrowToWide (buf));
 	snprintf (buf, buf_size, "%6.2f", damageTaken);
-	m_textTaken->SetLocalText (Unicode::narrowToWide (buf));
+	setIfChanged (*m_textTaken, Unicode::narrowToWide (buf));
 	snprintf (buf, buf_size, "%d", totalDamageDone);
-	m_textDpsTotal->SetLocalText (Unicode::narrowToWide (buf));
+	setIfChanged (*m_textDpsTotal, Unicode::narrowToWide (buf));
 	snprintf (buf, buf_size, "%d", totalDamageTaken);
-	m_textTakenTotal->SetLocalText (Unicode::narrowToWide (buf));
+	setIfChanged (*m_textTakenTotal, Unicode::narrowToWide (buf));
 }
 
 //-----------------------------------------------------------------

@@ -38,6 +38,9 @@ class SwgCuiStatusGround :
 public SwgCuiMfdStatus
 {
 public:
+
+	//-- the next update shows a status message instead of the object
+	bool hasStatusMessage() const { return m_lastClientMfdStatusUpdateMessage != 0; }
 	
 	enum StatusType
 	{

@@ -1065,7 +1065,8 @@ bool SwgCuiQuestHelper::updateHelperWithPlayerQuestData(PlayerObject const * con
 	//if (!samePQ)
 	//{
 		UIString PQTitle = Unicode::narrowToWide(pq->getQuestTitle());
-		m_questTitle->SetLocalText(PQTitle);
+		if (!Task::writeOnChange() || m_questTitle->GetTextUnroll() || m_questTitle->GetLocalText() != PQTitle)
+			m_questTitle->SetLocalText(PQTitle);
 	//}
 	
 	if(pq->isCompleted())

@@ -12,6 +12,7 @@
 #include "clientGame/Game.h"
 #include "clientGraphics/ConfigClientGraphics.h"
 #include "clientUserInterface/CuiPreferences.h"
+#include "clientUserInterface/CuiManager.h"
 #include "sharedFoundation/NetworkIdArchive.h"
 #include "sharedNetworkMessages/GameNetworkMessage.h"
 #include "sharedNetworkMessages/ClientNotificationBoxMessage.h"
@@ -321,6 +322,7 @@ void SwgCuiNotifications::positionPage(UIPage *page, int verticalPosition)
 	int height = page->GetHeight();
 	int screenHeight = ConfigClientGraphics::getScreenHeight();
 	int screenWidth = ConfigClientGraphics::getScreenWidth();
+	CuiManager::screenToUi(screenWidth, screenHeight);
 	UIPoint newPosition(screenWidth - width - 5, screenHeight - (screenHeight / 5) - (height + 25) * (verticalPosition + 1));
 	page->SetLocation(newPosition);
 }
@@ -334,6 +336,7 @@ void SwgCuiNotifications::positionIconPage(UIPage *page, int verticalPosition)
 	int height = page->GetHeight();
 	int screenHeight = ConfigClientGraphics::getScreenHeight();
 	int screenWidth = ConfigClientGraphics::getScreenWidth();
+	CuiManager::screenToUi(screenWidth, screenHeight);
 	UIPoint newPosition(screenWidth - (width + 5) * (verticalPosition + 1) - 60, screenHeight - (height + 15));
 	page->SetLocation(newPosition);
 }

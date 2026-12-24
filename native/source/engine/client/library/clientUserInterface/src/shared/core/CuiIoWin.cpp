@@ -49,6 +49,7 @@
 namespace CuiIoWinNamespace
 {
 	UIPoint s_lastMousePoint;
+	UIPoint s_uiMessageScreenPoint; // pixels of the last message sent to the interface
 
 	inline UIPoint uiToScreenPoint (const UIPoint & pt)
 	{
@@ -70,6 +71,8 @@ namespace CuiIoWinNamespace
 	{
 		if (CuiManager::getUiScalingFactor () == 1.0f)
 			return uiManager->ProcessMessage (msg);
+
+		s_uiMessageScreenPoint = msg.MouseCoords;
 
 		UIMessage scaledMsg (msg);
 		int x = static_cast<int>(scaledMsg.MouseCoords.x);
@@ -1471,6 +1474,55 @@ void CuiIoWin::resetScreenCenter ()
 void CuiIoWin::getScreenCenterDefault(UIPoint & screenCenter) const
 {
 	screenCenter.Set(Graphics::getCurrentRenderTargetWidth() / 2, Graphics::getCurrentRenderTargetHeight() / 2);
+}
+
+//----------------------------------------------------------------------
+
+void CuiIoWin::getScreenCenterOffsetUi(UIPoint & screenCenterOffset) const
+{
+	getScreenCenterOffset(screenCenterOffset);
+	CuiManager::screenToUi(screenCenterOffset);
+}
+
+//----------------------------------------------------------------------
+
+void CuiIoWin::getScreenCenterUi(UIPoint & screenCenter) const
+{
+	if (CuiManager::getUiScalingFactor () == 1.0f)
+	{
+		getScreenCenter(screenCenter);
+		return;
+	}
+
+	// Built from the middle of the root page, so that center minus offset is exactly that middle.
+	UIPoint offset;
+	getScreenCenterOffsetUi(offset);
+	screenCenter.Set(CuiManager::getVirtualWidth () / 2 + offset.x, CuiManager::getVirtualHeight () / 2 + offset.y);
+}
+
+//----------------------------------------------------------------------
+/**
+* The interface only keeps the divided position. Return the exact pixel when the position is the one of the
+* last message, so that nothing is lost by rounding (the edge tests of the placement camera need the last pixel).
+*/
+UIPoint CuiIoWin::pointerUiToScreen(UIPoint const & uiPoint)
+{
+	if (CuiManager::getUiScalingFactor () == 1.0f)
+		return uiPoint;
+
+	UIPoint known (s_uiMessageScreenPoint);
+	CuiManager::screenToUi (known);
+	if (known == uiPoint)
+		return s_uiMessageScreenPoint;
+
+	return uiToScreenPoint (uiPoint);
+}
+
+//----------------------------------------------------------------------
+
+UIPoint CuiIoWin::getPointerScreenPoint()
+{
+	return pointerUiToScreen (UIManager::gUIManager ().GetLastMouseCoord ());
 }
 
 //----------------------------------------------------------------------

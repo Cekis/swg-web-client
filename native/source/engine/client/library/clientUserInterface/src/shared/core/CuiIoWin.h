@@ -116,6 +116,14 @@ public:
 	void getScreenCenterDefault(UIPoint & screenCenter) const;
 	void getScreenCenterOffset(UIPoint & screenCenter) const;
 
+	// The same two in interface units, for placing pages (the ones above are pixels, for the real cursor).
+	void getScreenCenterUi(UIPoint & screenCenter) const;
+	void getScreenCenterOffsetUi(UIPoint & screenCenterOffset) const;
+
+	// Pointer in render target pixels, for picking with a camera.
+	static UIPoint pointerUiToScreen(UIPoint const & uiPoint);
+	static UIPoint getPointerScreenPoint();
+
 	typedef void (*ModeCallback) (void* context);
 	void          setModeCallback (ModeCallback modeCallback, void* context);
 

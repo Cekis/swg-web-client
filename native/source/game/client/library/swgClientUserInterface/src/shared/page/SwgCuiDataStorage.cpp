@@ -22,6 +22,7 @@
 #include "clientUserInterface/CuiSettings.h"
 #include "clientUserInterface/CuiStringIds.h"
 #include "sharedFoundation/ConstCharCrcLowerString.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedMessageDispatch/Transceiver.h"
 #include "sharedObject/CachedNetworkId.h"
 #include "sharedObject/NetworkIdManager.h"
@@ -544,9 +545,15 @@ void SwgCuiDataStorage::performActivate ()
 	m_callback->connect (*this, &SwgCuiDataStorage::onContentsChanged,         static_cast<ClientObject::Messages::AddedToContainer *>     (0));
 	m_callback->connect (*this, &SwgCuiDataStorage::onContentsChanged,         static_cast<ClientObject::Messages::RemovedFromContainer *> (0));
 
-	setContainerObject (findPlayerDataStorage ());
+	ClientObject * const dataStorage = findPlayerDataStorage ();
 
-	populate();
+	// The lists were already filled by the tab above if they belong to this datapad. Off, because the original
+	// fills and stores them again, which also stores the order of the tab that is not shown.
+	static bool const s_datapadFillsOnce = ConfigFile::getKeyBool("ClientUserInterface", "datapadFillsOnce", false);
+	if (s_datapadFillsOnce && dataStorage && m_containerData->getContainerObject () == dataStorage && m_containerWaypoints->getContainerObject () == dataStorage)
+		populate();
+	else
+		setContainerObject (dataStorage); // ends with populate
 
 	removeState(MS_settingsLoaded);
 }
@@ -647,7 +654,11 @@ void SwgCuiDataStorage::OnCheckboxUnset              (UIWidget * context)
 
 	if (context == m_waypointsCurrentPlanetOnly)
 	{
-		m_filterWps->setShowCurrentPlanetOnly(m_waypointsCurrentPlanetOnly->IsChecked());		
+		m_filterWps->setShowCurrentPlanetOnly(m_waypointsCurrentPlanetOnly->IsChecked());
+
+		// The original waits for the next refresh before it shows the other planets again.
+		static bool const s_repairPlanetFilter = ConfigFile::getKeyBool("ClientUserInterface", "repairPlanetFilter", false);
+		updateContainer = s_repairPlanetFilter;
 	}
 	else if (context == m_waypointsSingleWaypointMode)
 	{

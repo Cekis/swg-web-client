@@ -60,6 +60,7 @@
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/Report.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/FrameRule.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedGame/SharedCreatureObjectTemplate.h"
 #include "sharedMath/Sphere.h"
@@ -487,7 +488,7 @@ void SwgCuiAllTargetsSpace::updateShipTarget(Camera const & camera)
 				CuiManager::getIoWin().setScreenCenter(centerLocation, true);
 				screenCenterSet = true;					
 				
-				CuiManager::getIoWin().getScreenCenterOffset(screenCenterOffset);
+				CuiManager::getIoWin().getScreenCenterOffsetUi(screenCenterOffset);
 				if (s_ratDiagnosticValid && Game::getElapsedTime() >= s_ratDiagnosticNextLog)
 				{
 					s_ratDiagnosticNextLog = Game::getElapsedTime() + 1.f;
@@ -522,7 +523,11 @@ void SwgCuiAllTargetsSpace::updateShipTarget(Camera const & camera)
 						
 						s_virtualJoystickFadeOpacity = clamp(0.0f, s_virtualJoystickFadeOpacity, 1.0f);
 				
-						joystickImageUpdate(cursorLocation - screenCenterOffset, centerLocation - screenCenterOffset);
+						UIPoint cursorLocationUi(cursorLocation);
+						CuiManager::screenToUi(cursorLocationUi);
+						UIPoint centerLocationUi(centerLocation);
+						CuiManager::screenToUi(centerLocationUi);
+						joystickImageUpdate(cursorLocationUi - screenCenterOffset, centerLocationUi - screenCenterOffset);
 						hideVirtualJoystick = false;
 					}					
 				}
@@ -556,6 +561,7 @@ void SwgCuiAllTargetsSpace::updateShipTarget(Camera const & camera)
 						
 						if (camera.projectInWorldSpace(lookAtTarget->rotateTranslate_o2w(s_lastTargetLeadLocation_o), &leadScreenPos.x, &leadScreenPos.y, 0))
 						{
+							CuiManager::screenToUi(leadScreenPos.x, leadScreenPos.y);
 							UIPoint leadLocation(static_cast<long>(leadScreenPos.x + 0.5f), static_cast<long>(leadScreenPos.y + 0.5f));
 							leadLocation -= screenCenterOffset;
 							m_targetLeadIndicator->SetLocation(leadLocation, true);
@@ -732,9 +738,10 @@ void SwgCuiAllTargetsSpace::updateWaypointIndicators(Camera const& camera)
 				Vector waypointIndicatorScreenPos;				
 				if (camera.projectInCameraSpace(posToDraw_o, &waypointIndicatorScreenPos.x, &waypointIndicatorScreenPos.y, 0))
 				{
+					CuiManager::screenToUi(waypointIndicatorScreenPos.x, waypointIndicatorScreenPos.y);
 					UIPoint waypointIndicatorLocation(static_cast<long>(waypointIndicatorScreenPos.x), static_cast<long>(waypointIndicatorScreenPos.y));
 					UIPoint screenCenterOffset;
-					CuiManager::getIoWin().getScreenCenterOffset(screenCenterOffset);
+					CuiManager::getIoWin().getScreenCenterOffsetUi(screenCenterOffset);
 					waypointIndicatorLocation -= screenCenterOffset;
 					page->SetLocation(waypointIndicatorLocation, true);
 					Vector const & distanceVector = playerShip->getPosition_p() - waypointPos;
@@ -1202,6 +1209,20 @@ void SwgCuiAllTargetsSpace::joystickImageUpdate(UIPoint const & uiPosition, UIPo
 	UIPoint previousPosition = uiPosition;
 	UIPoint newPosition;
 
+	//-- Positions are whole pixels: in short frames the trailing images would lose their small steps and stand still.
+	//-- Collect short frames and move the trail once per 1/60 s, as the original does.
+	static float s_trailTime = 0.0f;
+	static float s_trailSteps = 0.0f;
+	s_trailTime += m_timeDelta;
+	s_trailSteps += FrameRule::steps();
+	bool const moveTrail = s_trailSteps > 0.999f;
+	float const trailTime = s_trailTime;
+	if (moveTrail)
+	{
+		s_trailTime = 0.0f;
+		s_trailSteps = 0.0f;
+	}
+
 	for(ImageVector::iterator itVirtJoy = m_virtualJoystickImages->begin(); 
 		itVirtJoy != m_virtualJoystickImages->end(); 
 		++itVirtJoy)
@@ -1215,9 +1236,9 @@ void SwgCuiAllTargetsSpace::joystickImageUpdate(UIPoint const & uiPosition, UIPo
 			{
 				objectImage->SetLocation(previousPosition - objectWidth);
 			}
-			else
+			else if (moveTrail)
 			{
-				float const delta = m_timeDelta * s_virtualjoystickDelta;
+				float const delta = trailTime * s_virtualjoystickDelta;
 				newPosition = UIPoint::lerp(objectImage->GetLocation() + objectWidth, centerPosition, delta * s_virtualjoystickCenterDelta);
 				newPosition = UIPoint::lerp(newPosition, previousPosition, delta);
 				objectImage->SetLocation(newPosition - objectWidth);

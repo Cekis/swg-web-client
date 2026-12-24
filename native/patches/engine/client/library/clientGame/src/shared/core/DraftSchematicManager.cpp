@@ -155,6 +155,10 @@ void DraftSchematicManager::reset   ()
 
 	s_slots.clear ();
 	s_ready = false;
+
+	//-- the waiting requests point to the records deleted above
+	ms_requestDraftSlotsBatch.clear ();
+	ms_requestResourceWeightsBatch.clear ();
 }
 
 //----------------------------------------------------------------------
@@ -247,6 +251,8 @@ void DraftSchematicManager::removeDraftSchematic (const std::pair<uint32, uint32
 		const DraftSchematicInfo * const info = NON_NULL (*it);
 		if (info->getDraftSchematicTemplate() == crc)
 		{
+			ms_requestDraftSlotsBatch.erase (std::remove (ms_requestDraftSlotsBatch.begin (), ms_requestDraftSlotsBatch.end (), info), ms_requestDraftSlotsBatch.end ());
+			ms_requestResourceWeightsBatch.erase (std::remove (ms_requestResourceWeightsBatch.begin (), ms_requestResourceWeightsBatch.end (), info), ms_requestResourceWeightsBatch.end ());
 			delete info;
 			s_slots.erase (it);
 			break;
@@ -279,7 +285,8 @@ const DraftSchematicInfo * DraftSchematicManager::findDraftSchematicForObject (c
 	for (InfoVector::iterator it = s_slots.begin (); it != s_slots.end (); ++it)
 	{
 		const DraftSchematicInfo * const info = NON_NULL (*it);
-		if (info->getClientObject () == &obj)
+		//-- an object that was never created cannot be the one asked for (getClientObject would create it)
+		if (info->m_clientObject == &obj)
 			return info;
 	}
 	return 0;

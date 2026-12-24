@@ -61,6 +61,8 @@ public:
 
 	void                    refreshList        ();
 
+	virtual void            update             (float deltaTimeSecs);
+
 private:
 	                       ~SwgCuiMissionBrowser ();
 	                        SwgCuiMissionBrowser (const SwgCuiMissionBrowser &);
@@ -69,6 +71,11 @@ private:
 
 	void onClientMissionObjectReadyForDisplay (const ClientMissionObject & creature);
 	void onClientMissionObjectRemovedFromBrowser (const ClientMissionObject & creature);
+
+	void                    setMissions        (int type);
+	void                    missionsChanged    (int type);
+	void                    flushMissions      ();
+	void                    showCurrentTab     ();
 
 	void                    acceptMission      () const;
 	void                    deleteMission      () const;
@@ -96,6 +103,9 @@ private:
 
 	MessageQueueMissionListResponseData * m_detailsRequestListResponse;
 	NetworkId               m_terminal;
+
+	int                     m_changedTypes;
+	int                     m_missionsUpdateFrame;
 
 	typedef stdvector<NetworkId>::fwd NetworkIdVector;
 	typedef stdvector<const ClientMissionObject*>::fwd ClientMissionObjectVector;

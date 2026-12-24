@@ -67,6 +67,7 @@
 #include "sharedCollision/CollisionProperty.h"
 #include "sharedDebug/Profiler.h"
 #include "sharedFoundation/CalendarTime.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/Crc.h"
 #include "sharedFoundation/PersistentCrcString.h"
 #include "sharedFoundation/ConstCharCrcLowerString.h"
@@ -230,7 +231,31 @@ namespace SwgCuiHudNamespace
 
 	//----------------------------------------------------------------------
 
-	Object * findObjectByPolygon(Camera const & camera, Vector const & worldStart, Vector const & worldEnd, const Object & self)
+	bool hitReticleExcludeStealthCreatureFunction(Object const *o);
+
+	// The ground reticle asks for the nearest hit along the same line, with the same kinds of objects, as the
+	// search for the object under the mouse. The only difference is that it passes through hidden creatures.
+	// If the first search met none of those, its result is the answer, bit for bit. Otherwise the line is searched again.
+	bool s_metHiddenCreature = false;
+
+	bool noteHiddenCreature(Object const * const o)
+	{
+		if (!s_metHiddenCreature && hitReticleExcludeStealthCreatureFunction(o))
+			s_metHiddenCreature = true;
+
+		return false;
+	}
+
+	struct PolygonHit
+	{
+		PolygonHit() : reusable(false), hit(false), info() {}
+
+		bool          reusable;
+		bool          hit;
+		CollisionInfo info;
+	};
+
+	Object * findObjectByPolygon(Camera const & camera, Vector const & worldStart, Vector const & worldEnd, const Object & self, PolygonHit * const polygonHit)
 	{
 		CellProperty const * const cameraCell = camera.getParentCell();
 		
@@ -250,7 +275,16 @@ namespace SwgCuiHudNamespace
 									| ClientWorld::CF_skeletal
 									| ClientWorld::CF_childObjects;
 
-		bool const result = ClientWorld::collide(cameraCell, worldStart, worldEnd, CollideParameters::cms_default, firstCinfo, firstCollisionFlags, &self);
+		s_metHiddenCreature = false;
+
+		bool const result = ClientWorld::collide(cameraCell, worldStart, worldEnd, CollideParameters::cms_default, firstCinfo, firstCollisionFlags, &self, polygonHit ? noteHiddenCreature : NULL);
+
+		if (polygonHit)
+		{
+			polygonHit->reusable = !s_metHiddenCreature;
+			polygonHit->hit      = result;
+			polygonHit->info     = firstCinfo;
+		}
 
 		TerrainObject const * const terrainObject = TerrainObject::getInstance();
 
@@ -279,7 +313,7 @@ namespace SwgCuiHudNamespace
 
 	//----------------------------------------------------------------------
 
-	bool hitReticle(Camera const & camera, Vector const & worldStart, Vector const & worldEnd, const Object & self, Vector &outHit, CellProperty **outCell)
+	bool hitReticle(Camera const & camera, Vector const & worldStart, Vector const & worldEnd, const Object & self, PolygonHit const * const polygonHit, Vector &outHit, CellProperty **outCell)
 	{
 		CellProperty const * const cameraCell = camera.getParentCell();
 		
@@ -297,7 +331,15 @@ namespace SwgCuiHudNamespace
 									| ClientWorld::CF_skeletal
 									| ClientWorld::CF_childObjects;
 
-		bool const result = ClientWorld::collide(cameraCell, worldStart, worldEnd, CollideParameters::cms_default, firstCinfo, firstCollisionFlags, &self, hitReticleExcludeStealthCreatureFunction);
+		bool result = false;
+
+		if (polygonHit && polygonHit->reusable)
+		{
+			result     = polygonHit->hit;
+			firstCinfo = polygonHit->info;
+		}
+		else
+			result = ClientWorld::collide(cameraCell, worldStart, worldEnd, CollideParameters::cms_default, firstCinfo, firstCollisionFlags, &self, hitReticleExcludeStealthCreatureFunction);
 
 		if(result)
 		{		
@@ -359,12 +401,30 @@ namespace SwgCuiHudNamespace
 
 	//----------------------------------------------------------------------
 
+	// True if the reticle copies already stand in exactly these cells, in this order.
+	bool reticlesMatchCells(std::vector<Watcher<ReticleObject> > const & reticles, std::vector<CellProperty *> const & cells)
+	{
+		if (reticles.size() != cells.size())
+			return false;
+
+		for (size_t i = 0; i < cells.size(); ++i)
+		{
+			ReticleObject const * const reticle = reticles[i].getPointer();
+			if (!reticle || !reticle->isInWorld() || reticle->getParentCell() != cells[i])
+				return false;
+		}
+
+		return true;
+	}
+
+	//----------------------------------------------------------------------
+
 	typedef Watcher<Object> ObjectWatcher;
 	typedef std::vector<ObjectWatcher> ObjectVector;
 
-	void findAllTargettableObjects(Camera const & camera, Vector const & worldStart, Vector const & worldEndConst, const Object & self, ObjectVector & orderedTargets)
+	void findAllTargettableObjects(Camera const & camera, Vector const & worldStart, Vector const & worldEndConst, const Object & self, ObjectVector & orderedTargets, PolygonHit * const polygonHit)
 	{
-		Object * polygonTarget = findObjectByPolygon(camera, worldStart, worldEndConst, self);
+		Object * polygonTarget = findObjectByPolygon(camera, worldStart, worldEndConst, self, polygonHit);
 		bool allowTargetAnything = CuiPreferences::getAllowTargetAnything();
 		if (polygonTarget != 0)
 		{
@@ -478,6 +538,9 @@ namespace SwgCuiHudNamespace
 		
 		if (!found)
 			return false;
+
+		CuiManager::screenToUi (minScreenVect.x, minScreenVect.y);
+		CuiManager::screenToUi (maxScreenVect.x, maxScreenVect.y);
 
 		rect.left   = static_cast<long>(minScreenVect.x);
 		rect.top    = static_cast<long>(minScreenVect.y);
@@ -1271,13 +1334,16 @@ void SwgCuiHud::update (float deltaTimeSecs)
 			if (updateCursor || allowLookAtTargetSelection)
 			{
 				worldStart = camera->getPosition_w ();
-				viewDirection = camera->rotate_o2w( camera->reverseProjectInScreenSpace (reticlePoint.x, reticlePoint.y));
+				UIPoint const pickPoint(CuiIoWin::pointerUiToScreen(reticlePoint));
+				viewDirection = camera->rotate_o2w( camera->reverseProjectInScreenSpace (pickPoint.x, pickPoint.y));
 				viewDirection.normalize ();
 
 				worldEnd = worldStart + viewDirection * viewDistance;
 
 				// @todo godclient users want to be able to disable targeting
-				findAllTargettableObjects(*camera, worldStart, worldEnd, *player, orderedTargets);
+				static bool const &s_reuseReticleSearch = SwgLive::keep("reuseReticleSearch", ConfigFile::getKeyBool("ClientUserInterface", "reuseReticleSearch", true));
+				PolygonHit polygonHit;
+				findAllTargettableObjects(*camera, worldStart, worldEnd, *player, orderedTargets, (s_reuseReticleSearch && !Game::isSpace() && ReticleManager::getEnabled()) ? &polygonHit : NULL);
 				foundObject = (!orderedTargets.empty()) ? (orderedTargets.front().getPointer()) : 0;
 
 				m_lastReticlePoint     = reticlePoint;
@@ -1333,7 +1399,7 @@ void SwgCuiHud::update (float deltaTimeSecs)
 					else
 					{
 						// Look for world/object collision to figure out if our heavy weapon will hit something...
-						didHit = hitReticle(*camera, worldStart, worldEnd, *player, hitPoint, &hitCell);
+						didHit = hitReticle(*camera, worldStart, worldEnd, *player, &polygonHit, hitPoint, &hitCell);
 					}
 
 					float distance = hitPoint.magnitudeBetween(player->getPosition_w());
@@ -1356,18 +1422,6 @@ void SwgCuiHud::update (float deltaTimeSecs)
 						m_reticleObject->setPosition_w(hitPoint);
 						m_reticleObject->setParentCell(hitCell);
 
-						//Give back the old reticles
-						for(std::vector<Watcher<ReticleObject> >::iterator i = m_adjacentReticleObjects.begin(); i != m_adjacentReticleObjects.end(); ++i)
-						{
-							if(i->getPointer())
-							{							
-								i->getPointer()->removeFromWorld();
-								ReticleManager::disableReticleObject(*(i->getPointer()));
-								ReticleManager::giveBackReticleObject(i->getPointer());
-							}
-						}
-						m_adjacentReticleObjects.clear();
-
 						Vector reticleCenter = hitPoint;
 						if(!hitCell->isWorldCell())
 						{
@@ -1381,7 +1435,31 @@ void SwgCuiHud::update (float deltaTimeSecs)
 						Sphere retSphere(reticleCenter,2.5f);
 						std::vector<CellProperty *> cellVect;
 						hitCell->getDestinationCells(retSphere,cellVect);
-						for(uint i = 0; i < cellVect.size(); ++i)
+
+						static bool const &s_keepReticleCopies = SwgLive::keep("keepReticleCopies", ConfigFile::getKeyBool("ClientUserInterface", "keepReticleCopies", true));
+						bool const keepReticles = s_keepReticleCopies && reticlesMatchCells(m_adjacentReticleObjects, cellVect);
+
+						if (keepReticles)
+						{
+							for(std::vector<Watcher<ReticleObject> >::iterator i = m_adjacentReticleObjects.begin(); i != m_adjacentReticleObjects.end(); ++i)
+								i->getPointer()->setPosition_w(hitPoint);
+						}
+						else
+						{
+							//Give back the old reticles
+							for(std::vector<Watcher<ReticleObject> >::iterator i = m_adjacentReticleObjects.begin(); i != m_adjacentReticleObjects.end(); ++i)
+							{
+								if(i->getPointer())
+								{							
+									i->getPointer()->removeFromWorld();
+									ReticleManager::disableReticleObject(*(i->getPointer()));
+									ReticleManager::giveBackReticleObject(i->getPointer());
+								}
+							}
+							m_adjacentReticleObjects.clear();
+						}
+
+						for(uint i = 0; !keepReticles && i < cellVect.size(); ++i)
 						{
 							ReticleObject *reticle = ReticleManager::getReticleObject();
 							reticle->addToWorld();
@@ -1689,7 +1767,10 @@ void SwgCuiHud::manageTargetBoxes (const Object * intendedObject, const Camera &
 								}
 							}
 							
-							found[groupObjectCount] = true;
+							// The original marks the box with the number of the ship, which is the box of the
+							// intended target for the first ship and of the looked-at target for the second.
+							static bool const s_repairSpaceGroupBoxes = ConfigFile::getKeyBool("ClientUserInterface", "repairSpaceGroupBoxes", false);
+							found[s_repairSpaceGroupBoxes ? groupIconIndex : groupObjectCount] = true;
 							
 							// Increment the group object count here.
 							++groupObjectCount;
@@ -2030,7 +2111,7 @@ void SwgCuiHud::summonRadialMenu(const Unicode::String & params)
 			if (obj->isInWorld())
 			{
 				Camera * camera = Game::getCamera();
-				UIPoint reticlePoint(UIManager::gUIManager ().GetLastMouseCoord ());
+				UIPoint const reticlePoint(CuiIoWin::getPointerScreenPoint());
 				static const float viewDistance = ConfigClientGame::getTargetingRange ();
 				Vector worldStart = camera->getPosition_w ();
 				Vector viewDirection = camera->rotate_o2w( camera->reverseProjectInScreenSpace (reticlePoint.x, reticlePoint.y));

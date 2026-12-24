@@ -22,6 +22,7 @@
 #include "UIPropertyDescriptor.h"
 #include "UIUtils.h"
 #include "UIWidgetRectangleStyles.h"
+#include "UIVisibleRows.h"
 
 #include <list>
 #include <numeric>
@@ -521,8 +522,20 @@ void UIList::Render (UICanvas & canvas) const
 	UIPoint pt (halfCellPadding + margin.Location ());
 	long columnWidth = GetWidth () - (cellPadding.x * 2L) - margin.left - margin.right;
 
+	const long rowHeight = cellHeight + cellPadding.y;
+	const bool skipRows  = rowHeight > 0 && UIVisibleRows::canSkip (canvas.GetCurrentState ());
+
 	for (int row = 0; row < numRows; ++row, pt.y += cellHeight + cellPadding.y)
 	{
+		if (skipRows)
+		{
+			const UIVisibleRows::Place place = UIVisibleRows::getPlace (canvas.GetCurrentState (), pt.y, rowHeight);
+			if (place == UIVisibleRows::above)
+				continue;
+			if (place == UIVisibleRows::below)
+				break;
+		}
+
 		canvas.SetColor (oldColor);
 
 		const UIData * const data = mDataSource->GetChildByPosition (row);

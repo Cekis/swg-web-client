@@ -6,6 +6,14 @@
 //-----------------------------------------------------------------
 
 UIClock *UIClock::gSingleton = 0;
+bool     UIClock::ms_repeatMissedTicks = false;
+bool     UIClock::ms_repeatedTick = false;
+
+namespace
+{
+	// 10 frames per second; a longer stall does not jump animations further.
+	UITime const cs_maxTicksPerFrame = 6;
+}
 
 //-----------------------------------------------------------------
 
@@ -68,6 +76,30 @@ void UIClock::Advance( UITime AdvanceBy )
 	mTime += AdvanceBy;
 
 	SendNotification( UINotification::ObjectChanged, this, false );
+
+	if (ms_repeatMissedTicks && AdvanceBy > 1)
+	{
+		UITime const ticks = (AdvanceBy < cs_maxTicksPerFrame) ? AdvanceBy : cs_maxTicksPerFrame;
+
+		ms_repeatedTick = true;
+		for (UITime i = 1; i < ticks; ++i)
+			SendNotification( UINotification::ObjectChanged, this, true );
+		ms_repeatedTick = false;
+	}
+}
+
+//-----------------------------------------------------------------
+
+void UIClock::SetRepeatMissedTicks (bool const repeat)
+{
+	ms_repeatMissedTicks = repeat;
+}
+
+//-----------------------------------------------------------------
+
+bool UIClock::IsRepeatedTick ()
+{
+	return ms_repeatedTick;
 }
 
 //-----------------------------------------------------------------

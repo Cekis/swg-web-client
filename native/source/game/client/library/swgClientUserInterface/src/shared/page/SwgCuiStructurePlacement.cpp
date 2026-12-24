@@ -26,6 +26,7 @@
 #include "clientGraphics/RenderWorld.h"
 #include "clientUserInterface/CuiManager.h"
 #include "clientUserInterface/CuiMediatorFactory.h"
+#include "clientUserInterface/CuiIoWin.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/Crc.h"
 #include "sharedFoundation/ConfigFile.h"
@@ -141,7 +142,8 @@ bool SwgCuiStructurePlacement::OnMessage (UIWidget* context, const UIMessage& ms
 	if (groundScene)
 	{
 		StructurePlacementCamera* const camera = safe_cast<StructurePlacementCamera*> (groundScene->getCamera (GroundScene::CI_structurePlacement));
-		camera->setMouseCoordinates (msg.MouseCoords.x, msg.MouseCoords.y);
+		UIPoint const mousePoint (CuiIoWin::pointerUiToScreen (msg.MouseCoords));
+		camera->setMouseCoordinates (mousePoint.x, mousePoint.y);
 
 		if (msg.Type == UIMessage::KeyDown || msg.Type == UIMessage::RightMouseDown)
 		{

@@ -101,6 +101,7 @@ private:
 	void                     deleteTaskData();
 	void                     updateTimers(float deltaTimeSecs);
 	void                     clearTaskPages();
+	bool                     refreshShownQuest();
 	void                     expandAllCategories(bool isExpanded);
 	void                     storeRowExpanded(bool isExpanded, int row);
 	void                     storeRowExpanded(bool isExpanded, std::string const & rowName);

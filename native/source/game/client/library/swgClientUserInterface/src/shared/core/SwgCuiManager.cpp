@@ -46,6 +46,7 @@
 #include "sharedDebug/PerformanceTimer.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConfigFile.h"
+#include "sharedFoundation/FrameRule.h"
 #include "sharedFoundation/NetworkIdArchive.h"
 #include "sharedFoundation/Production.h"
 #include "sharedMathArchive/VectorArchive.h"
@@ -70,6 +71,7 @@
 #include "swgClientUserInterface/SwgCuiStatusGround.h"
 #include "swgClientUserInterface/SwgCuiTcgManager.h"
 #include "swgClientUserInterface/SwgCuiWebBrowserManager.h"
+#include "UIClock.h"
 
 // ======================================================================
 
@@ -467,6 +469,8 @@ using namespace SwgCuiManagerNamespace;
 void SwgCuiManager::install ()
 {
 	DEBUG_FATAL (s_installed, ("already installed\n"));
+
+	UIClock::SetRepeatMissedTicks (FrameRule::isEnabled () && ConfigFile::getKeyBool ("ClientUserInterface", "uiRepeatMissedTicks", true));
 
 	SwgCuiMediatorFactorySetup::install();
 	SwgCuiAvatarCreationHelper::install();

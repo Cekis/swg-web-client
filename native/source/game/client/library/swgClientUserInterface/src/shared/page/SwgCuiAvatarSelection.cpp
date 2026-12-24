@@ -41,6 +41,9 @@
 #include "clientUserInterface/CuiStringIdsServer.h"
 #include "clientUserInterface/CuiTransition.h"
 #include "clientUserInterface/CuiWidget3dObjectListViewer.h"
+#ifdef __EMSCRIPTEN__
+#include "sharedFile/FetchAhead.h"
+#endif
 #include "sharedFoundation/ApplicationVersion.h"
 #include "sharedFoundation/Branch.h"
 #include "sharedFoundation/Production.h"
@@ -80,6 +83,19 @@ namespace
 
 	const Unicode::String s_unlockedSlotCharacterSuffix = Unicode::narrowToWide(" \\#FF0000[UNLOCKED SLOT]");
 
+
+#ifdef __EMSCRIPTEN__
+	// Beside the character's other files.
+	std::string getFetchListName (uint32 const clusterId, NetworkId const & networkId)
+	{
+		std::string loginId = GameNetwork::getUserName ();
+		if (loginId.empty ())
+			loginId = "default_temporary";
+		char cluster [16];
+		sprintf (cluster, "%u", static_cast<unsigned int>(clusterId));
+		return "profiles/" + loginId + "/" + cluster + "_" + networkId.getValueString () + ".fetch";
+	}
+#endif
 
 	Unicode::String CreateTooltipText (const CuiLoginManagerAvatarInfo & avatarInfo)
 	{
@@ -775,6 +791,9 @@ void SwgCuiAvatarSelection::updateAvatarSelection ()
 				}
 			}
 				
+#ifdef __EMSCRIPTEN__
+			FetchAhead::fetch (getFetchListName (clusterId, networkId).c_str ());
+#endif
 			m_objectViewer->addObject (*avatar);
 
 			m_objectViewer->setCameraForceTarget     (true);
@@ -790,6 +809,10 @@ void SwgCuiAvatarSelection::updateAvatarSelection ()
 void SwgCuiAvatarSelection::update (float deltaTimeSecs)
 {
 	CuiMediator::update (deltaTimeSecs);
+
+#ifdef __EMSCRIPTEN__
+	FetchAhead::update ();
+#endif
 
 	if (m_updateAvatar > 0)
 	{
@@ -856,6 +879,12 @@ void SwgCuiAvatarSelection::update (float deltaTimeSecs)
 			d->GetPropertyNarrow  (Properties::AvatarNetworkId, networkIdStr);
 			const NetworkId avatarId (networkIdStr);
 
+#ifdef __EMSCRIPTEN__
+			// autoconnect: nothing was shown and fetched before
+			std::string const listName = getFetchListName (CuiLoginManager::getConnectedClusterId (), avatarId);
+			FetchAhead::fetch (listName.c_str ());
+			FetchAhead::beginRecording (listName.c_str ());
+#endif
 			const SelectCharacter s (avatarId);
 			GameNetwork::send (s, true);
 

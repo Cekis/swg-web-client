@@ -36,6 +36,12 @@ public:
 	};
 	
 	static void ExplicitDestroy ();
+
+	// Interface animations move one step per notice and are tuned for 60 notices per second.
+	// If set, a frame that covers several 60ths of a second sends that many notices, so they last as long as at 60.
+	static void            SetRepeatMissedTicks (bool repeat);
+	// True while a notice is a repeat within the same frame.
+	static bool            IsRepeatedTick       ();
 	
 private:
 	
@@ -46,6 +52,8 @@ private:
 	UITime mLastFrameTime;
 
 	static UIClock *gSingleton;
+	static bool     ms_repeatMissedTicks;
+	static bool     ms_repeatedTick;
 };
 
 //----------------------------------------------------------------------

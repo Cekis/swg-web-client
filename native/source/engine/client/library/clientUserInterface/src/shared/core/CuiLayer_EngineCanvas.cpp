@@ -146,6 +146,29 @@ namespace
 
 	typedef std::vector<VectorArgb> ArgbVector;
 	ArgbVector s_argbVector;
+
+	// Slide, wave and head-up effects measure their widget in interface units, but the corners given to them are already
+	// enlarged. Hand them interface units and enlarge the result. At factor 1 the corners pass through untouched.
+	void deformCorners (UICanvas & canvas, const UIFloatPoint in [4], UIFloatPoint out [4])
+	{
+		const float scale = CuiManager::getUiScalingFactor ();
+		if (scale == 1.0f || !(scale > 0.0f))
+		{
+			canvas.Deform (in, out, 4);
+			return;
+		}
+
+		UIFloatPoint corners [4];
+		int i;
+		for (i = 0; i < 4; ++i)
+			out [i] = corners [i] = UIFloatPoint (in [i].x / scale, in [i].y / scale);
+		canvas.Deform (corners, out, 4);
+		for (i = 0; i < 4; ++i)
+		{
+			out [i].x *= scale;
+			out [i].y *= scale;
+		}
+	}
 }
 	
 //-------------------------------------------------------------------
@@ -190,7 +213,7 @@ void	CuiLayer::EngineCanvas::RenderQuad( const UICanvas * const src, const UIFlo
 	if (IsDeforming())
 	{
 		UIFloatPoint NewVertices[4];
-		Deform(Vertices, NewVertices, 4);
+		deformCorners (*this, Vertices, NewVertices);
 		CuiLayerRenderer::render (shader, NewVertices, UVs, argb);
 	}
 	else
@@ -231,7 +254,7 @@ void	CuiLayer::EngineCanvas::RenderQuad( const UICanvas * const src, const UIFlo
 	if (IsDeforming())
 	{
 		UIFloatPoint NewVertices[4];
-		Deform(Vertices, NewVertices, 4);
+		deformCorners (*this, Vertices, NewVertices);
 		CuiLayerRenderer::render (shader, NewVertices, UVs, Colors);
 	}
 	else
@@ -264,10 +287,7 @@ void CuiLayer::EngineCanvas::RenderLines        (const UICanvas * const src, int
 	}
 
 	if (!shader)
-	{
-		shader = &ShaderTemplateList::get2dVertexColorAStaticShader ();
-		CuiLayerRenderer::flushRenderQueue ();
-	}
+		shader = &ShaderTemplateList::get2dVertexColorAStaticShader (); // renderLines draws other waiting work first
 
 	const PackedArgb dwVertexColor (CuiUtils::convertToVectorArgb (mState.Color));
 
@@ -395,10 +415,7 @@ void CuiLayer::EngineCanvas::RenderLines(const UICanvas * const src, int numLine
 	}
 	
 	if (!shader)
-	{
-		shader = &ShaderTemplateList::get2dVertexColorAStaticShader ();
-		CuiLayerRenderer::flushRenderQueue ();
-	}
+		shader = &ShaderTemplateList::get2dVertexColorAStaticShader (); // renderLines draws other waiting work first
 
 	if (numLines)
 	{

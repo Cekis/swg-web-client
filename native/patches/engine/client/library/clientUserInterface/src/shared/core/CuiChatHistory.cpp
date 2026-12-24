@@ -31,6 +31,7 @@
 #include "fileInterface/StdioFile.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFile/Iff.h"
+#include "sharedFile/SettingsWriter.h"
 #include "sharedFoundation/NetworkId.h"
 #include "sharedFoundation/Os.h"
 #include <map>
@@ -138,6 +139,7 @@ namespace CuiChatHistoryNamespace
 	DataMap s_dataGlobal;
 
 	UISize  s_screenResolution;
+	UISize  s_fileResolution;   // the picture size stored in the file, 0 x 0 = not known
 	std::string s_prefixString;
 
 	DataMap * s_dataMaps [] =
@@ -184,7 +186,7 @@ namespace CuiChatHistoryNamespace
 		return false;
 	}
 
-	Data & findOrInsertData (const std::string & _owner)
+	Data & findOrInsertData (const std::string & _owner, bool * const added = 0)
 	{
 		std::string const & modifiedOwnerString = s_prefixString + _owner;
 
@@ -193,8 +195,9 @@ namespace CuiChatHistoryNamespace
 		if (it != dataMap.end ())
 			return (*it).second;
 
-		else 
-			return dataMap [modifiedOwnerString];
+		if (added)
+			*added = true;
+		return dataMap [modifiedOwnerString];
 	}
 	
 	bool createFilename (std::string & filename)
@@ -340,6 +343,7 @@ namespace CuiChatHistoryNamespace
 			{
 				s_screenResolution.x = iff.read_int32 ();
 				s_screenResolution.y = iff.read_int32 ();
+				s_fileResolution = s_screenResolution;
 				
 				localSizeLocationOk = (currentResolution.x == s_screenResolution.x && currentResolution.y == s_screenResolution.y);
 
@@ -499,6 +503,25 @@ namespace CuiChatHistoryNamespace
 	int                    s_debugCounter         = 0;
 	bool                   s_debugSettings        = false;
 	bool                   ms_dirty               = false;
+	bool                   ms_quietChange         = false;   // changed since the last save by a call that never asked for a save
+
+	bool                   ms_asked               = false;   // some call asked for a save, equal value or not
+
+	// A value that was stored already is no reason to write the file again. What saveSize and saveData changed
+	// still goes out with the next call of the others, as before.
+	void noteChange (bool const changed)
+	{
+		if (changed || ms_quietChange)
+			ms_dirty = true;
+		ms_asked = true;
+	}
+
+	void noteQuietChange ()
+	{
+		ms_quietChange = true;
+		if (ms_asked)
+			ms_dirty = true;
+	}
 	float s_elapsedSecondsSinceLastSave = 0.0f;
 	bool s_isNewPlayer = true;
 	bool s_enableAutomaticSave = false;
@@ -531,6 +554,7 @@ void CuiChatHistory::clear ()
 		dataMap.clear ();
 	}
 	s_currentFilename.clear ();
+	s_fileResolution = UISize (0, 0);
 	setDirty (false);
 }
 
@@ -550,6 +574,8 @@ void CuiChatHistory::load()
 
 	if (!ConfigClientUserInterface::getSettingsEnabled ())
 		return;
+
+	SettingsWriter::flush ();   // the file may still wait to be written
 
 	AbstractFile * const file = new StdioFile (filename.c_str(), "rb");
 	
@@ -600,6 +626,11 @@ void CuiChatHistory::load()
 
 void CuiChatHistory::save()
 {
+	// The file also names the picture size. With another one the next start would throw the window places away.
+	if (ms_asked && (s_fileResolution.x != Graphics::getCurrentRenderTargetWidth () || s_fileResolution.y != Graphics::getCurrentRenderTargetHeight ()))
+		ms_dirty = true;
+	ms_asked = false;
+
 	if (isDirty() || s_resettingForPlayer) 
 	{
 		if (s_currentFilename.empty())
@@ -610,6 +641,8 @@ void CuiChatHistory::save()
 		
 		if (s_resettingForPlayer)
 		{
+			SettingsWriter::forget (s_currentFilename.c_str ());
+
 			//-- open for writing, zeroing the file
 			AbstractFile * const file = new StdioFile (s_currentFilename.c_str(), "wb");
 			
@@ -622,13 +655,14 @@ void CuiChatHistory::save()
 		{
 			DEBUG_REPORT_LOG (s_debugSettings, ("CuiChatHistory::%-30s [%03d] [%30s]\n", "save", s_debugCounter++, s_currentFilename.c_str ()));
 			
-			const size_t lastSlash = s_currentFilename.rfind ('/');
-			IGNORE_RETURN (Os::createDirectories (s_currentFilename.substr (0, lastSlash).c_str ()));
 			Iff iff (8196, true);
 			
 			save_0003 (iff);
-			if (!iff.write (s_currentFilename.c_str (), true))
+			s_fileResolution = UISize (0, 0);   // not known again if the write fails
+			if (!SettingsWriter::write (s_currentFilename.c_str (), iff.getRawData (), iff.getRawDataSize (), true))
 				WARNING (true, ("Unable to write iff: %s", s_currentFilename.c_str ()));
+			else
+				s_fileResolution = UISize (Graphics::getCurrentRenderTargetWidth (), Graphics::getCurrentRenderTargetHeight ());
 		}
 
 		setDirty(false);
@@ -640,7 +674,10 @@ void CuiChatHistory::save()
 void CuiChatHistory::saveSize     (const std::string & owner, const UISize & size)
 {
 	DEBUG_REPORT_LOG (s_debugSettings, ("CuiChatHistory::%-30s [%03d] [%30s] [%d,%d]\n", "saveSize", s_debugCounter++, owner.c_str (), size.x, size.y));
-	Data & data = findOrInsertData (owner);
+	bool added = false;
+	Data & data = findOrInsertData (owner, &added);
+	if (added || !data.sizeOk || data.size.x != size.x || data.size.y != size.y)
+		noteQuietChange ();
 	data.size           = size;
 	data.sizeOk         = true;
 }
@@ -650,45 +687,61 @@ void CuiChatHistory::saveSize     (const std::string & owner, const UISize & siz
 void CuiChatHistory::saveLocation (const std::string & owner, const UIPoint & location)
 {
 	DEBUG_REPORT_LOG (s_debugSettings, ("CuiChatHistory::%-30s [%03d] [%30s] [%d,%d]\n", "saveLocation", s_debugCounter++, owner.c_str (), location.x, location.y));
-	Data & data = findOrInsertData (owner);
+	bool added = false;
+	Data & data = findOrInsertData (owner, &added);
+	bool const same = data.locationOk && data.location.x == location.x && data.location.y == location.y;
 	data.location = location;
 	data.locationOk = true;
-	setDirty (true);
+	noteChange (added || !same);
 }
 
 //----------------------------------------------------------------------
 
 void CuiChatHistory::saveString   (const std::string & owner, const std::string & key, const Unicode::String & value)
 {
-	Data & data = findOrInsertData (owner);
+	bool added = false;
+	Data & data = findOrInsertData (owner, &added);
+	Unicode::String old;
+	bool const same = data.findString (key, old) ? old == value : value.empty ();
 	data.setString (key, value);
-	setDirty (true);
+	noteChange (added || !same);
 }
 
 //----------------------------------------------------------------------
 
 void CuiChatHistory::saveData     (const std::string & owner, const std::string & key, const std::string & value)
 {
-	Data & data = findOrInsertData (owner);
+	bool added = false;
+	Data & data = findOrInsertData (owner, &added);
+	std::string old;
+	bool const same = data.findData (key, old) ? old == value : value.empty ();
 	data.setData (key, value);
+	if (added || !same)
+		noteQuietChange ();
 }
 
 //----------------------------------------------------------------------
 
 void CuiChatHistory::saveInteger  (const std::string & owner, const std::string & key, const int value)
 {
-	Data & data = findOrInsertData (owner);
+	bool added = false;
+	Data & data = findOrInsertData (owner, &added);
+	int old = 0;
+	bool const same = data.findInteger (key, old) && old == value;
 	data.setInteger (key, value);
-	setDirty (true);
+	noteChange (added || !same);
 }
 
 //----------------------------------------------------------------------
 
 void CuiChatHistory::saveBoolean (const std::string & owner, const std::string & key, const bool value)
 {
-	Data & data = findOrInsertData (owner);
+	bool added = false;
+	Data & data = findOrInsertData (owner, &added);
+	int old = 0;
+	bool const same = data.findInteger (key, old) && old == (value ? 1 : 0);
 	data.setInteger (key, value ? 1 : 0);
-	setDirty (true);
+	noteChange (added || !same);
 }
 
 //----------------------------------------------------------------------
@@ -829,6 +882,8 @@ void CuiChatHistory::update(float deltaTimeSecs)
 void CuiChatHistory::setDirty(bool dirty)
 {
 	ms_dirty = dirty;
+	if (!dirty)
+		ms_quietChange = ms_asked = false;
 }
 
 //----------------------------------------------------------------------
@@ -858,5 +913,29 @@ void CuiChatHistory::enableAutomaticSave(bool enable)
 {
 	s_enableAutomaticSave = enable;
 }
+
+#if defined(__EMSCRIPTEN__)
+// R2-FILES-01, browser only (app/src/SaveCheckpoint.cpp): the save chain that native runs once, at exit, also runs
+// while the client goes on. It fills this map from the open windows and writes it; keeping those entries would leave
+// windows and tabs closed later in the next file, which a native exit does not write. So the running client gets its
+// map and dirty flag back: begin = keep a copy, end = restore it.
+void swgBrowserCheckpointCuiChatHistory(bool const begin)
+{
+	static DataMap s_kept;
+	static bool s_keptDirty = false;
+	if (begin)
+	{
+		s_kept = *s_dataMaps[0];
+		s_keptDirty = ms_dirty || ms_asked;
+	}
+	else
+	{
+		s_dataMaps[0]->swap(s_kept);
+		s_kept.clear();
+		ms_dirty = s_keptDirty;
+		ms_quietChange = true;   // the file now holds more than this map: the next save call writes, equal value or not
+	}
+}
+#endif
 
 //======================================================================

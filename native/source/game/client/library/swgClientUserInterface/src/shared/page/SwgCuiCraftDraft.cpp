@@ -88,11 +88,7 @@ index       (_index)
 	{
 		info->requestDataIfNeeded ();
 		displayName              = info->getLocalizedName ();
-		const ClientObject * const obj = info->getClientObject ();
-		if (!obj)
-			WARNING (true, ("Null obj for SwgCuiCraftDraft draft [%lu]", SWG_W64_FMTL(unsigned long, unsigned int, crc.first)));
-		else
-			gameType = obj->getGameObjectType ();
+		gameType                 = info->getGameObjectType ();
 	}
 }
 

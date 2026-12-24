@@ -23,6 +23,8 @@
 #include "sharedNetworkMessages/ConsoleChannelMessages.h"
 #include "swgClientUserInterface/SwgCuiActions.h"
 #include "swgClientUserInterface/SwgCuiStatusFactory.h"
+#include "swgClientUserInterface/SwgCuiStatusGround.h"
+#include "sharedFoundation/ConfigFile.h"
 
 //======================================================================
 
@@ -141,9 +143,12 @@ void SwgCuiTargets::update (float deltaTimeSecs)
 	else
 		m_pageToggle->SetEnabled (false);
 
+	bool targetChanged = false;
+
 	if (oldId != target && target.getObject () && target.getObject ()->asClientObject () && target.getObject ()->asClientObject ()->asTangibleObject ())
 	{
 		m_mfdStatus->setTarget (target.getObject ()->asClientObject ()->asTangibleObject ());
+		targetChanged = true;
 	}
 
 	if (target != CachedNetworkId::cms_invalid)
@@ -175,7 +180,14 @@ void SwgCuiTargets::update (float deltaTimeSecs)
 		if (tangible && !tangible->isInvulnerable () && (creature || tangible->getMaxHitPoints () != 0) && (!creature || !creature->isDead ()))
 		{
 			m_mfdStatus->setDisplayStates (true, true, true);
-			m_mfdStatus->update (0.0f);
+
+			//-- the status page updates itself later in the same frame (it comes after this window in the list of windows);
+			//-- the extra update stays for the first frame of the window or target, and for a status message, which replaces one update
+			static bool const &oncePerFrame = SwgLive::keep("targetStatusOncePerFrame", ConfigFile::getKeyBool ("ClientUserInterface", "targetStatusOncePerFrame", false));
+			const SwgCuiStatusGround * const status = oncePerFrame ? dynamic_cast<const SwgCuiStatusGround *>(m_mfdStatus) : 0;
+
+			if (!status || targetChanged || deltaTimeSecs <= 0.0f || !status->isUpdating () || status->hasStatusMessage ())
+				m_mfdStatus->update (0.0f);
 		}
 		else
 			m_mfdStatus->setDisplayStates (false, false, false);

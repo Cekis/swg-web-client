@@ -30,7 +30,9 @@
 #include "clientUserInterface/CuiPreferences.h"
 #include "clientUserInterface/CuiStringVariablesManager.h"
 #include "sharedFoundation/CalendarTime.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/FormattedString.h"
+#include "sharedFoundation/Os.h"
 #include "sharedFoundation/Watcher.h"
 #include "sharedGame/CollectionsDataTable.h"
 #include "sharedGame/ProsePackage.h"
@@ -77,6 +79,8 @@ SwgCuiCollections::SwgCuiCollections(UIPage & page)
 , m_imageStyleUnknown(0)
 , m_imageStyleNamespace(0)
 , m_target(new Watcher<CreatureObject>)
+, m_booksDirty(false)
+, m_booksUpdateFrame(-1)
 {
 	getCodeDataObject(TUIVolumePage, m_books, "books");
 	getCodeDataObject(TUIComposite, m_pages, "pages");
@@ -157,6 +161,9 @@ void SwgCuiCollections::performActivate()
 	m_callback->connect(*this, &SwgCuiCollections::onCollectionServerFirstChanged, static_cast<Game::Messages::CollectionServerFirstChanged *>(0));
 	m_callback->connect(*this, &SwgCuiCollections::onCollectionShowServerFirstOptionChanged, static_cast<Game::Messages::CollectionShowServerFirstOptionChanged *>(0));
 
+	m_booksDirty = false;
+	m_booksUpdateFrame = -1;
+
 	// request for updated list of collection "server first" if the list has changed
 	Game::requestCollectionServerFirstList();
 }
@@ -165,6 +172,8 @@ void SwgCuiCollections::performActivate()
 
 void SwgCuiCollections::performDeactivate ()
 {
+	flushBooks();
+
 	CuiManager::requestPointer(false);
 	setIsUpdating(false);
 
@@ -180,6 +189,8 @@ void SwgCuiCollections::performDeactivate ()
 
 void SwgCuiCollections::OnVolumePageSelectionChanged(UIWidget * context)
 {
+	flushBooks();
+
 	if (context == m_books && m_books->GetLastSelectedChild())
 		updatePages(ms_lastBookSelectedIndex == m_books->GetLastSelectedIndex());
 }
@@ -188,6 +199,8 @@ void SwgCuiCollections::OnVolumePageSelectionChanged(UIWidget * context)
 
 void SwgCuiCollections::OnGenericSelectionChanged(UIWidget * context)
 {
+	flushBooks();
+
 	if (context == m_showCompleted)
 	{
 		updatePages(false);
@@ -199,6 +212,8 @@ void SwgCuiCollections::OnGenericSelectionChanged(UIWidget * context)
 
 void SwgCuiCollections::setTarget(CreatureObject * const target)
 {
+	flushBooks();
+
 	*m_target = target;
 
 	if (target)
@@ -235,6 +250,37 @@ void SwgCuiCollections::update(float deltaTimeSecs)
 		closeNextFrame();
 		return;
 	}
+
+	m_booksUpdateFrame = Os::getNumberOfUpdates();
+	flushBooks();
+}
+
+// ----------------------------------------------------------------------
+
+void SwgCuiCollections::flushBooks()
+{
+	if (m_booksDirty)
+	{
+		m_booksDirty = false;
+		updateBooks(true);
+	}
+}
+
+// ----------------------------------------------------------------------
+/**
+* A change of the shown collections. Several of them can arrive in one frame and each one rebuilds the whole selected
+* book, so the rebuild waits for the update of this window, which runs later in the same frame. After that update the
+* rebuild is done at once, so it never shows a frame later.
+*/
+
+void SwgCuiCollections::booksChanged()
+{
+	static bool const oncePerFrame = ConfigFile::getKeyBool("ClientUserInterface", "collectionsRebuildOncePerFrame", true);
+
+	if (oncePerFrame && isActive() && isUpdating() && m_booksUpdateFrame != Os::getNumberOfUpdates())
+		m_booksDirty = true;
+	else
+		updateBooks(true);
 }
 
 // ----------------------------------------------------------------------
@@ -600,7 +646,7 @@ PlayerObject const * SwgCuiCollections::getPlayerObject() const
 void SwgCuiCollections::onCollectionsChanged(PlayerObject const & player)
 {
 	if (&player == getPlayerObject())
-		updateBooks(true);
+		booksChanged();
 }
 
 // ----------------------------------------------------------------------
@@ -608,7 +654,7 @@ void SwgCuiCollections::onCollectionsChanged(PlayerObject const & player)
 void SwgCuiCollections::onCollectionServerFirstChanged(std::string const & collectionServerFirstListVersion)
 {
 	UNREF(collectionServerFirstListVersion);
-	updateBooks(true);
+	booksChanged();
 }
 
 // ----------------------------------------------------------------------
@@ -616,7 +662,7 @@ void SwgCuiCollections::onCollectionServerFirstChanged(std::string const & colle
 void SwgCuiCollections::onCollectionShowServerFirstOptionChanged(bool const & enabled)
 {
 	UNREF(enabled);
-	updateBooks(true);
+	booksChanged();
 }
 
 // ----------------------------------------------------------------------

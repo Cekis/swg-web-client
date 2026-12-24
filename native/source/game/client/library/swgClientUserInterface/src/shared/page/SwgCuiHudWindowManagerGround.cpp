@@ -20,6 +20,7 @@
 #include "clientUserInterface/CuiPreferences.h"
 #include "clientUserInterface/CuiWorkspace.h"
 #include "sharedFoundation/GameControllerMessage.h"
+#include "sharedFoundation/FrameRule.h"
 #include "sharedMessageDispatch/Message.h"
 #include "sharedMessageDispatch/Transceiver.h"
 #include "sharedNetworkMessages/MessageQueueGenericValueType.h"
@@ -53,7 +54,7 @@ namespace SwgCuiHudWindowManagerGroundNamespace
 	const std::string cms_newbieTutorialEnableHudElementRadar      ("radar");
 	const std::string cms_newbieTutorialEnableHudElementAll        ("all");
 
-	typedef std::map<NetworkId /* container */, int /* number of attempts */> LotteryAttempts;
+	typedef std::map<NetworkId /* container */, float /* attempts, counted in 60ths of a second at most */> LotteryAttempts;
 	LotteryAttempts s_lotteryAttempts;
 	int const cs_numberOfFramesToAttemptToOpenLottery = 256;
 }
@@ -306,9 +307,9 @@ void SwgCuiHudWindowManagerGround::spawnGroupLootLottery(NetworkId const & conta
 	}
 	else
 	{
-		int const attempts = s_lotteryAttempts[container];
+		float const attempts = s_lotteryAttempts[container];
 
-		if (attempts > cs_numberOfFramesToAttemptToOpenLottery)
+		if (attempts > static_cast<float>(cs_numberOfFramesToAttemptToOpenLottery))
 		{
 			LotteryAttempts::iterator ii = s_lotteryAttempts.find(container);
 			if (ii != s_lotteryAttempts.end())
@@ -318,7 +319,7 @@ void SwgCuiHudWindowManagerGround::spawnGroupLootLottery(NetworkId const & conta
 		}
 		else
 		{
-			s_lotteryAttempts[container] = attempts + 1;
+			s_lotteryAttempts[container] = attempts + FrameRule::steps();
 
 			CreatureObject * const player = Game::getPlayerCreature();
 			Controller * const controller = (player != 0) ? player->getController() : 0;

@@ -23,11 +23,19 @@
 #include "sharedFoundation/Os.h"
 #include "sharedFoundation/ConfigSharedFoundation.h"
 
+#if defined(PLATFORM_WASM)
+#include "clientUserInterface/CuiManager.h"
+#include "sharedFoundation/ConfigFile.h"
+#include "CuiLayer_PagePointer.h"
+#include <map>
+#include <string>
+#endif
+
 //======================================================================
 
 namespace CursorInterfaceNamespace
 {
-	const Texture * findTextureAndRectForCursor (unsigned long theTime, UICursor & cursor, UIRect & sourceRect)
+	const Texture * findTextureAndRectForCursor (unsigned long theTime, UICursor & cursor, UIRect & sourceRect, UISize * const canvasSize = 0)
 	{
 		UIImageStyle * const imageStyle = cursor.GetImageStyle ();
 		
@@ -50,6 +58,8 @@ namespace CursorInterfaceNamespace
 			if (sourceCanvas)
 			{
 				sourceRect   = fragment->GetSourceRect ();
+				if (canvasSize)
+					sourceCanvas->GetSize (*canvasSize);
 				CuiLayer::TextureCanvas * const textureCanvas = safe_cast<CuiLayer::TextureCanvas *>(sourceCanvas);
 				
 				const StaticShader * const shader = textureCanvas->getShader ();
@@ -66,6 +76,96 @@ namespace CursorInterfaceNamespace
 		}
 		return 0;
 	}
+
+#if defined(PLATFORM_WASM)
+	// [ClientUserInterface] pagePointer: the page moves the pointer (CuiLayer_PagePointer.h)
+	typedef std::map<std::string, int> PagePictures;   // 0: this picture cannot be handed over
+	PagePictures ms_pagePictures;
+	int          ms_pagePicture;      // the page was told to show this one
+	int          ms_pagePictureCount;
+
+	int fetchPagePicture (UICursor & cursor)
+	{
+		// time 0, as UICursor::Render draws it
+		UIRect rect;
+		UISize size;
+		const Texture * const texture = findTextureAndRectForCursor (0, cursor, rect, &size);
+		if (!texture)
+			return 0;
+
+		// a picture larger than its original is cut in original pixels; the interface draws that one itself
+		if (size.x != texture->getWidth () || size.y != texture->getHeight ())
+			return 0;
+
+		UIPoint const hotSpot = cursor.GetHotSpot ();
+		float const scale     = CuiManager::getUiScalingFactor ();
+		int const screenWidth  = Graphics::getCurrentRenderTargetWidth ();
+		int const screenHeight = Graphics::getCurrentRenderTargetHeight ();
+		int const width  = rect.Width ();
+		int const height = rect.Height ();
+
+		char key [512];
+		snprintf (key, sizeof (key), "%s %d %d %d %d %d %d %g %d %d", texture->getName (), static_cast<int>(rect.left), static_cast<int>(rect.top), width, height,
+			static_cast<int>(hotSpot.x), static_cast<int>(hotSpot.y), scale, screenWidth, screenHeight);
+		PagePictures::const_iterator const it = ms_pagePictures.find (key);
+		if (it != ms_pagePictures.end ())
+			return it->second;
+
+		int & id = ms_pagePictures [key];
+		id = 0;
+		if (texture->getNativeFormat () != TF_ARGB_8888 || width <= 0 || height <= 0 || screenWidth <= 0 || screenHeight <= 0 ||
+			rect.left < 0 || rect.top < 0 || rect.right > texture->getWidth () || rect.bottom > texture->getHeight ())
+			return 0;
+
+		unsigned char * const rgba = static_cast<unsigned char *>(malloc (static_cast<size_t>(width) * height * 4));
+		if (!rgba)
+			return 0;
+
+		Texture::LockData lockData (TF_ARGB_8888, 0, rect.left, rect.top, width, height, false);
+		texture->lockReadOnly (lockData);
+		unsigned char const * const pixels = static_cast<unsigned char const *>(lockData.getPixelData ());
+		for (int y = 0; pixels && y < height; ++y)
+		{
+			unsigned char const * from = pixels + y * lockData.getPitch ();
+			unsigned char * to = rgba + static_cast<size_t>(y) * width * 4;
+			for (int x = 0; x < width; ++x, from += 4, to += 4)
+			{
+				to [0] = from [2];
+				to [1] = from [1];
+				to [2] = from [0];
+				to [3] = from [3];
+			}
+		}
+		if (!pixels)
+		{
+			free (rgba);
+			return 0;
+		}
+		texture->unlock (lockData);
+
+		id = ++ms_pagePictureCount;
+		PagePointer::addPicture (id, rgba, width, height,
+			width  * scale / screenWidth,     height * scale / screenHeight,
+			hotSpot.x * scale / screenWidth,  hotSpot.y * scale / screenHeight);
+		return id;
+	}
+
+	// true: the page shows the pointer
+	bool showOnPage (UICursor * const cursor)
+	{
+		static bool const enabled = ConfigFile::getKeyBool ("ClientUserInterface", "pagePointer", false);
+		if (!enabled)
+			return false;
+
+		int const id = cursor ? fetchPagePicture (*cursor) : 0;
+		if (id != ms_pagePicture)
+		{
+			ms_pagePicture = id;
+			PagePointer::show (id);
+		}
+		return id != 0 && PagePointer::isShown ();
+	}
+#endif
 
 	bool ms_acquiredFocus = true;
 	void acquiredFocus()
@@ -191,8 +291,15 @@ void CuiLayer::CursorInterface::render    (unsigned long theTime, UICursor * cur
 		if (mCursor)
 		{
 			destinationCanvas.Flush();
+#if defined(PLATFORM_WASM)
+			if (!showOnPage (mCursor))
+#endif
 			mCursor->Render (destinationCanvas, position - mCursor->GetHotSpot ());
 		}
+#if defined(PLATFORM_WASM)
+		else
+			IGNORE_RETURN (showOnPage (0));
+#endif
 	}
 
 	if (!failed && ms_acquiredFocus)

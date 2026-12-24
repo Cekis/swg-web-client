@@ -21,6 +21,8 @@
 #include "UIPage.h"
 #include "UITextbox.h"
 
+#include <vector>
+
 // ======================================================================
 
 SwgCuiCommunity::Ignore::Ignore(UIPage &page, SwgCuiCommunity const &communityMediator)
@@ -180,6 +182,9 @@ void SwgCuiCommunity::Ignore::buildIgnoreList()
 
 	// Setup the current state of the list
 
+	SwgCuiCommunity::ListItemVector items;
+	items.reserve(ignoreList.size());
+
 	CommunityManager::IgnoreList::const_iterator iterIgnoreList = ignoreList.begin();
 
 	for (; iterIgnoreList != ignoreList.end(); ++iterIgnoreList)
@@ -188,13 +193,15 @@ void SwgCuiCommunity::Ignore::buildIgnoreList()
 
 		if (!name.empty())
 		{
-			m_communityMediator.addItemToSortedList(*m_ignoreList, name, Unicode::wideToNarrow(name));
+			items.push_back(std::make_pair(name, Unicode::wideToNarrow(name)));
 		}
 		else
 		{
 			DEBUG_REPORT_LOG(true, ("SwgCuiCommunity::Ignore::onIgnoreListChanged() - Trying to add an empty name to the ignore list."));
 		}
 	}
+
+	m_communityMediator.addItemsToSortedList(*m_ignoreList, items);
 }
 
 // ======================================================================
