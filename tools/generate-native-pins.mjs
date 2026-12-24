@@ -623,7 +623,7 @@ function main() {
       archiveInputs.add(`${stat.dev}:${stat.ino}`);
       const bytes = Number(stat.size);
       if (stat.size !== BigInt(bytes)) throw Error(`Loose root file size out of bounds for ${name}`);
-      // A known program without a client translation is left out: the client grades with its built-in pair.
+      // The 4840-byte program is left out: the client draws with its own program anyway.
       if (looseProgramUntranslatedSizes.get(name)?.includes(bytes)) continue;
       const allowedBytes = expectedBytes === undefined ? undefined
         : [expectedBytes, ...(looseProgramAltSizes.get(name) ?? [])];

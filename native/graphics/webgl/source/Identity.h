@@ -1,7 +1,8 @@
 #pragma once
-// Is a file exactly the compiled program this build was translated from? Compared by length and SHA-256 (FIPS 180-4), so
-// the program itself does not have to be in the source. Include OsFile.h first.
+// Is a file one of the compiled programs this build may stand for? Compared by length and SHA-256 (FIPS 180-4), so the
+// programs themselves do not have to be in the source. Include OsFile.h first.
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 namespace Web { namespace Identity {
@@ -47,13 +48,25 @@ inline Sum sha256(unsigned char const *p,size_t n){
  return s;
 }
 
-// N: the program's length in bytes.
-template<int N> bool matches(char const *path,Sum const &expected){
+// One program this build may stand for.
+struct Program {int length;Sum sum;};
+
+// May our translation draw? Yes when the file is not there (no pack of ours has it) or is one of the known programs.
+// Any other content was put there by the player: then the feature stays off, and the console says why.
+inline bool allowed(char const *path,char const *feature,Program const *known,int count){
  OsFile *file=OsFile::open(path);
- if(!file)return false;
- unsigned char bytes[N];
- bool const whole=file->length()==N&&file->read(bytes,N)==N;
+ if(!file)return true;
+ enum {Most=9216};
+ unsigned char bytes[Most];
+ int const n=file->length();
+ bool ok=n>0&&n<=int(Most)&&file->read(bytes,n)==n;
  delete file;
- return whole&&std::memcmp(sha256(bytes,N).bytes,expected.bytes,32)==0;
+ if(ok){
+  Sum const sum=sha256(bytes,size_t(n));
+  ok=false;
+  for(int i=0;i!=count;++i)ok=ok||(known[i].length==n&&std::memcmp(sum.bytes,known[i].sum.bytes,32)==0);
+ }
+ if(!ok)std::fprintf(stderr,"%s off: file %s in the game folder was changed\n",feature,path);
+ return ok;
 }
 }}

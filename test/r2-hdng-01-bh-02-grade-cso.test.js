@@ -1,6 +1,6 @@
-// Row 1 (R2-HDNG-01, R2-BH-02): gateway and client share one grade-program list (8992 reference,
-// 5660 published). The installed 4840-byte program has no client translation: an old pin still
-// validates but it is never served or pinned, so the client grades with its built-in pair.
+// Row 1 (R2-HDNG-01, R2-BH-02): the gateway serves the 8992-byte (reference) and 5660-byte (published)
+// grade programs. For the installed 4840-byte one an old pin still validates, but it is never served or
+// pinned. The client draws with its own translation of the 8992-byte program in all three cases.
 // Bad sizes/magics are rejected, and HD launch args
 // never include @nextgen.cfg even when nextgen.cfg exists on disk.
 import test from 'node:test';
