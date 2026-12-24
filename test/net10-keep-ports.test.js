@@ -238,3 +238,28 @@ test('what the server sends while the page is away is kept up to 4 MiB, oldest f
   assert.ok(nums.length > 480 && nums.length < 530, `kept ${nums.length}`);
   assert.deepEqual(nums, nums.map((_, i) => i));
 });
+
+test('what still waited in the relay when the link broke is handed on after the return, before what came later', async t => {
+  const { relay, srv, hello, open } = await setup(t);
+  const id = newId();
+  const page = await open(id);
+  const port = await hello(page);
+  page.sock.pause();                         // the page is busy and reads nothing
+  const fill = 'x'.repeat(1000);
+  let n = 0;
+  while (relay.health().peaks.toPageBytes < 2e6 && n < 30000) {
+    srv.tell(port, `${n++}:${fill}`);
+    if (n % 20 === 0) await sleep(1);
+  }
+  await sleep(50);
+  assert.equal(relay.health().losses.toPageFull, 0);
+  page.crash();
+  await sleep(50);
+  for (let i = 0; i < 5; i++) srv.tell(port, `${n++}:${fill}`);
+  await sleep(50);
+  const back = await open(id);
+  await waitFor(() => back.got.length && parseInt(back.got.at(-1), 10) === n - 1);
+  const nums = back.got.map(s => parseInt(s, 10));
+  assert.ok(nums.length > 1800, `handed on ${nums.length}`);
+  assert.deepEqual(nums, nums.map((_, i) => n - nums.length + i));
+});
