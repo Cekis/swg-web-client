@@ -95,6 +95,7 @@ extern "C"
 {
 	// library_swg_winsock.js
 	void swg_winsock_js_open(int slot, int gen);                       // runs on the network thread (netCall)
+	void swg_winsock_js_tick(void);                                    // the same thread (swg_winsock_tick)
 	void swg_winsock_js_close(int slot, int gen);                      // runs on the network thread (netCall)
 	int  swg_winsock_js_config(void *config);
 	// <emscripten/proxying.h> C API (the header's C++ half needs libc++, not STLport)
@@ -644,6 +645,14 @@ namespace
 			free(c);
 	}
 
+	int s_tickQueued;   // atomic: 1 = a tick is on its way; a busy network thread never collects more than one
+
+	void netTickRun(void *)
+	{
+		astore(&s_tickQueued, 0);
+		swg_winsock_js_tick();
+	}
+
 	// Time left for a wait; -1 = infinite.
 	double remainingMs(double deadline)
 	{
@@ -750,6 +759,17 @@ namespace
 
 // ======================================================================
 // Producer (the network thread: the network Worker or the browser main thread, from library_swg_winsock.js)
+
+// HIDDEN-05 (swg_frame_tick, game thread, hidden page): lets the network thread do what is due by now. A message, no timer.
+extern "C" EMSCRIPTEN_KEEPALIVE void swg_winsock_tick(void)
+{
+	int const mode = aload(&s_netMode);
+	if (mode == 0 || __atomic_exchange_n(&s_tickQueued, 1, __ATOMIC_SEQ_CST))
+		return;
+	pthread_t const target = mode == 2 ? s_netThread : emscripten_main_runtime_thread_id();
+	if (!emscripten_proxy_async(emscripten_proxy_get_system_queue(), target, netTickRun, 0))
+		astore(&s_tickQueued, 0);
+}
 
 void *swg_winsock_web_config()
 {

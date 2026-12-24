@@ -411,7 +411,16 @@ addToLibrary({
     // A timer-started flush has no caller to report to; its failure is already logged by flushState.
     // delay: 0 for a new turn's batch; the retry backoff after a failed batch (a pending retry timer is kept).
     schedule(state, delay) {
-      if (state.db && !state.timer && state.ops.length) state.timer = setTimeout(() => { state.timer = 0; SWGUSERFS.flushState(state).catch(() => {}); }, delay || 0);
+      if (!state.db || state.timer || !state.ops.length) return;
+      state.due = performance.now() + (delay || 0);
+      state.timer = setTimeout(() => { state.timer = 0; SWGUSERFS.flushState(state).catch(() => {}); }, delay || 0);
+      // HIDDEN-05: in a hidden page that timer may come a minute late; the game thread's tick (library_swg_frame.js) does it then.
+      if (!SWGUSERFS.ticks) {
+        SWGUSERFS.ticks = true;
+        (Module['swgPageTick'] = Module['swgPageTick'] || []).push(() => {
+          for (var s of SWGUSERFS.mounts) if (s.timer && !s.flushing && performance.now() >= s.due) SWGUSERFS.flushState(s).catch(() => {});
+        });
+      }
     },
 
     // FILES-13: native files persist on disk; IndexedDB without persist() is best-effort storage the browser may evict.

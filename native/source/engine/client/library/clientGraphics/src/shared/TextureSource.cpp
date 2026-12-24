@@ -86,6 +86,8 @@ EM_JS(double, swg_parked_computer_gib, (), {
 
 // ======================================================================
 
+extern "C" int swg_frame_hidden(void) __attribute__((weak)); // wasm/frame/FrameYield.cpp: the page is hidden
+
 namespace TextureSourceNamespace
 {
 	struct Source
@@ -107,6 +109,13 @@ namespace TextureSourceNamespace
 	unsigned ms_frame;
 	double ms_lastId;
 	double ms_most;      // bytes that may wait now
+	bool   ms_entering = true;
+
+	// HIDDEN-03: how much may wait in the heap in play, whatever arrives. The heap can't shrink, and with 1 MB a frame alone it
+	// grew without a limit when more arrived than was drawn, the faster the fewer frames there were (a hidden page).
+	// Hidden: never more than the first. Shown: above it 4 MB a frame leave, so that no frame gets long, and never more than the second.
+	double const cs_heapInPlay = 128.0 * 1048576.0;
+	double const cs_heapShown  = 512.0 * 1048576.0;
 	int    ms_readAgain; // for measuring
 	double ms_bytesAgain;
 
@@ -151,6 +160,33 @@ namespace TextureSourceNamespace
 		ms_inHeap.remove(&source);
 	}
 
+	// Moves up to so many bytes of the oldest picture out. When all are out, or there is no room outside, it leaves the heap.
+	// False: a part is still to come.
+	bool moveOldest(double &left)
+	{
+		Source &source = *ms_inHeap.front();
+		double const rest = source.length - source.moved;
+		double const bytes = rest < left ? rest : left;
+		bool const kept = swg_parked_put(source.id, source.file + source.start + static_cast<size_t>(source.moved), source.moved, bytes, source.length, ms_most, ms_entering) != 0;
+		source.moved += bytes;
+		left -= bytes;
+		if (kept && source.moved < source.length)
+			return false;
+		freeFile(source);
+		return true;
+	}
+
+	// Before a picture comes into the heap: the oldest make room. Frames may be rare, so this doesn't wait for the next one.
+	void makeRoom(double const length)
+	{
+		if (ms_entering)
+			return;
+		double const limit = &swg_frame_hidden && swg_frame_hidden() ? cs_heapInPlay : cs_heapShown;
+		double left = 1.0e15;
+		while (!ms_inHeap.empty() && ms_heapBytes + length > limit)
+			moveOldest(left);
+	}
+
 	void drop(Source &source)
 	{
 		if (source.file)
@@ -176,7 +212,10 @@ namespace TextureSourceNamespace
 			byte * const bytes = file->readEntireFileAndClose();
 			good = bytes != NULL;
 			if (good)
+			{
+				makeRoom(source.length);
 				take(source, bytes);
+			}
 		}
 		delete file;
 		++ms_readAgain;
@@ -209,6 +248,7 @@ extern "C" void *swg_texture_source_new(char const * const name, int const start
 	source->failed = false;
 	if (ms_most <= 0.0)
 		ms_most = most(true);
+	makeRoom(length);
 	take(*source, file);
 	return source;
 }
@@ -269,22 +309,15 @@ extern "C" void swg_texture_source_frame(int const entering, int const busy)
 		swg_parked_limit(now, entering);
 	ms_most = now;
 	was = entering;
+	ms_entering = entering != 0;
 
 	// Behind the loading picture up to 64 MB wait in the heap, and what is more moves at once. In the game a picture moves that
-	// wasn't drawn for ten frames, 1 MB per frame, and none while pictures go to the card, unless too many wait.
-	double left = entering ? 1.0e15 : busy && ms_heapBytes < 128.0 * 1048576.0 ? 0.0 : 1048576.0;
+	// wasn't drawn for ten frames, 1 MB per frame, and none while pictures go to the card, unless too many wait: then 4 MB. (The
+	// limit is in makeRoom.)
+	double left = entering ? 1.0e15 : ms_heapBytes >= cs_heapInPlay ? 4.0 * 1048576.0 : busy ? 0.0 : 1048576.0;
 	while (left > 0.0 && !ms_inHeap.empty() && (entering ? ms_heapBytes > 64.0 * 1048576.0 : ms_frame - ms_inHeap.front()->since > 10))
-	{
-		Source &source = *ms_inHeap.front();
-		double const rest = source.length - source.moved;
-		double const bytes = rest < left ? rest : left;
-		bool const kept = swg_parked_put(source.id, source.file + source.start + static_cast<size_t>(source.moved), source.moved, bytes, source.length, ms_most, entering) != 0;
-		source.moved += bytes;
-		left -= bytes;
-		if (kept && source.moved < source.length)
+		if (!moveOldest(left))
 			break;
-		freeFile(source);
-	}
 	show();
 }
 

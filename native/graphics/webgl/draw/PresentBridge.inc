@@ -21,11 +21,15 @@ extern "C" int swg_frame_yield(void);      // wasm/frame/FrameYield.cpp. Never c
 extern "C" int swg_frame_can_wait(void);   // no JavaScript may be on the stack while the game is suspended.
 extern "C" int swg_frame_nap(void);
 extern "C" void swg_frame_quiet(int);
+extern "C" int swg_frame_hidden(void);
+extern "C" void swg_frame_hold(double);
 #else
 static int swg_frame_yield(){return 0;}
 static int swg_frame_can_wait(){return 0;}
 static int swg_frame_nap(){return 0;}
 static void swg_frame_quiet(int){}
+static int swg_frame_hidden(){return 0;}
+static void swg_frame_hold(double){}
 #endif
 namespace SwgScreen {
 static bool direct=false;

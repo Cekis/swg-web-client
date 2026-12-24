@@ -312,10 +312,12 @@ var LibrarySwgWinsock = {
       var delay = s.backoff;
       s.backoff = Math.min(s.backoff * 2, 8000);
       clearReconnect();
-      s.reconnectTimer = setTimeout(function() {
-        s.reconnectTimer = 0;
+      s.reconnectAt = performance.now() + delay;
+      s.reconnect = function() {
+        clearReconnect();
         if (mine() && !s.dead && !s.ws) connect();
-      }, delay);
+      };
+      s.reconnectTimer = setTimeout(s.reconnect, delay);
     };
     var connect = function() {
       var ws;
@@ -383,6 +385,20 @@ var LibrarySwgWinsock = {
     };
     connect();
     SWGWS.drain(); // frames sent before this open ran
+  },
+
+  // HIDDEN-05: runs on the thread of the WebSockets, about four times a second while the page is hidden, where a browser may
+  // stretch timers. Does what is due by now: reopen a lost connection, go on after a full one.
+  swg_winsock_js_tick__sig: 'v',
+  swg_winsock_js_tick__deps: ['$SWGWS'],
+  swg_winsock_js_tick: function() {
+    var now = performance.now();
+    for (var slot in SWGWS.socks) {
+      var s = SWGWS.socks[slot];
+      if (s && s.reconnectTimer && now >= s.reconnectAt) s.reconnect();
+    }
+    try { SWGWS.drain(); }
+    catch (e) { console.error('swg winsock: outgoing queue', e); }
   },
 
   swg_winsock_js_resolve__proxy: 'async',

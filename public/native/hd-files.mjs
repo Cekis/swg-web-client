@@ -39,5 +39,7 @@ export function runHdFiles(m, bound, { every = 250, fetcher = (...a) => fetch(..
     } catch { stats.errors++; } finally { busy = false; }
   }
   const timer = setInterval(turn, every); turn();
-  return { stats, turn, stop() { stopped = true; clearInterval(timer); } };
+  // HIDDEN-05: a hidden page's timer may come once a minute; the game thread's tick (library_swg_frame.js) asks as well.
+  const ticks = m.swgPageTick ??= []; ticks.push(turn);
+  return { stats, turn, stop() { stopped = true; clearInterval(timer); if (ticks.includes(turn)) ticks.splice(ticks.indexOf(turn), 1); } };
 }

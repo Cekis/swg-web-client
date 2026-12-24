@@ -151,6 +151,15 @@ addToLibrary({
     tell();
   },
 
+  // HIDDEN-05: browsers run the timers of a hidden page as rarely as once a minute, but messages at once. So while the page is
+  // hidden the game thread sends this about four times a second, and page work that keeps its own time runs then as well:
+  //   (Module['swgPageTick'] = Module['swgPageTick'] || []).push(job)   job looks itself whether something is due.
+  swg_frame_js_tick__proxy: 'async',
+  swg_frame_js_tick__sig: 'v',
+  swg_frame_js_tick: () => {
+    for (var job of Module['swgPageTick'] || []) { try { job(); } catch (e) { err('[frame] page tick: ' + e); } }
+  },
+
   swg_frame_js_can_wait__sig: 'i',
   swg_frame_js_can_wait: () => (!WebAssembly.swgNoJspi && ENVIRONMENT_IS_PTHREAD && typeof requestAnimationFrame == 'function') ? 1 : 0,
 
@@ -165,6 +174,19 @@ addToLibrary({
   swg_frame_js_quiet__deps: ['$SWGFRAME'],
   swg_frame_js_quiet__sig: 'vi',
   swg_frame_js_quiet: (on) => { SWGFRAME.quiet = on != 0 && typeof Atomics.waitAsync == 'function'; },
+
+  // The first question starts the page's reports, so that browsers without the pause (they never call wait) get them too.
+  swg_frame_js_hidden__deps: ['$SWGFRAME', 'swg_frame_js_visibility'],
+  swg_frame_js_hidden__sig: 'i',
+  swg_frame_js_hidden: () => {
+    if (!SWGFRAME.word && ENVIRONMENT_IS_PTHREAD) SWGFRAME.start();
+    return SWGFRAME.hidden() ? 1 : 0;
+  },
+
+  // HIDDEN-04: the game thread sleeps up to ms while the page is hidden. Showing the page ends it. Needs no suspending.
+  swg_frame_js_hold__deps: ['$SWGFRAME'],
+  swg_frame_js_hold__sig: 'vd',
+  swg_frame_js_hold: (ms) => { if (SWGFRAME.word) Atomics.wait(HEAP32, SWGFRAME.word / 4, 1, ms); },
 
   swg_frame_js_nap__deps: ['$SWGFRAME', 'swg_frame_js_can_wait'],
   swg_frame_js_nap__sig: 'i',

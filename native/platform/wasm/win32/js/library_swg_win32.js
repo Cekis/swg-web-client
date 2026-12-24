@@ -798,7 +798,11 @@ var LibrarySwgWin32 = {
       if (wasmExports['swg_win32_input_save']) wasmExports['swg_win32_input_save'](part);
       setTimeout(function() { minuteSave(part * 2); }, 200);
     }
-    var minuteSaves = setInterval(function() { minuteSave(1); }, 60000);
+    var savedAt = performance.now();
+    function saveMinute() { savedAt = performance.now(); minuteSave(1); }
+    var minuteSaves = setInterval(saveMinute, 60000);
+    // HIDDEN-05: a hidden page's timer may come late; the game thread's tick (library_swg_frame.js) then saves in its place.
+    (Module['swgPageTick'] = Module['swgPageTick'] || []).push(function() { if (performance.now() - savedAt > 61000) saveMinute(); });
     if (minuteSaves && minuteSaves.unref) minuteSaves.unref();   // node tests
     listen(document, 'visibilitychange', function() {
       if (document.visibilityState === 'hidden' && !closeSent) SWGWIN32.saveNow(250);

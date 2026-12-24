@@ -31,6 +31,7 @@ struct GateOps {
  static double now(){return emscripten_get_now();}
 };
 static FrameGate<GateOps> gate;
+#include "HiddenPause.inc"
 #endif
 void callbacks(Gl_api::CallbackFunction *p){
  Gl_api::CallbackFunction list[64];memcpy(list,p,sizeof(list));
@@ -331,6 +332,8 @@ bool install(Gl_install*p){
  SwgLive::at("directUnfinishedFrames", gate.allowed);
  SwgScreen::quiet=ConfigFile::getKeyBool("Direct3d9","quietFrameWait",false);
  SwgLive::at("quietFrameWait", SwgScreen::quiet);
+ hiddenPause=ConfigFile::getKeyBool("Direct3d9","hiddenPause",true);
+ SwgLive::at("hiddenPause", hiddenPause);
 #endif
  keptConfigure();
  if(!p->skipInitialClearViewport)clear(true,0xff000000,true,1,true,0);
@@ -407,6 +410,19 @@ bool present(){
  PerfBlock::end();
  return true;
 }
+#ifdef SWG_TRANSFER_PRESENT
+// HIDDEN-04: one pixel of the canvas read back: returns when the card has done what was sent (as the copy of a picture does).
+static void hiddenSync(){
+ unsigned char p[4];
+ glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+ glReadPixels(0,0,1,1,GL_RGBA,GL_UNSIGNED_BYTE,p);
+ glBindFramebuffer(GL_READ_FRAMEBUFFER,Primary::m.fbo);
+}
+// HIDDEN-02: 1 = the page is hidden, leave this picture out (the wait is done). Weak reference in Game::runGameLoopOnce.
+// Pictures already asked for still go to the card, so that they don't wait in memory and are sharp when the page is shown.
+static void hiddenWork(){if(Demand::on)swg_texture_source_frame(0,Demand::grow(false));}
+extern "C" int swg_hidden_rest(int must){return g.handle&&!g.scene&&!g.target&&!g.lost&&!g.lock&&hiddenRest(must!=0,hiddenWork);}
+#endif
 bool lockBack(Gl_pixelRect&r,RECT const*rect){
  if(g.lock||g.target||!g.handle)return fail("backbuffer","not readable");
  int x=rect?rect->left:0,y=rect?rect->top:0;
