@@ -108,6 +108,8 @@ Open the game's graphics options and turn on **HD models and textures**.
 - The files go to `runtime/hd-files/` next to `server.js`, or to the folder in `SWG_HD_CACHE`. Your game folder is only read.
 - Operators can turn the download off with `SWG_HD_STREAM=0`.
 
+**HD needs a lot of memory.** In Mos Eisley the browser used nearly 10 GB with a picture of 2788 x 1746 (measured on a Mac with build 27). If your computer has 16 GB, close other programs or choose a smaller picture. Classic, the original artwork, needs far less: about 2 GB in the cantina there. In HD the first visit to a city can take over a minute to load.
+
 ### If you already have HD files
 
 - **A download from an earlier version of this client**, finished or not, goes on where it was; a paused one when you resume it. If you put the new version in another folder, move `runtime/hd-files/` there first. After a finished one, 7.7 GB are still missing, and 31 GB of free disk space are needed. Until they are there the game uses the original artwork.
