@@ -26,5 +26,9 @@ test('a symlinked game folder leads to the real one', async t => {
   assert.match(fileIssue({ issue: 'startup', detail: 'a.tre' }), /names? no game archive that is there\. Missing: a\.tre\./);
   const absent = await files.choose(undefined, join(root, 'absent'));
   assert.equal(absent.issue, 'folder');
-  assert.match(fileIssue(absent), /^That folder is unavailable\. Reconnect the drive/);
+  assert.match(fileIssue(absent), /^That folder could not be opened\. Check the path for typing mistakes, reconnect its drive/);
+});
+
+test('a path that is not whole gets advice that fits a typed Mac path', () => {
+  assert.match(fileIssue({ issue: 'invalid' }), /not a full folder path.* \/ on Mac and Linux \(no ~ and no backslashes there\)\./);
 });

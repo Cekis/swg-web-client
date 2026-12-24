@@ -52,9 +52,9 @@ test('PERF-02 clamps degenerate and oversized boxes and ignores unusable input',
   assert.deepEqual(renderSize(hd, stage(1000, 500), { devicePixelRatio: 0, search: '?render=window' }), { width: 1000, height: 500, source: 'window' });
 });
 
-test('PERF-02 display_fit.cfg sets only the ClientGraphics mode keys', () => {
+test('PERF-02 display_fit.cfg sets only the keys that choose the drawing size', () => {
   assert.equal(new TextDecoder().decode(displayFitCfg({ width: 2250, height: 1220 })),
-    '[ClientGraphics]\n\tscreenWidth=2250\n\tscreenHeight=1220\n');
+    '[ClientGraphics]\n\tscreenWidth=2250\n\tscreenHeight=1220\n[NextGen/PostProcessing]\n\tgameResolutionTier=0\n');
 });
 
 // Layout guard. The engine resets every saved window position and size when the screen size

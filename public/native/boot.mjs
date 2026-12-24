@@ -1406,7 +1406,10 @@ export function savedLayoutSize(FS, root = '/swg/profiles', { backup = true } = 
   return best ? { width: best.width, height: best.height, source: 'layout' } : null;
 }
 export function displayFitCfg(size) {
+  // gameResolutionTier 1-4 replaces screenWidth/screenHeight with a fixed 1280x720 to 3840x2160 (Graphics::install),
+  // and settings files from earlier HD releases have tier 4. 0 means "use the configured size"; a size saved in the options menu still wins.
   return new TextEncoder().encode('[ClientGraphics]\n\tscreenWidth=' + size.width + '\n\tscreenHeight=' + size.height + '\n' +
+    '[NextGen/PostProcessing]\n\tgameResolutionTier=0\n' +
     (size.uiScale === undefined ? '' : '[ClientUserInterface]\n\tuiScalingFactor=' + size.uiScale.toFixed(3) + '\n'));
 }
 const MAX_CFG = 1024 * 1024;
@@ -2047,6 +2050,32 @@ const safeErrorText = v => {
   }
 };
 
+// The client keeps every key from the browser and asks before the tab closes. A client that stopped must not: F5 and
+// Ctrl+W work again and nothing asks. Registered before the client's own listeners, so it can go first.
+let ownedTarget, clientEnded = false;
+const KEPT_EVENTS = ['keydown', 'keyup', 'beforeunload'];
+const whenEnded = e => { if (clientEnded) e.stopImmediatePropagation?.(); };
+function watchEnded(target = globalThis) {
+  clientEnded = false;
+  for (const type of KEPT_EVENTS) {
+    try { ownedTarget?.removeEventListener?.(type, whenEnded, true); } catch {}
+    try { target.addEventListener?.(type, whenEnded, true); } catch {}
+  }
+  ownedTarget = target;
+}
+// Beside the last message: what a player can do now.
+function offerWayOn(doc, status) {
+  if (typeof doc?.createElement !== 'function' || typeof status?.append !== 'function') return;
+  const again = doc.createElement('button'), home = doc.createElement('a');
+  again.type = 'button';
+  again.textContent = 'Reload the page';
+  again.onclick = () => globalThis.location?.reload?.();
+  home.href = '/';
+  home.textContent = 'Start page';
+  status.append(' ', again, ' ', home);
+  try { doc.exitPointerLock?.(); } catch {}
+}
+
 export async function boot(doc = document) {
   const screenEpoch = ++screenReaderEpoch;
   const SUPERSEDED = Symbol('superseded');
@@ -2094,6 +2123,7 @@ export async function boot(doc = document) {
     doc.title = title;
     if (doc && typeof doc === 'object') bootSetTitles.set(doc, title);
   };
+  watchEnded();
   const telemetry = createBootTelemetry();
   let published = false;
   const publishTelemetry = () => {
@@ -2253,6 +2283,7 @@ export async function boot(doc = document) {
       save();
     }
     say('The native client stopped: ' + stopReason(what, fatal) + (gameFiles.stop ? ' ' + gameFiles.stop : ''), 'error');
+    if (isCurrent()) { clientEnded = true; offerWayOn(doc, status); }
   };
   const klid = await klidPromise;
   assertCurrent();
@@ -2277,6 +2308,7 @@ export async function boot(doc = document) {
       stopHaptics();
       save();
       say('The native client exited (' + safeText(code) + ').');
+      if (isCurrent()) { clientEnded = true; offerWayOn(doc, status); }
     },
     onAbort: what => crash(crashedModule, what),
   }));
@@ -2546,6 +2578,7 @@ export async function boot(doc = document) {
             stopHaptics();
             save();
             say('The graphics context was lost (graphics card reset). Reload the page.', 'error');
+            offerWayOn(doc, status);
           },
           () => {
             if (!isCurrent() || crashed || runtimeEnded) return;
@@ -2603,6 +2636,10 @@ export async function boot(doc = document) {
 if (globalThis.document?.getElementById('status')) {
   boot().catch(error => {
     const status = document.getElementById('status');
-    if (status) setNativeStatus(status, safeErrorText(error), 'error');
+    if (status) {
+      setNativeStatus(status, safeErrorText(error), 'error');
+      clientEnded = true;
+      offerWayOn(document, status);
+    }
   });
 }

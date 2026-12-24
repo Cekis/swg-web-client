@@ -27,6 +27,8 @@ body { display: flex; flex-direction: column; }
 #draw, #draw[hidden] { display: none; }
 #status { margin: 0; flex: none; max-height: 100%; line-height: 2em; padding: 0 max(.5em, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(.5em, env(safe-area-inset-left, 0px)); overflow: auto; overflow-wrap: anywhere; }
 #status.error { color: #f88; border-inline-start: 4px solid #f88; }
+#status button { font: inherit; line-height: 1.6; padding: 0 .8em; cursor: pointer; }
+#status a { color: inherit; margin-inline-start: .5em; }
 
 #graphics, #files {
   box-sizing: border-box;

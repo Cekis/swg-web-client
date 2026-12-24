@@ -1,6 +1,6 @@
 // The HD page draws at the window's real pixels (at most the installed size) and scales the
-// interface with the height, so the options window always fits. At the installed 3840x2160 the
-// generated display_fit.cfg is byte-for-byte what it was before.
+// interface with the height, so the options window always fits. At the installed 3840x2160 no
+// display_fit.cfg is needed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -56,7 +56,7 @@ test('display fit: every common screen draws at its own pixels and the options w
     if (f === null) { assert.equal(fit, null, label); assert.ok(fits(fit, W, H), label); continue; }
     assert.deepEqual([fit.width, fit.height, fit.uiScale.toFixed(3)], [W, H, f], label);
     assert.ok(fits(fit, W, H), label);
-    assert.equal(text(fit), `[ClientGraphics]\n\tscreenWidth=${W}\n\tscreenHeight=${H}\n[ClientUserInterface]\n\tuiScalingFactor=${f}\n`, label);
+    assert.equal(text(fit), `[ClientGraphics]\n\tscreenWidth=${W}\n\tscreenHeight=${H}\n[NextGen/PostProcessing]\n\tgameResolutionTier=0\n[ClientUserInterface]\n\tuiScalingFactor=${f}\n`, label);
   }
 });
 
@@ -69,14 +69,14 @@ test('display fit: without the factor the options window leaves a 1080p screen (
   assert.ok(fits(now, 1920, 1080));
 });
 
-test('display fit: at 3840x2160 the generated config is byte-for-byte what it was', () => {
+test('display fit: at 3840x2160 no file is written, or only the mode keys', () => {
   // default: no file at all, as before
   assert.equal(start(1600, 900, 2.4), null);
   assert.equal(start(3840, 2160, 1), null);
   // ?render=install: no file
   assert.equal(start(1500, 813, 1, '?render=install'), null);
-  // a saved layout at 3840x2160, or ?render=3840x2160 / window: only the two mode keys, as before
-  const before = '[ClientGraphics]\n\tscreenWidth=3840\n\tscreenHeight=2160\n';
+  // a saved layout at 3840x2160, or ?render=3840x2160 / window: only the mode keys
+  const before = '[ClientGraphics]\n\tscreenWidth=3840\n\tscreenHeight=2160\n[NextGen/PostProcessing]\n\tgameResolutionTier=0\n';
   assert.equal(text(start(1500, 813, 1, '', { width: 3840, height: 2160, source: 'layout' })), before);
   assert.equal(text(start(800, 600, 1, '?render=3840x2160')), before);
   assert.equal(text(start(1600, 900, 2.4, '?render=window')), before);
@@ -129,7 +129,7 @@ test('display fit: without installed values (no remaster_gfx.cfg) the remaster r
     assert.ok(fits(fit, w, h));
   }
   // ... the same cap, but at 3840x2160 the size and factor are written, since nothing else names them
-  assert.equal(text(at(1600, 900, 2.4)), '[ClientGraphics]\n\tscreenWidth=3840\n\tscreenHeight=2160\n[ClientUserInterface]\n\tuiScalingFactor=2.000\n');
+  assert.equal(text(at(1600, 900, 2.4)), '[ClientGraphics]\n\tscreenWidth=3840\n\tscreenHeight=2160\n[NextGen/PostProcessing]\n\tgameResolutionTier=0\n[ClientUserInterface]\n\tuiScalingFactor=2.000\n');
   assert.deepEqual([at(5120, 2880).width, at(5120, 2880).height], [3840, 2160]);
   // only a factor: the reference size; only a size: the engine's default factor 1.0 at that size
   assert.deepEqual(fitDisplay(renderSize(hd, stage(1920, 1080), { devicePixelRatio: 1, search: '' }), { uiScale: 2 }).uiScale, 1);
@@ -147,4 +147,25 @@ test('display fit: text keeps its size from 768 rows up, and no screen gets a la
   // the 1080-rows rule alone (factor 0.666 at 720) shrank text by a third; a fixed 1.0 left 720 units: both rejected
   assert.ok(uiFactor(1280, 720, installed) > 720 / 1080);
   assert.ok(720 / uiFactor(1280, 720, installed) >= 767);
+});
+
+test('display fit: the resolution step of the HD settings file does not replace the fitted size', () => {
+  // Graphics::install reads these keys, the last value winning (ConfigFile); a step 1-4 replaces the size.
+  const steps = [null, [1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]];
+  const drawn = texts => {
+    const v = {};
+    for (const t of texts) for (const line of t.split('\n')) {
+      const kv = /^\s*(screenWidth|screenHeight|gameResolutionTier)=(\d+)$/.exec(line);
+      if (kv) v[kv[1]] = Number(kv[2]);
+    }
+    return steps[v.gameResolutionTier ?? 0] ?? [v.screenWidth, v.screenHeight];
+  };
+  // A settings file from an earlier HD release: a step, but no size and no interface factor.
+  const shipped = '[NextGen/PostProcessing]\ngameResolutionTier=4\n';
+  const fit = fitDisplay(renderSize(hd, stage(1024, 768), { devicePixelRatio: 2, search: '' }), installedDisplay([enc(shipped)]));
+  assert.deepEqual([fit.width, fit.height], [2048, 1536]);
+  assert.deepEqual(drawn([shipped, text(fit)]), [2048, 1536]);
+  // An installed file with the size and the step, on a smaller window.
+  const own = '[ClientGraphics]\nscreenWidth=3840\nscreenHeight=2160\n' + shipped;
+  assert.deepEqual(drawn([own, text(start(1920, 1080, 1))]), [1920, 1080]);
 });

@@ -153,7 +153,7 @@ test('boot.mjs: readProfileBytes rejects negative and NaN Uint8Array byteLength 
 test('boot.mjs: auto-boot catch handles Symbol/null-prototype rejections and missing #status cleanly', () => {
   const src = readFileSync(new URL('../public/native/boot.mjs', import.meta.url), 'utf8');
   assert.match(src, /const safeErrorText\s*=/);
-  assert.match(src, /if\s*\(status\)\s*setNativeStatus\(status,\s*safeErrorText\(error\),\s*'error'\)/);
+  assert.match(src, /if\s*\(status\)\s*\{?\s*setNativeStatus\(status,\s*safeErrorText\(error\),\s*'error'\)/);
 });
 
 test('boot.mjs: pagehide listener is removed on post-registration throw and replaced on re-boot', async t => {

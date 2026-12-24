@@ -274,9 +274,9 @@ function fileIssue({ issue, detail, ready }) {
       ? 'The remaster could not load. The original artwork is in use. Check the HD installer.'
       : 'Check the HD files and select Check again.',
     noRemaster: 'No HD library found. Run Install HD.cmd (or node tools/hd-library.mjs starter), then restart the gateway.',
-    invalid: 'That is not a full folder path. Paste the whole path, starting with a drive letter on Windows or / on Mac and Linux.',
+    invalid: 'That is not a full folder path. Paste the whole path, starting with a drive letter on Windows or / on Mac and Linux (no ~ and no backslashes there).',
     drives: 'Could not list drives. Paste the installation path from File Explorer.',
-    folder: 'That folder is unavailable. Reconnect the drive or choose another installation.',
+    folder: 'That folder could not be opened. Check the path for typing mistakes, reconnect its drive, or choose another installation.',
     startup: detail === 'client.cfg' ? 'That folder has no client.cfg. Choose the folder your game starts from.'
       : 'The game cannot start from that folder: its settings files name no game archive that is there.' + (detail ? ' Missing: ' + detail + '.' : ''),
     index: 'Could not read ' + detail + '. Select the folder containing the game archives.',
