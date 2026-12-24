@@ -490,6 +490,10 @@ void GameNetwork::startScene(const std::string & sceneName, const NetworkId & ob
 		GroundScene * const gs = dynamic_cast<GroundScene*> (Game::getScene ());
 		if (gs != 0)
 		{
+#ifdef __EMSCRIPTEN__
+			if (ConfigFile::getKeyBool ("ClientGame", "loadingScreenFirst", true))
+				CuiLoadingManager::showBeforeSceneEnds (Game::getSceneIdFromTerrainFilename (sceneName.c_str ()));
+#endif
 			gs->close ();
 			delete gs;
 			setAcceptSceneCommand(true);

@@ -94,6 +94,7 @@ using namespace CuiLoadingManagerNamespace;
 const char * const CuiLoadingManager::Messages::FullscreenLoadingEnabled  = "CuiLoadingManager::FullscreenLoadingEnabled";
 const char * const CuiLoadingManager::Messages::FullscreenLoadingDisabled = "CuiLoadingManager::FullscreenLoadingDisabled";
 const char * const CuiLoadingManager::Messages::FullscreenBackButtonEnabled = "CuiLoadingManager::FullscreenBackButtonEnabled";
+const char * const CuiLoadingManager::Messages::SceneEnds = "CuiLoadingManager::SceneEnds";
 
 std::string CuiLoadingManager::ms_currentPlanet;
 bool        CuiLoadingManager::ms_isGeneralTip = false;
@@ -171,6 +172,19 @@ const Unicode::String & CuiLoadingManager::getFullscreenLoadingString   ()
 void CuiLoadingManager::setFullscreenBackButtonEnabled (bool b)
 {
 	s_emitter.emitMessage (MessageDispatch::Message<bool> (CuiLoadingManager::Messages::FullscreenBackButtonEnabled, b));
+}
+
+//----------------------------------------------------------------------
+
+/**
+ * The old scene is about to be deleted and the next one made. No picture is
+ * drawn until both are done, so the loading page of the next planet has to be
+ * on the screen before.
+ */
+
+void CuiLoadingManager::showBeforeSceneEnds(const std::string& nextPlanet)
+{
+	s_emitter.emitMessage (MessageDispatch::Message<std::string> (Messages::SceneEnds, nextPlanet));
 }
 
 //----------------------------------------------------------------------

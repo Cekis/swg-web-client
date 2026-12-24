@@ -22,6 +22,7 @@ public:
 		static const char * const FullscreenLoadingEnabled;
 		static const char * const FullscreenLoadingDisabled;
 		static const char * const FullscreenBackButtonEnabled;
+		static const char * const SceneEnds;
 	};
 
 	static void                    setFullscreenLoadingEnabled  (bool b);
@@ -49,6 +50,7 @@ public:
 	static bool                    firstLoadingScreenHasBeenShown();
 	static void                    setFirstLoadingScreenHasBeenShown();
 
+	static void                    showBeforeSceneEnds(const std::string& nextPlanet);
 	static void                    setPlanetName(const std::string& planetName);
 	static const std::string&      getPlanetName();
 	static bool                    getIsGeneralTip();

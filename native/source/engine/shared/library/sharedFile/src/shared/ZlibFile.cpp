@@ -149,7 +149,13 @@ byte * ZlibFile::decompress() const
 {
 	byte * uncompressedBuffer = new byte[m_uncompressedLength];
 
-	static_cast<void>(ZlibCompressor().expand(m_compressedBuffer, m_compressedBufferLength, uncompressedBuffer, m_uncompressedLength));
+	int const length = m_compressedBuffer ? ZlibCompressor().expand(m_compressedBuffer, m_compressedBufferLength, uncompressedBuffer, m_uncompressedLength) : -1;
+	if (length != m_uncompressedLength)
+	{
+		// never hand out memory with old data in it
+		WARNING(true, ("ZlibFile: %s, %d of %d bytes", m_compressedBuffer ? "the packed bytes are damaged" : "the packed bytes are gone already", length, m_uncompressedLength));
+		memset(uncompressedBuffer + (length > 0 ? length : 0), 0, static_cast<size_t>(m_uncompressedLength - (length > 0 ? length : 0)));
+	}
 
 	return uncompressedBuffer;
 }
@@ -168,7 +174,8 @@ void ZlibFile::createDecompressedMemoryFile()
 byte *ZlibFile::readEntireFileAndClose()
 {
 	DEBUG_FATAL(!isOpen(), ("file is not open"));
-	byte *result = decompress();
+	// Something was read before: the packed bytes are gone and the unpacked ones are here. Unpacking nothing gave memory with old data in it.
+	byte *result = m_decompressedMemoryFile ? m_decompressedMemoryFile->readEntireFileAndClose() : decompress();
 	close();
 	return result;
 }

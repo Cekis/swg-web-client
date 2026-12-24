@@ -72,8 +72,15 @@
 #include "swgClientUserInterface/SwgCuiTcgManager.h"
 #include "swgClientUserInterface/SwgCuiWebBrowserManager.h"
 #include "UIClock.h"
+#include "UIPage.h"
+#include "UIManager.h"
 
 // ======================================================================
+
+#ifdef __EMSCRIPTEN__
+// the renderer's Demand.inc: while above 0 a picture is complete when it is drawn
+extern "C" void swg_texture_demand_now(int change) __attribute__((weak));
+#endif
 
 namespace SwgCuiManagerNamespace
 {
@@ -95,7 +102,8 @@ namespace SwgCuiManagerNamespace
 	bool s_hudLoadedInClientTools = false;
 
 
-	void showLoadingScreen()
+	///nextPlanet: only if the old scene is still there, otherwise the scene knows its planet
+	void showLoadingScreen(std::string const & nextPlanet = std::string())
 	{
 		if(CuiLoadingManager::isLoadingScreenVisible())
 			return;
@@ -104,7 +112,9 @@ namespace SwgCuiManagerNamespace
 		StringId titleId;
 		std::string picture;
 
-		if (!Game::getSceneId().empty())
+		if (!nextPlanet.empty())
+			CuiLoadingManager::setPlanetName(nextPlanet);
+		else if (!Game::getSceneId().empty())
 			CuiLoadingManager::setPlanetName(Game::getSceneId());
 
 		std::string const & planetName = CuiLoadingManager::getPlanetName();
@@ -170,6 +180,45 @@ namespace SwgCuiManagerNamespace
 		}
 
 		s_showingEmptyPage = planetName.empty();
+	}
+
+
+	///One picture of the next planet's loading page, before the old scene goes. The page draws itself when it's activated
+	///(performActivate). No window of the old scene may cover it, so it is moved to the front for that one picture.
+	void showLoadingScreenBeforeSceneEnds(std::string const & nextPlanet)
+	{
+		if (nextPlanet.empty() || s_handlingHudTypeChange || CuiLoadingManager::isLoadingScreenVisible())
+			return;
+
+		CuiLoadingManager::setPlanetName(nextPlanet);
+		CuiMediator * const loading = CuiMediatorFactory::get (CuiLoadingManager::getLoadingTypeMediator());
+		if (!loading)
+			return;
+
+		UIPage & page = loading->getPage();
+		UIPage * const parent = dynamic_cast<UIPage *>(page.GetParent());
+		int place = 0;
+		if (parent)
+		{
+			UIBaseObject::UIObjectList const & pages = parent->GetChildrenRef();
+			for (UIBaseObject::UIObjectList::const_iterator it = pages.begin(); it != pages.end() && *it != &page; ++it)
+				++place;
+			if (place)
+				IGNORE_RETURN(parent->MoveChild (&page, UIBaseObject::Top));
+		}
+
+#ifdef __EMSCRIPTEN__
+		if (&swg_texture_demand_now)
+			swg_texture_demand_now(1);
+#endif
+		showLoadingScreen(nextPlanet);
+#ifdef __EMSCRIPTEN__
+		if (&swg_texture_demand_now)
+			swg_texture_demand_now(-1);
+#endif
+
+		for (int i = 0; i < place; ++i)
+			IGNORE_RETURN(parent->MoveChild (&page, UIBaseObject::Down));
 	}
 
 
@@ -386,6 +435,13 @@ namespace SwgCuiManagerNamespace
 
 			//----------------------------------------------------------------------
 
+			else if (message.isType (CuiLoadingManager::Messages::SceneEnds))
+			{
+				showLoadingScreenBeforeSceneEnds(static_cast<MessageDispatch::Message<std::string> const &>(message).getValue());
+			}
+
+			//----------------------------------------------------------------------
+
 			else if (message.isType (CuiLoadingManager::Messages::FullscreenLoadingEnabled))
 			{
 				showLoadingScreen();
@@ -427,6 +483,7 @@ namespace SwgCuiManagerNamespace
 			connectToMessage (UnnamedMessages::ConnectionServerConnectionClosed);
 			connectToMessage (Game::Messages::SCENE_CHANGED);
 			connectToMessage (CuiLoadingManager::Messages::FullscreenLoadingEnabled);
+			connectToMessage (CuiLoadingManager::Messages::SceneEnds);
 			connectToMessage (CuiLoadingManager::Messages::FullscreenLoadingDisabled);
 			connectToMessage (ClientMfdStatusUpdateMessage::MESSAGE_TYPE);
 		}

@@ -597,7 +597,8 @@ void Texture::load(const char * fileName)
 	}
 
 #ifdef __EMSCRIPTEN__
-	if (&swg_texture_demand_on && fileInterface->length() > 32768 && swg_texture_demand_on(4096, 4096))
+	// also a small file: 256 x 64 in DXT1 is 11 KB, and mayComeLater() takes it
+	if (&swg_texture_demand_on && swg_texture_demand_on(4096, 4096))
 	{
 		AbstractFile * const inMemory = new MemoryFile(fileInterface);
 		delete fileInterface;
