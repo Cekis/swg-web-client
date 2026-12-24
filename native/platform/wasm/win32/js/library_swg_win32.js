@@ -168,6 +168,21 @@ var LibrarySwgWin32 = {
       return false;
     },
 
+    // R2-FILES-01: ask the game thread to run the client's save chain at its next message pump, and serve its file
+    // calls (they are proxied to this thread) for up to ms milliseconds, so the files are written before the event
+    // handler returns. Does not wait when the game thread is not pumping (loading). true = the chain ran in time.
+    // leaving: the tab may close now, so files this session wrote go out once more even if unchanged (SaveCheckpoint.cpp P_leaving).
+    saveNow: function(ms, leaving) {
+      var x = wasmExports, id = x['swg_win32_input_save'] ? x['swg_win32_input_save'](leaving ? 127 : 63) : 0;   // older sets lack them
+      if (!id || !ms || !x['swg_win32_pump_alive']()) return false;
+      var end = performance.now() + ms;
+      while (x['swg_win32_save_done']() < id) {
+        if (performance.now() > end) return false;
+        _emscripten_main_thread_process_queued_calls();
+      }
+      return true;
+    },
+
     foreground: function() {
       return (typeof document.hasFocus != 'function' || document.hasFocus()) &&
              document.visibilityState !== 'hidden' && !SWGWIN32.messageBoxOpen;
@@ -446,7 +461,7 @@ var LibrarySwgWin32 = {
   swg_win32_js_attach__deps: ['$SWGWIN32', '$addOnExit', 'malloc', 'free',
     'swg_win32_input_key', 'swg_win32_input_mouse_move', 'swg_win32_input_mouse_relative',
     'swg_win32_input_mouse_button', 'swg_win32_input_wheel', 'swg_win32_input_focus',
-    'swg_win32_main_window', 'swg_win32_input_close', 'swg_win32_input_geometry', 'swg_win32_input_ime',
+    'swg_win32_main_window', 'swg_win32_input_close', 'emscripten_main_thread_process_queued_calls', 'swg_win32_input_geometry', 'swg_win32_input_ime',
     'swg_win32_input_ime_available', 'swg_win32_input_ime_candidates', 'swg_win32_clipboard_from_page',
     'swg_win32_clipboard_pending'],
   swg_win32_js_attach: function() {
@@ -758,9 +773,15 @@ var LibrarySwgWin32 = {
     // ---------------------------------------------------------------- close
     // beforeunload only asks for confirmation. The user can stay. Starting
     // native shutdown here would destroy a window the browser still shows.
+    // R2-FILES-01: natively the window's X runs the client's save chain on the
+    // way out. A page that leaves is gone before that chain could write a file,
+    // so the client saves (without closing) once a minute, when the page is
+    // hidden (the last event a phone or a discarded tab gets) and before the
+    // leave prompt opens. A tab that just dies loses a minute at most.
     var closeSent = false;
     listen(window, 'beforeunload', function(e) {
       if (closeSent || !_swg_win32_main_window()) return;
+      SWGWIN32.saveNow(1000, true);
       e.preventDefault();
       e.returnValue = '';
       return '';
@@ -769,6 +790,18 @@ var LibrarySwgWin32 = {
     // a committed, non-persisted departure. Existing save hooks run separately.
     listen(window, 'pagehide', function(e) {
       if (!e.persisted && !closeSent) closeSent = !!_swg_win32_input_close();
+    });
+    // One part per step while the page shows (no frame waits for all of them), all at once while it is hidden.
+    function minuteSave(part) {
+      if (closeSent || !alive() || part > 32) return;
+      if (document.visibilityState === 'hidden') { SWGWIN32.saveNow(0); return; }
+      if (wasmExports['swg_win32_input_save']) wasmExports['swg_win32_input_save'](part);
+      setTimeout(function() { minuteSave(part * 2); }, 200);
+    }
+    var minuteSaves = setInterval(function() { minuteSave(1); }, 60000);
+    if (minuteSaves && minuteSaves.unref) minuteSaves.unref();   // node tests
+    listen(document, 'visibilitychange', function() {
+      if (document.visibilityState === 'hidden' && !closeSent) SWGWIN32.saveNow(250);
     });
 
     // ---------------------------------------------------------------- clipboard

@@ -33,10 +33,18 @@ APPINC="-I$M/app/include $AI -I$A/src/shared -I$A/src/win32 -I$R/nextgen"
 
 srcs="$A/src/win32/WinMain.cpp $A/src/win32/ClientMain.cpp $A/src/win32/FirstSwgClient.cpp $R/nextgen/NextGenConfig/NextGenConfig.cpp"
 srcs="$srcs $M/app/src/WinMainStartup.cpp"
+[ -f $R/wasm/glue/SwgGlueNumbers.cpp ] && srcs="$srcs $R/wasm/glue/SwgGlueNumbers.cpp"   # plain numbers instead of BigInts for the busiest calls
 # Everything else comes from the published set. clientDirectInput is taken
 # from the set once it is published there, else from build/lib (build-all.sh).
 DI_LIB=$SET/clientDirectInput.a; [ -e $DI_LIB ] || DI_LIB=$SWG_BLD/lib/clientDirectInput.a
 srcs="$srcs ${EXTRA_OBJ_SOURCES:-}"
+# SWG_JSPI=1: the game may pause once a picture (picture shown straight from the game's thread, wasm/frame). Needs the
+# renderer built with -DSWG_DIRECT_PRESENT. The pre-js keeps the same file loading in browsers that cannot pause.
+JSPI_LINK=""
+if [ "${SWG_JSPI:-0}" = 1 ]; then
+  srcs="$srcs $R/wasm/frame/FrameYield.cpp"
+  JSPI_LINK="-sJSPI=1 --js-library $R/wasm/frame/library_swg_frame.js --pre-js $R/wasm/frame/swg_frame_pre.js"
+fi
 
 objs=""
 for f in $srcs; do
@@ -76,14 +84,15 @@ em++ $LDFLAGS -O2 $objs -Wl,--start-group $libs -Wl,--end-group \
   -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sSTACK_SIZE=1048576 -sDEFAULT_PTHREAD_STACK_SIZE=1048576 \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=256MB -sMAXIMUM_MEMORY=$MAXMEM $W64LINK $SWG_CRT_WRAP \
   -sMODULARIZE=1 -sEXPORT_NAME=SwgClient -sENVIRONMENT=web,worker \
-  -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=8 -sPTHREAD_POOL_SIZE_STRICT=0 -sALLOW_BLOCKING_ON_MAIN_THREAD=0 -sINVOKE_RUN=0 \
+  -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=${SWG_THREAD_POOL:-8} -sPTHREAD_POOL_SIZE_STRICT=0 -sALLOW_BLOCKING_ON_MAIN_THREAD=0 -sINVOKE_RUN=0 \
   ${SWG_APP_LINK:--sAUDIO_WORKLET=1 -sWASM_WORKERS=1 -Wl,--undefined=swg_gameaudio_webaudio} \
   -sOFFSCREENCANVAS_SUPPORT=1 -Wl,--undefined=swg_imm32_get_proc ${PROFILING_FUNCS:+--profiling-funcs} '-sOFFSCREENCANVASES_TO_PTHREAD=#draw' -sEXIT_RUNTIME=1 \
-  -sFORCE_FILESYSTEM=1 -lidbfs.js \
+  -sFORCE_FILESYSTEM=1 -lidbfs.js $JSPI_LINK \
   --js-library $R/wasm/win32/js/library_swg_win32.js \
   --js-library $R/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js \
   --js-library $R/wasm/winsock/library_swg_winsock.js \
   $([ -f $R/wasm/webgl/library_swg_webgl_views.js ] && echo "--js-library $R/wasm/webgl/library_swg_webgl_views.js") \
+  $(for l in $R/wasm/glue/library_swg_*.js; do [ -f $l ] && echo "--js-library $l"; done; true) \
   -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,callMain,HEAPU8,PThread \
   -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_swg_win32_set_command_line,_swg_win32_set_identity,_swg_archive_add,_swg_archive_seal,_swg_archive_count,_swg_win32_pump_diag \
   -o $WEB/SwgClient.mjs 2> $OUT/link.log || { tail -40 $OUT/link.log; exit 1; }

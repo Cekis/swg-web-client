@@ -23,7 +23,7 @@ function loadWin32(overrides = {}) {
   const sandbox = {
     Math, Number, BigInt, String, Array, Object, Promise, Date, RegExp, Error,
     Int32Array, Uint16Array, Uint8Array, Atomics, TextEncoder,
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, setInterval, clearInterval,   // the minute save runs on an interval (unref'd in node)
     globalThis: {},
     Module: {},
     ABORT: false,

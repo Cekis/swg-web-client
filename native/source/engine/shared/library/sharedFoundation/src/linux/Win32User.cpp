@@ -450,6 +450,7 @@ static LRESULT sendTo(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, boo
 static void pageFocusChanged(HWND hwnd, bool focused);
 
 // Processes all pending sent messages of the calling thread's queue.
+static void saveRequested();   // R2-FILES-01, beside swg_win32_input_save below
 static void processSent(Queue *q)
 {
 	for (;;)
@@ -465,6 +466,8 @@ static void processSent(Queue *q)
 		LRESULT r = 0;
 		if (e.msg.message == 0x7FF0 || e.msg.message == 0x7FF1)
 			pageFocusChanged(e.msg.hwnd, e.msg.message == 0x7FF0);
+		else if (e.msg.message == 0x7FF2)
+			saveRequested();
 		else
 			r = callProc(e.msg.hwnd, e.msg.message, e.msg.wParam, e.msg.lParam);
 		if (e.done)
@@ -1352,6 +1355,23 @@ extern "C" DWORD SetClassLong(HWND hwnd, int index, LONG value)
 	return static_cast<DWORD>(SetClassLongPtrA(hwnd, index, value));
 }
 
+// Messages to the page with a text: the page frees the copy, so the game thread need not wait for the page.
+// swg_win32_page_no_wait ([SharedFoundation] pageMessagesNoWait, default on): 0 waits until the page is done.
+extern "C" { int swg_win32_page_no_wait = 1; }
+
+static char *pageText(char const *text)
+{
+	size_t const size = strlen(text) + 1;
+	char *const copy = static_cast<char *>(malloc(size));
+	return copy ? static_cast<char *>(memcpy(copy, text, size)) : 0;
+}
+
+static void pageMessageSent()
+{
+	if (!swg_win32_page_no_wait)
+		MAIN_THREAD_EM_ASM({ ; });   // runs after the messages before it
+}
+
 extern "C" BOOL SetWindowTextA(HWND hwnd, LPCSTR text)
 {
 	bool main = false;
@@ -1372,7 +1392,11 @@ extern "C" BOOL SetWindowTextA(HWND hwnd, LPCSTR text)
 		int const n = MultiByteToWideChar(CP_ACP, 0, text ? text : "", -1, wide, 256);
 		WideCharToMultiByte(CP_UTF8, 0, wide, n, utf8, sizeof(utf8), 0, 0);
 		utf8[sizeof(utf8) - 1] = '\0';
-		MAIN_THREAD_EM_ASM({ document.title = UTF8ToString($0); }, utf8);
+		if (char *const copy = pageText(utf8))
+		{
+			MAIN_THREAD_ASYNC_EM_ASM({ document.title = UTF8ToString($0); _free($0); }, copy);
+			pageMessageSent();
+		}
 	}
 	return TRUE;
 }
@@ -1787,7 +1811,8 @@ static void afterRetrieve(Queue *q, MSG const *msg, bool needsSetCursor, bool ne
 // Message-pump heartbeat (diagnostics): shared-memory words the page reads
 // directly (no proxying): [0] PeekMessage calls, [1] GetMessage calls,
 // [2] last message retrieved, [3] its hwnd, [4] stack request (page sets 1;
-// the next pump call logs its C stack once and stores 2), [5] pump thread id.
+// the next pump call logs its C stack once and stores 2), [5] pump thread id,
+// [6] time of the last PeekMessage (ms, wraps; swg_win32_pump_alive).
 namespace { volatile int s_pumpDiag[8]; }
 // Keyboard text trace (page config SWG_INPUT_TRACE, default off): key input,
 // TranslateMessage and character dispatch, to stderr. Read on the first key.
@@ -1798,6 +1823,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int *swg_win32_pump_diag() { return const_cast<i
 static void pumpBeat(int slot)
 {
 	__atomic_add_fetch(&s_pumpDiag[slot], 1, __ATOMIC_RELAXED);
+	__atomic_store_n(&s_pumpDiag[6], static_cast<int>(GetTickCount()), __ATOMIC_RELAXED);
 	s_pumpDiag[5] = static_cast<int>(GetCurrentThreadId());
 	int expected = 1;
 	if (__atomic_compare_exchange_n(&s_pumpDiag[4], &expected, 2, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
@@ -1866,6 +1892,11 @@ extern "C" BOOL GetMessageA(LPMSG msg, HWND hwnd, UINT minimum, UINT maximum)
 extern "C" BOOL WaitMessage()
 {
 	Queue *const q = currentQueue();
+	if (!q)
+	{
+		setError(ERROR_NOT_ENOUGH_MEMORY);   // no message queue for this thread (cs_maxQueues in use)
+		return FALSE;
+	}
 	int const seen = __atomic_load_n(&q->wake, __ATOMIC_SEQ_CST);
 	{
 		Guard g;
@@ -1883,6 +1914,8 @@ extern "C" BOOL WaitMessage()
 extern "C" DWORD GetQueueStatus(UINT flags)
 {
 	Queue *const q = currentQueue();
+	if (!q)
+		return 0;
 	Guard g;
 	DWORD s = 0;
 	if (q->posted.count)
@@ -1923,8 +1956,13 @@ extern "C" DWORD MsgWaitForMultipleObjects(DWORD count, const HANDLE *handles, B
 		if (milliseconds != INFINITE && now() - start >= milliseconds)
 			return WAIT_TIMEOUT;
 		Queue *const q = currentQueue();
-		int const seen = __atomic_load_n(&q->wake, __ATOMIC_SEQ_CST);
 		emscripten_current_thread_process_queued_calls();
+		if (!q)
+		{
+			emscripten_thread_sleep(5.0);   // no queue to wake on: poll the handles
+			continue;
+		}
+		int const seen = __atomic_load_n(&q->wake, __ATOMIC_SEQ_CST);
 		emscripten_futex_wait(&q->wake, static_cast<uint32_t>(seen), 5.0);
 	}
 }
@@ -1951,6 +1989,8 @@ extern "C" BOOL TranslateMessage(const MSG *msg)
 	if (!msg || (msg->message != WM_KEYDOWN && msg->message != WM_SYSKEYDOWN))
 		return FALSE;
 	Queue *const q = currentQueue();
+	if (!q)
+		return TRUE;   // no queue, so no retrieved key: as for a synthesized key message below
 	unsigned short chars[2];
 	int count = 0;
 	bool dead = false;
@@ -2047,6 +2087,11 @@ extern "C" UINT_PTR SetTimer(HWND hwnd, UINT_PTR id, UINT elapse, TIMERPROC proc
 		thread = w->thread;
 	}
 	Queue *const q = queueFor(thread, true);
+	if (!q)
+	{
+		setError(ERROR_NOT_ENOUGH_MEMORY);
+		return 0;
+	}
 	static UINT_PTR s_nextTimerId = 1;
 	if (!hwnd)
 		id = s_nextTimerId++;
@@ -2229,6 +2274,8 @@ extern "C" LRESULT DefWindowProcA(HWND hwnd, UINT message, WPARAM wParam, LPARAM
 			{
 				// DefWindowProc sends WM_IME_CHAR for each result character (ANSI window: CP_ACP bytes)
 				Queue *const q = currentQueue();
+				if (!q)
+					return 0;
 				unsigned short result[cs_imeTextMax];
 				int length = 0;
 				{
@@ -3580,14 +3627,15 @@ extern "C" HANDLE SetClipboardData(UINT format, HANDLE memory)
 	char *const utf8 = static_cast<char *>(malloc(n * 3 + 1));
 	int const u = WideCharToMultiByte(CP_UTF8, 0, wide, static_cast<int>(n), utf8, static_cast<int>(n * 3), 0, 0);
 	utf8[u > 0 ? u : 0] = '\0';
-	MAIN_THREAD_EM_ASM({
+	MAIN_THREAD_ASYNC_EM_ASM({
 		var s = UTF8ToString($0);
+		_free($0);
 		// INP-32: library_swg_win32.js retries a refused write on the next user gesture
 		if (typeof SWGWIN32 !== 'undefined' && SWGWIN32.writeClipboard) { SWGWIN32.writeClipboard(s); return; }
 		if (typeof SWGWIN32 !== 'undefined') SWGWIN32.clipboardText = s;
 		try { if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).catch(function() {}); } catch (e) {}
 	}, utf8);
-	free(utf8);
+	pageMessageSent();
 	return memory;
 }
 
@@ -3710,12 +3758,17 @@ extern "C" HINSTANCE ShellExecuteA(HWND, LPCSTR operation, LPCSTR file, LPCSTR, 
 	// Native hands the URL to the default browser and returns at once. Here a
 	// new tab opens now, or, when the browser blocks a pop-up outside a user
 	// gesture, at the next click or key press on the page
-	// (SWGWIN32.openUrl). The call is synchronous so the string stays valid.
-	MAIN_THREAD_EM_ASM({
+	// (SWGWIN32.openUrl).
+	char *const copy = pageText(file);
+	if (!copy)
+		return 0;   // the system is out of memory
+	MAIN_THREAD_ASYNC_EM_ASM({
 		var url = UTF8ToString($0);
+		_free($0);
 		if (typeof SWGWIN32 !== 'undefined' && SWGWIN32.openUrl) SWGWIN32.openUrl(url);
 		else { try { var w = window.open(url, '_blank'); if (w) w.opener = null; } catch (e) {} }
-	}, file);
+	}, copy);
+	pageMessageSent();
 	return reinterpret_cast<HINSTANCE>(static_cast<uintptr_t>(42));   // > 32: success
 }
 
@@ -3857,14 +3910,21 @@ extern "C" EMSCRIPTEN_KEEPALIVE void swg_win32_input_geometry(int cssWidth, int 
 // size/move loop: WM_ENTERSIZEMOVE first, WM_EXITSIZEMOVE when the drag ends (Os.cpp re-reads the other
 // adapters' rects, then reacquires focus and runs windowPositionChanged). The page debounces its resize events
 // into one such pair. Sent to the main window without waiting, as WM_DISPLAYCHANGE.
+// R2-INP-05: natively only the active window is in that loop, so Os.cpp takes WM_EXITSIZEMOVE as "focused again" and
+// clips the cursor. A resize while the page is not focused (another window, the address bar, a window manager) is no
+// frame drag: no messages. The end is sent only after its start, and not once the focus has left.
 extern "C" EMSCRIPTEN_KEEPALIVE void swg_win32_input_sizemove(int entering)
 {
+	static bool s_entered = false;
 	HWND main;
+	bool send;
 	{
 		Guard g;
 		main = s_mainWindow;
+		send = s_pageFocused && (entering || s_entered);
+		s_entered = entering && send;
 	}
-	if (main)
+	if (main && send)
 		sendTo(main, entering ? WM_ENTERSIZEMOVE : WM_EXITSIZEMOVE, 0, 0, false);
 }
 
@@ -4236,7 +4296,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void swg_win32_input_ime(int kind, const unsigne
 		if (length < 0)
 			length = 0;
 		if (length > cs_imeMax)
+		{
 			length = cs_imeMax;
+			if (text[length - 1] >= 0xD800 && text[length - 1] <= 0xDBFF)
+				--length;   // do not split a UTF-16 surrogate pair at the cut
+		}
 		if (!s_imeComposing && (kind != 2 || length > 0))
 		{
 			s_imeComposing = true;
@@ -4258,8 +4322,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void swg_win32_input_ime(int kind, const unsigne
 			// turns the result into WM_IME_CHAR
 			Window const *const w = windowOf(target);
 			Queue *const q = queueFor(w->thread, true);
-			memcpy(q->imeResult, text, sizeof(unsigned short) * static_cast<size_t>(length));
-			q->imeResultLength = length;
+			if (q)
+			{
+				memcpy(q->imeResult, text, sizeof(unsigned short) * static_cast<size_t>(length));
+				q->imeResultLength = length;
+			}
 		}
 	}
 	if (start)
@@ -4318,6 +4385,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void swg_win32_input_ime_candidates(const unsign
 				int c = 0;
 				while (n < length && text[n] && c < cs_candChars)
 					s_cand[i][c++] = text[n++];
+				if (c == cs_candChars && n < length && text[n] && s_cand[i][c - 1] >= 0xD800 && s_cand[i][c - 1] <= 0xDBFF)
+					--c;   // longer than cs_candChars: do not split a UTF-16 surrogate pair at the cut
 				while (n < length && text[n])   // longer than cs_candChars: cut
 					++n;
 				++n;   // the separator
@@ -4641,8 +4710,68 @@ extern "C" EMSCRIPTEN_KEEPALIVE void swg_win32_input_focus(int focused)
 	if (!w)
 		return;
 	Queue *const q = queueFor(w->thread, true);
+	if (!q)
+		return;
 	q->sent.push(e);
 	wakeQueue(q);
+}
+
+// R2-FILES-01: the page may be about to go away (hidden, or the leave prompt opens): run the client's save chain
+// without closing. Natively the chain runs when Game::run returns after WM_QUIT; it needs the game thread, so this
+// sends the window thread a private message, handled in its next PeekMessage (Os::update, the start of a frame: the
+// very place a native WM_CLOSE arrives). Requests made before it runs share one run. The client's part is
+// app/src/SaveCheckpoint.cpp (weak: other links have no save chain). parts: which files (bits, there); 0 = all. Returns a request id, 0 without window or chain.
+extern "C" void swg_browser_save_checkpoint(int parts) __attribute__((weak));
+namespace { int s_saveWanted, s_saveQueued, s_saveDone, s_saveParts; }
+
+extern "C" EMSCRIPTEN_KEEPALIVE int swg_win32_input_save(int parts)
+{
+	if (!swg_browser_save_checkpoint)
+		return 0;
+	Guard g;
+	HWND const main = s_mainWindow;
+	Window const *const w = main ? windowOf(main) : 0;
+	if (!w)
+		return 0;
+	__atomic_fetch_or(&s_saveParts, parts ? parts : ~0, __ATOMIC_SEQ_CST);
+	int const id = __atomic_add_fetch(&s_saveWanted, 1, __ATOMIC_SEQ_CST);
+	if (!__atomic_exchange_n(&s_saveQueued, 1, __ATOMIC_SEQ_CST))
+	{
+		Entry e;
+		memset(&e, 0, sizeof(e));
+		e.kind = EK_sent;
+		e.msg.hwnd = main;
+		e.msg.message = 0x7FF2;   // private: performed by processSent()
+		Queue *const q = queueFor(w->thread, true);
+		if (!q->sent.push(e))
+		{
+			__atomic_store_n(&s_saveQueued, 0, __ATOMIC_SEQ_CST);
+			return 0;
+		}
+		wakeQueue(q);
+	}
+	return id;
+}
+
+static void saveRequested()
+{
+	static bool running = false;   // window thread only
+	__atomic_store_n(&s_saveQueued, 0, __ATOMIC_SEQ_CST);   // a request from here on gets its own run
+	if (running)
+		return;
+	int const id = __atomic_load_n(&s_saveWanted, __ATOMIC_SEQ_CST);
+	running = true;
+	swg_browser_save_checkpoint(__atomic_exchange_n(&s_saveParts, 0, __ATOMIC_SEQ_CST));
+	running = false;
+	__atomic_store_n(&s_saveDone, id, __ATOMIC_SEQ_CST);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int swg_win32_save_done() { return __atomic_load_n(&s_saveDone, __ATOMIC_SEQ_CST); }
+
+// 1 while the game thread pumps messages (a frame started in the last half second), 0 while it loads or blocks.
+extern "C" EMSCRIPTEN_KEEPALIVE int swg_win32_pump_alive()
+{
+	return GetTickCount() - static_cast<DWORD>(__atomic_load_n(&s_pumpDiag[6], __ATOMIC_RELAXED)) < 500 ? 1 : 0;
 }
 
 // The page is being closed: the window's close button (WM_SYSCOMMAND

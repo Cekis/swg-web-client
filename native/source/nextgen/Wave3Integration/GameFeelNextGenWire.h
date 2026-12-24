@@ -42,7 +42,7 @@ struct GameFeelWireConfig
 		, enableCameraFollowSmoothing(true)
 		, enableCameraLookAhead(true)
 		, enableDynamicFov(true)
-		, enableCosmeticHitStop(true)
+		, enableCosmeticHitStop(false) // the original never holds an animation at a hit
 		, enableXInputHaptics(true)
 	{
 	}

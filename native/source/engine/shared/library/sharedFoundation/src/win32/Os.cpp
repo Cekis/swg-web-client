@@ -610,6 +610,7 @@ bool Os::createDirectories (const char *directory)
 
 bool Os::writeFile(const char *fileName, const void *data, int length)     // Length of the data bufferto write
 {
+	NP_PROFILER_AUTO_BLOCK_DEFINE("Os::writeFile");
 	BOOL   result;
 	HANDLE handle;
 	DWORD  written;

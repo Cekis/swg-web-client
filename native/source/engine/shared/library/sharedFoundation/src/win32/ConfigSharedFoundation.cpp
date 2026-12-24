@@ -70,6 +70,11 @@ namespace ConfigSharedFoundationNamespace
 
 using namespace ConfigSharedFoundationNamespace;
 
+#if PLATFORM_WASM
+extern "C" void swg_memory_trust_fresh_pages(int on);   // Win32Kernel.cpp
+extern "C" void swg_memory_start_helper();
+#endif
+
 // ======================================================================
 // Determine the Platform-specific configuration information
 //
@@ -117,6 +122,13 @@ void ConfigSharedFoundation::install (const Defaults &defaults)
 	KEY_FLOAT(debugReportLongFrameTime,       0.25f);
 
 	KEY_BOOL(developmentMode, true);
+
+#if PLATFORM_WASM
+	// New heap pages are zero already; VirtualAlloc need not write zeros over them while every other allocation waits.
+	swg_memory_trust_fresh_pages(ConfigFile::getKeyBool("SharedFoundation", "trustFreshPages", true) ? 1 : 0);
+	if (ConfigFile::getKeyBool("SharedFoundation", "touchPagesAhead", true))
+		swg_memory_start_helper();   // here because no lock is held
+#endif
 }
 
 // ----------------------------------------------------------------------

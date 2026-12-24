@@ -49,17 +49,27 @@ SWG_APP_LINK="-sAUDIO_WORKLET=1 -sWASM_WORKERS=1 -Wl,--undefined=swg_gameaudio_w
 # P12: the user-files layer under OsFile (folder rows): every link that takes sharedFile.a needs its JS library.
 SWG_USERFS_LINK="--js-library $R/wasm/userfs/library_swg_userfs.js -sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=\$SWGUSERFS"
 SWG_APP_LINK="$SWG_APP_LINK $SWG_USERFS_LINK"
-[ "${SWG_WASM64:-0}" = 1 ] && SWG_CRT_WRAP="-Wl,--wrap=vfprintf -Wl,--wrap=vfiprintf -Wl,--wrap=__small_vfprintf -Wl,--wrap=vfscanf -Wl,--wrap=fopen -Wl,--wrap=freopen -Wl,--wrap=fflush -Wl,--wrap=remove -Wl,--wrap=rename -Wl,--wrap=open -Wl,--wrap=access -Wl,--wrap=unlink -Wl,--wrap=mkdir -Wl,--wrap=rmdir" || SWG_CRT_WRAP=""
+[ "${SWG_WASM64:-0}" = 1 ] && SWG_CRT_WRAP="-Wl,--wrap=vfprintf -Wl,--wrap=vfiprintf -Wl,--wrap=__small_vfprintf -Wl,--wrap=vfscanf -Wl,--wrap=fopen -Wl,--wrap=freopen -Wl,--wrap=fflush -Wl,--wrap=remove -Wl,--wrap=rename -Wl,--wrap=open -Wl,--wrap=access -Wl,--wrap=unlink -Wl,--wrap=mkdir -Wl,--wrap=rmdir -Wl,--wrap=sbrk" || SWG_CRT_WRAP=""
 # Release check (22 Dec): no lab paths in the binary. __FILE__ and debug info name files relative to the tree/master root.
 # (Branch.cpp derives a branch name from __FILE__; nothing reads getBranchName.) libxml2 takes these through WASMFLAGS.
 SWG_PREFIX_MAP="-ffile-prefix-map=$R/= -ffile-prefix-map=$M/="
-WASMFLAGS="-pthread -fwasm-exceptions -msimd128 -msse -msse2 ${SWG_W64FLAGS:+$SWG_W64FLAGS }$WCHARFLAGS $SWG_PREFIX_MAP"
-CXXFLAGS="-std=gnu++14 $WASMFLAGS -fdelayed-template-parsing -fms-extensions -fno-operator-names -Wno-everything $STLP $DEFS"
+# The old code reads numbers through pointers to other types; MSVC (the native compiler) allows that, clang only with
+# -fno-strict-aliasing. -ffp-contract=off: never merge a product and a sum into one rounding (wasm has no such
+# instruction today; this keeps it so). SWG_STRICT_ALIAS=1 goes back to clang's own rule for comparison.
+SWG_SAFE_MATH="-ffp-contract=off"; [ "${SWG_STRICT_ALIAS:-0}" = 1 ] || SWG_SAFE_MATH="-fno-strict-aliasing $SWG_SAFE_MATH"
+WASMFLAGS="-pthread -fwasm-exceptions -msimd128 -msse -msse2 ${SWG_W64FLAGS:+$SWG_W64FLAGS }$WCHARFLAGS $SWG_PREFIX_MAP $SWG_SAFE_MATH"
+# SWG_LTO=1 (off by default; proposed/r5/COMPILER): small functions may be inlined across files at the link. C++ of the
+# engine only; SWG_LTO_LIMIT bounds the size of what is copied (compiler default 100). Same results bit for bit in the node test.
+SWG_LTOFLAGS=""; [ "${SWG_LTO:-0}" = 1 ] && SWG_LTOFLAGS="-flto=thin"
+CXXFLAGS="-std=gnu++14 $WASMFLAGS $SWG_LTOFLAGS -fdelayed-template-parsing -fms-extensions -fno-operator-names -Wno-everything $STLP $DEFS"
 CFLAGS="-std=gnu99 $WASMFLAGS -Wno-everything $DEFS"
 # Link-time flags: pthreads. -sUSE_OFFSET_CONVERTER was requested but no longer exists in
 # Emscripten 7.0.5 (emcc rejects it); emscripten_return_address now reads wasm offsets from
 # the JS stack trace without it. See NOTES.md (cost per call).
 LDFLAGS="-pthread -fwasm-exceptions -msimd128 -msse -msse2 ${SWG_W64FLAGS:+$SWG_W64FLAGS }$SWG_STLPORT_LIB"
+# No -flto here on purpose: the C library stays the ordinary, tested one. Files built with LTO run their start-up code after the
+# ordinary ones (proposed/r5/COMPILER/test/startorder.sh): check the start order before switching this on.
+if [ -n "$SWG_LTOFLAGS" ]; then LDFLAGS="$LDFLAGS -Wl,--thinlto-jobs=4 -Wl,-u,__cxa_atexit -Wl,-u,__cxa_can_catch -Wl,-mllvm,-import-instr-limit=${SWG_LTO_LIMIT:-100}"; fi
 INC=""; for l in $R/engine/shared/library/* $R/engine/client/library/*; do INC="$INC -I$l/include/public -I$l/include/private -I$l/src/shared"; done
 # MSVC header shims (intrin.h), ahead of clang's MSVC-only versions.
 INC="-I$R/wasm/include -I$R/wasm/win32/include $INC"

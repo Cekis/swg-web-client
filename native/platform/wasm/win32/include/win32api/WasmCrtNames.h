@@ -82,18 +82,21 @@ double _hypot(double x, double y);
 #if defined(__wasm64__) && defined(__cplusplus)
 // wasm64 (LP64): the MSVC CRT's long-returning conversions have 32-bit range on native x64 (LLP64). The names are
 // bound to versions with exactly that range (definitions: WasmCrt.cpp): strtol saturates at -2^31 / 2^31-1 with
-// ERANGE, strtoul at 0xFFFFFFFF (a '-' negates in 32 bits), atol wraps in 32 bits as the VS2013 CRT loop does, and
-// labs works on the 32-bit value. The result type stays long. C++ only: the C third-party libraries (zlib, pcre,
+// ERANGE, strtoul at 0xFFFFFFFF (a '-' negates in 32 bits), atol and atoi saturate as strtol does (R2-W32-06: measured
+// in msvcr120.dll; musl's atoi wraps), and labs works on the 32-bit value. The result type stays long.
+// C++ only: the C third-party libraries (zlib, pcre,
 // libxml2) keep musl's (their configure link tests must find the real names). See NOTES.md "wasm64".
 extern "C" {
 long          swg_crt_strtol32(const char *str, char **end, int base);
 unsigned long swg_crt_strtoul32(const char *str, char **end, int base);
 long          swg_crt_atol32(const char *str);
+int           swg_crt_atoi32(const char *str);
 long          swg_crt_labs32(long value);
 }
 #define strtol  swg_crt_strtol32
 #define strtoul swg_crt_strtoul32
 #define atol    swg_crt_atol32
+#define atoi    swg_crt_atoi32
 #define labs    swg_crt_labs32
 #endif
 

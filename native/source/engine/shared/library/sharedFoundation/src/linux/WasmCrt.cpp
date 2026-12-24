@@ -21,6 +21,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <emscripten.h>   // EM_JS
 
 extern "C" int swg_win32_path_to_unix(const char *win32Path, char *unixPath, int unixPathSize);
 
@@ -386,6 +387,80 @@ extern "C" char *_gcvt(double value, int digits, char *buffer)
 extern "C" int _finite(double x) { return isfinite(x) ? 1 : 0; }
 
 // ======================================================================
+// R2-W32-04: local dates as msvcr120 shows them.
+
+// The names Emscripten gives tzname are "UTC-0500"; the MSVC CRT's are the Windows zone names ("Eastern Standard
+// Time"). A page can only ask Intl, which gives the CLDR long names in the browser's language: the same text for the
+// mainland US zones, other wording for many others (Windows "W. Europe Standard Time", CLDR "Central European Standard Time"). The
+// client widens these bytes as Latin-1, so a name outside Latin-1 (Russian, Japanese) is asked for in English
+// instead. January and July of this year and the smaller offset = standard time are _tzset_js's own rule, which
+// tm_isdst (_localtime_js) follows as well. Returns 0, and the names stay, if Intl cannot tell.
+EM_JS(int, swg_crt_zone_names, (char *standard, char *daylight, int size), {
+	try {
+		var year = new Date().getFullYear();
+		var winter = new Date(year, 0, 1), summer = new Date(year, 6, 1);
+		if (winter.getTimezoneOffset() < summer.getTimezoneOffset()) { var t = winter; winter = summer; summer = t; }
+		var name = function(date, locale) {
+			var parts = new Intl.DateTimeFormat(locale, { timeZoneName: 'long' }).formatToParts(date);
+			for (var i = 0; i < parts.length; ++i)
+				if (parts[i].type === 'timeZoneName')
+					return parts[i].value;
+			return "";
+		};
+		var bytes = function(text) {   // Latin-1 codes, null if the text has none or does not fit
+			var codes = [];
+			for (var i = 0; i < text.length; ++i) {
+				var c = text.charCodeAt(i);
+				if (c === 0x2018 || c === 0x2019) c = 0x27;        // typographic apostrophe (French)
+				else if (c === 0xA0 || c === 0x202F) c = 0x20;     // no-break spaces
+				if (c < 0x20 || (c > 0x7E && c < 0xA1) || c > 0xFF) return null;
+				codes.push(c);
+			}
+			return codes.length ? codes : null;
+		};
+		var names = [bytes(name(winter)), bytes(name(summer))];
+		if (!names[0] || !names[1]) names = [bytes(name(winter, 'en-US')), bytes(name(summer, 'en-US'))];
+		if (!names[0] || !names[1]) return 0;
+		var out = [Number(standard), Number(daylight)];   // Number(): pointers may arrive as BigInt on wasm64
+		for (var n = 0; n < 2; ++n) {
+			var length = Math.min(names[n].length, size - 1);
+			for (var c = 0; c < length; ++c) HEAPU8[out[n] + c] = names[n][c];
+			HEAPU8[out[n] + length] = 0;
+		}
+		return 1;
+	} catch (e) { return 0; }
+});
+
+// Once, before main: tzset() fills tzname only while it is empty, so these pointers stay. localtime (tm_zone),
+// strftime %Z and GetTimeZoneInformation all read tzname.
+__attribute__((constructor)) static void swg_crt_set_zone_names()
+{
+	static char names[2][64];   // the MSVC CRT's _tzname size
+	tzset();
+	if (!swg_crt_zone_names(names[0], names[1], static_cast<int>(sizeof(names[0])))) return;
+	tzname[0] = names[0];
+	tzname[1] = names[1];
+}
+
+// msvcr120 pads the day with a zero ("Jun 04"; VS2015 changed it to a space), refuses a bad tm, and has one buffer
+// per thread. Replaces libc's; libc's ctime calls this one.
+extern "C" char *asctime(const struct tm *t)
+{
+	static const char days[] = "SunMonTueWedThuFriSat", months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+	static __thread char buffer[26];
+	if (!t || t->tm_wday < 0 || t->tm_wday > 6 || t->tm_mon < 0 || t->tm_mon > 11 || t->tm_mday < 1 || t->tm_mday > 31 ||
+		t->tm_hour < 0 || t->tm_hour > 23 || t->tm_min < 0 || t->tm_min > 59 || t->tm_sec < 0 || t->tm_sec > 59 ||
+		t->tm_year < 0 || t->tm_year > 8099)
+	{
+		errno = EINVAL;
+		return 0;
+	}
+	snprintf(buffer, sizeof(buffer), "%.3s %.3s %02d %02d:%02d:%02d %d\n", days + 3 * t->tm_wday, months + 3 * t->tm_mon,
+		t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec, 1900 + t->tm_year);
+	return buffer;
+}
+
+// ======================================================================
 // sys/timeb.h
 
 extern "C" DWORD GetTimeZoneInformation(LPTIME_ZONE_INFORMATION info);
@@ -525,18 +600,9 @@ extern "C" unsigned long swg_crt_strtoul32(const char *str, char **end, int base
 	return negative ? static_cast<unsigned int>(0u - r) : r;
 }
 
-extern "C" long swg_crt_atol32(const char *str)
-{
-	// VS2013 CRT atox.c: skip spaces, one optional sign, accumulate decimal digits in a 32-bit long (wraps).
-	const unsigned char *p = reinterpret_cast<const unsigned char *>(str);
-	while (isspace(*p)) ++p;
-	unsigned char const sign = *p;
-	if (sign == '-' || sign == '+') ++p;
-	unsigned int total = 0;
-	while (*p >= '0' && *p <= '9') total = 10u * total + static_cast<unsigned int>(*p++ - '0');
-	if (sign == '-') total = 0u - total;
-	return static_cast<long>(static_cast<int>(total));
-}
+// msvcr120 atol/atoi are strtol(str, 0, 10): out of range gives 2147483647 / -2147483648 with ERANGE, never a wrap.
+extern "C" long swg_crt_atol32(const char *str) { return swg_crt_strtol32(str, 0, 10); }
+extern "C" int swg_crt_atoi32(const char *str) { return static_cast<int>(swg_crt_strtol32(str, 0, 10)); }
 
 extern "C" long swg_crt_labs32(long value)
 {

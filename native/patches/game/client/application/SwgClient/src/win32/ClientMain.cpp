@@ -94,6 +94,25 @@
 #include <cstdio>
 
 extern void externalCommandHandler(const char*);
+#if defined(__EMSCRIPTEN__)
+extern void swgInstallControllerVibration();
+#endif
+
+#if defined(__EMSCRIPTEN__)
+#include "sharedThread/HelperPool.h"
+#include "sharedFoundation/PerThreadData.h"
+#include "sharedFoundation/ThreadBudget.h"
+#include <emscripten/threading.h>
+
+extern "C"
+{
+	extern int swg_glue_plain_numbers;    // SwgGlueNumbers.cpp
+	extern int swg_win32_page_no_wait;    // Win32User.cpp
+
+	static int volatile s_logLinesDirect = 1;
+	int swg_log_lines_direct() { return s_logLinesDirect; }    // library_swg_log_lines.js
+}
+#endif
 
 namespace ClientMainNamespace
 {
@@ -232,6 +251,44 @@ namespace ClientMainNamespace
 		SwgCuiManager::update(elapsedTime);
 	}
 
+#if defined(__EMSCRIPTEN__)
+	void helperPoolFault(char const *what)
+	{
+		FATAL(true, ("HelperPool: %s", what));
+	}
+
+	// The settings are already saved when the exit chain runs (end of ClientMain). This entry comes first in the chain. If a
+	// helper does not come back within a second, the chain goes on as after a fatal error: only what must be given back to
+	// the system, nothing else is taken apart under the helper's feet.
+	void helperPoolRemove()
+	{
+		// Read this line in every test run: a release needs 0 foreign calls.
+		fprintf(stderr, "SWG helpers: %u pieces done by helpers, %u foreign calls\n", HelperPool::getPiecesByHelpers(), HelperPool::getForeignCalls());
+		if (!HelperPool::remove())
+			PerThreadData::setExitChainFataling(true);
+	}
+
+	void helperBegin() { PerThreadData::threadInstall(); }
+	void helperEnd()   { PerThreadData::threadRemove(); }
+
+	// How the game talks to the page. Every switch only saves time; 0 gives the former way.
+	void installGlueSwitches()
+	{
+		swg_glue_plain_numbers = ConfigFile::getKeyBool("ClientGraphics", "plainGlueNumbers", true) ? 1 : 0;
+		SwgLive::at("plainGlueNumbers", swg_glue_plain_numbers);
+		s_logLinesDirect = ConfigFile::getKeyBool("SharedFoundation", "logLinesDirect", true) ? 1 : 0;
+		swg_win32_page_no_wait = ConfigFile::getKeyBool("SharedFoundation", "pageMessagesNoWait", true) ? 1 : 0;
+		int const helpers = HelperPool::helpersFor(ThreadBudget::getThreads(ThreadBudget::K_helpers), ConfigFile::getKeyInt("SharedThread", "helpers", 0));
+		if (helpers > 0)
+		{
+			HelperPool::setFaultHandler(helperPoolFault);
+			HelperPool::setForeignCallStops(ConfigFile::getKeyBool("SharedThread", "stopOnForeignCall", PRODUCTION == 0));    // on in test runs; for players such a call is a plain loop
+			HelperPool::install(helpers, helperBegin, helperEnd);
+			ExitChain::add(helperPoolRemove, "HelperPool::remove", 1000000, true);
+		}
+	}
+#endif
+
 	void installConfigFileOverride ()
 	{
 		AbstractFile * const abstractFile = TreeFile::open ("misc/override.cfg", AbstractFile::PriorityData, true);
@@ -301,7 +358,7 @@ int ClientMain(
 #endif
 	data.clockUsesSleep = true;
 	data.minFrameRate = 1.f;
-	data.frameRateLimit = 144.f;
+	data.frameRateLimit = 60.f; // the original limit; only without a saved [SharedFoundation] frameRateLimit
 #if PRODUCTION
 	data.demoMode = true;
 #endif
@@ -317,6 +374,9 @@ int ClientMain(
 		FATAL(true, ("Config file not specified"));
 
 	InstallTimer::checkConfigFile();
+#if defined(__EMSCRIPTEN__)
+	installGlueSwitches();
+#endif
 
 	SetLastError(0);
 	HANDLE semaphore = CreateSemaphore(NULL, 0, 1, "SwgClientInstanceRunning");
@@ -390,6 +450,9 @@ int ClientMain(
 
 		//-- next-gen config loader and live-reload watcher (watches nextgen.cfg, never user.cfg)
 		installNextGenConfig();
+#if defined(__EMSCRIPTEN__)
+		swgInstallControllerVibration();
+#endif
 
 		//-- image
 		SetupSharedImage::Data setupImageData;
