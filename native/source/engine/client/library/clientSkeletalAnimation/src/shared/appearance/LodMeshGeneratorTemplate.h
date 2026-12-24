@@ -11,6 +11,7 @@
 
 // ======================================================================
 
+#include "sharedFile/FileEdition.h"
 #include "clientSkeletalAnimation/MeshGeneratorTemplate.h"
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/MemoryBlockManagerMacros.h"
 
@@ -70,6 +71,9 @@ private:
 	CrcStringVector                           m_pathNames;
 	BasicMeshGeneratorTemplateVector mutable  m_meshGeneratorTemplates;
 
+
+	// What this one loads later comes from the files it was read from itself.
+	FileEdition::Type const m_fileEdition;
 };
 
 // ======================================================================

@@ -63,6 +63,7 @@
 #include "sharedObject/NetworkIdManager.h"
 #include "sharedTerrain/TerrainObject.h"
 #include "sharedTerrain/WaterTypeManager.h"
+#include "sharedFoundation/FrameRule.h"
 #include "swgSharedUtility/Postures.def"
 #include "swgSharedUtility/States.def"
 
@@ -397,7 +398,7 @@ float CreatureController::realAlter (float deltaTime)
 				{
 					const Quaternion startOrientation (startTransform);
 					const Quaternion endOrientation (endTransform);
-					const Quaternion orientation (startOrientation.slerp (endOrientation, 0.25f));
+					const Quaternion orientation (startOrientation.slerp (endOrientation, FrameRule::blend (0.25f)));
 
 					Transform transform;
 					orientation.getTransform (&transform);

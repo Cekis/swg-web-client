@@ -526,12 +526,16 @@ void TrackAnimationController::Track::playNow(SkeletalAnimation *skeletalAnimati
 			break;
 			
 		case BM_linearBlend:
+		case BM_linearBlendNewMessagesOnly:
 			// New timed blend animation from old animation to new animation.
 			// Ignore blend if no animation is currently playing.
 			if (m_currentAnimation)
 			{
 				// @todo may need to stop old animation from progressing.
-				newSkeletalAnimation = new TimedBlendSkeletalAnimation(m_currentAnimation, skeletalAnimation, blendInTime);
+				TimedBlendSkeletalAnimation *const blend = new TimedBlendSkeletalAnimation(m_currentAnimation, skeletalAnimation, blendInTime);
+				if (transitionBlendMode == BM_linearBlendNewMessagesOnly)
+					blend->setMessagesFromSecondOnly();
+				newSkeletalAnimation = blend;
 			}
 			else
 			{

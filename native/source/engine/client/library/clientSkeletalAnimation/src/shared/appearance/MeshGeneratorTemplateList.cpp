@@ -12,6 +12,7 @@
 #include "clientSkeletalAnimation/MeshGeneratorTemplate.h"
 #include "sharedDebug/DataLint.h"
 #include "sharedFile/AsynchronousLoader.h"
+#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFoundation/CrcString.h"
 #include "sharedFoundation/ExitChain.h"
@@ -56,7 +57,7 @@ namespace MeshGeneratorTemplateListNamespace
 
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-	typedef std::map<CrcString const*, MeshGeneratorTemplate*, LessPointerComparator>  MeshGeneratorTemplateMap;
+	typedef std::map<FileEditionKey, MeshGeneratorTemplate*>                           MeshGeneratorTemplateMap;
 	typedef std::map<Tag, BindData*>                                                   TagBindDataMap;
 	typedef std::map<CrcString const*, BindData const*, LessPointerComparator>         ExtensionBindDataMap;
 
@@ -131,7 +132,7 @@ void MeshGeneratorTemplateListNamespace::remove()
 		{
 			// print name of leaked MeshGenerator
 #ifdef _DEBUG
-			CrcString const *const name = it->first;
+			CrcString const *const name = it->first.getName();
 			DEBUG_WARNING(true, ("MeshGeneratorTemplateList leaks: -- leaked \"%s\"", name ? name->getString() : "<null name>"));
 #endif
 
@@ -310,7 +311,7 @@ void MeshGeneratorTemplateList::debugDump()
 		MeshGeneratorTemplateMap::iterator const endIt = s_templates.end();
 		for (MeshGeneratorTemplateMap::iterator it = s_templates.begin(); it != endIt; ++it)
 		{
-			char const *const                  name           = (it->first ? it->first->getString() : "<NULL name>");
+			char const *const                  name           = it->first.getName()->getString();
 			MeshGeneratorTemplate const *const mgTemplate     = it->second;
 			int const                          referenceCount = (mgTemplate ? mgTemplate->getReferenceCount() : 0);
 
@@ -340,11 +341,11 @@ void MeshGeneratorTemplateList::stopTracking(const MeshGeneratorTemplate &meshGe
 	}
 
 	//-- check if we have it in the list
-	std::pair<MeshGeneratorTemplateMap::iterator, MeshGeneratorTemplateMap::iterator> rangePair = s_templates.equal_range(&name);
-	if (rangePair.first != rangePair.second)
+	MeshGeneratorTemplateMap::iterator const found = FileEditionKey::find(s_templates, name, &meshGeneratorTemplate);
+	if (found != s_templates.end())
 	{
 		//-- we've found it
-		s_templates.erase(rangePair.first);
+		s_templates.erase(found);
 	}
 	else
 	{

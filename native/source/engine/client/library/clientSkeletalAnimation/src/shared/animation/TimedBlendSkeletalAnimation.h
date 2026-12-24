@@ -73,6 +73,9 @@ public:
 	void                             setNewBlendTarget(SkeletalAnimation *animation, float blendTime);
 	void                             alterBlendTime(float deltaTime);
 
+	/// The first animation sends no messages (footsteps and the like) while it is blended out.
+	void                             setMessagesFromSecondOnly();
+
 private:
 
 	static void  doAnimationAlter(SkeletalAnimation *&animation, float deltaTime);
@@ -101,6 +104,8 @@ private:
 	float              m_endTime;
 
 	TerminationPolicy  m_terminationPolicy;
+
+	bool               m_messagesFromSecondOnly;
 
 };
 

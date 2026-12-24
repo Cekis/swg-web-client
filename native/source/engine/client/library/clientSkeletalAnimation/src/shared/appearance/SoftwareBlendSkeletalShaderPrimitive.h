@@ -34,6 +34,7 @@ class Vector;
 class VertexBufferFormat;
 class VertexBufferWriteIterator;
 class VertexBufferVector;
+struct DynamicVertexBufferJoints;
 class PoseModelTransform;
 
 // ======================================================================
@@ -106,7 +107,17 @@ private:
 
 	void skinData(int transformCount, const PoseModelTransform *transformArray, VertexBufferWriteIterator &iterator) const;
 
-	void fillVertexBuffer(int transformCount, const PoseModelTransform *transformArray, VertexBufferWriteIterator &destVertexIt) const;
+	void sendSkinnedData() const;
+
+	bool castsVolumeShadow() const;
+	bool hasOrdinaryLook() const;
+	bool bendOnCard(int transformCount, const PoseModelTransform *transformArray) const;
+	void updateProcessorCopy() const;
+
+	static bool fillForCard(void const *owner, void *vertices, DynamicVertexBufferJoints *joints);
+	static void bendOnProcessor(void const *owner);
+
+	void fillVertexBuffer(int transformCount, const PoseModelTransform *transformArray, VertexBufferWriteIterator &destVertexIt, bool alwaysUpdateExtents) const;
 
 #ifdef _DEBUG
 	static void _renderVertexMatrices(const Vector &position, const Vector &normal, const Vector &dot3Normal, float dot3Flip);
@@ -154,6 +165,11 @@ private:
 
 	SkinningMode            m_skinningMode;
 	mutable bool            m_hasBeenSkinned;
+	mutable uint32          m_skinRevision;  ///< counts the times m_systemStream was bent
+	mutable uint32          m_sentRevision;  ///< the revision m_dynamicStream holds
+	mutable bool            m_onCard;        ///< the graphics card bends: m_systemStream and m_boxExtent are old
+	mutable uint32          m_copyRevision;  ///< the pose they were brought up to since, see updateProcessorCopy()
+	bool                    m_jointsFitCard;
 
 	int                     m_dot3TextureCoordinateSetIndex;
 	bool                    m_hasDot3Vector;
@@ -191,6 +207,9 @@ inline const Shader &SoftwareBlendSkeletalShaderPrimitive::getShader() const
 
 inline float SoftwareBlendSkeletalShaderPrimitive::getRadius() const
 {
+	if (m_onCard)
+		updateProcessorCopy();
+
 	return m_boxExtent.getSphere().getRadius();
 }
 

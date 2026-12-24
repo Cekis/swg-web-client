@@ -78,6 +78,11 @@ public:
 	const Transform          *getJointToRootTransformArray() const;
 	const PoseModelTransform *getBindPoseModelToRootTransforms() const;
 
+	/// The same array as it was calculated last, without calculating it for this frame.  Valid if getPoseRevision() is not 0.
+	const PoseModelTransform *getLatestBindPoseModelToRootTransforms() const;
+	/// Changes with every calculation; no two poses of any skeletons share a number.  0: none calculated yet.
+	uint32                    getPoseRevision() const;
+
 	void                    addShaderPrimitives(const SkeletalAppearance2 &appearance) const;
 	void                    drawNow(const Transform &skeletonToWorld, const Vector &scale) const;
 
@@ -139,6 +144,7 @@ private:
 	mutable int                   m_frameLastJointToRootCalculate;
 	mutable int                   m_frameLastBindPoseModelToRootCalculate;
 	mutable int                   m_frameLastExtentCalculate;
+	mutable uint32                m_poseRevision;
 
 	SkeletonTransformNameMap     *m_transformNameMap;
 	mutable BoxExtent            *m_extent;

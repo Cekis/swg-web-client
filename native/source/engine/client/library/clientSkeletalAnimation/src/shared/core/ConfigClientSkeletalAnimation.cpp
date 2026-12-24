@@ -21,6 +21,7 @@ namespace
 	int   s_freeShaderPrimitiveFrameCount;
 
 	float s_noRenderScreenFraction;
+	float s_smallestCharacterPixels;
 	float s_noSkinningScreenFraction;
 	float s_batchRenderScreenFraction;
 	float s_hardSkinningScreenFraction;
@@ -47,6 +48,7 @@ namespace
 	bool  s_logStringSelectorAnimation;
 
 	bool  s_renderPlaybackScriptFeedback;
+	bool  s_fourWideSoftSkinning;
 
 	bool  s_lodManagerEnable;
 	float s_lodManagerFirstLodCount;
@@ -57,12 +59,18 @@ namespace
 
 	int   s_animationMaxValidReferenceCount;
 	int   s_controllerMaxChannelCount;
+	bool  s_keepAllRotationKeys;
 
 	bool  s_skeletonSegmentSanityCheckerEnabled;
 	
 	bool  s_optimizeSkinnedIndexBuffers;
+	bool  s_sendSkinnedDirectly;
+	bool  s_bendOnCard;
 
 	float s_blendTime;
+	bool  s_blendMovingStateChange;
+	bool  s_skipDropsWaitingLoop;
+	bool  s_replaceMissingBones;
 }
 
 // ======================================================================
@@ -86,6 +94,7 @@ void ConfigClientSkeletalAnimation::install()
 	KEY_INT(freeShaderPrimitiveFrameCount, defaultFreeShaderPrimitiveFrameCount);
 
 	KEY_FLOAT (noRenderScreenFraction,     1.0f / 100.0f);
+	KEY_FLOAT (smallestCharacterPixels,    0.0f);
 	KEY_FLOAT (noSkinningScreenFraction,   1.0f / 200.0f);
 	KEY_FLOAT (batchRenderScreenFraction,  1.0f /  16.0f);
 	KEY_FLOAT (hardSkinningScreenFraction, 1.0f /   4.0f);
@@ -119,6 +128,8 @@ void ConfigClientSkeletalAnimation::install()
 	KEY_BOOL      (logStringSelectorAnimation, false);
 	REGISTER_FLAG (logStringSelectorAnimation);
 
+	KEY_BOOL      (fourWideSoftSkinning, true);
+
 	KEY_BOOL      (renderPlaybackScriptFeedback, false);
 	REGISTER_FLAG (renderPlaybackScriptFeedback);
 
@@ -137,11 +148,22 @@ void ConfigClientSkeletalAnimation::install()
 
 	KEY_INT       (animationMaxValidReferenceCount, 15);
 	KEY_INT       (controllerMaxChannelCount, 15);
+	KEY_BOOL      (keepAllRotationKeys, false);
 
 	KEY_BOOL      (skeletonSegmentSanityCheckerEnabled, false);
 	
 	KEY_BOOL      (optimizeSkinnedIndexBuffers, false);
+	KEY_BOOL      (sendSkinnedDirectly, true);
+	KEY_BOOL      (bendOnCard, false);
 	KEY_FLOAT     (blendTime, 0.25f);
+	KEY_BOOL      (blendMovingStateChange, true);
+	KEY_BOOL      (skipDropsWaitingLoop, true);
+	KEY_BOOL      (replaceMissingBones, true);
+
+	// A test may change these two while the game runs.  Both are read only when a change of state is asked for: a blend that
+	// waits or runs goes on as it began, the next change goes the other way.
+	SwgLive::at("blendMovingStateChange", s_blendMovingStateChange);
+	SwgLive::at("skipDropsWaitingLoop", s_skipDropsWaitingLoop);
 #ifdef _DEBUG
 	char const *const compressionResponseFilename = ConfigFile::getKeyString("ClientSkeletalAnimation", "compressionResponseFilename", "");
 	if (strlen(compressionResponseFilename) > 0)
@@ -164,6 +186,13 @@ int ConfigClientSkeletalAnimation::getFreeShaderPrimitiveFrameCount()
 float ConfigClientSkeletalAnimation::getNoRenderScreenFraction()
 {
 	return s_noRenderScreenFraction;
+}
+
+// ----------------------------------------------------------------------
+
+float ConfigClientSkeletalAnimation::getSmallestCharacterPixels()
+{
+	return s_smallestCharacterPixels;
 }
 
 // ----------------------------------------------------------------------
@@ -301,6 +330,13 @@ bool ConfigClientSkeletalAnimation::getLogSameTrackTrumping()
 
 // ----------------------------------------------------------------------
 
+bool ConfigClientSkeletalAnimation::getFourWideSoftSkinning()
+{
+	return s_fourWideSoftSkinning;
+}
+
+// ----------------------------------------------------------------------
+
 bool ConfigClientSkeletalAnimation::getLodManagerEnable()
 {
 	return s_lodManagerEnable;
@@ -351,9 +387,30 @@ int ConfigClientSkeletalAnimation::getControllerMaxChannelCount()
 
 // ----------------------------------------------------------------------
 
+bool ConfigClientSkeletalAnimation::getKeepAllRotationKeys()
+{
+	return s_keepAllRotationKeys;
+}
+
+// ----------------------------------------------------------------------
+
 bool ConfigClientSkeletalAnimation::getSkeletonSegmentSanityCheckerEnabled()
 {
 	return s_skeletonSegmentSanityCheckerEnabled;
+}
+
+// ----------------------------------------------------------------------
+
+bool ConfigClientSkeletalAnimation::getBendOnCard()
+{
+	return s_bendOnCard;
+}
+
+// ----------------------------------------------------------------------
+
+bool ConfigClientSkeletalAnimation::getSendSkinnedDirectly()
+{
+	return s_sendSkinnedDirectly;
 }
 
 // ----------------------------------------------------------------------
@@ -371,6 +428,27 @@ bool ConfigClientSkeletalAnimation::getWarningTooManyLods()
 }
 
 //----------------------------------------------------------------------
+
+bool ConfigClientSkeletalAnimation::getBlendMovingStateChange()
+{
+	return s_blendMovingStateChange;
+}
+
+// ----------------------------------------------------------------------
+
+bool ConfigClientSkeletalAnimation::getReplaceMissingBones()
+{
+	return s_replaceMissingBones;
+}
+
+// ----------------------------------------------------------------------
+
+bool ConfigClientSkeletalAnimation::getSkipDropsWaitingLoop()
+{
+	return s_skipDropsWaitingLoop;
+}
+
+// ----------------------------------------------------------------------
 
 float ConfigClientSkeletalAnimation::getBlendTime()
 {

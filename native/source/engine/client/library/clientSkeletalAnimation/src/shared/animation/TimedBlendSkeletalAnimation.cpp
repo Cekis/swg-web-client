@@ -32,7 +32,8 @@ TimedBlendSkeletalAnimation::TimedBlendSkeletalAnimation(SkeletalAnimation *anim
 	m_blendRate(1.0f),
 	m_currentTime(0.0f),
 	m_endTime(blendTime),
-	m_terminationPolicy(terminationPolicy)
+	m_terminationPolicy(terminationPolicy),
+	m_messagesFromSecondOnly(false)
 {
 	//-- Validate preconditions.
 	if (blendTime <= cms_minBlendTime)
@@ -68,7 +69,8 @@ TimedBlendSkeletalAnimation::TimedBlendSkeletalAnimation(SkeletalAnimation *only
 	m_blendRate(1.0f),
 	m_currentTime(0.0f),
 	m_endTime(0.0f),
-	m_terminationPolicy(TP_continueRunning)
+	m_terminationPolicy(TP_continueRunning),
+	m_messagesFromSecondOnly(false)
 {
 	if (m_animation2)
 		m_animation2->fetch();
@@ -396,9 +398,16 @@ float TimedBlendSkeletalAnimation::getPlaybackFramesPerSecond() const
 
 // ----------------------------------------------------------------------
 
+void TimedBlendSkeletalAnimation::setMessagesFromSecondOnly()
+{
+	m_messagesFromSecondOnly = true;
+}
+
+// ----------------------------------------------------------------------
+
 int TimedBlendSkeletalAnimation::getMessageCount() const
 {
-	if (m_blendFraction >= 1.0f)
+	if (m_messagesFromSecondOnly || (m_blendFraction >= 1.0f))
 		return (m_animation2 ? m_animation2->getMessageCount() : 0);
 	else
 	{
@@ -413,7 +422,7 @@ int TimedBlendSkeletalAnimation::getMessageCount() const
 
 const CrcLowerString &TimedBlendSkeletalAnimation::getMessageName(int index) const
 {
-	if (m_blendFraction >= 1.0f)
+	if (m_messagesFromSecondOnly || (m_blendFraction >= 1.0f))
 	{
 		if (m_animation2)
 			return m_animation2->getMessageName(index);
@@ -445,7 +454,7 @@ const CrcLowerString &TimedBlendSkeletalAnimation::getMessageName(int index) con
 
 void TimedBlendSkeletalAnimation::getSignaledMessages(stdvector<int>::fwd &signaledMessageIndices, stdvector<float>::fwd &elapsedTimeSinceSignal) const
 {
-	if (m_blendFraction >= 1.0f)
+	if (m_messagesFromSecondOnly || (m_blendFraction >= 1.0f))
 	{
 		if (m_animation2)
 			m_animation2->getSignaledMessages(signaledMessageIndices, elapsedTimeSinceSignal);

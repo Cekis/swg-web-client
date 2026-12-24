@@ -88,6 +88,21 @@
 #endif
 #endif
 
+// ======================================================================
+
+#ifdef __EMSCRIPTEN__
+// the renderer's Demand.inc: pictures of characters are complete from the start
+extern "C" void swg_texture_demand_now(int change) __attribute__((weak));
+namespace
+{
+	struct CompletePictures
+	{
+		CompletePictures()  { if (&swg_texture_demand_now) swg_texture_demand_now(256); }
+		~CompletePictures() { if (&swg_texture_demand_now) swg_texture_demand_now(-256); }
+	};
+}
+#endif
+
 // ==============================================================================
 // SofwareBlendSkeletalShaderPrimitive Namespace
 // ==============================================================================
@@ -178,6 +193,7 @@ class SoftwareBlendSkeletalShaderPrimitive::RenderCommand
 public:
 
 	void render() const;
+	void addToSunMap(ShadowManager::Body body) const;
 
 	static RenderCommand *createTriList(int minimumVertexIndex, int numberOfVertices, int startIndex, int primitiveCount);
 	static RenderCommand *createTriStrip(int minimumVertexIndex, int numberOfVertices, int startIndex, int primitiveCount, bool flipCullMode);
@@ -335,6 +351,17 @@ inline void SoftwareBlendSkeletalShaderPrimitive::RenderCommand::render() const
 	(*m_drawPrimitiveCommand)(0, m_minimumVertexBufferIndex, m_numberOfVertices, m_startIndexBufferIndex, m_primitiveCount);
 }
 
+// ----------------------------------------------------------------------
+
+void SoftwareBlendSkeletalShaderPrimitive::RenderCommand::addToSunMap(ShadowManager::Body body) const
+{
+	DrawPrimitiveCommand const stripCommand = Graphics::drawIndexedTriangleStrip;
+	body.strip = (m_drawPrimitiveCommand == stripCommand);
+	body.first = m_startIndexBufferIndex;
+	body.count = body.strip ? m_primitiveCount : 3 * m_primitiveCount;   // strips carry their index count here
+	ShadowManager::addBody(body);
+}
+
 // ======================================================================
 // class SoftwareBlendSkeletalShaderPrimitive
 // ======================================================================
@@ -396,6 +423,11 @@ SoftwareBlendSkeletalShaderPrimitive::SoftwareBlendSkeletalShaderPrimitive(class
 	m_shadowVolume(0),
 	m_skinningMode(SM_softSkinning),
 	m_hasBeenSkinned(false),
+	m_skinRevision(0),
+	m_sentRevision(0),
+	m_onCard(false),
+	m_copyRevision(0),
+	m_jointsFitCard(true),
 	m_hasDot3Vector(false),
 	m_dot3TextureCoordinateSetIndex(-1),
 	m_haveRepresentativeColor(false),
@@ -492,8 +524,15 @@ void SoftwareBlendSkeletalShaderPrimitive::prepareToDraw() const
 	const int                 transformCount = skeleton.getTransformCount();
 	const PoseModelTransform *transformArray = skeleton.getBindPoseModelToRootTransforms();
 
+	//-- The volume is built from the bent vertices here.
+	bool const volumeShadow = castsVolumeShadow();
+
 	//-- Setup which vertex buffers will be used for rendering and compute vertex buffer data.
-	if (ms_useMultiStreamVertexBuffers)
+	if (!volumeShadow && bendOnCard(transformCount, transformArray))
+	{
+		// STATE: The graphics card bends.  Nothing to compute or send but the pose.
+	}
+	else if (ms_useMultiStreamVertexBuffers)
 	{
 		// STATE: Using multi streaming.
 
@@ -502,12 +541,7 @@ void SoftwareBlendSkeletalShaderPrimitive::prepareToDraw() const
 		VertexBufferWriteIterator  writeIterator = m_systemStream->beginWriteOnly();
 		skinData(transformCount, transformArray, writeIterator);
 
-		m_dynamicStream->lock(m_vertexCount);
-		{
-			VertexBufferWriteIterator outIt = m_dynamicStream->begin();
-			outIt.copy(m_systemStream->beginReadOnly(), m_systemStream->getNumberOfVertices());
-		}
-		m_dynamicStream->unlock();
+		sendSkinnedData();
 	}
 	else
 	{
@@ -541,26 +575,12 @@ void SoftwareBlendSkeletalShaderPrimitive::prepareToDraw() const
 			// VBs, we don't want to store a GPU-renderable VB for every shader prim, and we do want a fast
 			// single mem copy into the destination dynamic VB.  This is the solution: tradeoff memory by using
 			// a fixed system VB for each shader prim.
-			m_dynamicStream->lock(m_vertexCount);
-			{
-				VertexBufferWriteIterator outIt = m_dynamicStream->begin();
-				outIt.copy(m_systemStream->beginReadOnly(), m_systemStream->getNumberOfVertices());
-			}
-			m_dynamicStream->unlock();
+			sendSkinnedData();
 		}
 	}
 
 	//-- set the vb and ib to the shadow system
-	if (ShadowManager::getEnabled() 
-		&& ShadowManager::getAllowed() 
-		&& ShadowManager::getSkeletalShadowsVolumetric() 
-		&& ShadowVolume::getEnabled() 
-		&& m_shader->getShaderTemplate().castsShadows() 
-		&& (m_appearance.getFadeState() == SkeletalAppearance2::FS_notFading)
-		&& (m_appearance.getHologramType() == SkeletalAppearance2::HT_none)
-		&& !m_appearance.getIsBlueGlowie()
-		&& !m_appearance.getIsHolonet()
-		)
+	if (volumeShadow)
 	{
 		//-- Create shadow volume.
 		if (!m_shadowVolume)
@@ -578,12 +598,202 @@ void SoftwareBlendSkeletalShaderPrimitive::prepareToDraw() const
 		}
 	}
 
+	//-- the sun map on the card reuses the vertices just sent (webShadowBodies)
+	if (ShadowManager::collectsBodies()
+		&& m_shader->getShaderTemplate().castsShadows()
+		&& (m_appearance.getFadeState() == SkeletalAppearance2::FS_notFading)
+		&& (m_appearance.getHologramType() == SkeletalAppearance2::HT_none)
+		&& !m_appearance.getIsBlueGlowie()
+		&& !m_appearance.getIsHolonet()
+		&& m_appearance.getOwner()
+		&& m_appearance.getOwner()->isInWorldCell()
+		)
+	{
+		ShadowManager::Body body;
+		body.vertices      = m_dynamicStream;
+		body.indices       = m_indexBuffer;
+		body.objectToWorld = transform_apw;
+		for (RenderCommandVector::const_iterator it = m_renderCommands->begin(); it != m_renderCommands->end(); ++it)
+			(*it)->addToSunMap(body);
+	}
+
 	// Set the vertex buffer(s).
 	Graphics::setVertexBuffer(*m_vertexBufferVector);
 
 	// Set the index buffer.
 	NOT_NULL(m_indexBuffer);
 	Graphics::setIndexBuffer(*m_indexBuffer);
+}
+
+// ----------------------------------------------------------------------
+
+bool SoftwareBlendSkeletalShaderPrimitive::hasOrdinaryLook() const
+{
+	return (m_appearance.getFadeState() == SkeletalAppearance2::FS_notFading)
+		&& (m_appearance.getHologramType() == SkeletalAppearance2::HT_none)
+		&& !m_appearance.getIsBlueGlowie()
+		&& !m_appearance.getIsHolonet();
+}
+
+// ----------------------------------------------------------------------
+
+bool SoftwareBlendSkeletalShaderPrimitive::castsVolumeShadow() const
+{
+	return ShadowManager::getEnabled()
+		&& ShadowManager::getAllowed()
+		&& ShadowManager::getSkeletalShadowsVolumetric()
+		&& ShadowVolume::getEnabled()
+		&& m_shader->getShaderTemplate().castsShadows()
+		&& hasOrdinaryLook();
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Ask the graphics card to bend this part for the coming draws.
+ *
+ * Off by default ([ClientSkeletalAnimation] bendOnCard).  The part stays with the processor while it fades or is a
+ * hologram, casts a volume shadow, has a frozen pose, or has too many joints, and whenever the graphics layer says no.
+ */
+
+bool SoftwareBlendSkeletalShaderPrimitive::bendOnCard(int const transformCount, const PoseModelTransform *const transformArray) const
+{
+#if defined(__EMSCRIPTEN__)
+	if (!ConfigClientSkeletalAnimation::getBendOnCard()
+		|| ms_useMultiStreamVertexBuffers
+		|| !m_systemStream
+		|| !m_jointsFitCard
+		|| (transformCount > DynamicVertexBufferBend::cs_maximumJoints)
+		|| (m_skinningMode == SM_noSkinning)
+		|| ShadowManager::collectsBodies()   // the sun map reads the bent vertices from m_dynamicStream
+		|| !hasOrdinaryLook())
+		return false;
+
+	Skeleton const &skeleton = m_appearance.getSkeleton(m_lodIndex);
+
+	DynamicVertexBufferBend request;
+	request.vertexCount  = m_vertexCount;
+	request.dot3Set      = m_hasDot3Vector ? m_dot3TextureCoordinateSetIndex : -1;
+	request.jointCount   = transformCount;
+	request.joints       = transformArray->matrix[0];
+	request.poseKey      = &skeleton;
+	request.poseRevision = skeleton.getPoseRevision();
+	request.rigid        = (m_skinningMode == SM_hardSkinning);
+	request.owner        = this;
+	request.fill         = fillForCard;
+	request.processor    = bendOnProcessor;
+
+	if (!m_dynamicStream->bend(request))
+		return false;
+
+	m_onCard = true;
+	return true;
+#else
+	UNREF(transformCount);
+	UNREF(transformArray);
+	return false;
+#endif
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Write this part's unbent vertices, in m_dynamicStream's format, and the joints of each.
+ */
+
+bool SoftwareBlendSkeletalShaderPrimitive::fillForCard(void const *const owner, void *const vertices, DynamicVertexBufferJoints *joints)
+{
+	SoftwareBlendSkeletalShaderPrimitive const &self = *static_cast<SoftwareBlendSkeletalShaderPrimitive const *>(owner);
+
+	VertexBufferReadIterator source = self.m_systemStream->beginReadOnly();
+	VertexBufferDescriptor const &descriptor = *NON_NULL(source.getDescriptor());
+	memcpy(vertices, source.getDataPointer(), static_cast<size_t>(self.m_vertexCount) * descriptor.vertexSize);
+
+	byte *vertex = static_cast<byte *>(vertices);
+	TransformData const *extra = self.m_transformData;
+	for (int i = 0; i < self.m_vertexCount; ++i, vertex += descriptor.vertexSize, ++joints)
+	{
+		SourceVertex const &sourceVertex = self.m_sourceVectors[i];
+		memcpy(vertex + descriptor.offsetPosition, &sourceVertex.m_position, 3 * sizeof(float));
+		memcpy(vertex + descriptor.offsetNormal, &sourceVertex.m_normal, 3 * sizeof(float));
+		if (self.m_hasDot3Vector)
+			memcpy(vertex + descriptor.offsetTextureCoordinateSet[self.m_dot3TextureCoordinateSetIndex], self.m_sourceDot3Vectors + i, 4 * sizeof(float));
+
+		memset(joints, 0, sizeof(*joints));
+		joints->index[0]  = static_cast<uint16>(sourceVertex.m_firstTransformData.m_transformIndex);
+		joints->weight[0] = sourceVertex.m_firstTransformData.m_transformWeight;
+		for (int j = 1; j <= sourceVertex.m_extraTransformDataCount; ++j, ++extra)
+		{
+			joints->index[j & 3] = static_cast<uint16>(joints->index[j & 3] | (extra->m_transformIndex << (j < 4 ? 0 : 8)));
+			joints->weight[j]    = extra->m_transformWeight;
+		}
+	}
+
+	return true;
+}
+
+// ----------------------------------------------------------------------
+/**
+ * The graphics layer cannot bend for a draw it is about to do: do it here as always.
+ */
+
+void SoftwareBlendSkeletalShaderPrimitive::bendOnProcessor(void const *const owner)
+{
+	SoftwareBlendSkeletalShaderPrimitive const &self = *static_cast<SoftwareBlendSkeletalShaderPrimitive const *>(owner);
+	Skeleton const &skeleton = self.m_appearance.getSkeleton(self.m_lodIndex);
+
+	VertexBufferWriteIterator writeIterator = self.m_systemStream->beginWriteOnly();
+	self.skinData(skeleton.getTransformCount(), skeleton.getBindPoseModelToRootTransforms(), writeIterator);
+	self.sendSkinnedData();
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Bring m_systemStream and m_boxExtent up to the pose that was drawn last, for picking and for getRadius().
+ *
+ * Nothing is sent, and the pose is not calculated here: this may run before the animation of the frame has.
+ */
+
+void SoftwareBlendSkeletalShaderPrimitive::updateProcessorCopy() const
+{
+	Skeleton const &skeleton = m_appearance.getSkeleton(m_lodIndex);
+	uint32 const revision    = skeleton.getPoseRevision();
+	if ((revision == 0) || (revision == m_copyRevision))
+		return;
+
+	VertexBufferWriteIterator writeIterator = m_systemStream->beginWriteOnly();
+	skinData(skeleton.getTransformCount(), skeleton.getLatestBindPoseModelToRootTransforms(), writeIterator);
+
+	m_onCard       = true;
+	m_copyRevision = revision;
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Bring m_dynamicStream up to date with m_systemStream.
+ *
+ * m_systemStream stays the reference: collision, the batcher and volume shadows read it.
+ */
+
+void SoftwareBlendSkeletalShaderPrimitive::sendSkinnedData() const
+{
+	if (ConfigClientSkeletalAnimation::getSendSkinnedDirectly())
+	{
+		//-- Not bent since the last time (half-rate or no bending): the graphics layer still holds these vertices.
+		if (m_sentRevision == m_skinRevision)
+			return;
+
+		if (m_dynamicStream->upload(m_vertexCount, m_systemStream->beginReadOnly().getDataPointer()))
+		{
+			m_sentRevision = m_skinRevision;
+			return;
+		}
+	}
+
+	m_dynamicStream->lock(m_vertexCount);
+	{
+		VertexBufferWriteIterator outIt = m_dynamicStream->begin();
+		outIt.copy(m_systemStream->beginReadOnly(), m_systemStream->getNumberOfVertices());
+	}
+	m_dynamicStream->unlock();
 }
 
 // ----------------------------------------------------------------------
@@ -743,6 +953,9 @@ bool SoftwareBlendSkeletalShaderPrimitive::collide(const Vector &start_o, const 
 	bool found = false;
 
 	result.setPoint(end_o);
+
+	if (m_onCard)
+		updateProcessorCopy();
 
 	NOT_NULL(m_shader);
 	if (m_shader->getShaderTemplate().isCollidable() && m_boxExtent.intersect(start_o, result.getPoint()))
@@ -909,7 +1122,12 @@ void SoftwareBlendSkeletalShaderPrimitive::_initialize(const MeshConstructionHel
 
 	/////////////////////////////////////////////////////////////////////////////////////////
 	//-- Create the shader.
-	m_shader = ShaderTemplateList::fetchModifiableShader(mesh.getShaderTemplateName(meshPerShaderData));
+	{
+#ifdef __EMSCRIPTEN__
+		CompletePictures const complete;
+#endif
+		m_shader = ShaderTemplateList::fetchModifiableShader(mesh.getShaderTemplateName(meshPerShaderData));
+	}
 
 	/////////////////////////////////////////////////////////////////////////////////////////
 	//-- some debug checks
@@ -1039,6 +1257,8 @@ void SoftwareBlendSkeletalShaderPrimitive::_initialize(const MeshConstructionHel
 		if (localVertexTransformCount>1)
 		{
 			numberOfExtraTransformWeightPairs += localVertexTransformCount-1;
+			if (localVertexTransformCount > DynamicVertexBufferBend::cs_maximumJointsPerVertex)
+				m_jointsFitCard = false;
 		}
 	}
 	const int transformDataSize = numberOfExtraTransformWeightPairs * sizeof(TransformData);
@@ -1397,8 +1617,73 @@ void SoftwareBlendSkeletalShaderPrimitive::fillConstantVertexBufferData(const Me
 
 // ===========================================================================
 
+#if defined(__EMSCRIPTEN__)
+namespace
+{
+	// The soft loop of fillVertexBuffer with x, y and z in one wasm vector. Each lane does the scalar code's
+	// operations in the scalar code's order, so the results are the same bits. wasm has no fused multiply-add.
+	inline v128_t softRotate(PoseModelTransform const &transform, Vector const &v)
+	{
+		v128_t const x = wasm_f32x4_mul(wasm_v128_load(transform.matrix[0]), wasm_v128_load32_splat(&v.x));
+		v128_t const y = wasm_f32x4_mul(wasm_v128_load(transform.matrix[1]), wasm_v128_load32_splat(&v.y));
+		v128_t const z = wasm_f32x4_mul(wasm_v128_load(transform.matrix[2]), wasm_v128_load32_splat(&v.z));
+		return wasm_f32x4_add(wasm_f32x4_add(x, y), z);
+	}
+
+	inline v128_t softRotateTranslate(PoseModelTransform const &transform, Vector const &v)
+	{
+		return wasm_f32x4_add(softRotate(transform, v), wasm_v128_load(transform.matrix[3]));
+	}
+
+	inline void softStore(byte *const out, v128_t const v)
+	{
+		wasm_v128_store64_lane(out, v, 0);
+		wasm_v128_store32_lane(out + 8, v, 2);
+	}
+
+	template <bool dot3>
+	void fillSoftWasm(int const vertexCount, SourceVertex const *source, Dot3Vector const *sourceDot3, TransformData const *transformData,
+		PoseModelTransform const *const transforms, byte *out, int const vertexSize, int const normalOffset, int const dot3Offset, BoxExtent *const extent)
+	{
+		for (int i = 0; i < vertexCount; ++i, ++source, out += vertexSize)
+		{
+			TransformData const &first = source->m_firstTransformData;
+			PoseModelTransform const &firstTransform = transforms[first.m_transformIndex];
+			v128_t const firstWeight = wasm_v128_load32_splat(&first.m_transformWeight);
+			v128_t position = wasm_f32x4_mul(softRotateTranslate(firstTransform, source->m_position), firstWeight);
+			v128_t normal = wasm_f32x4_mul(softRotate(firstTransform, source->m_normal), firstWeight);
+			v128_t blendDot3 = wasm_f32x4_splat(0.0f);
+			if (dot3)
+				blendDot3 = wasm_f32x4_mul(softRotate(firstTransform, sourceDot3[i].m_dot3Vector), firstWeight);
+			for (int j = source->m_extraTransformDataCount; j > 0; --j, ++transformData)
+			{
+				PoseModelTransform const &transform = transforms[transformData->m_transformIndex];
+				v128_t const weight = wasm_v128_load32_splat(&transformData->m_transformWeight);
+				position = wasm_f32x4_add(position, wasm_f32x4_mul(softRotateTranslate(transform, source->m_position), weight));
+				normal = wasm_f32x4_add(normal, wasm_f32x4_mul(softRotate(transform, source->m_normal), weight));
+				if (dot3)
+					blendDot3 = wasm_f32x4_add(blendDot3, wasm_f32x4_mul(softRotate(transform, sourceDot3[i].m_dot3Vector), weight));
+			}
+			softStore(out, position);
+			softStore(out + normalOffset, normal);
+			if (dot3)
+			{
+				softStore(out + dot3Offset, blendDot3);
+				memcpy(out + dot3Offset + 12, &sourceDot3[i].m_flipState, sizeof(float));
+			}
+			if (extent && (i & 1) != 0)
+				extent->updateMinAndMax(Vector(wasm_f32x4_extract_lane(position, 0), wasm_f32x4_extract_lane(position, 1), wasm_f32x4_extract_lane(position, 2)));
+		}
+	}
+}
+#endif
+
 void SoftwareBlendSkeletalShaderPrimitive::skinData(int transformCount, const PoseModelTransform *transformArray, VertexBufferWriteIterator &iterator) const
 {
+	//-- The card has bent since: these vertices are old, whatever the modes below would skip.
+	bool const outOfDate = m_onCard;
+	m_onCard = false;
+
 	//-- Initialize doSkinning to true only on the first render.
 	bool doSkinning = true;
 
@@ -1419,12 +1704,12 @@ void SoftwareBlendSkeletalShaderPrimitive::skinData(int transformCount, const Po
 		}
 	}
 
-	if (!doSkinning)
+	if (!doSkinning && !outOfDate)
 	{
 		return;
 	}
 
-	if (m_skinningMode==SM_noSkinning && m_hasBeenSkinned)
+	if (m_skinningMode==SM_noSkinning && m_hasBeenSkinned && !outOfDate)
 	{
 		return;
 	}
@@ -1434,7 +1719,7 @@ void SoftwareBlendSkeletalShaderPrimitive::skinData(int transformCount, const Po
 	{
 		case SM_softSkinning:
 		{
-			fillVertexBuffer(transformCount, transformArray, iterator);
+			fillVertexBuffer(transformCount, transformArray, iterator, outOfDate);
 		} break;
 
 		case SM_hardSkinning:
@@ -1510,6 +1795,7 @@ void SoftwareBlendSkeletalShaderPrimitive::skinData(int transformCount, const Po
 	}
 
 	m_hasBeenSkinned = true;
+	++m_skinRevision;
 }
 
 // ----------------------------------------------------------------------
@@ -1517,9 +1803,9 @@ void SoftwareBlendSkeletalShaderPrimitive::skinData(int transformCount, const Po
  * Soft.
  */
 
-void SoftwareBlendSkeletalShaderPrimitive::fillVertexBuffer(int transformCount, const PoseModelTransform *transformArray, VertexBufferWriteIterator &destVertexIt) const
+void SoftwareBlendSkeletalShaderPrimitive::fillVertexBuffer(int transformCount, const PoseModelTransform *transformArray, VertexBufferWriteIterator &destVertexIt, bool alwaysUpdateExtents) const
 {
-	bool const updateExtentsThisFrame = (m_appearance.getRenderedFrameNumber() & 1) != 0;
+	bool const updateExtentsThisFrame = alwaysUpdateExtents || (m_appearance.getRenderedFrameNumber() & 1) != 0;
 
 	//-- We will be updating m_boxExtent every frame in fillDynamicVertexBuffer*.  
 	//   m_boxExtent will be used to help speed up collision.
@@ -1533,6 +1819,22 @@ void SoftwareBlendSkeletalShaderPrimitive::fillVertexBuffer(int transformCount, 
 	const SourceVertex *sourceVectors = m_sourceVectors;
 	const TransformData *transformData = m_transformData;
 
+#if defined(__EMSCRIPTEN__)
+	if (ConfigClientSkeletalAnimation::getFourWideSoftSkinning())
+	{
+		VertexBufferDescriptor const &descriptor = *NON_NULL(destVertexIt.getDescriptor());
+		byte *const destVertex = reinterpret_cast<byte *>(destVertexIt.getDataPointer()) + descriptor.offsetPosition;
+		int const normalOffset = descriptor.offsetNormal - descriptor.offsetPosition;
+		BoxExtent *const extent = updateExtentsThisFrame ? &m_boxExtent : 0;
+		if (m_hasDot3Vector)
+			fillSoftWasm<true>(m_vertexCount, sourceVectors, NON_NULL(m_sourceDot3Vectors), transformData, transformArray, destVertex, descriptor.vertexSize,
+				normalOffset, descriptor.offsetTextureCoordinateSet[m_dot3TextureCoordinateSetIndex] - descriptor.offsetPosition, extent);
+		else
+			fillSoftWasm<false>(m_vertexCount, sourceVectors, 0, transformData, transformArray, destVertex, descriptor.vertexSize, normalOffset, 0, extent);
+		destVertexIt += m_vertexCount;
+	}
+	else
+#endif
 	if (m_hasDot3Vector)
 	{
 		NOT_NULL(m_sourceDot3Vectors);

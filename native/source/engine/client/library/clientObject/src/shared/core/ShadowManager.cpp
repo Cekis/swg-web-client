@@ -54,6 +54,10 @@ namespace ShadowManagerNamespace
 	float ms_simpleShadowDistance     = cms_minimumSimpleShadowDistance;
 	int   ms_skeletalShadows          = SST_none;
 	float ms_timeOfDay				  = 0.0f;
+	bool  ms_collectBodies            = false;
+	float ms_bodyMapRadius            = 0.f;
+	Vector ms_bodyMapCenter;
+	ShadowManager::Bodies ms_bodies;
 	
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -339,8 +343,59 @@ float ShadowManager::getSimpleShadowDistance ()
 
 // ----------------------------------------------------------------------
 
+void ShadowManager::beginBodies ()
+{
+	ms_bodies.clear ();
+	// Same choice as the player's: no bodies with "none", outlines do it with "volumetric".
+	ms_collectBodies = ms_enabled && ms_allowed && ms_skeletalShadows == SST_simple;
+}
+
+// ----------------------------------------------------------------------
+
+void ShadowManager::endBodies ()
+{
+	if (!ms_collectBodies)
+		ms_bodies.clear ();
+	ms_collectBodies = false;
+}
+
+// ----------------------------------------------------------------------
+
+bool ShadowManager::collectsBodies ()
+{
+	return ms_collectBodies;
+}
+
+// ----------------------------------------------------------------------
+
+void ShadowManager::addBody (Body const & body)
+{
+	if (ms_collectBodies)
+		ms_bodies.push_back (body);
+}
+
+// ----------------------------------------------------------------------
+
+ShadowManager::Bodies const & ShadowManager::getBodies ()
+{
+	return ms_bodies;
+}
+
+// ----------------------------------------------------------------------
+
+void ShadowManager::setBodyMap (Vector const & center_w, float const radius)
+{
+	ms_bodyMapCenter = center_w;
+	ms_bodyMapRadius = radius;
+}
+
+// ----------------------------------------------------------------------
+
 bool ShadowManager::simpleShouldRender (Camera const & camera, Vector const & position_w, float const radius)
 {
+	if (ms_bodyMapRadius > 0.f && ms_bodyMapCenter.magnitudeBetweenSquared (position_w) < sqr (ms_bodyMapRadius))
+		return false;
+
 	return ms_enabled && shouldRender (camera, position_w, radius, ShadowManager::getSimpleShadowDistance ());
 }
 

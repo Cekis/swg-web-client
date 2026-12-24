@@ -12,6 +12,9 @@
 #include "clientSkeletalAnimation/LogicalAnimationTableTemplate.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFile/Iff.h"
+#ifdef __EMSCRIPTEN__
+#include "sharedFile/SmallFiles.h"
+#endif
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/Clock.h"
 #include "sharedFoundation/ExitChain.h"
@@ -293,6 +296,11 @@ LogicalAnimationTableTemplate *LogicalAnimationTableTemplateList::createTemplate
 	Iff  iff(pathName.getString());
 		
 	LogicalAnimationTableTemplate *const latTemplate = new LogicalAnimationTableTemplate(pathName, iff);
+
+#ifdef __EMSCRIPTEN__
+	// The first character of this kind is near: have its animations fetched before one of them is played.
+	SmallFiles::addAnimationTable(pathName.getString());
+#endif
 	WARNING_STRICT_FATAL(!latTemplate, ("LogicalAnimationTableTemplate create function for [%s] returned null.", pathName.getString()));
 
 #ifdef _DEBUG

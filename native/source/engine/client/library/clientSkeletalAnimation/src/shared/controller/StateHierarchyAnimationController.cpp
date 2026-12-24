@@ -11,6 +11,7 @@
 
 #include "clientSkeletalAnimation/AnimationAction.h"
 #include "clientSkeletalAnimation/AnimationEnvironment.h"
+#include "clientSkeletalAnimation/AnimationEnvironmentNames.h"
 #include "clientSkeletalAnimation/AnimationStateHierarchyTemplate.h"
 #include "clientSkeletalAnimation/AnimationState.h"
 #include "clientSkeletalAnimation/AnimationStateLink.h"
@@ -23,9 +24,11 @@
 #include "clientSkeletalAnimation/SkeletalAnimation.h"
 #include "clientSkeletalAnimation/SkeletalAnimationTemplate.h"
 #include "clientSkeletalAnimation/SkeletalAppearance2.h"
+#include "clientSkeletalAnimation/SpeedSkeletalAnimation.h"
 #include "clientSkeletalAnimation/TrackAnimationController.h"
 #include "sharedFoundation/ConstCharCrcLowerString.h"
 #include "sharedFoundation/ExitChain.h"
+#include "sharedMath/Vector.h"
 #include "sharedObject/Object.h"
 
 #include <string>
@@ -79,7 +82,8 @@ StateHierarchyAnimationController::StateHierarchyAnimationController(AnimationEn
 	m_currentState(new AnimationStatePath()),
 	m_trackAnimationController(new TrackAnimationController(animationEnvironment, &transformNameMap, channel)),
 	m_deferredLoopAnimationName(0),
-	m_deferredPlayTimeRemaining(0.0f)
+	m_deferredPlayTimeRemaining(0.0f),
+	m_deferredLoopIsCombatChange(false)
 {
 	//-- Fetch reference to hierarchy template.
 	if (m_hierarchyTemplate)
@@ -135,6 +139,8 @@ StateHierarchyAnimationController::~StateHierarchyAnimationController()
 
 void StateHierarchyAnimationController::alter(real deltaTime)
 {
+	bool runToRun = false;
+
 	//-- Handle deferred loop track play for state changes.  This prevents action blend from clobbering.
 	if (m_deferredLoopAnimationName)
 	{
@@ -146,7 +152,13 @@ void StateHierarchyAnimationController::alter(real deltaTime)
 		{
 			int animationId;
 
-			playAnimation(ms_locomotionTrackId, *m_deferredLoopAnimationName, true, false, true, true, animationId, NULL);
+			// The original cuts, and the new animation starts from an idle that may have no pose yet: a running character
+			// that goes into combat or out of it stands in the bind pose.  Go from run to run instead.  Some runs are created
+			// in the first alter only, so the start in the run holds until the end of this one.
+			runToRun = m_deferredLoopIsCombatChange && (getAnimationEnvironment().getVector(AnimationEnvironmentNames::cms_locomotionVelocity).magnitude() > 0.0f);
+			if (runToRun)
+				SpeedSkeletalAnimation::setStartInLocomotion(true);
+			playAnimation(ms_locomotionTrackId, *m_deferredLoopAnimationName, true, runToRun, true, true, animationId, NULL);
 
 #if LOG_LOOP_TRACK_DEFERRAL
 			DEBUG_REPORT_LOG(true, ("SHAC: delayed loop track: PLAY NOW (%d).\n", ms_locomotionTrackId));
@@ -154,10 +166,14 @@ void StateHierarchyAnimationController::alter(real deltaTime)
 
 			// Reset deferral mechanism.
 			m_deferredLoopAnimationName = 0;
+			m_deferredLoopIsCombatChange = false;
 		}
 	}
 
 	m_trackAnimationController->alter(deltaTime);
+
+	if (runToRun)
+		SpeedSkeletalAnimation::setStartInLocomotion(false);
 }
 
 // ----------------------------------------------------------------------
@@ -234,6 +250,9 @@ void StateHierarchyAnimationController::setDestinationState(const AnimationState
 	if (destinationState == *m_currentState)
 		return;
 
+	//-- A change of posture that still waits keeps its cut.
+	bool const combatChange = !skipTraversal && (!m_deferredLoopAnimationName || m_deferredLoopIsCombatChange) && isCombatChangeOnly(destinationState);
+
 	//-- Ensure destination state path exists in ash file.
 	const AnimationState *const destAnimationState = m_hierarchyTemplate->getConstAnimationState(destinationState);
 	if (!destAnimationState)
@@ -246,11 +265,16 @@ void StateHierarchyAnimationController::setDestinationState(const AnimationState
 	{
 		//-- Change the current state path to the destination state now.
 		destinationState.copyTo(*m_currentState);
+		m_deferredLoopIsCombatChange = false;
 
 		if (skipWithDelay)
 			requestDeferredLoopAnimation(destAnimationState->getLogicalAnimationName(), BasePriorityBlendAnimation::getBlendTime());
 		else
 		{
+			//-- A loop that still waits belongs to the state left behind.
+			if (ConfigClientSkeletalAnimation::getSkipDropsWaitingLoop())
+				m_deferredLoopAnimationName = 0;
+
 			//-- Play the idle for the destination state now.
 			int animationId;
 			playAnimation(ms_locomotionTrackId, destAnimationState->getLogicalAnimationName(), true, false, true, true, animationId, NULL);
@@ -431,6 +455,7 @@ void StateHierarchyAnimationController::setDestinationState(const AnimationState
 
 	//-- Request to play the idle animation for the new state after the blend to the action is complete.
 	requestDeferredLoopAnimation(destAnimationState->getLogicalAnimationName(), BasePriorityBlendAnimation::getBlendTime());
+	m_deferredLoopIsCombatChange = combatChange;
 }
 
 // ----------------------------------------------------------------------
@@ -601,7 +626,8 @@ void StateHierarchyAnimationController::playAnimation(const AnimationTrackId &tr
 	
 	if (doBlend)
 	{
-		blendMode   = TrackAnimationController::BM_linearBlend;
+		// Two runs that blend would both sound: up to twice as many footsteps.  Loops are blended for a combat change only.
+		blendMode   = (trackId == ms_locomotionTrackId) ? TrackAnimationController::BM_linearBlendNewMessagesOnly : TrackAnimationController::BM_linearBlend;
 		blendInTime = 0.15f;
 	}
 	else
@@ -690,6 +716,36 @@ SkeletalAnimation *StateHierarchyAnimationController::fetchAnimation(CrcString c
 	animationTemplate->release();
 
 	return skeletalAnimation;
+}
+
+// ----------------------------------------------------------------------
+
+bool StateHierarchyAnimationController::isCombatChangeOnly(AnimationStatePath const &destinationState) const
+{
+	if (!ConfigClientSkeletalAnimation::getBlendMovingStateChange())
+		return false;
+
+	//-- People only.  The two runs of some other bodies lie so far apart that a blend turns their parts more than the cut does.
+	if (_stricmp(m_latTemplate->getName().getString(), "appearance/lat/all_m.lat") != 0)
+		return false;
+
+	//-- One path is the other one with "combat" put in.
+	bool const intoCombat = destinationState.getPathLength() > m_currentState->getPathLength();
+	AnimationStatePath const &longPath  = intoCombat ? destinationState : *m_currentState;
+	AnimationStatePath const &shortPath = intoCombat ? *m_currentState : destinationState;
+	int const shortLength = shortPath.getPathLength();
+	if (longPath.getPathLength() != shortLength + 1)
+		return false;
+
+	int i = 0;
+	while (i < shortLength && longPath.getState(i) == shortPath.getState(i))
+		++i;
+	if (_stricmp(AnimationStateNameIdManager::getNameString(longPath.getState(i)).getString(), "combat") != 0)
+		return false;
+	for (; i < shortLength; ++i)
+		if (longPath.getState(i + 1) != shortPath.getState(i))
+			return false;
+	return true;
 }
 
 // ----------------------------------------------------------------------

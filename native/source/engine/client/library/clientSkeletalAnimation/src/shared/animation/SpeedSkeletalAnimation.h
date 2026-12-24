@@ -30,6 +30,9 @@ public:
 
 	static void                      install();
 
+	/// While set, a new instance of a character that moves starts in its run, not in the idle animation.
+	static void                      setStartInLocomotion(bool startInLocomotion);
+
 	SpeedSkeletalAnimation(const SpeedSkeletalAnimationTemplate &animationTemplate, AnimationEnvironment &animationEnvironment, const TransformNameMap &transformNameMap);
 
 	virtual bool                     alterSingleCycle(float deltaTime, SkeletalAnimation *&replacementAnimation, float &deltaTimeRemaining);

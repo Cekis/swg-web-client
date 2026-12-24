@@ -52,6 +52,7 @@
 #include "clientSkeletalAnimation/TargetPitchTransformModifier.h"
 #include "clientSkeletalAnimation/TransformAnimationController.h"
 #include "clientSkeletalAnimation/TransformAnimationResolver.h"
+#include "clientSkeletalAnimation/TransformNameMap.h"
 #include "clientTextureRenderer/TextureRenderer.h"
 #include "clientTextureRenderer/TextureRendererShaderPrimitive.h"
 #include "sharedCollision/CollideParameters.h"
@@ -60,7 +61,9 @@
 #include "sharedDebug/Profiler.h"
 #include "sharedDebug/ProfilerTimer.h"
 #include "sharedFoundation/ConstCharCrcLowerString.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ExitChain.h"
+#include "sharedFoundation/FrameRule.h"
 #include "sharedFoundation/PersistentCrcString.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFoundation/Production.h"
@@ -1081,8 +1084,8 @@ SkeletalAppearance2::SkeletalAppearance2(const SkeletalAppearanceTemplate *newAp
 	m_blueGlowieShaderTemplate(0),
 	m_blueGlowieBumpShaderTemplate(0),
 	m_holonetShaderTemplate(0),
-	m_holonetBumpShaderTemplate(0)
-	
+	m_holonetBumpShaderTemplate(0),
+	m_fileEdition(FileEdition::getCurrent())
 {
 
 	DEBUG_FATAL(!ms_installed, ("SkeletalAppearance2 not installed"));
@@ -1146,7 +1149,7 @@ SkeletalAppearance2::SkeletalAppearance2(const SkeletalAppearanceTemplate *newAp
 	//-- Initialize per-lod MRU frame number with current frame number.
 	m_perLodMruFrameVector.resize(static_cast<IntVector::size_type>(m_maxAvailableDetailLevelIndex + 1));
 	{
-		int const currentFrameNumber    = Os::getNumberOfUpdates();
+		int const currentFrameNumber    = FrameRule::tick();
 		IntVector::iterator const endIt = m_perLodMruFrameVector.end();
 		for (IntVector::iterator it = m_perLodMruFrameVector.begin(); it != endIt; ++it)
 			*it = currentFrameNumber;
@@ -1521,6 +1524,8 @@ DPVS::Object *SkeletalAppearance2::getDpvsObject() const
 
 void SkeletalAppearance2::render() const
 {
+	FileEdition::Scope const editionScope(m_fileEdition);
+
 	//-- Don't render if disabled.
 #if PRODUCTION == 0
 	if (s_disableSkeletalAppearanceRendering)
@@ -1564,7 +1569,19 @@ void SkeletalAppearance2::render() const
 	bool projectionSuccess       = camera->computeRadiusInScreenSpace(camera->rotateTranslate_w2o(object->getAppearanceSphereCenter_w()), getSphere().getRadius(), screenRadiusInPixels);
 	float screenDiameterFraction = (projectionSuccess ? (s_twoOverScreenLength * screenRadiusInPixels) : FLT_MIN);
 	
-	bool skipRender = (screenDiameterFraction <= ConfigClientSkeletalAnimation::getNoRenderScreenFraction());
+	//-- 1/100 of the screen was 8 pixels on a 768 line screen, but is 22 at 2160 lines.  A limit in pixels can only
+	//   draw further than the fraction does, never less.
+	float const smallestCharacterPixels = ConfigClientSkeletalAnimation::getSmallestCharacterPixels();
+	float noRenderScreenFraction   = ConfigClientSkeletalAnimation::getNoRenderScreenFraction();
+	float noSkinningScreenFraction = ConfigClientSkeletalAnimation::getNoSkinningScreenFraction();
+	if (smallestCharacterPixels > 0.0f)
+	{
+		noRenderScreenFraction = std::min(noRenderScreenFraction, smallestCharacterPixels * 0.5f * s_twoOverScreenLength);
+		// The frozen-pose range (1/200) lies below the fraction above and was never seen; keep it that way.
+		noSkinningScreenFraction = std::min(noSkinningScreenFraction, noRenderScreenFraction);
+	}
+
+	bool skipRender = (screenDiameterFraction <= noRenderScreenFraction);
 
 	/*if(s_maximumDesiredDetailLevelEnabled)
 	{
@@ -1607,7 +1624,7 @@ void SkeletalAppearance2::render() const
 					m_holoShaderTemplate[i] = ShaderTemplateList::fetch(cs_holoShaderLibrary[i].c_str());
 			}
 
-			int holoShaderIndex = Graphics::getFrameNumber() % 2;
+			int holoShaderIndex = FrameRule::tick() % 2;
 			if(m_blackHologramFrame && !Random::random(m_blackHologramFrame))
 			{
 				holoShaderIndex = 2; // invis this frame
@@ -1656,7 +1673,7 @@ void SkeletalAppearance2::render() const
 
 		//-- Keep track of most-recently-used frame where we used this detail level's shader prims.
 		VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(0, m_displayLodIndex, static_cast<int>(m_perLodMruFrameVector.size()));
-		m_perLodMruFrameVector[static_cast<IntVector::size_type>(m_displayLodIndex)] = Os::getNumberOfUpdates();
+		m_perLodMruFrameVector[static_cast<IntVector::size_type>(m_displayLodIndex)] = FrameRule::tick();
 
 		//-- Update extents.
 		// @todo note the case of updating extents with attached appearances could be implemented more efficiently
@@ -1714,7 +1731,7 @@ void SkeletalAppearance2::render() const
 				// Handle mesh rendering.
 
 				//-- Update the animation environment's last rendered frame number.
-				m_animationEnvironment->setMostRecentVisibleGraphicsFrameNumber(Graphics::getFrameNumber());
+				m_animationEnvironment->setMostRecentVisibleGraphicsFrameNumber(FrameRule::tick());
 
 				//-- Determine if we're batch rendering.
 				bool useBatcher = false;
@@ -1748,7 +1765,7 @@ void SkeletalAppearance2::render() const
 
 				bool const mustUseSoftSkinning = appearanceTemplate.mustUseSoftSkinning();
 
-				if (screenDiameterFraction <= ConfigClientSkeletalAnimation::getNoSkinningScreenFraction())
+				if (screenDiameterFraction <= noSkinningScreenFraction)
 					skinningMode = ShaderPrimitive::SM_noSkinning;
 				else if (!mustUseSoftSkinning && (m_forceHardSkinningEnabled || (screenDiameterFraction <= ConfigClientSkeletalAnimation::getHardSkinningScreenFraction())))
 					skinningMode = ShaderPrimitive::SM_hardSkinning;
@@ -2168,7 +2185,12 @@ bool SkeletalAppearance2::rebuildIfDirtyAndAvailable()
 
 void SkeletalAppearance2::rebuildMesh(int lodIndex)
 {
+	FileEdition::Scope const editionScope(m_fileEdition);
+
 	NP_PROFILER_AUTO_BLOCK_DEFINE("SkeletalAppearance2::rebuildMesh");
+#if defined(PLATFORM_WASM)
+	SwgPerf::count(SwgPerf::MeshRebuilds, 1);
+#endif
 
 #if PRODUCTION == 0
 	++s_rebuildMeshCallCount;
@@ -2290,7 +2312,7 @@ void SkeletalAppearance2::rebuildMesh(int lodIndex)
 
 	//-- Reset most recently used frame so we don't pitch it as soon as we create it.  Chances
 	//   are we created it because we're going to need it in the next few frames.
-	m_perLodMruFrameVector[static_cast<BoolVector::size_type>(lodIndex)] = Os::getNumberOfUpdates();
+	m_perLodMruFrameVector[static_cast<BoolVector::size_type>(lodIndex)] = FrameRule::tick();
 
 	//-- Clear out all MeshGenerator instances so we don't leak these MeshGenerator instances.
 	compositeMesh.removeAllMeshGenerators();
@@ -3498,6 +3520,8 @@ void SkeletalAppearance2::getAppearanceTemplateSkeletons(const SkeletalAppearanc
 
 void SkeletalAppearance2::fetchOwnedMeshGeneratorsForDetailLevel(const SkeletalAppearanceTemplate &appearanceTemplate, int lodIndex, MeshGeneratorVector &meshGenerators)
 {
+	FileEdition::Scope const editionScope(m_fileEdition);
+
 	//-- Get the # MeshGeneratorTemplate instances associated with this appearance.
 	const int meshGeneratorCount = appearanceTemplate.getMeshGeneratorCount();
 
@@ -3880,6 +3904,111 @@ void SkeletalAppearance2::addSkeletonSegments(Skeleton &skeleton, int lodIndex)
 
 	// release local SkeletonTemplate references
 	std::for_each(skeletonTemplates.begin(), skeletonTemplates.end(), VoidMemberFunction(&SkeletonTemplate::release));
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Find the transform that stands in for a bone the skeleton lacks at the
+ * current detail level: the nearest ancestor present in transformNameMap.
+ *
+ * The parents come from the finest detail level of the skeleton segments of
+ * this appearance and its wearables, attached as addSkeletonSegments() does it.
+ *
+ * @return  the index within transformNameMap, or -1 if there is no such ancestor.
+ */
+
+int SkeletalAppearance2::findNearestAncestorTransform(CrcString const &transformName, TransformNameMap const &transformNameMap) const
+{
+	SkeletonSegmentDescriptorVector  descriptorVector;
+	SkeletonSegmentDescriptorSet     descriptorSet;
+
+	{
+		SkeletalAppearanceTemplate const *const appearanceTemplate = safe_cast<SkeletalAppearanceTemplate const*>(getAppearanceTemplate());
+		if (!appearanceTemplate)
+			return -1;
+
+		getAppearanceTemplateSkeletons(*appearanceTemplate, descriptorSet, descriptorVector);
+	}
+
+	if (m_wornAppearanceObjects)
+	{
+		WatcherObjectVectorVector::const_iterator const endIt = m_wornAppearanceObjects->end();
+		for (WatcherObjectVectorVector::const_iterator it = m_wornAppearanceObjects->begin(); it != endIt; ++it)
+		{
+			Object const *const object = (*it).first.getPointer();
+			if (!object)
+				continue;
+
+			SkeletalAppearance2 const *const appearance = safe_cast<SkeletalAppearance2 const*>(object->getAppearance());
+			if (appearance && appearance->getAppearanceTemplate())
+				getAppearanceTemplateSkeletons(*safe_cast<SkeletalAppearanceTemplate const*>(appearance->getAppearanceTemplate()), descriptorSet, descriptorVector);
+		}
+	}
+
+	//-- get the finest detail level of each segment
+	typedef std::vector<BasicSkeletonTemplate const*>  BasicSkeletonTemplateVector;
+
+	BasicSkeletonTemplateVector  segments;
+	int                          jointCount = 0;
+	{
+		segments.reserve(descriptorVector.size());
+
+		SkeletonSegmentDescriptorVector::const_iterator const endIt = descriptorVector.end();
+		for (SkeletonSegmentDescriptorVector::const_iterator it = descriptorVector.begin(); it != endIt; ++it)
+		{
+			SkeletonTemplate const *const skeletonTemplate = SkeletonTemplateList::fetch(it->getSkeletonTemplateName());
+			NOT_NULL(skeletonTemplate);
+
+			segments.push_back(skeletonTemplate->fetchBasicSkeletonTemplate(0));
+			NOT_NULL(segments.back());
+
+			jointCount += segments.back()->getJointCount();
+			skeletonTemplate->release();
+		}
+	}
+
+	//-- walk up.  No way to the root is longer than the number of joints, so faulty data cannot keep us here.
+	int               ancestorIndex = -1;
+	CrcString const  *currentName   = &transformName;
+
+	for (int step = 0; step < jointCount; ++step)
+	{
+		//-- find the joint, in the order in which the skeleton searches its segments
+		int     jointIndex   = -1;
+		bool    found        = false;
+		size_t  segmentIndex = 0;
+
+		for (; segmentIndex < segments.size(); ++segmentIndex)
+		{
+			segments[segmentIndex]->findJointIndex(*currentName, &jointIndex, &found);
+			if (found)
+				break;
+		}
+
+		if (!found)
+			break;
+
+		//-- go to its parent: in the same segment, or the transform to which the segment is attached
+		int const parentIndex = segments[segmentIndex]->getJointParentIndexArray()[jointIndex];
+		if (parentIndex >= 0)
+			currentName = &segments[segmentIndex]->getJointName(parentIndex);
+		else
+			currentName = &descriptorVector[segmentIndex].getAttachmentTransformName();
+
+		if (!currentName->getString() || !*currentName->getString())
+			break;
+
+		found = false;
+		transformNameMap.findTransformIndex(*currentName, &ancestorIndex, &found);
+		if (found && (ancestorIndex >= 0))
+			break;
+
+		ancestorIndex = -1;
+	}
+
+	std::for_each(segments.begin(), segments.end(), VoidMemberFunction(&BasicSkeletonTemplate::release));
+
+	return ancestorIndex;
 }
 
 // ----------------------------------------------------------------------
@@ -4372,8 +4501,14 @@ void SkeletalAppearance2::unloadUnusedResources()
 	//-- Free any shader primitives that haven't been used in a given number of frames.
 	//   The lowest-detail LOD is exempt from this process.  Otherwise we would throw out
 	//   and then rebuild the lowest-detail LOD every frame when that appearance was off-screen.
-	int const freeShaderPrimFrameCount = ConfigClientSkeletalAnimation::getFreeShaderPrimitiveFrameCount();
-	int const currentFrameNumber       = Os::getNumberOfUpdates();
+	//   Frames above 60 per second count as part frames, so the time does not shrink with the frame rate.
+	int       freeShaderPrimFrameCount = ConfigClientSkeletalAnimation::getFreeShaderPrimitiveFrameCount();
+	int const currentFrameNumber       = FrameRule::tick();
+
+	//-- While the game holds more memory than this limit, unused detail levels go after a quarter of the time. 0 = no limit.
+	static int const s_byteLimitMegabytes = ConfigFile::getKeyInt("ClientSkeletalAnimation", "freeShaderPrimitiveMemoryLimitMB", 2048);
+	if (s_byteLimitMegabytes > 0 && (MemoryManager::getCurrentNumberOfBytesAllocated() / (1024 * 1024)) > static_cast<MemoryManager::ByteCount>(s_byteLimitMegabytes))
+		freeShaderPrimFrameCount /= 4;
 
 	int lodIndex = 0;
 

@@ -11,6 +11,7 @@
 
 // ======================================================================
 
+#include "sharedFile/FileEdition.h"
 #include "sharedObject/AppearanceTemplate.h"
 #include <vector>
 
@@ -165,6 +166,9 @@ private:
 	bool                         m_missingAssets;
 	bool                         m_mustUseSoftSkinning;
 	bool                         m_alwaysPlayActionGeneratorAnimations;
+
+	// What this one loads later comes from the files it was read from itself.
+	FileEdition::Type const      m_fileEdition;
 
 };
 

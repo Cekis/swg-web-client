@@ -567,6 +567,7 @@ void CompressedKeyframeAnimationTemplate::RotationChannel::load_0001(Iff &iff)
 
 		// load data
 		{
+			bool const dropKeys = s_rotationCompressionFix && !ConfigClientSkeletalAnimation::getKeepAllRotationKeys();
 			uint32 lastCompressedRotation = 0;
 			
 			for (int i = 0; i < keyCount; ++i)
@@ -575,7 +576,7 @@ void CompressedKeyframeAnimationTemplate::RotationChannel::load_0001(Iff &iff)
 				const uint32     compressedRotation = iff.read_uint32();
 
 				// Remove even frames.
-				if (!s_rotationCompressionFix || (((i == 0) || (i == (keyCount - 1)) || !(i & 1)) && (lastCompressedRotation != compressedRotation)))
+				if (!dropKeys || (((i == 0) || (i == (keyCount - 1)) || !(i & 1)) && (lastCompressedRotation != compressedRotation)))
 				{
 					m_keyDataVector.push_back(QuaternionKeyData(frameNumber, CompressedQuaternion(compressedRotation)));
 				}

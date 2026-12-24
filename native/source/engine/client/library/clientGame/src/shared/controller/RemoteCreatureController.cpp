@@ -32,6 +32,7 @@
 #include "sharedObject/AlterResult.h"
 #include "sharedObject/CellProperty.h"
 #include "sharedObject/NetworkIdManager.h"
+#include "sharedFoundation/FrameRule.h"
 #include "swgSharedUtility/Postures.def"
 #include "swgSharedUtility/States.def"
 
@@ -481,7 +482,7 @@ float RemoteCreatureController::realAlter (const float elapsedTime)
 							// larger thresholds mean less running in place but more sliding
 							if(m_desiredSpeed == 0.0f && goalDistance2d == 0.0f)
 							{
-								m_currentSpeed *= cms_stopSpeedDecayFactor;
+								m_currentSpeed *= FrameRule::keep(cms_stopSpeedDecayFactor);
 							}
 
 							//-- handle deceleration (vf - vi) / t
@@ -502,9 +503,9 @@ float RemoteCreatureController::realAlter (const float elapsedTime)
 					if(!isMountForAnyPlayer)
 					{
 						if(m_currentSpeed == 0.0f)
-							m_serverSpeed = m_serverSpeed * (isPlayer ? ANIM_SPEED_SERVER_STOP_FACTOR_PLAYER : ANIM_SPEED_SERVER_STOP_FACTOR_NPC);
+							m_serverSpeed = m_serverSpeed * FrameRule::keep(isPlayer ? ANIM_SPEED_SERVER_STOP_FACTOR_PLAYER : ANIM_SPEED_SERVER_STOP_FACTOR_NPC);
 						else
-							m_serverSpeed = (m_serverSpeed * (isPlayer ? ANIM_SPEED_SERVER_WEIGHT_FACTOR_PLAYER : ANIM_SPEED_SERVER_WEIGHT_FACTOR_NPC)) + (m_currentSpeed * (1.0f - (isPlayer ? ANIM_SPEED_SERVER_WEIGHT_FACTOR_PLAYER : ANIM_SPEED_SERVER_WEIGHT_FACTOR_NPC)));
+							m_serverSpeed = (m_serverSpeed * FrameRule::keep(isPlayer ? ANIM_SPEED_SERVER_WEIGHT_FACTOR_PLAYER : ANIM_SPEED_SERVER_WEIGHT_FACTOR_NPC)) + (m_currentSpeed * (1.0f - FrameRule::keep(isPlayer ? ANIM_SPEED_SERVER_WEIGHT_FACTOR_PLAYER : ANIM_SPEED_SERVER_WEIGHT_FACTOR_NPC)));
 						if(m_serverSpeed < 0.05f)
 							m_serverSpeed = 0.0f;
 					}

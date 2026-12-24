@@ -12,9 +12,14 @@
 
 // ======================================================================
 
+#include "sharedMath/Transform.h"
+#include "sharedMath/Vector.h"
+#include <vector>
+
 class Camera;
+class HardwareIndexBuffer;
+class HardwareVertexBuffer;
 class Object;
-class Vector;
 
 // ======================================================================
 
@@ -62,6 +67,29 @@ public:
 
 	static float getVolumetricShadowDistance ();
 	static bool  volumetricShouldRender (Camera const & camera, Vector const & position_w, float const radius);
+
+	// Skinned parts drawn this frame, for the sun map on the card. Valid from beginBodies until the next one.
+	struct Body
+	{
+		HardwareVertexBuffer const * vertices;
+		HardwareIndexBuffer const *  indices;
+		Transform                    objectToWorld;
+		int                          first;
+		int                          count;
+		bool                         strip;
+		Vector                       scale;
+
+		Body () : vertices (0), indices (0), first (0), count (0), strip (false), scale (1.f, 1.f, 1.f) {}
+	};
+	typedef std::vector<Body> Bodies;
+
+	static void   beginBodies ();
+	static void   endBodies ();
+	static bool   collectsBodies ();
+	static void   addBody (Body const & body);
+	static Bodies const & getBodies ();
+	// Simple blobs stay away inside this circle, where bodies cast real shadows. Radius 0: blobs everywhere.
+	static void   setBodyMap (Vector const & center_w, float radius);
 
 	static float getTimeOfDay();
 	static void  setTimeOfDay(float time);

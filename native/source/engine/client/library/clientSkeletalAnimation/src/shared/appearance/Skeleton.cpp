@@ -780,6 +780,7 @@ Skeleton::Skeleton(const BasicSkeletonTemplate &rootSkeletonTemplate, TransformA
 	m_frameLastJointToRootCalculate(-1),
 	m_frameLastBindPoseModelToRootCalculate(-1),
 	m_frameLastExtentCalculate(-1),
+	m_poseRevision(0),
 	m_transformNameMap(0),
 	m_extent(new BoxExtent()),
 	m_modifyingSkeleton(false),
@@ -1357,6 +1358,10 @@ void Skeleton::calculateJointToRootTransforms() const
 	++s_calculateJointToRootTransformsEvalCount;
 #endif
 
+#if defined(PLATFORM_WASM)
+	SwgPerf::Item item(SwgPerf::ItemAnimation, this, SwgPerf::Animation);
+#endif
+
 	//-- Get alter's elapsed time.  Needed for transform modifiers.
 	float const elapsedTime = getAnimationResolver().getMostRecentAlterElapsedTime();
 
@@ -1519,6 +1524,9 @@ void Skeleton::calculateJointToRootTransforms() const
 
 	//-- remember that we calculated this for this frame
 	m_frameLastJointToRootCalculate = frameNumber;
+#if defined(PLATFORM_WASM)
+	item.inputs([&](SwgPerf::Hash &h) { h.bytes(m_jointToRootTransforms, m_transformCount * sizeof(Transform)); });
+#endif
 }
 
 // ----------------------------------------------------------------------
@@ -1576,6 +1584,11 @@ void Skeleton::calculateBindPoseModelToRootTransforms() const
 
 	//-- remember we calculated this already for this frame
 	m_frameLastBindPoseModelToRootCalculate = frameNumber;
+
+	static uint32 s_lastPoseRevision = 0;
+	if (++s_lastPoseRevision == 0)
+		++s_lastPoseRevision;
+	m_poseRevision = s_lastPoseRevision;
 }
 
 // ----------------------------------------------------------------------
@@ -1735,6 +1748,20 @@ const PoseModelTransform *Skeleton::getBindPoseModelToRootTransforms() const
 	calculateBindPoseModelToRootTransforms();
 
 	return m_bindPoseModelToRootTransforms;
+}
+
+// ----------------------------------------------------------------------
+
+const PoseModelTransform *Skeleton::getLatestBindPoseModelToRootTransforms() const
+{
+	return m_bindPoseModelToRootTransforms;
+}
+
+// ----------------------------------------------------------------------
+
+uint32 Skeleton::getPoseRevision() const
+{
+	return m_poseRevision;
 }
 
 // ----------------------------------------------------------------------
@@ -1906,6 +1933,7 @@ void Skeleton::allocateTransformArrays(int transformCount)
 		m_bindPoseModelToRootTransformBackingStore = 0;
 		m_bindPoseModelToRootTransforms            = 0;
 	}
+	m_poseRevision = 0;
 
 	//-------------------------------------------------------
 	//-- Create new storage, aligned to 32 bytes.

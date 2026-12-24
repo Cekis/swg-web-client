@@ -30,6 +30,7 @@
 #include "sharedMath/Segment3d.h"
 #include "sharedMath/Transform.h"
 #include "sharedMath/Vector.h"
+#include "sharedObject/AppearanceRegister.h"
 #include "sharedObject/AlterResult.h"
 #include "sharedObject/CustomizationData.h"
 #include "sharedObject/CustomizationDataProperty.h"
@@ -916,6 +917,7 @@ LightsaberAppearance::LightsaberAppearance(LightsaberAppearanceTemplate const &a
 
 	//-- Setup hilt object.
 	m_hiltObject->setAppearance(m_hiltAppearance);
+	AppearanceRegister::remove(m_hiltAppearance); // changes only with the whole
 	{
 		DPVS::Object *dpvsObject = m_hiltAppearance->getDpvsObject();
 		dpvsObject->setVisibilityParent(m_dpvsObject);

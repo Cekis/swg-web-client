@@ -39,6 +39,9 @@
 
 #include <vector>
 #include <algorithm>
+#include <map>
+
+#include "sharedFoundation/ConfigFile.h"
 
 //===================================================================
 
@@ -111,6 +114,31 @@ namespace ShadowVolumeNamespace
 
 	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
+	// Off by default: parts above 3,640 triangles get an outline too. The original left them without a shadow.
+	bool largeParts ()
+	{
+		static bool const on = ConfigFile::getKeyBool ("ClientObject", "outlineLargeParts", false);
+		return on;
+	}
+
+	// The quads of one batch are counted with 16 bit indices, three vertices each.
+	int batchLimit ()
+	{
+		int const limit = std::min (ms_maximumVertexBufferSize, 65532);
+		return limit - limit % 3;
+	}
+
+	// Finds the same first match as findOrAdd and addEdge, without looking through the whole list for every corner.
+	struct VectorLess
+	{
+		bool operator() (Vector const & a, Vector const & b) const
+		{
+			return a.x != b.x ? a.x < b.x : a.y != b.y ? a.y < b.y : a.z < b.z;
+		}
+	};
+	typedef std::map<Vector, Index, VectorLess> VectorMap;
+	typedef std::multimap<std::pair<int, int>, int> EdgeMap;
+
 	Index findOrAdd (Vector* vList, int& numberOfVertices, const Vector& vector)
 	{
 		int i;
@@ -123,6 +151,33 @@ namespace ShadowVolumeNamespace
 		++numberOfVertices;
 
 		return static_cast<Index> (i);
+	}
+
+	Index findOrAdd (VectorMap & known, Vector* vList, int& numberOfVertices, const Vector& vector)
+	{
+		VectorMap::iterator const i = known.find (vector);
+		if (i != known.end ())
+			return i->second;
+
+		Index const n = static_cast<Index> (numberOfVertices);
+		vList [numberOfVertices++] = vector;
+		known.insert (std::make_pair (vector, n));
+		return n;
+	}
+
+	// Position in the edge list where addEdge has to start: at the open edge with these ends, or at the end of the list.
+	int findOpenEdge (EdgeMap & open, int const v0, int const v1, int const numberOfEdges)
+	{
+		std::pair<int, int> const key (std::min (v0, v1), std::max (v0, v1));
+		EdgeMap::iterator const i = open.find (key);
+		if (i == open.end ())
+		{
+			open.insert (std::make_pair (key, numberOfEdges));
+			return numberOfEdges;
+		}
+		int const edge = i->second;
+		open.erase (i); // this face is its second one
+		return edge;
 	}
 
 	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -1326,6 +1381,9 @@ void ShadowVolume::addPrimitive (const VertexBufferReadIterator& vi, const int n
 	if (numberOfVertices == 0 && numberOfIndices == 0)
 		return;
 
+	bool const large = largeParts () && numberOfIndices * 6 > 65536;
+	VectorMap known;
+
 	NOT_NULL (indexArray);
 
 	//-- for static shadow volumes, we can have more than one primitive. for animating shadow volumes, we can only have one primitive
@@ -1365,7 +1423,9 @@ void ShadowVolume::addPrimitive (const VertexBufferReadIterator& vi, const int n
 			//-- create a compact vb/ib using as much sharing as possible
 			int i;
 			for (i = 0; i < numberOfIndices; ++i, ++ii)
-				shadowPrimitive.compactIndexArray [shadowPrimitive.compactIndexCount++] = findOrAdd (shadowPrimitive.compactVertexArray, shadowPrimitive.compactVertexCount, (vi + *ii).getPosition ());
+				shadowPrimitive.compactIndexArray [shadowPrimitive.compactIndexCount++] = large
+					? findOrAdd (known, shadowPrimitive.compactVertexArray, shadowPrimitive.compactVertexCount, (vi + *ii).getPosition ())
+					: findOrAdd (shadowPrimitive.compactVertexArray, shadowPrimitive.compactVertexCount, (vi + *ii).getPosition ());
 #else
 			int i;
 
@@ -1389,14 +1449,16 @@ void ShadowVolume::addPrimitive (const VertexBufferReadIterator& vi, const int n
 			int i;
 			for (i = 0; i < numberOfIndices; ++i, ++ii)
 			{
-				const Index destinationIndex = findOrAdd (shadowPrimitive.compactVertexArray, shadowPrimitive.compactVertexCount, (vi + *ii).getPosition ());
+				const Index destinationIndex = large
+					? findOrAdd (known, shadowPrimitive.compactVertexArray, shadowPrimitive.compactVertexCount, (vi + *ii).getPosition ())
+					: findOrAdd (shadowPrimitive.compactVertexArray, shadowPrimitive.compactVertexCount, (vi + *ii).getPosition ());
 				shadowPrimitive.compactIndexArray [shadowPrimitive.compactIndexCount++] = destinationIndex;
 				shadowPrimitive.compactIndexArrayToIndexArrayMap [destinationIndex] = *ii;
 			}
 		}
 	}
 
-	if (shadowPrimitive.compactIndexCount * 6 > 65536)
+	if (shadowPrimitive.compactIndexCount * 6 > 65536 && !largeParts ())
 	{
 		DEBUG_WARNING (true, ("ShadowVolume::precompute (%s) - too many indices!", m_debugName ? m_debugName : "NULL"));
 
@@ -1468,6 +1530,7 @@ void ShadowVolume::addPrimitive (const VertexBufferReadIterator& vi, const int n
 		//-- compute edge connectivity
 		if (!shadowPrimitive.computedEdgeConnectivity)
 		{
+			EdgeMap open;
 			int i;
 			for (i = 0; i < shadowPrimitive.compactFaceCount; ++i)
 			{
@@ -1495,9 +1558,23 @@ void ShadowVolume::addPrimitive (const VertexBufferReadIterator& vi, const int n
 #endif
 
 				//-- compute edge array (only needs to be done once)
-				addEdge (shadowPrimitive.compactEdgeArray, shadowPrimitive.compactEdgeCount, i0, i1, i);
-				addEdge (shadowPrimitive.compactEdgeArray, shadowPrimitive.compactEdgeCount, i1, i2, i);
-				addEdge (shadowPrimitive.compactEdgeArray, shadowPrimitive.compactEdgeCount, i2, i0, i);
+				if (large)
+				{
+					int const corner [4] = { i0, i1, i2, i0 };
+					for (int k = 0; k < 3; ++k)
+					{
+						int const at = findOpenEdge (open, corner [k], corner [k + 1], shadowPrimitive.compactEdgeCount);
+						int rest = shadowPrimitive.compactEdgeCount - at;
+						addEdge (shadowPrimitive.compactEdgeArray + at, rest, corner [k], corner [k + 1], i);
+						shadowPrimitive.compactEdgeCount = at + rest;
+					}
+				}
+				else
+				{
+					addEdge (shadowPrimitive.compactEdgeArray, shadowPrimitive.compactEdgeCount, i0, i1, i);
+					addEdge (shadowPrimitive.compactEdgeArray, shadowPrimitive.compactEdgeCount, i1, i2, i);
+					addEdge (shadowPrimitive.compactEdgeArray, shadowPrimitive.compactEdgeCount, i2, i0, i);
+				}
 			}
 
 			shadowPrimitive.computedEdgeConnectivity = true;
@@ -1760,13 +1837,14 @@ void ShadowVolume::extrudeShadowVolume (const Vector& directionToLight_o) const
 				ms_shadowEdgePrimitiveList.push_back (newShadowEdgePrimitive);
 			}
 
-			ShadowEdgePrimitive & shadowEdgePrimitive = ms_shadowEdgePrimitiveList [ms_numberOfShadowEdgePrimitives++];
+			// A pointer, not a reference: assigning to a reference overwrote the full batch with the next one.
+			ShadowEdgePrimitive * shadowEdgePrimitive = &ms_shadowEdgePrimitiveList [ms_numberOfShadowEdgePrimitives++];
 
-			VertexBufferWriteIterator sv = shadowEdgePrimitive.shadowEdgeVertexBuffer->begin ();
-			shadowEdgePrimitive.shadowEdgeVertexCount = 0;
+			VertexBufferWriteIterator sv = shadowEdgePrimitive->shadowEdgeVertexBuffer->begin ();
+			shadowEdgePrimitive->shadowEdgeVertexCount = 0;
 
-			Index* si = shadowEdgePrimitive.shadowEdgeIndexBuffer->begin ();
-			shadowEdgePrimitive.shadowEdgeIndexCount = 0;
+			Index* si = shadowEdgePrimitive->shadowEdgeIndexBuffer->begin ();
+			shadowEdgePrimitive->shadowEdgeIndexCount = 0;
 
 			Vector v0;
 			Vector v1;
@@ -1848,7 +1926,7 @@ void ShadowVolume::extrudeShadowVolume (const Vector& directionToLight_o) const
 #endif
 
 					//-- figure out which ShadowEdgePrimitive we're on
-					if (shadowEdgePrimitive.shadowEdgeVertexCount >= ms_maximumVertexBufferSize)
+					if (shadowEdgePrimitive->shadowEdgeVertexCount >= batchLimit ())
 					{
 						if (ms_numberOfShadowEdgePrimitives >= ms_shadowEdgePrimitiveList.size ())
 						{
@@ -1861,13 +1939,15 @@ void ShadowVolume::extrudeShadowVolume (const Vector& directionToLight_o) const
 							ms_shadowEdgePrimitiveList.push_back (newShadowEdgePrimitive);
 						}
 
-						shadowEdgePrimitive = ms_shadowEdgePrimitiveList [ms_numberOfShadowEdgePrimitives++];
+						shadowEdgePrimitive = &ms_shadowEdgePrimitiveList [ms_numberOfShadowEdgePrimitives++];
 
-						sv = shadowEdgePrimitive.shadowEdgeVertexBuffer->begin ();
-						shadowEdgePrimitive.shadowEdgeVertexCount = 0;
+						sv = shadowEdgePrimitive->shadowEdgeVertexBuffer->begin ();
+						shadowEdgePrimitive->shadowEdgeVertexCount = 0;
 
-						si = shadowEdgePrimitive.shadowEdgeIndexBuffer->begin ();
-						shadowEdgePrimitive.shadowEdgeIndexCount = 0;
+						si = shadowEdgePrimitive->shadowEdgeIndexBuffer->begin ();
+						shadowEdgePrimitive->shadowEdgeIndexCount = 0;
+
+						numberOfShadowVolumeQuads = 0; // the indices count from the start of this batch
 					}
 
 					//-- add two triangles to the shadow vertex list
@@ -1917,11 +1997,11 @@ void ShadowVolume::extrudeShadowVolume (const Vector& directionToLight_o) const
 					++numberOfShadowVolumeQuads;
 
 #if SHADOW_EXTRUDE_TO_POINT
-					shadowEdgePrimitive.shadowEdgeVertexCount += 3;
-					shadowEdgePrimitive.shadowEdgeIndexCount += 3;
+					shadowEdgePrimitive->shadowEdgeVertexCount += 3;
+					shadowEdgePrimitive->shadowEdgeIndexCount += 3;
 #else
-					shadowEdgePrimitive.shadowEdgeVertexCount += 4;
-					shadowEdgePrimitive.shadowEdgeIndexCount += 6;
+					shadowEdgePrimitive->shadowEdgeVertexCount += 4;
+					shadowEdgePrimitive->shadowEdgeIndexCount += 6;
 #endif
 				}
 			}
@@ -1972,7 +2052,7 @@ void ShadowVolume::renderShadowVolumeCaps (const ShadowVolume::CapMode capMode) 
 				if (shadowPrimitive.shadowFrontIndexCount)
 				{
 					setVertexBuffer (shadowPrimitive.shadowVertexBuffer, shadowPrimitive.shadowVertexBuffer->getNumberOfVertices ());
-					setIndexBuffer (shadowPrimitive.shadowFrontIndexBuffer, shadowPrimitive.shadowFrontIndexBuffer->getNumberOfIndices ());
+					setIndexBuffer (shadowPrimitive.shadowFrontIndexBuffer, shadowPrimitive.shadowFrontIndexCount);
 					Graphics::drawIndexedTriangleList (0, 0, shadowPrimitive.shadowVertexBuffer->getNumberOfVertices (), 0, shadowPrimitive.shadowFrontIndexCount / 3);
 				}
 			}
@@ -1989,7 +2069,7 @@ void ShadowVolume::renderShadowVolumeCaps (const ShadowVolume::CapMode capMode) 
 				if (shadowPrimitive.shadowBackIndexCount)
 				{
 					setVertexBuffer (shadowPrimitive.shadowVertexBuffer, shadowPrimitive.shadowVertexBuffer->getNumberOfVertices ());
-					setIndexBuffer (shadowPrimitive.shadowBackIndexBuffer, shadowPrimitive.shadowBackIndexBuffer->getNumberOfIndices ());
+					setIndexBuffer (shadowPrimitive.shadowBackIndexBuffer, shadowPrimitive.shadowBackIndexCount);
 					Graphics::drawIndexedTriangleList (0, 0, shadowPrimitive.shadowVertexBuffer->getNumberOfVertices (), 0, shadowPrimitive.shadowBackIndexCount / 3);
 				}
 			}

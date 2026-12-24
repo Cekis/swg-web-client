@@ -34,6 +34,7 @@ namespace SpeedSkeletalAnimationNamespace
 {
 	float cs_transitionToIdleBlendTime       = 0.3f;
 	float cs_transitionToLocomotionBlendTime = 0.25f;
+	thread_local bool cs_startInLocomotion;
 }
 
 using namespace SpeedSkeletalAnimationNamespace;
@@ -314,8 +315,24 @@ SpeedSkeletalAnimation::SpeedSkeletalAnimation(const SpeedSkeletalAnimationTempl
 	std::sort(m_speedChoices->begin(), m_speedChoices->end(), SpeedChoice::LessRecordedSpeedComparator());
 
 	//-- Create the evaluation animation, initialize it to be 100% idle.
-	m_evaluationAnimation = new TimedBlendSkeletalAnimation(m_idleAnimation);
+	//   A character that moves already does not come from idle.  The idle animation may be one that has no pose before its first
+	//   alter (StringSelectorSkeletalAnimation), and that is never altered while locomoting: the blend would start in the bind pose.
+	if (cs_startInLocomotion && !m_speedChoices->empty() && (m_locomotionVelocity.magnitude() > 0.0f))
+	{
+		m_currentState = S_locomoting;
+		IGNORE_RETURN(prepareLocomotionAnimation(m_locomotionVelocity.magnitude()));
+		m_evaluationAnimation = new TimedBlendSkeletalAnimation(m_locomotionAnimation);
+	}
+	else
+		m_evaluationAnimation = new TimedBlendSkeletalAnimation(m_idleAnimation);
 	m_evaluationAnimation->fetch();
+}
+
+// ----------------------------------------------------------------------
+
+void SpeedSkeletalAnimation::setStartInLocomotion(bool const startInLocomotion)
+{
+	cs_startInLocomotion = startInLocomotion;
 }
 
 // ----------------------------------------------------------------------

@@ -94,7 +94,11 @@ public:
 	enum BlendMode
 	{
 		BM_noBlend,
-		BM_linearBlend
+		BM_linearBlend,
+
+		/// As BM_linearBlend, but only the new animation sends messages: from one run to the next, the footsteps
+		/// are those of the new run alone, as with a cut.
+		BM_linearBlendNewMessagesOnly
 	};
 
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

@@ -420,6 +420,8 @@ TransformAnimationController *SkeletalAppearanceTemplate::createAnimationControl
 
 Appearance *SkeletalAppearanceTemplate::createAppearance() const
 {
+	FileEdition::Scope const editionScope(m_fileEdition);
+
 	if (!m_missingAssets)
 	{
 		//-- Create the appearance.
@@ -575,7 +577,8 @@ SkeletalAppearanceTemplate::SkeletalAppearanceTemplate() :
 	m_latVector(),
 	m_missingAssets(false),
 	m_mustUseSoftSkinning(false),
-	m_alwaysPlayActionGeneratorAnimations(false)
+	m_alwaysPlayActionGeneratorAnimations(false),
+	m_fileEdition(FileEdition::getCurrent())
 {
 }
 
@@ -781,7 +784,8 @@ SkeletalAppearanceTemplate::SkeletalAppearanceTemplate(const char *name, Iff &if
 	m_latVector(),
 	m_missingAssets(false),
 	m_mustUseSoftSkinning(false),
-	m_alwaysPlayActionGeneratorAnimations(false)
+	m_alwaysPlayActionGeneratorAnimations(false),
+	m_fileEdition(FileEdition::getCurrent())
 {
 	iff.enterForm(TAG_SMAT);
 	{

@@ -91,6 +91,7 @@ private:
 	SkeletalAnimation *fetchAnimation(CrcString const &logicalAnimationName);
 
 	void               requestDeferredLoopAnimation(CrcString const &logicalAnimationName, float waitTime);
+	bool               isCombatChangeOnly(AnimationStatePath const &destinationState) const;
 
 	// disabled
 	StateHierarchyAnimationController(const StateHierarchyAnimationController&);
@@ -119,6 +120,9 @@ private:
 
 	CrcString const                             *m_deferredLoopAnimationName;
 	float                                        m_deferredPlayTimeRemaining;
+
+	/// The deferred loop follows from changes into or out of combat only.
+	bool                                         m_deferredLoopIsCombatChange;
 };
 
 // ======================================================================

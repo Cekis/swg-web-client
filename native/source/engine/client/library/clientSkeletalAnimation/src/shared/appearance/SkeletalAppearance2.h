@@ -13,6 +13,7 @@
 
 #include "sharedCollision/BoxExtent.h"
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/Timer.h"
+#include "sharedFile/FileEdition.h"
 #include "sharedObject/Appearance.h"
 #include <vector>
 
@@ -35,6 +36,7 @@ class Skeleton;
 class Sphere;
 class TransformAnimationController;
 class TransformAnimationResolver;
+class TransformNameMap;
 class TransformModifier;
 class Vector;
 
@@ -142,6 +144,7 @@ public:
 
 	bool                                rebuildIfDirtyAndAvailable();
 	void                                rebuildMesh(int lodIndex);
+	int                                 findNearestAncestorTransform(CrcString const &transformName, TransformNameMap const &transformNameMap) const;
 
 	void                                setShowMesh(bool showIt);
 	void                                setShowAttachments(bool enabled);
@@ -482,6 +485,9 @@ private:
 	mutable ShaderTemplate const *			  m_holoShaderTemplate[m_maxShaderSize];	
     mutable ShaderTemplate const *            m_holonetShaderTemplate;
 	mutable ShaderTemplate const *            m_holonetBumpShaderTemplate;
+
+	// What this one loads later comes from the files it was read from itself.
+	FileEdition::Type const                   m_fileEdition;
 };
 
 // ==================================================================

@@ -78,6 +78,7 @@ const BasicMeshGeneratorTemplate *LodMeshGeneratorTemplate::fetchBasicMeshGenera
 	if (!m_meshGeneratorTemplates[static_cast<BasicMeshGeneratorTemplateVector::size_type>(detailIndex)])
 	{
 		//-- Load the mesh generator template now.
+		FileEdition::Scope const editionScope(m_fileEdition);
 		CrcLowerString const *const pathName = m_pathNames[static_cast<CrcStringVector::size_type>(detailIndex)];
 		NOT_NULL(pathName);
 
@@ -168,7 +169,8 @@ MeshGeneratorTemplate *LodMeshGeneratorTemplate::create(Iff *iff, CrcString cons
 LodMeshGeneratorTemplate::LodMeshGeneratorTemplate(Iff &iff, CrcString const &filename) :
 	MeshGeneratorTemplate(filename),
 	m_pathNames(),
-	m_meshGeneratorTemplates()
+	m_meshGeneratorTemplates(),
+	m_fileEdition(FileEdition::getCurrent())
 {
 	iff.enterForm(TAG_MLOD);
 

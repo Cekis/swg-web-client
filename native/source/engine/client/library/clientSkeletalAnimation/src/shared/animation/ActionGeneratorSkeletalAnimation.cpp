@@ -18,6 +18,7 @@
 #include "clientSkeletalAnimation/TransformAnimationResolver.h"
 #include "clientSkeletalAnimation/TransformNameMap.h"
 #include "sharedFoundation/CrcLowerString.h"
+#include "sharedFoundation/FrameRule.h"
 #include "sharedMath/Quaternion.h"
 #include "sharedMath/Vector.h"
 #include "sharedObject/Object.h"
@@ -79,7 +80,7 @@ bool ActionGeneratorSkeletalAnimation::alterSingleCycle(float deltaTime, Skeleta
 			// We'll skip it if we haven't rendered it recently and if the SAT doesn't specifically require us to play all action generator animations.
 			int const  mruGraphicsFrameNumber = m_animationEnvironment.getMostRecentVisibleGraphicsFrameNumber();
 
-			if ((mruGraphicsFrameNumber == std::numeric_limits<int>::min()) || ((Graphics::getFrameNumber() - mruGraphicsFrameNumber) > ConfigClientSkeletalAnimation::getSkipActionGenerationFrameCount()))
+			if ((mruGraphicsFrameNumber == std::numeric_limits<int>::min()) || ((FrameRule::tick() - mruGraphicsFrameNumber) > ConfigClientSkeletalAnimation::getSkipActionGenerationFrameCount()))
 			{
 				// Skip because we've never rendered or we haven't rendered recently enough.
 				playAction = false;
