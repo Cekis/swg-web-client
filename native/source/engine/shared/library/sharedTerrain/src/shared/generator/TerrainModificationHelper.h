@@ -23,6 +23,7 @@ public:
 	static void setRotation (TerrainGenerator::Layer* layer, float angle);
 	static void setHeight (TerrainGenerator::Layer* layer, float height);
 	static TerrainGenerator::Layer* importLayer (const char* filename);
+	static TerrainGenerator::Layer* copyLayer (const TerrainGenerator::Layer& layer);
 
 private:
 

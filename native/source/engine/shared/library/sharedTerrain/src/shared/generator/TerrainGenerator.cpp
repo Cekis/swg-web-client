@@ -1834,6 +1834,24 @@ void TerrainGenerator::removeLayer (Layer* const layer, const bool doDelete)
 
 //-------------------------------------------------------------------
 
+/**
+ * The new layer takes the place of the old one, which is deleted. The order of the layers decides what the ground becomes.
+ */
+void TerrainGenerator::replaceLayer (Layer* const layer, Layer* const newLayer)
+{
+	for (int i = 0; i < m_layerList.getNumberOfElements (); ++i)
+		if (m_layerList [i] == layer)
+		{
+			m_layerList [i] = newLayer;
+			delete layer;
+			return;
+		}
+
+	DEBUG_FATAL (true, ("layer not found in layer list"));
+}
+
+//-------------------------------------------------------------------
+
 void TerrainGenerator::affect (const GeneratorChunkData& generatorChunkData) const
 {
 	int i;

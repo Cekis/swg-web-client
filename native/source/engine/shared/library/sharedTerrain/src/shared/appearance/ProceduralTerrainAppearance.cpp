@@ -938,12 +938,15 @@ void ProceduralTerrainAppearance::addLayer (const TerrainGenerator::Layer* layer
 #endif
 
 	m_runTimeRuleList->push_back (const_cast<TerrainGenerator::Layer*> (layer));
+	layerChanged (layer, false);
 }  //lint !e1762  // function could be made const
 
 //-------------------------------------------------------------------
 
 void ProceduralTerrainAppearance::removeLayer (const TerrainGenerator::Layer* layer)
 {
+	layerChanged (layer, true);
+
 	TerrainGenerator* const generator = const_cast<TerrainGenerator*> (proceduralTerrainAppearanceTemplate->getTerrainGenerator ());
 
 	generator->removeLayer (const_cast<TerrainGenerator::Layer*> (layer), false);
@@ -954,6 +957,15 @@ void ProceduralTerrainAppearance::removeLayer (const TerrainGenerator::Layer* la
 	else
 		DEBUG_WARNING (true, ("run-time rule %s not found", layer->getName ()));
 }  //lint !e1762  // function could be made const
+
+//-------------------------------------------------------------------
+
+/**
+ * A layer from addLayer was added, moved, turned or raised, or it is about to be removed and must not be used any more.
+ */
+void ProceduralTerrainAppearance::layerChanged (const TerrainGenerator::Layer* /*layer*/, bool /*isRemoved*/)
+{
+}
 
 //-------------------------------------------------------------------
 

@@ -138,6 +138,7 @@ public:
 	virtual const Vector2d getCenter () const;
 	virtual void setCenter (const Vector2d& center);
 	virtual void setRotation (float angle);
+	void copyTransform (const BoundaryRectangle& rhs);
 
 	bool isLocalWaterTable () const;
 	void setLocalWaterTable (bool localWaterTable);

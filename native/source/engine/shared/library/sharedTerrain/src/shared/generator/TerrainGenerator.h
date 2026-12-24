@@ -543,6 +543,7 @@ public:
 	void               addLayer (Layer* layer);
 	void               removeLayer (int index);
 	void               removeLayer (Layer* layer, bool doDelete);
+	void               replaceLayer (Layer* layer, Layer* newLayer);
 	void               promoteLayer (const Layer* layer);
 	void               demoteLayer (const Layer* layer);
 

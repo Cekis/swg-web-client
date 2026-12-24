@@ -650,6 +650,16 @@ void BoundaryRectangle::setRotation (const float angle)
 }
 
 //-------------------------------------------------------------------
+/**
+ * Where setCenter and setRotation have put the other one, which is not saved with it.
+ */
+void BoundaryRectangle::copyTransform (const BoundaryRectangle& rhs)
+{
+	m_useTransform = rhs.m_useTransform;
+	m_transform = rhs.m_transform;
+}
+
+//-------------------------------------------------------------------
 
 bool BoundaryRectangle::isLocalWaterTable () const
 {

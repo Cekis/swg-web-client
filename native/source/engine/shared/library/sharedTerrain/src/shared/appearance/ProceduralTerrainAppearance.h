@@ -301,6 +301,7 @@ public:
 	//-- run-time rule addition interface
 	void                  addLayer (const TerrainGenerator::Layer* layer);
 	void                  removeLayer (const TerrainGenerator::Layer* layer);
+	virtual void          layerChanged (const TerrainGenerator::Layer* layer, bool isRemoved);
 	void                  prepareGenerator ();
 	float                 generateHeight_expensive (const Vector2d& position_w);
 

@@ -164,6 +164,10 @@ void ClientObjectTerrainModificationNotification::updateTerrain (Object& object,
 	//-- prepare the terrain
 	ms_terrainAppearance->prepareGenerator ();
 
+	//-- after removeFromWorld the terrain does not know the layer any more
+	if (updateNewExtent || !updateOldExtent)
+		ms_terrainAppearance->layerChanged (layer, false);
+
 	//-- get the new extent of the layer
 	layer->calculateExtent ();
 	Rectangle2d newExtent;

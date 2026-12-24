@@ -1343,6 +1343,9 @@ void ClientProceduralTerrainAppearance::threadRoutine()
 			if (getChunkTree ()->getTopNode ()->getChunk () == 0)
 				WARNING(true, ("ClientProceduralTerrainAppearance_LevelOfDetail processing threadRoutine with no master chunk"));
 
+			//-- the chunk was claimed after these changes, or is claimed again because of later ones
+			takeRunTimeRuleChanges ();
+
 			//-- we can desynchronize while we do the actual (expensive) work of creating the chunk
 			m_requestCriticalSection.leave ();
 			// Thread can't terminate until the critical section is released
@@ -1350,7 +1353,8 @@ void ClientProceduralTerrainAppearance::threadRoutine()
 #ifdef __EMSCRIPTEN__
 			JobTrace::Scope const trace ("ground thread makes a piece", 0);
 #endif
-			requestInfo.m_chunk = createClientChunk (requestInfo.m_x, requestInfo.m_z, requestInfo.m_size, 0);
+			applyRunTimeRuleChanges ();
+			requestInfo.m_chunk = createClientChunk (requestInfo.m_x, requestInfo.m_z, requestInfo.m_size, 0, m_requestGround);
 			// If it terminates while we are creating the chunk, the flow of control will be B
 
 			//-- resync to modify the completed chunk request info

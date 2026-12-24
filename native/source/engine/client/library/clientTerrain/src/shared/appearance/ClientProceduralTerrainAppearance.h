@@ -135,6 +135,8 @@ public:
 	struct LevelOfDetail;
 
 	struct GroundHelper;
+	struct RunTimeRuleChange;
+	typedef stdvector<RunTimeRuleChange>::fwd RunTimeRuleChangeList;
 
 	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -297,7 +299,11 @@ private:
 	bool                             m_lockTerrainLevelOfDetail;
 
 	//-- More threads for the ground. Each has rules and maps of its own, because generating a chunk writes into both. They do not
-	//   know the rules that buildings add while playing, so chunks those rules reach are left to m_requestThread.
+	//   know the rules that buildings add while playing, so chunks those rules reach are left to m_requestThread. That one has rules
+	//   and maps of its own too, and gets copies of what the buildings add: the main thread changes and deletes its rules at any time.
+	GroundHelper*                    m_requestGround;                 // 0: m_requestThread uses those of the main thread
+	RunTimeRuleChangeList* const     m_runTimeRuleChangeList;         // the main thread notes here what changed since the last frame
+	RunTimeRuleChangeList* const     m_runTimeRuleCopyList;           // by m_requestCriticalSection. For m_requestThread, in order
 	Mutex                            m_chunkCreateMutex;              // m_shaderCache, ClientChunk::create
 	Gate                             m_helperGate;
 	stdvector<GroundHelper*>::fwd* const m_helperList;
@@ -315,6 +321,10 @@ private:
 	Radar*                           m_surveyRadar;
 
 
+
+public:
+
+	virtual void          layerChanged (const TerrainGenerator::Layer* layer, bool isRemoved);
 
 private:
 
@@ -343,6 +353,9 @@ private:
 
 	void                  startHelpers ();
 	void                  updateRunTimeRuleExtents ();
+	void                  passRunTimeRuleChanges ();
+	void                  takeRunTimeRuleChanges ();
+	void                  applyRunTimeRuleChanges ();
 	void                  openRequestGates ();
 	void                  helperRoutine (GroundHelper* helper);
 	bool                  claimChunkRequest (bool isHelper, ChunkRequestInfo& requestInfo);

@@ -816,6 +816,8 @@ The repair of the planet change has its other part in `ClientProceduralTerrainAp
 
 The time of the sun's shadow map (`webShadowClock`) and the rest of far things in it (`webShadowRest`) are called from `GroundScene.cpp`. Both are off in every build; the source here has only the part in `SourceCasters.h`, which does nothing without the call.
 
+The rules of the ground thread have their other part in `ClientProceduralTerrainAppearance.cpp`: the thread loads rules of its own there, and the changes that buildings make are copied and handed over. The header, the calls and the generator are published. Without that file the thread still reads the rules of the game's own thread.
+
 | Path | State |
 |---|---|
 | `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |
