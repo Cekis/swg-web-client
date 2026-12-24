@@ -83,7 +83,7 @@ See also the [HTTP and WebSocket reference](NATIVE-HTTP-API.md).
 
 ## HD packs
 
-The start page has no edition control. In the original client the option below decides. The first browser client uses the HD Remaster when an HD library is installed, and the original artwork otherwise. To force one, set `"edition"` to `"historical"` or `"hd"` in `game-folders.json` while the gateway is stopped; a saved choice wins. HD presets and settings are in the game's own graphics options. Restart the gateway after changing installed archives.
+The start page has no edition control. Both clients start with the original artwork until you choose HD. HD files that are already on the computer do not change that, and without complete, checked files the artwork stays original. In the original client the option below decides. For the first browser client, set `"edition"` to `"historical"` or `"hd"` in `game-folders.json` while the gateway is stopped; the option in the original client saves the same choice. HD presets and settings are in the game's own graphics options. Restart the gateway after changing installed archives.
 
 * **Historical Preservation** reads the original SKU catalogs. It ignores loose artwork, project overlays and HD-only rendering settings. Stock water, clouds, vegetation and actor materials can still be detailed. Use a clean installation with all four original catalogs for a stock comparison. The reader cannot authenticate a custom repack under an original filename.
 * **Akilleez HD Remaster** uses the selected HD library. Originals fill the gaps. Without a managed library, the reader can also use an existing project installation. Explicit project entries in `custom.cfg` take precedence over auto-discovery in that case.
@@ -117,7 +117,8 @@ Open the game's graphics options and turn on **HD models and textures**.
 This client does not have the download in the game. It uses packs from its installer. You still need your own game folder. If a pack is no longer online as a whole, the installer says so before it downloads anything; files you already have can still be used.
 
 1. Stop the gateway. On Windows, extract the portable client to a writable folder and open **Install HD.cmd**. Select Core and press Enter to download. Choose a **separate folder** for the HD archives. Keep your game folder unchanged.
-2. Start the client again with **Start Web Client.cmd** and wait for **Game files ready**.
+2. Choose HD: write `"edition": "hd"` into `game-folders.json` (see [HD packs](#hd-packs)), or turn HD on in the original client.
+3. Start the client again with **Start Web Client.cmd** and wait for **Game files ready**.
 
 Both clients then take the packs from the HD library folder. In the original client, a matching copy in your game folder wins, only packs listed in its `indices.json` are used, and your settings stay as they are. If your game folder has its own `custom.cfg`, nothing is added to it, so that file has to name the packs.
 
