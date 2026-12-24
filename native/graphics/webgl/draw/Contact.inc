@@ -33,17 +33,17 @@ struct Objects {
 };
 static Objects obj;
 // A test may change webShadowSmoothEdge between two frames: the program made with the other value is kept beside.
-static GLuint spare=0;static bool made=false; // made: the value obj.program was built with
+// The same for webShadowContactSun. One program for each pair of values, made at the first use; made: the pair in use.
+static GLuint variants[4]={};static int made=-1;
 static void release(){
  if(!g.lost && g.handle){
   if(obj.copy)glDeleteFramebuffers(1,&obj.copy);
   if(obj.plane)glDeleteTextures(1,&obj.plane);
   if(obj.tile)glDeleteTextures(1,&obj.tile);
   if(obj.solidTex)glDeleteTextures(1,&obj.solidTex);
-  if(obj.program)glDeleteProgram(obj.program);
-  if(spare)glDeleteProgram(spare);
+  for(GLuint p:variants)if(p)glDeleteProgram(p); // obj.program is one of them
  }
- obj=Objects{};spare=0;
+ obj=Objects{};for(GLuint&p:variants)p=0;made=-1;
  control.begin();
 }
 namespace Card {static void release();static void newFrame();}
@@ -80,10 +80,12 @@ static void configure(){
   follow=ConfigFile::getKeyBool("NextGen/PostProcessing","webShadowContactSun",false)&&
          ConfigFile::getKeyBool("NextGen/PostProcessing","webShadowCard",false)&&
          ConfigFile::getKeyBool("NextGen/PostProcessing","webShadowBodies",false);
+  SwgLive::at("webShadowContactSun",follow); // a test sets it together with webShadowCard and webShadowBodies
   control.adaptive=ConfigFile::getKeyBool("NextGen/PostProcessing","sceneAdaptiveCasterRange",false);
   control.intensity=percent("sceneContactPercent",80,150);
   control.rayScale=percent("sceneSunShadowPercent",0,65);
   control.tileScale=percent("sceneCasterShadowPercent",0,60);
+  SwgLive::at("sceneCasterShadowPercent",control.tileScale); // 0..0.6; at 0 no map is made
  }
 }
 static GLint state(GLenum key){GLint v=0;glGetIntegerv(key,&v);return v;}
@@ -183,8 +185,9 @@ static bool stage(GLuint parent,GLenum kind,char const*text){
  glDeleteShader(s);return ok!=0;
 }
 static bool pipeline(){
- if(obj.program&&made==soft)return true;
- GLuint const other=obj.program,known=spare;
+ int const want=(soft?1:0)|(follow?2:0);
+ if(obj.program&&made==want)return true;
+ GLuint const known=variants[want];
  GLuint program=known?known:glCreateProgram();if(!program)return false;
  GLint ok=known?1:0;
  if(!known){
@@ -197,7 +200,7 @@ static bool pipeline(){
  }
  }
  if(!ok){glDeleteProgram(program);return false;}
- obj.program=program;spare=other;made=soft;
+ obj.program=variants[want]=program;made=want;
  obj.solidUnit=glGetUniformLocation(program,"gSolid");
  obj.doneUnit=glGetUniformLocation(program,"gDone");
  obj.behindAt=glGetUniformLocation(program,"gBehind");
