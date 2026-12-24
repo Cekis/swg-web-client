@@ -76,6 +76,35 @@ void CuiMessageQueueManager::scanMessageQueue ()
 
 //----------------------------------------------------------------------
 
+/**
+* The key that opens the chat line only leaves a command, which runs after all input of the frame. Letters typed in the
+* same (long) frame then met no chat line: they were lost and their keys ran as game keys. So this one command runs at
+* its key press, with the commands before it, in their order.
+*/
+
+void CuiMessageQueueManager::openChatForTyping ()
+{
+	MessageQueue * const queue = Game::getGameMessageQueue ();
+	if (!queue)
+		return;
+
+	for (int i = 0; i < queue->getNumberOfMessages (); ++i)
+	{
+		int   message;
+		float value;
+		MessageQueue::Data * data = 0;
+		queue->getMessage (i, &message, &value, &data);
+
+		if (message == CM_clientCommandParser && data && safe_cast<MessageQueueDataTemplate<std::string> *>(data)->getData ().find ("startChat") != std::string::npos)
+		{
+			scanMessageQueue (*queue);
+			return;
+		}
+	}
+}
+
+//----------------------------------------------------------------------
+
 bool CuiMessageQueueManager::executeCommandByName   (const std::string & str)
 {
 	InputMap * const imap = Game::getGameInputMap ();

@@ -31,6 +31,7 @@ public:
 	static void              remove                  ();
 
 	static void              scanMessageQueue        ();
+	static void              openChatForTyping       ();
 	static void              scanMessageQueue        (MessageQueue & messageQueue);
 	static bool              executeCommandByName    (const std::string & str);
 	static bool              executeCommandByString  (const std::string & str, bool transformCompositeCommand);

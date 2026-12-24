@@ -106,6 +106,7 @@ IoEvent                          *IoWinManager::lastEvent;
 
 MemoryBlockManager *IoWinManager::eventBlockManager;
 IoWinManager::IMEFunctionPointer  IoWinManager::imeFunction = NULL;
+IoWinManager::CharacterFunctionPointer IoWinManager::characterFunction = NULL;
 
 // ======================================================================
 // Install the IoWinManager

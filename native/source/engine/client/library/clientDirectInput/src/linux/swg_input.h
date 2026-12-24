@@ -50,6 +50,7 @@ void swg_graphics_display_mode_changed(void);      // on canvas resize / fullscr
 // button: DirectInput mouse button index (0 left, 1 right, 2 middle,
 // 3 XButton1, 4 XButton2). timeMs: dwTimeStamp value.
 
+unsigned swg_dinput_web_order(void);   // the dwSequence the next event gets
 void swg_dinput_web_key(int dik, int down, unsigned timeMs);
 void swg_dinput_web_mouse_move(int dx, int dy, unsigned timeMs);
 void swg_dinput_web_mouse_button(int button, int down, unsigned timeMs);

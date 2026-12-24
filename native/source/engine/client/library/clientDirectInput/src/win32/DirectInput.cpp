@@ -313,6 +313,43 @@ using namespace DirectInputNamespace;
 #if defined(PLATFORM_WASM)
 // dinput_web.cpp: a browser also numbers axes the stick does not have. 0 until such an axis has moved.
 extern "C" int swg_dinput_web_axis_awake(IDirectInputDevice8A *device, int axis);
+
+// Characters come from the message pump, clicks and keys from DirectInput, and the pump runs first. All characters of a
+// frame therefore stood before all of its clicks and keys: whoever clicked into a field and typed on within one long
+// frame lost the letters of that frame, or found them in the field that had the focus before. The characters wait here
+// until update() and go to the event list in the order they were typed in, each just before its own key, which is what
+// the original gets when every key falls into a frame of its own.
+extern "C" unsigned swg_win32_message_order();
+
+namespace DirectInputNamespace
+{
+	struct TypedCharacter
+	{
+		unsigned order;       // number of the first DirectInput event after it
+		int      keyboard;
+		int      character;
+	};
+
+	std::vector<TypedCharacter> ms_typedCharacters;
+
+	void typedCharacter(int const keyboard, int const character)
+	{
+		TypedCharacter const typed = { swg_win32_message_order(), keyboard, character };
+		ms_typedCharacters.push_back(typed);
+	}
+
+	// queue the waiting characters up to and including those typed before the event 'sequence'
+	void queueTypedCharacters(size_t & next, bool const all, uint32 const sequence)
+	{
+		for (; next < ms_typedCharacters.size() && (all || !DISEQUENCE_COMPARE(ms_typedCharacters[next].order, >, sequence)); ++next)
+			IoWinManager::queueCharacterEvent(ms_typedCharacters[next].keyboard, ms_typedCharacters[next].character);
+		if (all)
+		{
+			ms_typedCharacters.clear();
+			next = 0;
+		}
+	}
+}
 #endif
 
 // ======================================================================
@@ -1807,6 +1844,9 @@ void DirectInput::install(HINSTANCE instanceHandle, HWND window, DWORD menuKey, 
 
 	// we can install ourselves now that we've successfully retrieved the DX8 DirectInput
 	ms_installed = true;
+#if defined(PLATFORM_WASM)
+	IoWinManager::characterFunction = typedCharacter;
+#endif
 	ExitChain::add(DirectInput::remove, "DirectInput::remove", 0, true);
 
 	// setup DirectInput::Device for each device the client wants handled
@@ -1849,6 +1889,11 @@ void DirectInput::install(HINSTANCE instanceHandle, HWND window, DWORD menuKey, 
 void DirectInput::remove()
 {
 	DEBUG_FATAL(!ms_installed, ("attempted to remove DirectInput when not installed\n"));
+
+#if defined(PLATFORM_WASM)
+	IoWinManager::characterFunction = NULL;
+	ms_typedCharacters.clear();
+#endif
 
 	// release each handled device
 	while (!ms_devices.empty())
@@ -1975,6 +2020,12 @@ void DirectInput::update()
 {
 	DEBUG_FATAL(!ms_installed, ("DirectInput not installed"));
 
+#if defined(PLATFORM_WASM)
+	size_t nextTyped = 0;
+	if (ms_suspended)
+		queueTypedCharacters(nextTyped, true, 0);
+#endif
+
 	if (ms_suspended)
 		return;
 
@@ -2042,8 +2093,15 @@ void DirectInput::update()
 		if (!dataDevice)
 			break;
 
+#if defined(PLATFORM_WASM)
+		queueTypedCharacters(nextTyped, false, dataSequenceNumber);
+#endif
 		dataDevice->submitEvent();
 	}
+
+#if defined(PLATFORM_WASM)
+	queueTypedCharacters(nextTyped, true, 0);
+#endif
 
 	ForceFeedbackEffectTemplate::update();
 }

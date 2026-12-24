@@ -34,6 +34,8 @@ using namespace WasmWin32;
 // Defined in library_swg_win32.js (always linked with the app). Must be a strong
 // reference: emscripten does not pull a weakly referenced --js-library function.
 extern "C" void swg_win32_js_attach();
+// dinput_web.cpp: the number DirectInput gives its next event. Weak: test programs link this file alone.
+extern "C" unsigned swg_dinput_web_order(void) __attribute__((weak));
 
 // ======================================================================
 // Lock: the browser main thread (which may not block in Atomics.wait) posts
@@ -225,6 +227,7 @@ namespace
 		unsigned short chars[2];
 		int      charCount;
 		bool     dead;
+		unsigned order;              // keyboard input: its place among the DirectInput events (swg_win32_message_order)
 		// sent messages: completion for a waiting sender (0 = notify)
 		volatile int *done;
 		LRESULT *result;
@@ -313,6 +316,7 @@ namespace
 		volatile int  wake;            // futex word, bumped on every change
 		BYTE          keyState[256];   // synchronous key state (updated on retrieval)
 		DWORD         lastMessageTime;
+		unsigned      lastMessageOrder;
 		DWORD         lastMessagePos;
 		// last retrieved keyboard message (for TranslateMessage)
 		MSG           lastKey;
@@ -1716,7 +1720,11 @@ static bool findMessage(Queue *q, MSG *msg, HWND hwnd, UINT minimum, UINT maximu
 		{
 			*msg = q->posted.at(i).msg;
 			if (remove)
+			{
+				if (q->posted.at(i).order)
+					q->lastMessageOrder = q->posted.at(i).order;
 				q->posted.removeAt(i);
+			}
 			return true;
 		}
 	// input
@@ -1733,6 +1741,8 @@ static bool findMessage(Queue *q, MSG *msg, HWND hwnd, UINT minimum, UINT maximu
 		}
 		if (remove)
 		{
+			if (e.order)
+				q->lastMessageOrder = e.order;
 			if (isKeyMessage(e.msg.message))
 				updateKeyState(q, e);
 			else
@@ -1973,6 +1983,15 @@ extern "C" DWORD GetMessageTime()
 	return q ? q->lastMessageTime : 0;
 }
 
+// Where the message being handled stands among the DirectInput events: the number of the first DirectInput event that
+// came after it. A character has its own key's number (the page tells this layer of a key first). Windows has no such
+// call; DirectInput.cpp puts characters, clicks and keys back into the order they were made in.
+extern "C" unsigned swg_win32_message_order()
+{
+	Queue *const q = currentQueue();
+	return q ? q->lastMessageOrder : 0;
+}
+
 extern "C" DWORD GetMessagePos()
 {
 	Queue *const q = currentQueue();
@@ -1994,8 +2013,10 @@ extern "C" BOOL TranslateMessage(const MSG *msg)
 	unsigned short chars[2];
 	int count = 0;
 	bool dead = false;
+	unsigned order = 0;
 	{
 		Guard g;
+		order = q->lastMessageOrder;
 		if (!q->lastKeyValid || q->lastKey.message != msg->message || q->lastKey.wParam != msg->wParam || q->lastKey.lParam != msg->lParam || q->lastKey.time != msg->time)
 		{
 			SWG_INPUT_TRACE("TranslateMessage vk 0x%02x: not the last retrieved key (valid %d)\n", static_cast<unsigned>(msg->wParam), q->lastKeyValid ? 1 : 0);
@@ -2029,6 +2050,7 @@ extern "C" BOOL TranslateMessage(const MSG *msg)
 		e.msg.lParam = msg->lParam;
 		e.msg.time = msg->time;
 		e.msg.pt = msg->pt;
+		e.order = order;
 		postEntry(q->thread, e, false);
 	}
 	return TRUE;
@@ -4180,6 +4202,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void swg_win32_input_key(int down, int vk, int s
 		e.charCount = charCount < 0 ? 0 : (charCount > 2 ? 2 : charCount);
 		e.dead = dead != 0;
 	}
+	e.order = swg_dinput_web_order ? swg_dinput_web_order() : 0;
 	postInput(e);
 }
 

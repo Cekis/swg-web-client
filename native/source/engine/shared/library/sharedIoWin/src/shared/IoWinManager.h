@@ -41,6 +41,10 @@ public:
 
 	static IMEFunctionPointer               imeFunction;
 
+	// takes the characters instead of the event list, and gives them back with queueCharacterEvent
+	typedef void (*CharacterFunctionPointer)(int keyboard, int character);
+	static CharacterFunctionPointer         characterFunction;
+
 private:
 	static IoEvent *newEvent(IoEventType eventType, int arg1, int arg2, real arg3);
 	static void     deleteEvent(IoEvent *event);
@@ -79,6 +83,7 @@ public:
 	
 	static void queueInputReset(void);
 	static void queueCharacter(int keyboard, int character);
+	static void queueCharacterEvent(int keyboard, int character);
 	static void queueKeyDown(int keyboard, int key);
 	static void queueKeyUp(int keyboard, int key);
 
@@ -177,6 +182,14 @@ inline void IoWinManager::queueInputReset(void)
  */
 
 inline void IoWinManager::queueCharacter(int keyboard, int character)
+{
+	if (characterFunction)
+		characterFunction(keyboard, character);
+	else
+		queueCharacterEvent(keyboard, character);
+}
+
+inline void IoWinManager::queueCharacterEvent(int keyboard, int character)
 {
 	enqueueEvent(IOET_Character, keyboard, character, 0.0f);
 }

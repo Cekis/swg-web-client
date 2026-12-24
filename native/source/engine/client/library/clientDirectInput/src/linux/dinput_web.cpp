@@ -1366,6 +1366,12 @@ EXTERN_C HRESULT WINAPI DirectInput8Create(HINSTANCE hinst, DWORD dwVersion, REF
 extern "C"
 {
 
+// the dwSequence the next event gets (Win32User.cpp numbers the window's key messages with it)
+unsigned swg_dinput_web_order(void)
+{
+	return __atomic_load_n(&s_sequence, __ATOMIC_SEQ_CST);
+}
+
 EMSCRIPTEN_KEEPALIVE void swg_dinput_web_key(int dik, int down, unsigned timeMs)
 {
 	if (dik <= 0 || dik >= cs_keyboardObjects)
