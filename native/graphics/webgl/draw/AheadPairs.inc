@@ -104,6 +104,7 @@
 {"vertex_program/a_envmask_spec_bump_vs20.vsh","pixel_program/h_color2w_envmask_specmap_cbmp_ps20.psh",16},
 {"vertex_program/a_specmap_bump_vs20_for_ps20.vsh","pixel_program/h_color2_specmap_cbmp_aniso_ps20.psh",0},
 {"vertex_program/w2_c_spec_bump_vs20.vsh","pixel_program/w2_c_spec_bump_ps20.psh",0},
+{"vertex_program/a_specmap_bump_vs20_for_ps20.vsh","pixel_program/w2_c_spec_bump_ps20.psh",0},
 {"vertex_program/a_specmap_aniso_vs20.vsh","pixel_program/a_specmap_aniso_emismap_ps20.psh",0},
 {"vertex_program/water_pass2_ps20.vsh","pixel_program/water_pass2_ps20.psh",8},
 {"vertex_program/a_simple_bump_vs20_for_ps20.vsh","pixel_program/a_alpha_cbmp_ps20.psh",0},

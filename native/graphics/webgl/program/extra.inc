@@ -525,7 +525,31 @@ vec3 row2 = t7.xyz;
 #if defined(HAS_SPEC) || defined(OBJ_NORMAL) || defined(COMPRESSED_NORMAL)
 	floorN *= inversesqrt(max(dot(floorN,floorN),0.0001));
 #endif
-	float floorFacing = dot(floorN,L);
+	vec3 floorSoft = floorN;
+#if defined(AK_NEVER_DARKER) && !defined(OBJ_NORMAL)
+	// The light of the floor reads the relief two picture levels coarser: read sharp, it flashes on our finer relief when the camera moves.
+	// Mirrors keep floorN.
+	// The level is worked out here: the same through texture(..., 2.0) costs twice as much, for filtering at a slant that a floor does not need.
+	vec2 floorUVx = dFdx(reliefUV), floorUVy = dFdy(reliefUV);
+	float floorSize = float(textureSize(reliefMap,0).x);
+	vec4 floorRelief = textureLod(reliefMap, reliefUV, 2.0 + max(0.0, log2(max(1e-9,floorSize*floorSize*max(dot(floorUVx,floorUVx),dot(floorUVy,floorUVy))))*0.5));
+#ifdef COMPRESSED_NORMAL
+	vec2 floorXY = floorRelief.ag * 2.0 - 1.0;
+	floorSoft = vec3(floorXY, sqrt(abs(1.0 - dot(floorXY,floorXY)))); // the original's own rule for slopes over 1
+#else
+	floorSoft = floorRelief.rgb * 2.0 - 1.0;
+#endif
+#ifdef AK_FAMILY
+	floorSoft = mix(floorSoft,vec3(0.0,0.0,1.0),famFlat);
+#endif
+#ifdef AK_CLOSEUP
+	floorSoft += akSlope;
+#endif
+#if defined(HAS_SPEC) || defined(COMPRESSED_NORMAL)
+	floorSoft *= inversesqrt(max(dot(floorSoft,floorSoft),0.0001));
+#endif
+#endif
+	float floorFacing = dot(floorSoft,L);
 #endif
 	N *= inversesqrt(max(dot(N,N), 0.0001));
 #ifdef AK_BRDF
@@ -1017,7 +1041,9 @@ vec3 row2 = t7.xyz;
 #ifdef AK_COCKPIT_COMP
 	floorLit = saturate(floorLit) * cabinColor;
 #endif
-#if defined(AK_EMIT_COMP) || defined(AK_HULL_EMIT) || defined(AK_COCKPIT_COMP)
+#if defined(AK_EMIT_COMP) && defined(AK_NEVER_DARKER)
+	// Glow is not light from outside: ours has it already, and here it only made glowing edges flash.
+#elif defined(AK_EMIT_COMP) || defined(AK_HULL_EMIT) || defined(AK_COCKPIT_COMP)
 	floorLit += emission;
 #elif defined(AK_WINDOW_EMISSIVE)
 	floorLit += base.a;
@@ -1031,17 +1057,36 @@ vec3 row2 = t7.xyz;
 	floorRgb = mix(floorRgb, environment, base.a);
 #endif
 #ifdef HAS_SPEC
-	float floorHalf = saturate(dot(H,floorN));
+	float floorHalf = saturate(dot(H,floorSoft));
 #ifdef ANISO_LOBE
 	float floorShine = positive(pow(1.0 - abs(1.0 - 1.25 * floorHalf), localDirection.w * 0.15) - 0.15) * saturate(floorFacing);
 #else
 	float floorShine = pow(floorHalf, localDirection.w);
+#ifdef AK_NEVER_DARKER
+	// Where the surface turns against the highlight faster than the pixels can show, the same shine is spread wider and flatter. The sum
+	// of the light stays.
+	vec3 floorTurn = floorSoft - H, floorTurnX = dFdx(floorTurn), floorTurnY = dFdy(floorTurn);
+	float floorPower = max(localDirection.w,0.0);
+	float floorWide = floorPower / (1.0 + floorPower * min(0.3, 0.3 * (dot(floorTurnX,floorTurnX) + dot(floorTurnY,floorTurnY))));
+	floorShine = pow(floorHalf, floorWide) * (floorWide + 1.0) / (floorPower + 1.0);
 #endif
-	vec3 floorSpec = mask * (vertexSpecular + keySpecular.rgb * materialSpec.rgb * floorShine);
+#endif
+	vec3 floorKey = materialSpec.rgb * floorShine;
+	bool floorRoom = false;
+#ifdef AK_NEVER_DARKER
+	// Rooms with baked light: their lamps reach a wall only as shine, the colour of the key light is black there (CellObject.cpp). The
+	// original room programs spread that shine like plain light (N.L instead of the highlight), times the shine colour of the material, cut at 1 together with the lamps. Divided by
+	// N.z the slopes of the relief average to the flat wall.
+	floorRoom = keyDiffuse.r + keyDiffuse.g + keyDiffuse.b <= 0.0;
+	if(floorRoom) floorKey = materialSpec.rgb * positive(floorFacing / max(floorSoft.z,0.3));
+#endif
+	floorKey = vertexSpecular + keySpecular.rgb * floorKey;
+	if(floorRoom) floorKey = min(floorKey,vec3(1.0));
+	vec3 floorSpec = mask * floorKey;
 #ifdef AK_HULL_LOD
 	floorSpec *= mask; // the original takes the mask twice here
 #endif
-	floorRgb += floorSpec * (tangentMinusDiffuse.a > 0.0 ? 0.5 : 1.0);
+	floorRgb += floorSpec * (tangentMinusDiffuse.a > 0.0 && !floorRoom ? 0.5 : 1.0);
 #endif
 	rgb = max(rgb, floorRgb);
 #endif
