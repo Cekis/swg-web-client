@@ -199,6 +199,7 @@ public:
 	PersistentCrcString   m_shaderTemplateName;
 
 	IndexContainer        m_vertexIndices;
+	IndexContainer        m_usedVertexIndices;    // vertex data index of each used shader vertex, set by prepareForReading()
 	IndexContainer        m_triStripIndices;
 	IndexContainer        m_triListIndices;
 
@@ -373,6 +374,7 @@ MeshConstructionHelper::PerShaderData::PerShaderData(const char *shaderTemplateN
 	m_textureCoordinateCount(0),
 	m_shaderTemplateName(shaderTemplateName, true),
 	m_vertexIndices(),
+	m_usedVertexIndices(),
 	m_triStripIndices(),
 	m_triListIndices(),
 	m_usedIndex(0),
@@ -549,6 +551,8 @@ void MeshConstructionHelper::prepareForReading(void)
 #endif
 
 			const size_t shaderVertexCount = psd->m_vertexIndices.size();
+			psd->m_usedVertexIndices.clear();
+			psd->m_usedVertexIndices.reserve(shaderVertexCount);
 			for (size_t shaderVertexIndex = 0; shaderVertexIndex < shaderVertexCount; ++shaderVertexIndex)
 			{
 				// get the VertexData for this shader vertex
@@ -562,6 +566,7 @@ void MeshConstructionHelper::prepareForReading(void)
 				if (vertexData.m_isUsed)
 				{
 					vertexData.m_shaderVertexIndex = nextUsedShaderVertexIndex;
+					psd->m_usedVertexIndices.push_back(vertexDataIndex);
 
 					++nextUsedShaderVertexIndex;
 					++psd->m_usedVertexCount;
@@ -1247,18 +1252,10 @@ const MeshConstructionHelper::VertexData &MeshConstructionHelper::getVertexData(
 	VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(0, shaderVertexIndex, perShaderData->m_usedVertexCount);
 	VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(0, shaderVertexIndex, static_cast<int>(perShaderData->m_vertexIndices.size()));
 
-	const size_t endIndex = perShaderData->m_vertexIndices.size();
-	for (size_t searchIndex = static_cast<size_t>(shaderVertexIndex); searchIndex < endIndex; ++searchIndex)
-	{
-		const size_t  targetVertexDataIndex = perShaderData->m_vertexIndices[searchIndex];
-		VertexData   &vertexData            = m_vertexData->m_container[targetVertexDataIndex];
-
-		if (vertexData.m_shaderVertexIndex == shaderVertexIndex)
-		{
-			// found it
-			return vertexData;
-		}
-	}
+	// Used vertices are numbered in order, so their places were noted while numbering them. Searching here for each vertex
+	// anew took a time that grows with the square of the vertex count as soon as an occluded zone leaves vertices unused.
+	if (static_cast<size_t>(shaderVertexIndex) < perShaderData->m_usedVertexIndices.size())
+		return m_vertexData->m_container[perShaderData->m_usedVertexIndices[static_cast<size_t>(shaderVertexIndex)]];
 
 	FATAL(true, ("failed to find used shaderVertexIndex [%d]", shaderVertexIndex));
 	return m_vertexData->m_container[0]; //lint !e527 // unreachable // yes
