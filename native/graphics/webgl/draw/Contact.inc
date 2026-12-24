@@ -22,6 +22,7 @@ using SwgDepth::Policy;
 static bool behind=false;
 static bool follow=false; // webShadowContactSun, off: corner shading keeps to the shade, the sun ray to the gap the map leaves
 static bool soft=false; // webShadowSmoothEdge, off: soft edge of constant width instead of the map's steps
+static bool plain=false; // this frame's map was made on the processor, without people: the ray keeps their shadow, as with webShadowContactSun off
 static Cells cells;
 extern "C" unsigned swg_grade_source();
 static Policy control;
@@ -185,14 +186,14 @@ static bool stage(GLuint parent,GLenum kind,char const*text){
  glDeleteShader(s);return ok!=0;
 }
 static bool pipeline(){
- int const want=(soft?1:0)|(follow?2:0);
+ int const want=(soft?1:0)|(follow&&!plain?2:0);
  if(obj.program&&made==want)return true;
  GLuint const known=variants[want];
  GLuint program=known?known:glCreateProgram();if(!program)return false;
  GLint ok=known?1:0;
  if(!known){
  std::string text(ps);
- if(follow)text=followText(text);
+ if(want&2)text=followText(text);
  if(soft)text=smoothText(text);
  if(behind)text=behindText(text.c_str());
  if(stage(program,GL_VERTEX_SHADER,vs)&&stage(program,GL_FRAGMENT_SHADER,text.c_str())){
@@ -240,6 +241,7 @@ static void phase(Tag tag){
 }
 static void afterGrade(){
  if(!g.scene||obj.consumed||!control.active())return;
+ plain=control.published&&!Card::st.current;
  float params[36];
  if(!control.constants(params,g.width,g.height) || !copyPrimary() || !pipeline())return;
  const GLenum modes[]={GL_BLEND,GL_DEPTH_TEST,GL_STENCIL_TEST,GL_SCISSOR_TEST,GL_CULL_FACE};
@@ -307,6 +309,7 @@ extern "C" bool DrawDirectionalShadowV1(AkShadow::CardCaster const*casters,unsig
  Card::st.current=ok;
  return ok;
 }
+extern "C" char const*DirectionalShadowRefusalV1(){return Web::Contact::Card::reason();}
 extern "C" void DirectionalShadowWeightV1(float w){
  Web::Contact::control.weight=w>=0.f&&w<=1.f?w:1.f;
 }

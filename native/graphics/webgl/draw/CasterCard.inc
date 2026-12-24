@@ -26,6 +26,15 @@ struct State {
  unsigned draws=0,kept=0;
 };
 static State st;
+// Why this picture has no map from the card. Each reason is told once (DirectionalShadowRefusalV1).
+enum Why {NotAsked,NoPicture,NoProgram,TooLarge,NoTexture,NotReady,NoCaster,Whys};
+static Why why=NotAsked;static unsigned told=0;
+static char const*reason(){
+ static char const*const text[Whys]={"the list of casters was not accepted","no main picture","its program failed",
+  "the map is larger than the card allows","its texture or frame buffer was refused","a mesh is not on the card yet","no caster it can draw"};
+ if(told&(1u<<why))return 0;
+ told|=1u<<why;return text[why];
+}
 static std::vector<Item> now,last;
 static char const vertex[]=R"(#version 300 es
 layout(location=0) in highp vec3 p;
@@ -76,7 +85,7 @@ static void release(){
  }
  st=State{};now.clear();last.clear();
 }
-static void newFrame(){st.current=false;}
+static void newFrame(){st.current=false;if(!st.off)why=NotAsked;}
 static bool ready(unsigned size){
  if(st.off)return false;
  if(!st.program){
@@ -84,13 +93,13 @@ static bool ready(unsigned size){
   if(p&&stage(p,GL_VERTEX_SHADER,vertex)&&stage(p,GL_FRAGMENT_SHADER,fragment)){
    glLinkProgram(p);glGetProgramiv(p,GL_LINK_STATUS,&ok);
   }
-  if(!ok){if(p)glDeleteProgram(p);st.off=true;return false;}
+  if(!ok){if(p)glDeleteProgram(p);st.off=true;why=NoProgram;return false;}
   st.program=p;st.rows=glGetUniformLocation(p,"row[0]");
   glGenVertexArrays(1,&st.vao);glGenFramebuffers(1,&st.frame);
-  if(st.rows<0||!st.vao||!st.frame){release();st.off=true;return false;}
+  if(st.rows<0||!st.vao||!st.frame){release();st.off=true;why=NoProgram;return false;}
  }
  if(st.size==size)return true;
- if(size>unsigned(state(GL_MAX_TEXTURE_SIZE)))return false;
+ if(size>unsigned(state(GL_MAX_TEXTURE_SIZE))){why=TooLarge;return false;}
  glDrain("shadow map (earlier)"); // an older error must not switch the card map off
  GLint const old=state(GL_TEXTURE_BINDING_2D),fb=state(GL_DRAW_FRAMEBUFFER_BINDING);
  GLint const reader=state(GL_READ_FRAMEBUFFER_BINDING);
@@ -108,13 +117,14 @@ static bool ready(unsigned size){
  GLenum const error=glGetError();
  if(!ok||error!=GL_NO_ERROR){
   std::fprintf(stderr,"SWG WebGL shadow map on the card not available (0x%x)\n",error);
-  release();st.off=true;return false;
+  release();st.off=true;why=NoTexture;return false;
  }
  st.size=size;return true;
 }
+static bool refused=false; // collect: a mesh could not be used
 static bool collect(AkShadow::CardCaster const*c,unsigned n,bool&moving){
  Buffer::sendChanges();
- now.clear();now.reserve(n);
+ now.clear();now.reserve(n);refused=true;
  for(unsigned i=0;i<n;i++){
   if(!c[i].vertices||!c[i].indices)return false;
   Buffer&v=*Direct3d9::vertex(*c[i].vertices),&x=Direct3d8::index(*c[i].indices);
@@ -137,7 +147,7 @@ static bool collect(AkShadow::CardCaster const*c,unsigned n,bool&moving){
   for(int j=0;j<12;j++)t.rows[j]=c[i].rows[j];
   if(t.count)now.push_back(t);
  }
- return !now.empty();
+ refused=false;return !now.empty();
 }
 static bool same(){
  if(now.size()!=last.size())return false;
@@ -145,7 +155,10 @@ static bool same(){
 }
 static bool draw(AkShadow::CardCaster const*casters,unsigned count,unsigned size){
  bool moving=false;
- if(!primary()||!collect(casters,count,moving)||!ready(size))return false;
+ if(st.off)return false; // why: from the moment the card map was given up
+ if(!primary()){why=NoPicture;return false;}
+ if(!collect(casters,count,moving)){why=refused?NotReady:NoCaster;return false;}
+ if(!ready(size))return false;
  // Nothing moved and the grid stayed: the map on the card is this frame's map, bit for bit.
  if(st.fresh&&!moving&&same()){++st.kept;return true;}
  GLenum const modes[]={GL_BLEND,GL_DEPTH_TEST,GL_STENCIL_TEST,GL_SCISSOR_TEST,GL_CULL_FACE,GL_POLYGON_OFFSET_FILL};

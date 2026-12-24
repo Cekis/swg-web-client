@@ -48,7 +48,7 @@ static char const followEntry[]=R"SSAO(        float dz = probe.z - linearizeDep
         bool behind = z < 0.99999 && dot(delta, delta) > 1.0 && dz > bias;
         if (behind && front)
         {
-            float a = t - 0.125, met = t, depth = dz;
+            float a = t - stride, met = t, depth = dz;
             for (int half_ = 0; half_ < 4; ++half_)
             {
                 float m = 0.5 * (a + met);
@@ -78,6 +78,10 @@ static std::string followText(std::string const&shipped){
    "    float bias = 0.012 + pos.z * 0.0012;\n"
    "    reach = mix(reach, min(reach, 0.25 + 192.0*max(1.0,gTileParams.w)*gTileParams.y), cover);\n")&&
   followSwap(s,"    float occlusion = 0.0;\n","    float occlusion = 0.0;\n    bool front = true;\n")&&
+  followSwap(s,"    for (int tap = 1; tap <= 8; ++tap)\n",
+   "    // No sun map at all (rooms, night): the ray is all there is, and eight steps jump over a leg and leave shreds.\n"
+   "    int taps = gTileParams.x > 0.0 ? 8 : 16;\n    float stride = 1.0 / float(taps);\n    for (int tap = 1; tap <= taps; ++tap)\n")&&
+  followSwap(s,"float t = float(tap) * 0.125;","float t = float(tap) * stride;")&&
   followSwap(s,followHit,followEntry)&&
   followSwap(s,"occlusion * facing * clamp(gSunView.w, 0.0, 0.65);","occlusion * facing * mix(clamp(gSunView.w, 0.0, 0.65), gTileParams.x, cover);")&&
   followSwap(s,"    float shadow = 0.0;\n","    float shadow = 0.0;\n    float cover = mapCover(viewPos);\n")&&
