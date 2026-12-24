@@ -10,8 +10,9 @@
 //
 // Page configuration (Module or global):
 //   SWG_CANVAS           CSS selector of the game canvas (default '#canvas')
-//   SWG_GAMEPAD_POLL     game controller polling: 'raf' (default, every animation
-//                        frame), a number of milliseconds, or 0 (only on
+//   SWG_GAMEPAD_POLL     game controller polling: 'auto' (default: every animation frame
+//                        while a pad is there, else once a second and on the browser's
+//                        connect event), 'raf' (always every frame), a number of milliseconds, or 0 (only on
 //                        gamepadconnected/gamepaddisconnected and SWGDI.pollPads())
 //
 // Game controllers: the Gamepad API has no input events, so pads are polled
@@ -528,8 +529,23 @@ var LibrarySwgDInput = {
     if (typeof navigator != 'undefined' && navigator.getGamepads) {
       on(window, 'gamepadconnected', function() { SWGDI.pollPads(); });
       on(window, 'gamepaddisconnected', function() { SWGDI.pollPads(); });
-      var poll = SWGDI.config('SWG_GAMEPAD_POLL', 'raf');
-      if (poll === 'raf' && typeof requestAnimationFrame == 'function') {
+      var poll = SWGDI.config('SWG_GAMEPAD_POLL', 'auto');
+      if (poll === 'auto' && typeof requestAnimationFrame == 'function') {
+        // Each look at the pads and each animation frame leaves objects for the garbage collection; without a pad there is nothing to see.
+        var asked = false;
+        var look = function() {
+          asked = false;
+          if (!alive()) return;
+          SWGDI.pollPads();
+          if (SWGDI.pads.some(Boolean)) { asked = true; requestAnimationFrame(look); }
+        };
+        var lookNow = function() { if (!asked) look(); };
+        on(window, 'gamepadconnected', lookNow);
+        on(window, 'focus', lookNow);
+        on(document, 'visibilitychange', lookNow);
+        var slow = setInterval(function() { if (!alive()) clearInterval(slow); else lookNow(); }, 1000);
+        lookNow();
+      } else if (poll === 'raf' && typeof requestAnimationFrame == 'function') {
         var frame = function() { if (!alive()) return; SWGDI.pollPads(); requestAnimationFrame(frame); };
         requestAnimationFrame(frame);
       } else if (typeof poll == 'number' && poll > 0) {

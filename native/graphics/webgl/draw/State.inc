@@ -324,6 +324,8 @@ bool install(Gl_install*p){
 #ifdef SWG_TRANSFER_PRESENT
  gate.allowed=ConfigFile::getKeyInt("Direct3d9","directUnfinishedFrames",1)>0?1:0;
  SwgLive::at("directUnfinishedFrames", gate.allowed);
+ SwgScreen::quiet=ConfigFile::getKeyBool("Direct3d9","quietFrameWait",false);
+ SwgLive::at("quietFrameWait", SwgScreen::quiet);
 #endif
  keptConfigure();
  if(!p->skipInitialClearViewport)clear(true,0xff000000,true,1,true,0);

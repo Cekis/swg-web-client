@@ -32,7 +32,8 @@ addToLibrary({
     seen: false,    // a refresh has come at least once
     busy: false,
     watching: false,
-    timer: 0,
+    timer: 0, since: 0,   // the watchdog's timer; when the present wait began
+    quiet: false, spot: 0,   // [Direct3d9] quietFrameWait; its shared word, always 0
     late: 0, naps: 0,   // short timers: how many in a row were coarse, and how many naps there were
     last: 0,        // when the previous wait ended
     word: 0,        // shared word the page sets: 1 = hidden
@@ -50,7 +51,27 @@ addToLibrary({
       });
     },
     wake() { var g = SWGFRAME.got; SWGFRAME.got = null; if (g) g(); },
+    // Every browser object of a frame stays until a garbage collection finds it, and that collection stops the game for
+    // some milliseconds. So the watchdog is one timer that is set again when it runs out (one per second, not one per
+    // frame), and with quietFrameWait trip and nap use Atomics.waitAsync, which leaves nothing in the browser.
+    guard(ms) {
+      SWGFRAME.timer = setTimeout(() => {
+        SWGFRAME.timer = 0;
+        if (!SWGFRAME.got) return;   // the game is at work; the next wait sets it again
+        var rest = SWGFRAME.since + 1000 - performance.now();
+        if (rest > 0) return SWGFRAME.guard(Math.ceil(rest));
+        ++SWGFRAME.stats.timeouts; SWGFRAME.away = true; SWGFRAME.wake();
+      }, ms);
+    },
+    // Resolves in a task of its own: at once (ms 0) or after ms.
+    still(ms) {
+      if (!SWGFRAME.spot) { SWGFRAME.spot = Number(_malloc({{{ to64('4') }}})); Atomics.store(HEAP32, SWGFRAME.spot / 4, 0); }
+      var w = ms ? Atomics.waitAsync(HEAP32, SWGFRAME.spot / 4, 0, ms) : Atomics.waitAsync(HEAP32, SWGFRAME.spot / 4, 0);
+      if (!ms) Atomics.notify(HEAP32, SWGFRAME.spot / 4);
+      return w.value;
+    },
     trip() {
+      if (SWGFRAME.quiet) return SWGFRAME.still(0);
       if (!SWGFRAME.port) {
         var c = new MessageChannel();
         c.port1.onmessage = () => { var b = SWGFRAME.back; SWGFRAME.back = null; if (b) b(); };
@@ -83,9 +104,9 @@ addToLibrary({
           if (!SWGFRAME.watching) SWGFRAME.watch();
           if (SWGFRAME.away) return SWGFRAME.wake();
           // Last resort: no refresh and no word from the page (for example a display that is switched off).
-          SWGFRAME.timer = setTimeout(() => { ++SWGFRAME.stats.timeouts; SWGFRAME.away = true; SWGFRAME.wake(); }, 1000);
+          SWGFRAME.since = performance.now();
+          if (!SWGFRAME.timer) SWGFRAME.guard(1000);
         });
-        clearTimeout(SWGFRAME.timer);
       }
       if (SWGFRAME.away) {
         ++SWGFRAME.stats.away;
@@ -130,6 +151,10 @@ addToLibrary({
     return SWGFRAME.suspend(() => SWGFRAME.wait());
   },
 
+  swg_frame_js_quiet__deps: ['$SWGFRAME'],
+  swg_frame_js_quiet__sig: 'vi',
+  swg_frame_js_quiet: (on) => { SWGFRAME.quiet = on != 0 && typeof Atomics.waitAsync == 'function'; },
+
   swg_frame_js_nap__deps: ['$SWGFRAME', 'swg_frame_js_can_wait'],
   swg_frame_js_nap__sig: 'i',
   swg_frame_js_nap__async: true,
@@ -140,6 +165,7 @@ addToLibrary({
     ++SWGFRAME.naps;
     if (SWGFRAME.late >= 2 && SWGFRAME.naps % 256) return SWGFRAME.suspend(() => SWGFRAME.trip().then(() => 1));
     var t = performance.now();
+    if (SWGFRAME.quiet) return SWGFRAME.suspend(() => SWGFRAME.still(1).then(() => { SWGFRAME.late = performance.now() - t > 8 ? SWGFRAME.late + 1 : 0; return 1; }));
     return SWGFRAME.suspend(() => new Promise((r) => {
       setTimeout(() => { SWGFRAME.late = performance.now() - t > 8 ? SWGFRAME.late + 1 : 0; r(1); }, 1);
     }));

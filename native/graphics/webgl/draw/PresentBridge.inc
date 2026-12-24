@@ -20,13 +20,16 @@
 extern "C" int swg_frame_yield(void);      // wasm/frame/FrameYield.cpp. Never call these through EM_ASM:
 extern "C" int swg_frame_can_wait(void);   // no JavaScript may be on the stack while the game is suspended.
 extern "C" int swg_frame_nap(void);
+extern "C" void swg_frame_quiet(int);
 #else
 static int swg_frame_yield(){return 0;}
 static int swg_frame_can_wait(){return 0;}
 static int swg_frame_nap(){return 0;}
+static void swg_frame_quiet(int){}
 #endif
 namespace SwgScreen {
 static bool direct=false;
+static bool quiet=false,quietTold=false;   // wait without making browser objects; may change between two pictures
 static int unseen=0,shownW=0,shownH=0;
 static bool attach(bool wanted) {
     direct=false;unseen=shownW=shownH=0;
@@ -186,6 +189,7 @@ static bool send(int w,int h) {
             shownW=w;shownH=h;
             EM_ASM({ var s=Module['swgTransfer']; if (s) self.postMessage({swgDirect:s.id, width:$0, height:$1}); }, w, h);
         }
+        if (quiet!=quietTold) { quietTold=quiet; swg_frame_quiet(quiet); }
         int const got=swg_frame_yield();
         if (got) {
             EM_ASM({ var s=Module['swgTransfer']; if (s) { ++s.sent; Atomics.add(s.counter,0,1); } });

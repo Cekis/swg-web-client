@@ -8,6 +8,7 @@
 extern "C" int swg_frame_js_yield(void);
 extern "C" int swg_frame_js_can_wait(void);
 extern "C" int swg_frame_js_nap(void);
+extern "C" void swg_frame_js_quiet(int on);
 
 // 1: suspended until the browser took the finished picture. 0: could not suspend. 2: no refresh has ever come.
 extern "C" EMSCRIPTEN_KEEPALIVE int swg_frame_yield(void) { return swg_frame_js_yield(); }
@@ -17,3 +18,6 @@ extern "C" EMSCRIPTEN_KEEPALIVE int swg_frame_can_wait(void) { return swg_frame_
 
 // 1: about 1 ms in the event loop. 0: could not suspend, or the page is hidden.
 extern "C" EMSCRIPTEN_KEEPALIVE int swg_frame_nap(void) { return swg_frame_js_nap(); }
+
+// 1: wait without making browser objects ([Direct3d9] quietFrameWait). Call it on the game thread, between two yields.
+extern "C" EMSCRIPTEN_KEEPALIVE void swg_frame_quiet(int on) { swg_frame_js_quiet(on); }

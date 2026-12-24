@@ -8,7 +8,34 @@
 // running: those browsers, and any other, get the small view as before once the heap is 2 GiB.
 //
 // Same bytes, same sizes, same order of GL calls.
+//
+// Sync markers (one per picture) get names of their own that are used again. Stock Emscripten takes every name from the one
+// counter of all GL objects and never uses it twice, so the markers alone lengthened every table by 216,000 entries an
+// hour. Nothing else than the holder of a marker knows its name. Textures, buffers and programs keep names that are never
+// reused: caches of the renderer are keyed by them.
 addToLibrary({
+  $swgGlSyncs: { free: [] },
+  glFenceSync__deps: ['$GL', '$swgGlSyncs'],
+  glFenceSync: (condition, flags) => {
+    var sync = GLctx.fenceSync(condition, flags);
+    if (!sync) return 0;
+    var id = swgGlSyncs.free.pop() || GL.syncs.length || 1;   // 0 means "none"
+    if (!GL.syncs.length) GL.syncs[0] = null;
+    sync.name = id;
+    GL.syncs[id] = sync;
+    return id;
+  },
+  glDeleteSync__deps: ['$GL', '$swgGlSyncs'],
+  glDeleteSync: (id) => {
+    if (!id) return;
+    var sync = GL.syncs[id];
+    if (!sync) { GL.recordError(0x501 /* GL_INVALID_VALUE */); return; }
+    GLctx.deleteSync(sync);
+    sync.name = 0;
+    GL.syncs[id] = null;
+    swgGlSyncs.free.push(id);
+  },
+
   $swgGlViews__deps: ['$GL'],
   $swgGlViews: {
     limit: 0,   // the whole view may be passed while the heap is smaller than this (bytes); 0: not looked up yet
