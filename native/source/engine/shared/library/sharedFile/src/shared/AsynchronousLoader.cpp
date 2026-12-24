@@ -1046,7 +1046,7 @@ void AsynchronousLoader::install(const char *fileName)
 	ms_fileOnly = static_cast<int>(ms_extensionFunctionsList.size());
 	ms_extensionFunctionsList.push_back(fileOnly);
 
-	// Both are on unless set to 0. Off: load exactly the listed files and leave them packed, as the native client does
+	// On unless the settings say otherwise. Off: load exactly the listed files and leave them packed, as the native client does
 	ms_loadNamedFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderNamedFiles", true);
 	ms_unpackFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderUnpack", true);
 	ms_waitLimitMs = ConfigFile::getKeyInt("SharedFile", "asynchronousLoaderWaitLimitMs", 500);

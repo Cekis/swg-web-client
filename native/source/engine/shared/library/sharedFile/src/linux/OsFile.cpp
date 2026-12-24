@@ -971,7 +971,8 @@ void OsFile::willRead(int numberOfBytes){
 bool OsFile::prefetch(int offset,int numberOfBytes)const{
     if(userfs::isUser(m_handle))return true;
     if(offset<0||numberOfBytes<=0||offset>=m_length)return false;
-    return ahead::announce(m_handle,m_length,offset,numberOfBytes<m_length-offset?numberOfBytes:m_length-offset,1);
+    const int length=numberOfBytes<m_length-offset?numberOfBytes:m_length-offset;
+    return isInMemory(m_handle,offset,length)||ahead::announce(m_handle,m_length,offset,length,1);
 }
 int OsFile::getArchive()const{return userfs::isUser(m_handle)?-1:m_handle;}
 void OsFile::setReadPastQueue(bool on){__atomic_store_n(&ahead::pastQueue,on?1:0,__ATOMIC_RELAXED);}
@@ -1063,7 +1064,12 @@ bool OsFile::keepPieces(Piece *p,int numberOfPieces){
     }
     const int size=end-from;
     unsigned char *const buffer=static_cast<unsigned char*>(malloc(size)), *to=static_cast<unsigned char*>(malloc(sum));
-    if(!buffer||!to||archivePull(row,from,size,files[row].size,buffer)!=size){free(buffer);free(to);return false;}
+    bool ok=buffer&&to;
+    for(int o=0;ok&&o<size;o+=archivecache::kMaxPull){   // a large file in several requests
+        const int n=size-o<archivecache::kMaxPull?size-o:archivecache::kMaxPull;
+        ok=archivePull(row,from+o,n,files[row].size,buffer+o)==n;
+    }
+    if(!ok){free(buffer);free(to);return false;}
     for(int i=0;i<numberOfPieces;++i){
         memcpy(to,buffer+(p[i].offset-from),p[i].length);
         __atomic_store_n(&p[i].bytes,to,__ATOMIC_RELEASE);

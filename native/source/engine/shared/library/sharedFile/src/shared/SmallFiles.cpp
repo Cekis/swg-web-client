@@ -25,6 +25,7 @@
 namespace SmallFilesNamespace
 {
 	int const cms_largestFile = 64 * 1024;
+	int const cms_largestAnimation = 256 * 1024;    // the calm moods, conversation among them, are the longest ones
 	int const cms_largestGap = 32 * 1024;           // fetched along rather than asking twice
 	int const cms_largestRequest = 512 * 1024;      // what the server gives at once
 	int const cms_entriesPerCall = 4096;
@@ -38,6 +39,15 @@ namespace SmallFilesNamespace
 		"apt", "ash", "cdf", "cef", "cmp", "eft", "ffe", "ilf", "inc", "lat", "lay", "lmg", "lod", "lsb", "ltn", "mkr", "pal", "pln",
 		"pob", "prt", "psh", "pst", "sat", "sfp", "sht", "skt", "snd", "spr", "swh", "trt", "vsh"
 	};
+
+	// How each kind of creature stands, turns, walks and runs. All others come with the table of its kind.
+	char const * const cms_firstAnimations[] =
+	{
+		"_idl_stand_breathe.ans", "_std_turn_left.ans", "_std_turn_right.ans", "_loc_walk.ans", "_loc_jog.ans", "_loc_run.ans"
+	};
+
+	// Read whole when the inventory opens for the first time. Up to 2 MB each, and in some game folders beside the archives.
+	char const * const cms_itemTexts[] = { "string/en/static_item_n.stf", "string/en/static_item_d.stf" };
 
 	struct Request
 	{
@@ -95,6 +105,7 @@ namespace SmallFilesNamespace
 	bool isWanted(char const *name, int bytes);
 	void add(Set &set, int archive, int offset, int bytes);
 	void addWanted(int archive, int offset, int bytes);
+	void addItemTexts();
 	int  comparePieces(void const *left, void const *right);
 	int  compareRequests(void const *left, void const *right);
 	bool plan(Set &set, int64 room);
@@ -110,12 +121,12 @@ using namespace SmallFilesNamespace;
 
 void SmallFiles::install()
 {
-	int const megabytes = ConfigFile::getKeyInt("SharedFile", "smallFilesMB", 0);   // 0 = off; meant: 60
+	int const megabytes = ConfigFile::getKeyInt("SharedFile", "smallFilesMB", 64);   // 0 = off
 	ms_limit = (megabytes < 0 ? 0 : megabytes > 256 ? 256 : megabytes) * 1024 * 1024;
 	int const sounds = ConfigFile::getKeyInt("SharedFile", "soundsMB", 0);   // 0 = off; meant: 56
 	ms_soundLimit = (sounds < 0 ? 0 : sounds > 256 ? 256 : sounds) * 1024 * 1024;
 	ms_soundRoom = ms_soundLimit;
-	int const animations = ConfigFile::getKeyInt("SharedFile", "animationsMB", 0);   // 0 = off; meant: 48
+	int const animations = ConfigFile::getKeyInt("SharedFile", "animationsMB", 48);   // 0 = off
 	ms_animationLimit = (animations < 0 ? 0 : animations > 256 ? 256 : animations) * 1024 * 1024;
 	ms_animationRoom = ms_animationLimit;
 	ms_delay = ConfigFile::getKeyInt("SharedFile", "smallFilesDelay", 10) * 1000;   // seconds of play before the first request
@@ -259,6 +270,13 @@ bool SmallFilesNamespace::isSmallFile(char const * const name)
 	for (size_t i = 0; i < sizeof(cms_kinds) / sizeof(cms_kinds[0]); ++i)
 		if (!strcmp(dot + 1, cms_kinds[i]))
 			return true;
+	size_t const length = strlen(name);
+	for (size_t i = 0; !strcmp(dot + 1, "ans") && i < sizeof(cms_firstAnimations) / sizeof(cms_firstAnimations[0]); ++i)
+	{
+		size_t const end = strlen(cms_firstAnimations[i]);
+		if (length > end && !strcmp(name + length - end, cms_firstAnimations[i]))
+			return true;
+	}
 	return false;
 }
 
@@ -286,7 +304,31 @@ void SmallFilesNamespace::add(Set &set, int const archive, int const offset, int
 
 void SmallFilesNamespace::addWanted(int const archive, int const offset, int const bytes)
 {
-	add(*ms_wantedFor, archive, offset, bytes);
+	if (!OsFile::isKept(archive, offset))   // it may have come with an animation table
+		add(*ms_wantedFor, archive, offset, bytes);
+}
+
+// ----------------------------------------------------------------------
+
+void SmallFilesNamespace::addItemTexts()
+{
+	for (size_t i = 0; i < sizeof(cms_itemTexts) / sizeof(cms_itemTexts[0]); ++i)
+	{
+		int archive = -1;
+		int offset = 0;
+		int bytes = 0;
+		int length = 0;
+		if (!TreeFile::findStoredFile(cms_itemTexts[i], archive, offset, bytes, length))
+		{
+			OsFile * const file = OsFile::open(cms_itemTexts[i]);
+			archive = file ? file->getArchive() : -1;   // -1: the player's own file, already here
+			bytes = file ? file->length() : 0;
+			offset = 0;
+			delete file;
+		}
+		if (archive >= 0 && bytes > 0 && bytes <= cms_largestRead)
+			add(ms_small, archive, offset, bytes);
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -411,7 +453,7 @@ bool SmallFilesNamespace::readTable(char const * const name)
 		i += fileLength;
 		int unpacked = 0;
 		if (i < length && fileLength < cms_tableName && !strcmp(file + fileLength - 4, ".ans") &&
-			TreeFile::findStoredFile(file, archive, offset, bytes, unpacked) && archive >= 0 && bytes > 0 && bytes <= cms_largestFile && !OsFile::isKept(archive, offset))
+			TreeFile::findStoredFile(file, archive, offset, bytes, unpacked) && archive >= 0 && bytes > 0 && bytes <= cms_largestAnimation && !OsFile::isKept(archive, offset))
 			add(ms_animations, archive, offset, bytes);
 	}
 	delete [] data;
@@ -483,7 +525,11 @@ int SmallFilesNamespace::work()
 			int const entries = TreeFile::listStoredFiles(ms_node, ms_entry, ms_entry + cms_entriesPerCall, isWanted, addWanted);
 			ms_entry += cms_entriesPerCall;
 			if (entries < 0)
+			{
+				if (ms_limit)
+					addItemTexts();
 				ms_phase = P_plan;
+			}
 			else if (ms_entry >= entries)
 			{
 				ms_entry = 0;
