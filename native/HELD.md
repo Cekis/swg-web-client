@@ -812,6 +812,8 @@ The change between Classic and HD while playing, the pause of a hidden window an
 
 The lock of the list of all shaders also has parts in two of them: `ClientProceduralTerrainAppearance.cpp` (`updateAllShaders`, which passes the call to its shader cache) and `Graphics.cpp` (the list of the textures set for all shaders, with a lock of its own).
 
+The repair of the planet change has its other part in `ClientProceduralTerrainAppearance.cpp`: `createClientChunk` no longer sets the owner of a new piece of ground, because the threads that prepare the ground run it, and the place that makes a piece at once in the game's own thread sets the owner itself. Builds from 27h on have both parts. The source here has only the part in `ClientProceduralTerrainAppearance_LevelOfDetail.cpp`: it does no harm alone, but a thread can still read the owner while it is being deleted.
+
 | Path | State |
 |---|---|
 | `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |

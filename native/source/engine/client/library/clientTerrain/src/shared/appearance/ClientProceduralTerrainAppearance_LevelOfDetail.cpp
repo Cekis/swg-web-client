@@ -1421,6 +1421,8 @@ void ClientProceduralTerrainAppearance::retrieveCompletedChunkCreationRequests (
 						// add it to the terrain
 						if (getChunkTree ()->findChunk (requestInfo.m_x, requestInfo.m_z, requestInfo.m_size) == 0)
 						{
+							//-- Not in the thread that made it: that would read the owner while it is being deleted
+							requestInfo.m_chunk->setOwner (getOwner ());
 							IGNORE_RETURN (getChunkTree ()->addChunk (requestInfo.m_chunk, requestInfo.m_size));
 							createFlora (requestInfo.m_chunk);
 
@@ -1537,6 +1539,7 @@ void ClientProceduralTerrainAppearance::retrieveCompletedChunkCreationRequests (
 						node->removeChunk (node->getChunk (), true);
 
 						//-- Add the new chunk
+						requestInfo.m_chunk->setOwner (getOwner ());
 						node->addChunk (requestInfo.m_chunk, requestInfo.m_size);
 					}
 
