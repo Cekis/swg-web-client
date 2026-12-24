@@ -38,6 +38,7 @@ public:
 	static void setReadPastQueue(bool readPastQueue);
 	int  readAt(int offset, void *destinationBuffer, int numberOfBytes, void (*service)() = 0) const;
 	// -1: not fetched, use the queue. Only the helpers ask for bytes; the calling thread waits, and calls service every 50 ms.
+	static void startReader();                            // [SharedFile] archiveReader: one thread asks for all archive bytes
 	static void setPlaying();                             // the loading picture is about to go
 
 	// Pieces of archives that stay in memory for good (SmallFiles.cpp). A list is sorted by archive and offset and is

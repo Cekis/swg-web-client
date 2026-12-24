@@ -1,4 +1,4 @@
-// native/app/build-app.sh and native/graphics/webgl/build.sh: the defaults are what the release build uses (JSPI on, a pool of 21 threads),
+// native/app/build-app.sh and native/graphics/webgl/build.sh: the defaults are what the release build uses (JSPI on, a pool of 22 threads),
 // and the environment still overrides both.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,11 +26,11 @@ test('JSPI is on unless SWG_JSPI says otherwise', () => {
   assert.match(script, /if \[ "\$\{SWG_JSPI:-1\}" = 1 \]; then/);
 });
 
-test('the thread pool is 21 unless SWG_THREAD_POOL says otherwise', () => {
+test('the thread pool is 22 unless SWG_THREAD_POOL says otherwise', () => {
   const e = expansion('SWG_THREAD_POOL');
-  assert.equal(evaluate(e, {}), '21');
+  assert.equal(evaluate(e, {}), '22');
   assert.equal(evaluate(e, { SWG_THREAD_POOL: '8' }), '8');
-  assert.match(script, /-sPTHREAD_POOL_SIZE=\$\{SWG_THREAD_POOL:-21\}/);
+  assert.match(script, /-sPTHREAD_POOL_SIZE=\$\{SWG_THREAD_POOL:-22\}/);
 });
 
 test('the renderer script follows the same switch as the link script', () => {

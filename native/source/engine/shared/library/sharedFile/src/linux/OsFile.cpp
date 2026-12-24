@@ -602,6 +602,135 @@ extern "C" EMSCRIPTEN_KEEPALIVE void swg_archive_opfs_stats(int *out){
     out[0]=swg_archive_opfs_status();out[1]=opfs::control.opened;
     out[2]=__atomic_load_n(&opfs::reads,__ATOMIC_RELAXED);out[3]=__atomic_load_n(&opfs::fallbacks,__ATOMIC_RELAXED);
 }
+// ----------------------------------------------------------------------
+// [SharedFile] archiveReader: one thread asks for all archive bytes, up to kSlots requests side by side, and the threads
+// that need them wait for it. It lives in its worker's event loop, so the browser can clean up after each request. A
+// thread that waits in a synchronous request never gets there, and its answers pile up. Here an answer comes in pieces
+// through one buffer per slot, straight into the caller's memory. Whatever goes wrong ends in swg_archive_pull, with
+// its retries.
+namespace reader {
+constexpr int kSlots=6;     // browsers allow 6 requests at once
+constexpr int kPatienceMs=250;   // a request that the reader has not begun by then is asked the other way
+enum {kFree=0,kAsked=1,kAnswered=2,kTaken=3,kRunning=4};   // kRunning is set by the reader: from then on dest belongs to it
+struct Slot {int state,offset,length,total,result,pad;double id,dest;};
+struct Control {int status,pad;Slot slots[kSlots];};   // status: 0 off, 1 starting, 2 ready, -1 not possible here
+static_assert(sizeof(Slot)==40&&offsetof(Slot,id)==24&&offsetof(Control,slots)==8,"layout read by the reader's JS");
+alignas(8) Control control;
+int reads,fallbacks;
+}
+#if defined(__EMSCRIPTEN__)
+EM_JS_DEPS(swg_archive_reader,"$UTF8ToString");
+EM_JS(void, swg_archive_reader_start,(void *ctl,int slots),{
+#if defined(__wasm64__)
+    ctl=Number(ctl);
+#endif
+    const s0=ctl/4;
+    const i32=()=>new Int32Array(wasmMemory.buffer);
+    const setStatus=v=>{const h=i32();Atomics.store(h,s0,v);Atomics.notify(h,s0);};
+#ifdef SWG_ARCHIVE_OFFLINE
+    setStatus(-1);
+#else
+    if(typeof fetch!=='function'||typeof Atomics.waitAsync!=='function'||!self.location||
+       !self.location.origin.startsWith('http://127.0.0.1:')){setStatus(-1);return;}
+    const origin=self.location.origin;
+    // One request: bytes [offset, offset+length) of archive id to address dest. Returns how many arrived; only exactly
+    // length counts, and an exception or any other number means "ask the other way". slot is this slot's own object, for
+    // what is used again. Never writes outside [dest, dest+length), and not at all after it has returned.
+    const ask=async(id,offset,length,total,dest,slot)=>{
+        const url=origin+'/native/archive/'+id,range=offset+'-'+(offset+length-1);
+        const answer=await fetch(url,({headers:({'X-SWG-Archive':'range-v1','Range':'bytes='+range})}));
+        if(answer.status!==206||answer.url!==url||!answer.body||answer.headers.get('Content-Encoding')||
+           answer.headers.get('Content-Range')!=='bytes '+range+'/'+total){
+            if(answer.body)answer.body.cancel().catch(()=>{});
+            return -1;
+        }
+        let own=true,stream;
+        try{stream=answer.body.getReader({mode:'byob'});}catch(_){own=false;stream=answer.body.getReader();}
+        for(let done=0;;){
+            if(own&&!(slot.buffer&&slot.buffer.byteLength))slot.buffer=new ArrayBuffer(65536);
+            const piece=await (own?stream.read(new Uint8Array(slot.buffer)):stream.read());
+            if(own&&piece.value)slot.buffer=piece.value.buffer;
+            if(piece.done)return done;
+            if(done+piece.value.length>length){stream.cancel().catch(()=>{});return -1;}
+            new Uint8Array(wasmMemory.buffer,dest+done,piece.value.length).set(piece.value);
+            done+=piece.value.length;
+        }
+    };
+    const serve=async k=>{
+        const s=s0+2+k*10,slot=({});
+        for(;;){
+            const h=i32(),v=Atomics.load(h,s);
+            if(v!==1){const w=Atomics.waitAsync(h,s,v);if(w.async)await w.value;continue;}
+            if(Atomics.compareExchange(h,s,1,4)!==1)continue;   // taken back
+            const f=new Float64Array(wasmMemory.buffer,(s+6)*4,2);
+            let done=-1;
+            try{done=await ask(UTF8ToString(f[0]),h[s+1],h[s+2],h[s+3],f[1],slot);}catch(_){}
+            const g=i32();g[s+4]=done;Atomics.store(g,s,2);Atomics.notify(g,s);
+        }
+    };
+    for(let k=0;k<slots;++k)serve(k);
+    setStatus(2);
+#endif
+});
+#else
+extern "C" void swg_archive_reader_start(void*,int);
+#endif
+namespace reader {
+void *threadMain(void *){
+    swg_archive_reader_start(&control,kSlots);
+#if defined(__EMSCRIPTEN__)
+    emscripten_exit_with_live_runtime();
+#endif
+    return nullptr;
+}
+void wake(int *state){
+#if defined(__EMSCRIPTEN__)
+    emscripten_futex_wake(state,1);
+#endif
+}
+void waitWhile(int *state,int value,double ms){
+#if defined(__EMSCRIPTEN__)
+    emscripten_futex_wait(state,value,ms);
+#else
+    usleep(50);(void)state;(void)value;(void)ms;
+#endif
+}
+// Exact bytes, or -1: ask yourself.
+int read(char const *id,int offset,int length,int total,void *dest){
+    if(__atomic_load_n(&control.status,__ATOMIC_ACQUIRE)!=2)return -1;
+    for(Slot &s:control.slots){
+        int expected=kFree;
+        if(!__atomic_compare_exchange_n(&s.state,&expected,kTaken,false,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))continue;
+        s.offset=offset;s.length=length;s.total=total;
+        s.id=static_cast<double>(reinterpret_cast<uintptr_t>(id));
+        s.dest=static_cast<double>(reinterpret_cast<uintptr_t>(dest));
+        __atomic_store_n(&s.state,kAsked,__ATOMIC_RELEASE);
+        wake(&s.state);
+        timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
+        const double begin=t.tv_sec*1000.0+t.tv_nsec/1000000.0;
+        for(int state;(state=__atomic_load_n(&s.state,__ATOMIC_ACQUIRE))!=kAnswered;){
+            if(state!=kAsked){waitWhile(&s.state,state,1e9);continue;}
+            clock_gettime(CLOCK_MONOTONIC,&t);
+            const double left=begin+kPatienceMs-(t.tv_sec*1000.0+t.tv_nsec/1000000.0);
+            if(left>0){waitWhile(&s.state,kAsked,left);continue;}
+            if(__atomic_compare_exchange_n(&s.state,&state,kFree,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)){
+                __atomic_fetch_add(&fallbacks,1,__ATOMIC_RELAXED);
+                return -1;
+            }
+        }
+        const int result=s.result;
+        __atomic_store_n(&s.state,kFree,__ATOMIC_RELEASE);
+        __atomic_fetch_add(result==length?&reads:&fallbacks,1,__ATOMIC_RELAXED);
+        return result==length?length:-1;
+    }
+    return -1;
+}
+}
+// [0] status, [1] requests answered by the reader, [2] requests that had to be asked again the other way.
+extern "C" EMSCRIPTEN_KEEPALIVE void swg_archive_reader_stats(int *out){
+    out[0]=__atomic_load_n(&reader::control.status,__ATOMIC_RELAXED);
+    out[1]=__atomic_load_n(&reader::reads,__ATOMIC_RELAXED);out[2]=__atomic_load_n(&reader::fallbacks,__ATOMIC_RELAXED);
+}
 namespace {
 // Every archive read: the OPFS copy when the reader holds one, otherwise (or on any failure) the Range path.
 int archivePull(int file,int offset,int length,int total,void *dest){
@@ -609,6 +738,7 @@ int archivePull(int file,int offset,int length,int total,void *dest){
         if(opfs::read(file,offset,length,dest)==length)return length;
         __atomic_fetch_add(&opfs::fallbacks,1,__ATOMIC_RELAXED);
     }
+    if(reader::read(files[file].id,offset,length,total,dest)==length)return length;
     return swg_archive_pull(files[file].id,offset,length,total,dest);
 }
 }
@@ -976,6 +1106,15 @@ bool OsFile::prefetch(int offset,int numberOfBytes)const{
 }
 int OsFile::getArchive()const{return userfs::isUser(m_handle)?-1:m_handle;}
 void OsFile::setReadPastQueue(bool on){__atomic_store_n(&ahead::pastQueue,on?1:0,__ATOMIC_RELAXED);}
+void OsFile::startReader(){
+    int off=0;
+    if(!__atomic_compare_exchange_n(&reader::control.status,&off,1,false,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED))return;
+    pthread_attr_t attr;pthread_attr_init(&attr);pthread_attr_setdetachstate(&attr,PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attr,256*1024);
+    pthread_t thread;
+    if(pthread_create(&thread,&attr,reader::threadMain,nullptr))__atomic_store_n(&reader::control.status,-1,__ATOMIC_RELEASE);
+    pthread_attr_destroy(&attr);
+}
 void OsFile::setPlaying(){
     if(!__atomic_load_n(&ahead::pastQueue,__ATOMIC_RELAXED))return;
     pthread_mutex_lock(&ahead::mutex);

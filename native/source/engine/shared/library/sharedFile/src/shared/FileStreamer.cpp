@@ -156,6 +156,8 @@ void FileStreamer::install(bool useThread)
 #ifdef __EMSCRIPTEN__
 	ms_readPastQueue = ConfigFile::getKeyBool("SharedFile", "readPastQueue", true);
 	OsFile::setReadPastQueue(ms_readPastQueue);
+	if (ConfigFile::getKeyBool("SharedFile", "archiveReader", true))
+		OsFile::startReader();
 	if (ConfigFile::getKeyBool("SharedFile", "readLog", false))
 		swg_read_log(1);
 #endif
