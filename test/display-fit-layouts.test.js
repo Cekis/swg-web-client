@@ -7,12 +7,12 @@ import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../public/native/boot.mjs', import.meta.url), 'utf8');
 const piece = re => { const m = re.exec(src); assert.ok(m, String(re)); return m[0]; };
 const fn = name => piece(new RegExp('^function ' + name + '\\([\\s\\S]*?^\\}$', 'm'));
-const { carryLayouts, layoutParse } = new Function([
+const { carryLayouts, layoutParse, layoutCarry } = new Function([
   piece(/^const LAYOUT_RE = .*$/m), piece(/^const LAYOUT_NEAR = .*$/m), piece(/^const OPTIONS_WINDOW = .*$/m),
-  piece(/^const LAYOUT_BARS = .*$/m), piece(/^const LAYOUT_EDGE = .*$/m), piece(/^const layoutPut = .*$/m), fn('layoutPlace'), fn('layoutBars'), fn('layoutMerge'),
+  piece(/^const LAYOUT_BARS = .*$/m), piece(/^const LAYOUT_EDGE = .*$/m), piece(/^const layoutPut = .*$/m), fn('layoutPlace'), fn('layoutBars'), fn('layoutMerge'), piece(/^const LAYOUT_HEAL = .*$/m), fn('layoutHeal'),
   piece(/^const sameBytes = .*$/m), 'const safeErrorText = e => String(e?.message ?? e);',
   fn('layoutReso'), fn('layoutParse'), fn('uiFactor'), fn('layoutUnits'), fn('layoutCarry'), fn('layoutNear'), fn('carryLayouts'),
-  'return { carryLayouts, layoutParse };'].join('\n'))();
+  'return { carryLayouts, layoutParse, layoutCarry };'].join('\n'))();
 
 const installed = { width: 3840, height: 2160, uiScale: 2 };
 // A layout file as CuiSettings writes it: FORM UIST > FORM 0006 > RESO, then one FORM OWNE per window.
@@ -198,12 +198,25 @@ test('bars: HD, then Classic in a small picture: both are on the screen, and HD 
   assert.deepEqual(fs.map.get(FILE), saved, 'the game never saved: nothing is lost');
 });
 
-test('bars: after a saved game in Classic the older copy is not used again', () => {
-  const fs = memFs({ [FILE]: layout(2788, 1746, bars(1155, 994, 1143, 967)) });
-  toClassic(fs);
-  fs.map.set(FILE, layout(1920, 1080, bars(20, 500, 1338, 967)));                    // moved to the left by the player
-  carryLayouts(fs, HD, installed);
-  assert.deepEqual(places(fs.map.get(FILE)), [20, 500, 1143, 967]);
+test('bars: what is moved in Classic stays in Classic, what is moved in HD stays in HD, also with no copy before', () => {
+  const save = (fs, w, h, at) => fs.map.set(FILE, layout(w, h, [...bars(...at), ...windows]));
+  const hd = [700, 800, 1143, 967], low = [20, 950, 1338, 967];
+  for (const abrupt of [false, true]) {                                             // true: an HD game before that never saved
+    const first = layout(2788, 1746, [...bars(...hd), ...windows]), fs = memFs({ [FILE]: first });
+    if (abrupt) carryLayouts(fs, HD, installed);
+    const before = read(first).windows;
+    toClassic(fs);
+    assert.deepEqual(places(fs.map.get(FILE)), [797, 800, 1338, 967], 'the first time in Classic: carried over');
+    save(fs, 1920, 1080, low);
+    if (abrupt) carryLayouts(fs, HD, installed);
+    carryLayouts(fs, HD, installed);
+    assert.deepEqual(places(fs.map.get(FILE)), hd, 'HD has its own places');
+    assert.deepEqual(read(fs.map.get(FILE)).windows, before);
+    save(fs, 2788, 1746, [0, 0, 0, 967]); toClassic(fs);
+    assert.deepEqual(places(fs.map.get(FILE)), low, 'Classic has its own places');
+    save(fs, 1920, 1080, edge); carryLayouts(fs, HD, installed);
+    assert.deepEqual(places(fs.map.get(FILE)), [0, 0, 0, 967], 'the last of HD');
+  }
 });
 
 test('bars: the same picture again: a good place stays and nothing is written; a bar outside comes back', () => {
@@ -360,4 +373,64 @@ test('content: a copy from an earlier version is kept once before it is replaced
   const old = played(2788, 1746, 9, 20), fs = memFs({ [FILE]: played(2788, 1746, 3, 20), [FILE + '.2788x1746.fit']: old });
   carryLayouts(fs, HD, installed); carryLayouts(fs, HD, installed);
   assert.deepEqual(fs.map.get(FILE + '.2788x1746.fit.bak'), old);
+});
+
+// Profiles that versions up to 27 left with a short experience bar and the round button pushed inside.
+const at = (fs, ...names) => { const w = strict(fs.map.get(FILE)); return names.map(n => [w[n].SIZE, w[n].LOCA]); };
+const BOTH = ['SwgCuiExpMonitor', 'SwgCuiButtonBar'], good = (w, h) => geometry([exp(w, h), buttons(w, h)]).map(x => [x.size, x.at]);
+function harmed(change = x => x, classic = [1024, 768], hd = HD) {
+  const before = layout(...classic, game(...classic));
+  return { [FILE]: change(layoutCarry(before, hd, installed, true)), [FILE + '.' + classic.join('x') + '.fit']: before, [FILE + '.pre-fit.bak']: before };
+}
+const HD4K = { width: 3840, height: 2160 };
+
+test('mending: a short experience bar and a pushed button bar of an earlier version are put right, once', () => {
+  const fs = memFs(harmed());
+  assert.deepEqual(at(fs, ...BOTH), [[[1014, 13], [356, 1062]], [[260, 892], [1465, 188]]], 'as seen in the game');
+  const old = fs.map.get(FILE);
+  carryLayouts(fs, HD, installed);
+  assert.deepEqual(at(fs, ...BOTH), good(1725, 1080)); assert.deepEqual(contentOf(fs.map.get(FILE)), contentOf(old));
+  assert.deepEqual(fs.map.get(FILE + '.before-start.bak'), old);
+  const now = fs.map.get(FILE); carryLayouts(fs, HD, installed); assert.deepEqual(fs.map.get(FILE), now);
+  fs.map.set(FILE, played(2788, 1746, 3, 5)); carryLayouts(fs, HD, installed); assert.deepEqual(contentOf(fs.map.get(FILE)), contentOf(played(2788, 1746, 3, 5)));
+});
+
+test('mending: on the way to another size, after a second size, and by way of Classic', () => {
+  const next = memFs(harmed()); carryLayouts(next, HD4K, installed);
+  assert.deepEqual(at(next, ...BOTH), good(1920, 1080));
+  for (const [w, h] of [[2560, 1440], [2000, 1626], [2001, 1125], [3440, 1440]]) {            // 1024x768, w x h, HD with the old version
+    const files = harmed(undefined, undefined, { width: w, height: h }), second = files[FILE];
+    files[FILE + '.' + w + 'x' + h + '.fit'] = second; files[FILE] = layoutCarry(second, HD, installed, true);
+    const fs = memFs(files); carryLayouts(fs, HD, installed);
+    assert.deepEqual(at(fs, ...BOTH), good(1725, 1080), w + 'x' + h);
+  }
+  const files = harmed(); files[FILE + '.2788x1746.fit'] = files[FILE]; files[FILE] = files[FILE + '.1024x768.fit'];
+  const fs = memFs(files); carryLayouts(fs, HD, installed);
+  assert.deepEqual(at(fs, ...BOTH), good(1725, 1080));
+});
+
+test('mending: what the player moved or made narrow stays, and without a copy that proves it nothing changes', () => {
+  const move = (name, key, axis, by) => bytes => {
+    const out = bytes.slice(), w = layoutParse(out).windows.find(x => x.name.startsWith(name)), v = new DataView(out.buffer);
+    v.setInt32(w[key] + 4 * axis, v.getInt32(w[key] + 4 * axis, true) + by, true); return out;
+  };
+  for (const [i, name] of BOTH.entries()) for (const key of ['size', 'loca']) for (const axis of [0, 1]) for (const by of [-1, 1, -40]) {
+    const fs = memFs(harmed(move(name, key, axis, by))), mine = at(fs, name);
+    carryLayouts(fs, HD, installed);
+    assert.deepEqual(at(fs, name), mine, [name, key, axis, by].join()); assert.deepEqual(at(fs, BOTH[1 - i]), [good(1725, 1080)[1 - i]]);
+  }
+  const alone = harmed(); for (const k of Object.keys(alone)) if (k !== FILE) delete alone[k];
+  const fs = memFs(alone); carryLayouts(fs, HD, installed); assert.deepEqual(fs.writes, []);
+  const narrow = [{ name: 'SwgCuiExpMonitor', size: [600, 13], at: [212, 750] }, { name: 'SwgCuiButtonBar', size: [260, 892], at: [700, 0] }], own = layout(1024, 768, narrow);
+  const kept = memFs({ [FILE]: layoutCarry(own, HD, installed, true), [FILE + '.1024x768.fit']: own }), mine = at(kept, ...BOTH);
+  carryLayouts(kept, HD, installed); assert.deepEqual(at(kept, 'SwgCuiExpMonitor'), [mine[0]]);
+  const broken = harmed(); for (const k of Object.keys(broken)) if (k !== FILE) broken[k] = broken[k].slice(0, 90);
+  const b = memFs(broken); carryLayouts(b, HD, installed); assert.deepEqual(b.map.get(FILE), broken[FILE]);
+});
+
+test('mending: Classic between two games in HD: the damaged places are not kept as the ones of HD', () => {
+  const files = harmed(); const fs = memFs(files);
+  toClassic(fs); fs.map.set(FILE, layout(1920, 1080, game(1920, 1080)));
+  carryLayouts(fs, HD, installed);
+  assert.deepEqual(at(fs, ...BOTH), good(1725, 1080));
 });

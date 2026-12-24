@@ -1016,6 +1016,7 @@ function layoutReso(bytes) {
 //    centre, and every window is kept on the screen;
 //  - a group's own copy gives the places and sizes of the windows it knows, and nothing else (layoutMerge). Toolbar slots,
 //    chat and everything else in these files always come from the live file, which is the newest;
+//  - a window that an earlier version left short or pushed inside is put right (layoutHeal);
 //  - the live file is kept as .before-start.bak before it is replaced, and what replaces it as .start.bak: while the live
 //    file is still exactly that, the game has not saved, and the next start begins from the kept file again.
 // A file that cannot be read as a layout is left exactly as it is.
@@ -1088,7 +1089,8 @@ function layoutBars(bytes, to, from = to) {
   }
   return out;
 }
-function layoutCarry(bytes, target, installed) {
+// `plain`: as versions up to 27 did it, without the two rules for windows at the edges (for layoutHeal).
+function layoutCarry(bytes, target, installed, plain = false) {
   const parsed = layoutParse(bytes);
   if (!parsed) return null;
   const from = layoutUnits(parsed.reso.width, parsed.reso.height, installed), to = layoutUnits(target.width, target.height, installed);
@@ -1101,12 +1103,12 @@ function layoutCarry(bytes, target, installed) {
       const size = w.size === null ? 0 : at(w.size, axis), pos = w.loca === null ? null : at(w.loca, axis);
       const rest = pos === null || w.size === null ? null : from[axis] - pos - size;     // free units at the far edge
       // From edge to edge before (the experience bar leaves 6 and 4 units free): from edge to edge again.
-      if (rest !== null && pos >= 0 && pos <= LAYOUT_EDGE && rest >= 0 && rest <= LAYOUT_EDGE) {
+      if (!plain && rest !== null && pos >= 0 && pos <= LAYOUT_EDGE && rest >= 0 && rest <= LAYOUT_EDGE) {
         put(w.size + 4 * axis, Math.max(1, size + to[axis] - from[axis]));
         continue;
       }
       // The button bar's page stands out by 104 units; its round button is in the part that shows.
-      const over = rest !== null && rest < 0 && !larger ? -rest : 0;
+      const over = rest !== null && rest < 0 && !larger && !plain ? -rest : 0;
       if (w.size !== null) put(w.size + 4 * axis, over ? size : Math.max(0, Math.min(size, to[axis])));
       if (pos !== null) put(w.loca + 4 * axis, layoutPlace(pos, size, from[axis], to[axis], over));
     }
@@ -1114,8 +1116,40 @@ function layoutCarry(bytes, target, installed) {
   put(32, target.width); put(36, target.height);
   return out;
 }
+// Versions up to 27 left the experience bar short, and pushed the button bar with the round menu button inside, on the way
+// from one size to another. The kept copies prove it: if this window is to the unit where those versions put it, starting
+// from a copy, nobody has touched it since, and it goes where layoutCarry puts it now. One that was moved stays.
+const LAYOUT_HEAL = /^(?:space_)?SwgCui(?:ExpMonitor|ButtonBar)\0?$/;
+function layoutHeal(bytes, copies, installed) {
+  const parsed = layoutParse(bytes), out = bytes.slice();
+  let healed = false;
+  const find = (b, name) => layoutParse(b)?.windows.find(w => w.name === name && w.size !== null && w.loca !== null);
+  const place = (b, w) => [...b.subarray(w.size, w.size + 8), ...b.subarray(w.loca, w.loca + 8)].join();
+  for (const w of parsed?.windows ?? []) {
+    if (!LAYOUT_HEAL.test(w.name ?? '') || w.size === null || w.loca === null) continue;
+    const now = place(bytes, w);
+    const made = copy => {
+      const at = find(copy, w.name) && [null, ...copies.map(c => layoutParse(c)?.reso)];
+      if (!at) return false;
+      return at.some(via => {                                // straight here, or by way of another size
+        const carried = layoutCarry(via ? layoutCarry(copy, via, installed, true) : copy, parsed.reso, installed, true);
+        return place(carried, find(carried, w.name)) === now;
+      });
+    };
+    for (const copy of copies) {
+      if (!made(copy)) continue;
+      const right = layoutCarry(copy, parsed.reso, installed), r = find(right, w.name);
+      if (place(right, r) === now) continue;
+      out.set(right.subarray(r.size, r.size + 8), w.size); out.set(right.subarray(r.loca, r.loca + 8), w.loca);
+      healed = true;
+      break;
+    }
+  }
+  return healed ? out : bytes;
+}
 // `content` with the places and sizes of the same windows in `places`, both for the same screen; all other bytes as they are.
-function layoutMerge(content, places) {
+// `only`: just the places of the two toolbars, for Classic, where the engine places the windows itself.
+function layoutMerge(content, places, only = false) {
   const c = layoutParse(content), p = layoutParse(places);
   if (!c || !p) return content;
   const known = new Map(p.windows.map(w => [w.name, w])), parts = [], pairs = c.windows.map(w => [w, known.get(w.name)]);
@@ -1126,6 +1160,7 @@ function layoutMerge(content, places) {
   }
   const lengthOf = (o, v) => { bars[o] = v >>> 24; bars[o + 1] = v >>> 16; bars[o + 2] = v >>> 8; bars[o + 3] = v; };
   const length = o => ((bars[o] << 24) | (bars[o + 1] << 16) | (bars[o + 2] << 8) | bars[o + 3]) >>> 0;
+  if (only) return bars;
   let done = 0, grown = 0;
   for (const [w, k] of pairs) {
     if (!k || w.name === null) continue;
@@ -1182,29 +1217,33 @@ function carryLayouts(FS, target, installed, root = '/swg/profiles', classic = n
         const disk = FS.readFile(path);
         if (!layoutParse(disk)) continue;                    // not a layout we can read: leave it alone
         const last = set.has(name + LAYOUT_BEFORE) && set.has(name + LAYOUT_START) && sameBytes(disk, FS.readFile(path + LAYOUT_START)) ? FS.readFile(path + LAYOUT_BEFORE) : null;
-        const live = last && layoutParse(last) ? last : disk;                                // the newest that the game itself saved
+        const saved = last && layoutParse(last) ? last : disk;                               // the newest that the game itself saved
+        const copies = !name.endsWith('.uis') ? [] : names.filter(n => n.startsWith(name + '.') && /\.(?:fit|fit\.bak|pre-fit\.bak)$/.test(n)).flatMap(n => {
+          const st = FS.stat(dir + '/' + n);
+          return st.size <= LAYOUT_MAX_BYTES ? [FS.readFile(dir + '/' + n)] : [];
+        }).filter(b => layoutParse(b));
+        const live = layoutHeal(saved, copies, installed);
         const { reso } = layoutParse(live), same = reso.width === target.width && reso.height === target.height;
-        const backup = () => { if (!set.has(name + LAYOUT_BACKUP)) { write(path + LAYOUT_BACKUP, live); set.add(name + LAYOUT_BACKUP); } };
+        const backup = () => { if (!set.has(name + LAYOUT_BACKUP)) { write(path + LAYOUT_BACKUP, saved); set.add(name + LAYOUT_BACKUP); } };
         // The live file is replaced only when what the game saved is kept, and it comes back if the new one cannot be written.
         const replace = next => {
           if (sameBytes(next, disk)) return;
           backup();
-          write(path + LAYOUT_BEFORE, live);
+          write(path + LAYOUT_BEFORE, saved);
           write(path + LAYOUT_START, next);
           try { write(path, next); } catch (error) { try { FS.writeFile(path, disk); } catch {} throw error; }
           changed.push(path);
         };
-        if (classic) { replace(layoutBars(live, units, same ? units : layoutUnits(reso.width, reso.height, installed))); continue; }
         const kept = names.flatMap(n => {
           const m = n.startsWith(name + '.') && LAYOUT_KEEP_RE.exec(n.slice(name.length));
           return m && n === name + '.' + m[1] + 'x' + m[2] + '.fit' ? [{ width: Number(m[1]), height: Number(m[2]), name: n }] : [];
         });
         const liveGroup = layoutNear(kept, reso);
         // Same size, no other known: nothing to do, but for a bar outside the screen.
-        if (same && !liveGroup) { replace(layoutBars(live, units)); continue; }
+        if (same && (classic || !liveGroup)) { replace(layoutBars(live, units)); continue; }
         backup();
         // keep the places of the live layout as its group's copy, at the group's own size, so every size of a group is
-        // carried from the same copy and moving between them never drifts
+        // carried from the same copy and moving between them never drifts. Also before Classic, which saves its own places
         const group = liveGroup ?? { width: reso.width, height: reso.height, name: name + '.' + reso.width + 'x' + reso.height + '.fit' };
         const own = group.width === reso.width && group.height === reso.height ? live : layoutCarry(live, group, installed);
         // Earlier versions brought a whole copy back: it may hold the only toolbar or chat the player still misses.
@@ -1212,8 +1251,14 @@ function carryLayouts(FS, target, installed, root = '/swg/profiles', classic = n
         write(dir + '/' + group.name, own);
         if (!liveGroup) kept.push(group);
         if (same) { replace(layoutBars(live, units)); continue; }
+        if (classic) {
+          const mine = kept.find(k => k.width === target.width && k.height === target.height);
+          const bars = layoutBars(live, units, layoutUnits(reso.width, reso.height, installed));
+          replace(mine ? layoutBars(layoutMerge(bars, FS.readFile(dir + '/' + mine.name), true), units) : bars);
+          continue;
+        }
         const source = layoutNear(kept, target), carried = layoutCarry(live, target, installed);
-        const places = source && layoutCarry(FS.readFile(dir + '/' + source.name), target, installed);
+        const places = source && layoutCarry(layoutHeal(FS.readFile(dir + '/' + source.name), copies, installed), target, installed);
         replace(layoutBars(places ? layoutMerge(carried, places) : carried, units));
       } catch (error) {
         console.warn('native client: layout carry-over skipped:', safeErrorText(error));
