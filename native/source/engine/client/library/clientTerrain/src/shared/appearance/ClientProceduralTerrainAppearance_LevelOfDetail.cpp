@@ -22,6 +22,7 @@
 #include "sharedTerrain/ProceduralTerrainAppearanceTemplate.h"
 #include "sharedTerrain/TerrainObject.h"
 #include "sharedUtility/LocalMachineOptionManager.h"
+#include "sharedFoundation/JobTrace.h"
 #include "sharedFoundation/Os.h"
 
 #include <algorithm>
@@ -1315,6 +1316,9 @@ void ClientProceduralTerrainAppearance::threadRoutine()
 			m_requestCriticalSection.leave ();
 			// Thread can't terminate until the critical section is released
 
+#ifdef __EMSCRIPTEN__
+			JobTrace::Scope const trace ("ground thread makes a piece", 0);
+#endif
 			requestInfo.m_chunk = createClientChunk (requestInfo.m_x, requestInfo.m_z, requestInfo.m_size, 0);
 			// If it terminates while we are creating the chunk, the flow of control will be B
 
@@ -1353,6 +1357,9 @@ void ClientProceduralTerrainAppearance::helperRoutine (GroundHelper* const helpe
 				break;
 
 			m_requestCriticalSection.leave ();
+#ifdef __EMSCRIPTEN__
+			JobTrace::Scope const trace ("ground helper makes a piece", 0);
+#endif
 			requestInfo.m_chunk = createClientChunk (requestInfo.m_x, requestInfo.m_z, requestInfo.m_size, 0, helper);
 			m_requestCriticalSection.enter ();
 

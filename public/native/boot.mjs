@@ -2022,6 +2022,11 @@ export async function boot(doc = document) {
     perf?.stop();
     if (!crashed) {
       crashed = true;
+      // What every thread did last, from the memory they share. Empty unless [EditionSwap] flips, sharpen or trace is on.
+      try {
+        const at = Number(mod?._swg_job_trace?.() ?? 0), bytes = mod?.HEAPU8;
+        if (at && bytes?.[at]) console.error(new TextDecoder().decode(bytes.slice(at, bytes.indexOf(0, at))));
+      } catch {}
       unwatchCrash();
       unwatchFullscreen();
       stopHaptics();

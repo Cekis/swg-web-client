@@ -44,6 +44,7 @@
 #include <strings.h>
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/FrameBudget.h"
+#include "sharedFoundation/JobTrace.h"
 #include "sharedFoundation/ThreadBudget.h"
 extern "C" void swg_texture_demand_now(int change) __attribute__((weak)); // the renderer's Demand.inc
 #endif
@@ -747,6 +748,7 @@ bool AsynchronousLoaderNamespace::unpackNext()
 	if (!job)
 		return false;
 
+	JobTrace::Scope const trace("loader unpacks", job->fileRecord->fileName);
 	int const length = job->file->length();
 	byte * const data = job->file->readEntireFileAndClose();
 	delete job->file;
@@ -1592,6 +1594,9 @@ void AsynchronousLoaderNamespace::threadRoutine()
 				FileRecord *fileRecord = *j;
 #endif
 
+#ifdef __EMSCRIPTEN__
+				JobTrace::Scope const trace("loader reads", fileRecord->fileName);
+#endif
 				CachedFile cachedFile;
 				cachedFile.fileRecord = fileRecord;
 				cachedFile.file = NULL;
@@ -1848,6 +1853,7 @@ void AsynchronousLoader::processCallbacks()
 #ifdef __EMSCRIPTEN__
 				// until the files are cleared from the cache
 				FileEdition::Scope const edition(request->edition);
+				JobTrace::Scope const trace("game takes loaded", request->fileRecordList && !request->fileRecordList->empty() ? request->fileRecordList->front()->fileName : 0, true);
 				getSharedFiles(request);
 #endif
 				// add all the preloaded files into the TreeFile cache

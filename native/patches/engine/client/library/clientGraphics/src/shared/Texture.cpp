@@ -19,6 +19,7 @@
 #include "clientGraphics/TextureList.h"
 #include "sharedDebug/DataLint.h"
 #include "sharedFile/Iff.h"
+#include "sharedFoundation/JobTrace.h"
 #include "sharedFile/MemoryFile.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ExitChain.h"
@@ -582,6 +583,9 @@ inline static bool matches(const DDS::DDS_PIXELFORMAT &src, const DDS::DDS_PIXEL
 
 void Texture::load(const char * fileName)
 {
+#ifdef __EMSCRIPTEN__
+	JobTrace::Scope const trace("picture loads", fileName, true);
+#endif
 	AbstractFile *fileInterface = TreeFile::open(fileName, AbstractFile::PriorityData, true);
 	if (!fileInterface)
 	{

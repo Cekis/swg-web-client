@@ -23,6 +23,7 @@
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/FrameBudget.h"
+#include "sharedFoundation/JobTrace.h"
 #include "sharedMemoryManager/MemoryManager.h"
 #include "sharedObject/AlterScheduler.h"
 #include "sharedObject/AppearancePreload.h"
@@ -55,6 +56,17 @@ namespace EditionSwapNamespace
 	double            ms_longestUpdate;
 	double            ms_longestLoadStep;
 	bool              ms_onlySharpen;   // never back to the original files
+
+	// For finding a stop or a crash in an exchange. Players see none of it: these run only with flips, sharpen or trace.
+	int               ms_pictures;
+	bool              ms_tellGround;
+	bool              ms_tellObjects;
+	bool              ms_tellFiles;
+
+	void tellStep (char const * const what, int const number)
+	{
+		printf ("EDITIONSTEP %s to=%s number=%d frame=%d bytes=%.0f\n", what, ms_edition == FileEdition::Hd ? "hd" : "original", number, ms_pictures, static_cast<double> (MemoryManager::getCurrentNumberOfBytesAllocated ()));
+	}
 
 	// ------------------------------------------------------------------
 	// An object, its parts and their detail levels are one whole: they are prepared,
@@ -261,6 +273,7 @@ namespace EditionSwapNamespace
 			if (!TreeFile::exists (name))
 				return false;
 
+			JobTrace::Scope const trace ("exchange makes", name, true);
 			next.whole = AppearanceTemplateList::fetch (name);
 			makeWhenPrepared (next);
 			return true;
@@ -270,6 +283,7 @@ namespace EditionSwapNamespace
 		{
 			FileEdition::Scope const editionScope (ms_edition);
 			AsynchronousLoader::PatientScope const patientScope; // for the level on screen
+			JobTrace::Scope const trace ("exchange completes", item.appearance->getAppearanceTemplateName (), true);
 			if (!makeWhenPrepared (next))
 				return false;
 			bool const complete = EditionSwapNamespace::isComplete (item.appearance, next.appearance);
@@ -279,6 +293,7 @@ namespace EditionSwapNamespace
 		void show (Item const & item, Next & made)
 		{
 			Appearance * const next = made.appearance;
+			JobTrace::Scope const trace ("exchange shows", next->getAppearanceTemplateName (), true);
 			FileEdition::Scope const editionScope (ms_edition);
 
 			Appearance * const oldVersion = item.appearance;
@@ -398,6 +413,18 @@ namespace EditionSwapNamespace
 		return terrain ? dynamic_cast<ClientProceduralTerrainAppearance *> (terrain->getAppearance ()) : 0;
 	}
 
+	bool changeGroundNext (ClientProceduralTerrainAppearance & ground)
+	{
+		JobTrace::Scope const trace ("exchange", "ground", true);
+		return ground.changeEditionNext (ms_edition);
+	}
+
+	void tellBegin ()
+	{
+		tellStep ("begins", AppearanceRegister::getCount ());
+		ms_tellGround = ms_tellObjects = ms_tellFiles = true;
+	}
+
 	// ------------------------------------------------------------------
 
 	class SharpenWorld
@@ -417,6 +444,7 @@ namespace EditionSwapNamespace
 
 		void begin ()
 		{
+			tellBegin ();
 			ms_queue->restart ();
 			ms_queue->clearNumbers ();
 			lookAtGround ();
@@ -433,7 +461,7 @@ namespace EditionSwapNamespace
 			ClientProceduralTerrainAppearance * const ground = Game::getScene () ? getGround () : 0;
 			for (double const end = now () + cs_loadBudget; ground && !ground->hasEdition (FileEdition::Hd); )
 			{
-				if (!ground->changeEditionNext (FileEdition::Hd))
+				if (!changeGroundNext (*ground))
 					return false; // its files are not there yet
 				if (now () >= end)
 					return true;
@@ -534,16 +562,34 @@ namespace EditionSwapNamespace
 
 using namespace EditionSwapNamespace;
 
+// What every thread did last, for the page: it works after the game's thread has gone. Empty when nothing was noted.
+extern "C" EMSCRIPTEN_KEEPALIVE char const * swg_job_trace ()
+{
+	return JobTrace::text ();
+}
+
+// The renderer's marks: it does not know the engine's headers. store: 256 bytes that live from begin to end.
+extern "C" void swg_job_mark (char const * const kind, char const * const name, void * const store, int const begin)
+{
+	typedef char Fits [sizeof (JobTrace::Scope) <= 256 ? 1 : -1];
+	if (begin)
+		new (store) JobTrace::Scope (kind, name, true);
+	else
+		static_cast<JobTrace::Scope *> (store)->~Scope ();
+}
+
 // ======================================================================
 
 void EditionSwap::install ()
 {
 	// a player who has the original version, or no HD files, has nothing to sharpen
+	JobTrace::on (ConfigFile::getKeyBool ("EditionSwap", "trace", false));
 	ms_onlySharpen = ConfigFile::getKeyBool ("EditionSwap", "sharpen", false) && FileEdition::getChoice () == FileEdition::Hd && FileEdition::hasHdFiles ();
 	ms_flipsLeft = ms_onlySharpen ? 0 : ConfigFile::getKeyInt ("EditionSwap", "flips", 0);
 	if (!ms_onlySharpen && !ms_flipsLeft)
 		return;
 
+	JobTrace::on (true);
 	AppearanceRegister::enable ();
 	ms_edition = FileEdition::getChoice ();
 	ms_queue = new EditionSwapQueue<World> (ms_world, cs_maximumWaiting, cs_rescan);
@@ -560,6 +606,8 @@ void EditionSwap::start (FileEdition::Type const edition)
 		return;
 
 	ms_edition = edition;
+	tellBegin ();
+	JobTrace::Scope const trace ("exchange", "begins", true);
 	ms_nextGround = 0.0;
 	FileEdition::setChoice (edition);
 	ms_queue->restart ();
@@ -570,6 +618,7 @@ void EditionSwap::start (FileEdition::Type const edition)
 
 void EditionSwap::update ()
 {
+	JobTrace::picture (++ms_pictures);
 	if (!ms_queue)
 		return;
 
@@ -593,16 +642,34 @@ void EditionSwap::update ()
 	if (ms_world.now () >= ms_nextGround)
 		if (ClientProceduralTerrainAppearance * const ground = getGround ())
 			while (ms_world.now () < end)
-				if (!ground->changeEditionNext (ms_edition))
+				if (!changeGroundNext (*ground))
 				{
 					ms_nextGround = ms_world.now () + cs_groundWait;
 					ms_groundSettled = ground->hasEdition (ms_edition);
+					if (ms_groundSettled && ms_tellGround)
+					{
+						ms_tellGround = false;
+						tellStep ("ground done", 0);
+					}
 					break;
 				}
 
 	double const left = end - ms_world.now ();
 	if (left > 0.0)
+	{
+		JobTrace::Scope const trace ("exchange", "objects", true);
 		ms_queue->step (left);
+	}
+	if (ms_tellObjects && ms_queue->isSettled ())
+	{
+		ms_tellObjects = false;
+		tellStep ("objects done", ms_queue->getShown ());
+	}
+	if (ms_tellFiles && !ms_tellObjects && AsynchronousLoader::isIdle ())
+	{
+		ms_tellFiles = false;
+		tellStep ("files and pictures done", 0);
+	}
 	ms_longestUpdate = std::max (ms_longestUpdate, ms_world.now () - begin);
 }
 

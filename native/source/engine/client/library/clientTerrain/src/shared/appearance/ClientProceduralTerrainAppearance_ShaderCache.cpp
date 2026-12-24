@@ -18,6 +18,7 @@
 #include "clientTerrain/ClientProceduralTerrainAppearance_ShaderData.h"
 #include "clientTerrain/ConfigClientTerrain.h"
 #include "sharedMath/VectorArgb.h"
+#include "sharedFoundation/JobTrace.h"
 #include "sharedUtility/FileName.h"
 
 #include <algorithm>
@@ -369,6 +370,9 @@ void ClientProceduralTerrainAppearance::ShaderCache::loadMaterial (int const i, 
 
 	ShaderGroup::FamilyChildData fcd = shaderGroup.getChild (i, j);
 
+#ifdef __EMSCRIPTEN__
+	JobTrace::Scope const trace ("ground material", fcd.shaderTemplateName, true);
+#endif
 	StaticShader const * staticShader = 
 		 safe_cast<const StaticShader*>(ShaderTemplateList::fetchShader (FileName (FileName::P_shader, fcd.shaderTemplateName)));
 

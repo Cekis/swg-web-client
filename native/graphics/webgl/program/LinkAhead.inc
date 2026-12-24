@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 extern "C" double emscripten_get_now(void);
+extern "C" __attribute__((weak)) void swg_job_mark(char const*kind,char const*name,void*store,int begin);
 namespace Ahead {
 bool on=false,starting=false,inputs=false;
 unsigned startedMode=0; // the material mode the last start was accepted with
@@ -20,8 +21,9 @@ struct Block{
 } block={0x44414853u,2u,0,0,0,0,0,0.f,0.f,0.f};
 struct Timer{
  unsigned&n;float&ms;double const t=emscripten_get_now();
- Timer(unsigned&count,float&sum):n(count),ms(sum){}
- ~Timer(){++n;ms+=float(emscripten_get_now()-t);}
+ alignas(16) char trace[256]; // for the record of the last jobs (JobTrace.h), if the engine has it
+ Timer(unsigned&count,float&sum):n(count),ms(sum){if(&swg_job_mark)swg_job_mark("draw waits for a program",&count==&block.late?"started early":"not started early",trace,1);}
+ ~Timer(){++n;ms+=float(emscripten_get_now()-t);if(&swg_job_mark)swg_job_mark("",0,trace,0);}
 };
 // Everything a translated pair depends on. The two programs are compared byte for byte.
 struct Key{
