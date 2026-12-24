@@ -21,6 +21,8 @@ struct Family {
 };
 #include "families.inc"
 static bool moreFamilies=false;
+static bool restFamilies=false; // [NextGen/Materials] shinyReliefRest (R5-OBJECTS-14): the ones from familiesFirst on
+static bool steady=false;       // [NextGen/Materials] steadyFrame, see frame.inc. The rest counts only together with it: alone some of them flash more than before
 static Family const*familyOf(Case const&c){
  for(auto const&f:families)if(&f.c==&c)return &f;
  return nullptr;
@@ -40,6 +42,7 @@ static const Case* select(const char*path,const void*data,size_t bytes,unsigned 
   if(hash==c.hash){mismatch=nullptr;return &c;}
  }
  if(moreFamilies&&(mode&7)==7)for(auto const&f:families){
+  if(!(restFamilies&&steady)&&&f==families+familiesFirst)break;
   if(strcasecmp(path,f.c.path)||bytes!=f.c.bytes)continue;
   uint64_t hash=14695981039346656037ULL;
   auto*p=static_cast<const unsigned char*>(data);

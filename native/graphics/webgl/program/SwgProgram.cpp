@@ -146,7 +146,7 @@ static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char*
    }
   }
  }
- SwgGLSL vs,ps;vs.place=key.room||(enhanced&&NativeMaterial::wantsPlace(*enhanced));vs.room=key.room;ps.cubes=samplerCubes;ps.volumes=samplerVolumes;
+ SwgGLSL vs,ps;vs.place=key.room||(enhanced&&NativeMaterial::wantsPlace(*enhanced));vs.room=key.room;vs.frame=enhanced&&NativeMaterial::frameFor(*enhanced,mode);ps.cubes=samplerCubes;ps.volumes=samplerVolumes;
  if((ps.cubes&ps.volumes)||((ps.cubes|ps.volumes)>>16)){fail("invalid sampler dimensions");return 0;}
  if(!(cloud?CEdge::vertex(cloud==2,vs,(const unsigned char*)v,nv):swg_convert_vs(vs,(const unsigned char*)v,nv))){fail("VS %.180s: %s",vn?vn:"?",vs.error);return 0;}
  if(!(cloud?CEdge::pixel(cloud==2,ps,(const unsigned char*)p,np):swg_convert_ps(ps,(const unsigned char*)p,np))){fail("PS %.180s: %s",pn?pn:"?",ps.error);return 0;}
@@ -336,10 +336,12 @@ extern "C" GLuint swg_program_link(const char* vn,const void* v,size_t nv,const 
 extern "C" void swg_material_closeup(bool on){NativeMaterial::closeup=on;}
 extern "C" void swg_program_closeup(float const*v){memcpy(closeupNow,v,sizeof closeupNow);}
 extern "C" void swg_material_named_relief(bool on){NativeMaterial::namedRelief=on;}
+extern "C" void swg_material_families_rest(bool on){NativeMaterial::restFamilies=on;}
 extern "C" void swg_material_families(bool on){NativeMaterial::moreFamilies=on;}
 extern "C" void swg_material_calm(bool on){NativeMaterial::calm=on?"#define AK_CALM_HIGHLIGHTS 1\n":"";}
 extern "C" void swg_material_never_darker(bool on){NativeMaterial::never=on?"#define AK_NEVER_DARKER 1\n":"";}
 extern "C" void swg_material_seamless(bool on){NativeMaterial::seamless=on?"#define AK_SEAMLESS 1\n":"";}
+extern "C" void swg_material_steady(bool on){NativeMaterial::steady=on;}
 extern "C" GLuint swg_material_link(const char* vn,const void* v,size_t nv,const char* pn,const void* p,size_t np,unsigned mode,bool){
  using namespace NativeMaterial;
  const Case* mismatch=nullptr;

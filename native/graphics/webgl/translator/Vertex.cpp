@@ -75,6 +75,7 @@ void begin(SwgGLSL& r){
  r.emit("layout(location=4) in vec4 uv0; out vec4 swgTex0;\n");
  for(int i=1;i<8;i++)r.emit("layout(location=%d) in vec4 uv%d; out vec4 t%d;\n",4+i,i,i);
  if(r.place)r.emit("out vec3 akPlace,akFacing;\n");
+ if(r.frame)r.emit("out vec3 akUp,akLook;\n");
  if(r.room)r.emit(R"(out vec3 akLean,akGlint;
 float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}
 void leanPoint(vec3 p,vec3 n,vec4 at,vec4 c,vec4 fall,inout vec3 g){
@@ -96,6 +97,7 @@ void main(){
  for(int i=0;i<8;i++)r.emit("t%d=vec4(0.);",i);
  r.emit("\n");
  if(r.place)r.emit("akPlace=position.xyz;akFacing=normal;\n");
+ if(r.frame)r.emit("akUp=normal;akLook=vc[40].xyz-position.xyz;\n");
 }
 bool end(SwgGLSL& r){
  if(r.room)r.emit(R"(

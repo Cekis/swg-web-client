@@ -2,6 +2,8 @@
 #ifdef SWG_TRANSFER_PRESENT
 extern "C" void swg_material_calm(bool);
 extern "C" void swg_material_seamless(bool);
+extern "C" void swg_material_steady(bool);
+extern "C" void swg_material_families_rest(bool);
 extern "C" void swg_material_never_darker(bool);extern "C" void swg_ground_never_darker(bool);
 extern "C" void swg_material_families(bool);extern "C" void swg_program_room_relief(bool);extern "C" void swg_material_named_relief(bool);
 #include "PresentBridge.inc"
@@ -337,6 +339,8 @@ bool install(Gl_install*p){
  swg_material_never_darker(ConfigFile::getKeyBool("NextGen/Materials","neverDarker",false)); // R5-SHADERS-11, off: not looked at in the game
  swg_ground_never_darker(ConfigFile::getKeyBool("NextGen/Materials","groundNeverDarker",false)); // R5-SHADERS-12, off: not looked at in the game
  swg_material_seamless(ConfigFile::getKeyBool("NextGen/Materials","seamlessSkin",false)); // R5-SHADERS-10, off: not looked at in the game
+ swg_material_families_rest(ConfigFile::getKeyBool("NextGen/Materials","shinyReliefRest",false)); // R5-OBJECTS-14, off: not looked at in the game
+ swg_material_steady(ConfigFile::getKeyBool("NextGen/Materials","steadyFrame",false)); // R5-OBJECTS-13, off: not looked at in the game
  swg_material_named_relief(ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false)&&ConfigFile::getKeyBool("NextGen/Materials","remasterBump",false));
  swg_program_room_relief(ConfigFile::getKeyBool("NextGen/Materials","roomRelief",false)&&ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false)&&ConfigFile::getKeyBool("NextGen/Materials","remasterBump",false));
  swg_material_families(ConfigFile::getKeyBool("NextGen/Materials","moreMaterialFamilies",false));

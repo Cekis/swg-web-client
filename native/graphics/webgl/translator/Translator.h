@@ -7,6 +7,7 @@ struct SwgGLSL {
  char error[192];
  unsigned cubes=0, volumes=0;
  unsigned reads=0, writes=0;
+ bool frame=false; // vertex: also hands over normal and way to the eye in object space (program/frame.inc)
  bool place=false; // vertex: also hands over position and normal in object space (R5-CLOSEUP)
  int samplers[16]={};
  SwgGLSL();

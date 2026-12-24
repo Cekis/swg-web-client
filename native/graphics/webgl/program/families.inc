@@ -197,6 +197,7 @@ static constexpr Family families[]={
   "#define FAM_SPEC 1\n"
   "#define ANISO_LOBE 1\n"
   "#define FAM_BLOOM 1\n"
+  "#define FAM_GLOWS 1\n"
   "#define reliefMap s1\n"
   "#define FAM_SAMPLERS uniform highp sampler2D s1;uniform highp sampler2D s2;\n"
   "#define FAM_INPUTS vec2 reliefUV=t1.xy;vec3 L=t2.xyz;vec3 vertexSpecular=v1.xyz;vec3 H=t3.xyz;\n"
@@ -300,6 +301,7 @@ static constexpr Family families[]={
   "#define OBJ_NORMAL 1\n"
   "#define FAM_SPEC 1\n"
   "#define ANISO_LOBE 1\n"
+  "#define FAM_GLOWS 1\n"
   "#define FAM_SAMPLERS uniform highp sampler2D s1;\n"
   "#define FAM_INPUTS vec3 N=t1.xyz;vec3 vertexSpecular=v1.xyz;vec3 H=t2.xyz;\n"
   "#define FAM_SURFACE vec4 m=texture(s1,baseUV);famMask=m.a;famEmit=m.rgb;\n"},
@@ -455,4 +457,144 @@ static constexpr Family families[]={
   "#define FAM_SAMPLERS uniform highp sampler2D s1;uniform highp sampler2D s2;uniform highp samplerCube s3;\n"
   "#define FAM_INPUTS vec3 N=t1.xyz;vec3 viewer=t2.xyz;\n"
   "#define FAM_SURFACE float hueB=texture(s1,baseUV).a;float hueA=clamp(base.a-hueB,0.,1.);famEnv=texture(s2,baseUV).a;famCover=clamp(base.a+hueA+famEnv,0.,1.);base.rgb*=mix(tintB.rgb,tintA.rgb,hueA);\n"},
+ {{"pixel_program/a_specmap_bump_aniso_detail_ps20.psh",1260,0x58dd3c0b7be50db5ULL,"AK_F_A_SPECMAP_BUMP_ANISO_DETAIL",true,false,799,7,0},true,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define ANISO_LOBE 1\n"
+  "#define AK_SURFACE_ENERGY 1\n"
+  "#define FAM_OWN_GLOW 1\n"
+  "#define reliefMap s2\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;uniform highp sampler2D s2;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t2.xy;vec3 L=t3.xyz;vec3 vertexSpecular=v1.xyz;vec3 H=t4.xyz;\n"
+  "#define FAM_SURFACE famMask=base.a;base.rgb*=texture(s1,t1.xy).rgb;\n"},
+ {{"pixel_program/h_color2w_specmap_bump_aniso_detail_ps20.psh",1580,0xfc552039192c90e7ULL,"AK_F_H_COLOR2W_SPECMAP_BUMP_ANISO_DETAIL",true,false,799,31,0},true,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define ANISO_LOBE 1\n"
+  "#define FAM_OWN_GLOW 1\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;uniform highp sampler2D s2;uniform highp sampler2D s3;uniform highp sampler2D s4;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t2.xy;vec3 L=t3.xyz;vec3 vertexSpecular=v1.xyz;vec3 H=t4.xyz;\n"
+  "#define FAM_SURFACE famMask=texture(s3,baseUV).a;base.rgb*=mix(vec3(1.),tintA.rgb,base.a)*mix(vec3(1.),tintB.rgb,texture(s2,baseUV).a);base.rgb*=texture(s4,t1.xy).rgb;\n"},
+ {{"pixel_program/h_color2w_specmap_cbmp_aniso_detail_ps20.psh",1672,0x141d1cc2cfc367bcULL,"AK_F_H_COLOR2W_SPECMAP_CBMP_ANISO_DETAIL",true,false,799,31,0},true,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_COMPRESSED 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define ANISO_LOBE 1\n"
+  "#define FAM_OWN_GLOW 1\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;uniform highp sampler2D s2;uniform highp sampler2D s3;uniform highp sampler2D s4;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t2.xy;vec3 L=t3.xyz;vec3 vertexSpecular=v1.xyz;vec3 H=t4.xyz;\n"
+  "#define FAM_SURFACE famMask=texture(s3,baseUV).a;base.rgb*=mix(vec3(1.),tintA.rgb,base.a)*mix(vec3(1.),tintB.rgb,texture(s2,baseUV).a);base.rgb*=texture(s4,t1.xy).rgb;\n"},
+ {{"pixel_program/a_specmap_bump_emismap_vcolor_ps20.psh",1044,0x55453e66a615d04fULL,"AK_F_A_SPECMAP_BUMP_EMISMAP_VCOLOR",true,false,799,3,0},true,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define FAM_VCOLOR vec3(t4)\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t1.xy;vec3 L=t2.xyz;vec3 vertexSpecular=v1.xyz;vec3 H=t3.xyz;\n"
+  "#define FAM_SURFACE famMask=base.a;famEmit=vec3(relief.a);\n"},
+ {{"pixel_program/a_specmap_bump_aniso_emismap_ps20.psh",1188,0xdf49d1e9ebb05abeULL,"AK_F_A_SPECMAP_BUMP_ANISO_EMISMAP",true,false,783,3,0},true,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define ANISO_LOBE 1\n"
+  "#define FAM_GLOWS 1\n"
+  "#define FAM_OWN_GLOW 1\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t1.xy;vec3 L=t2.xyz;vec3 vertexSpecular=v1.xyz;vec3 H=t3.xyz;\n"
+  "#define FAM_SURFACE famMask=base.a;famEmit=vec3(relief.a);\n"},
+ {{"pixel_program/h_color2w_specmap_bump_aniso_ps20.psh",1496,0xd44b22556dc18bb2ULL,"AK_F_H_COLOR2W_SPECMAP_BUMP_ANISO",true,false,783,15,0},true,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define ANISO_LOBE 1\n"
+  "#define FAM_OWN_GLOW 1\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;uniform highp sampler2D s2;uniform highp sampler2D s3;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t1.xy;vec3 L=t2.xyz;vec3 vertexSpecular=v1.xyz;vec3 H=t3.xyz;\n"
+  "#define FAM_SURFACE famMask=texture(s3,baseUV).a;base.rgb*=mix(vec3(1.),tintA.rgb,base.a)*mix(vec3(1.),tintB.rgb,texture(s2,baseUV).a);\n"},
+ {{"pixel_program/h_color2w_specmap_bump_aniso_emismap_ps20.psh",1664,0xb1be1af60b229244ULL,"AK_F_H_COLOR2W_SPECMAP_BUMP_ANISO_EMISMAP",true,false,783,31,0},true,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define ANISO_LOBE 1\n"
+  "#define FAM_GLOWS 1\n"
+  "#define FAM_OWN_GLOW 1\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;uniform highp sampler2D s2;uniform highp sampler2D s3;uniform highp sampler2D s4;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t1.xy;vec3 L=t2.xyz;vec3 vertexSpecular=v1.xyz;vec3 H=t3.xyz;\n"
+  "#define FAM_SURFACE famMask=texture(s3,baseUV).a;famEmit=vec3(texture(s4,baseUV).a);base.rgb*=mix(vec3(1.),tintA.rgb,base.a)*mix(vec3(1.),tintB.rgb,texture(s2,baseUV).a);\n"},
+ {{"pixel_program/h_color2w_specmap_cbmp_aniso_emismap_ps20.psh",1756,0xf2a2478f8503cc3eULL,"AK_F_H_COLOR2W_SPECMAP_CBMP_ANISO_EMISMAP",true,false,783,31,0},true,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_COMPRESSED 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define ANISO_LOBE 1\n"
+  "#define FAM_GLOWS 1\n"
+  "#define FAM_OWN_GLOW 1\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;uniform highp sampler2D s2;uniform highp sampler2D s3;uniform highp sampler2D s4;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t1.xy;vec3 L=t2.xyz;vec3 vertexSpecular=v1.xyz;vec3 H=t3.xyz;\n"
+  "#define FAM_SURFACE famMask=texture(s3,baseUV).a;famEmit=vec3(texture(s4,baseUV).a);base.rgb*=mix(vec3(1.),tintA.rgb,base.a)*mix(vec3(1.),tintB.rgb,texture(s2,baseUV).a);\n"},
+ {{"pixel_program/specmap_bump_light_pass_ps20.psh",844,0x2cea8b5a32ff977dULL,"AK_F_SPECMAP_BUMP_LIGHT_PASS",true,false,271,3,0},false,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define FAM_SHINE_ONLY 1\n"
+  "#define FAM_OWN_SHINE 1\n"
+  "#define FAM_LAMPS_IN_SHINE 1\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t1.xy;vec3 L=t2.xyz;vec3 vertexSpecular=v0.xyz;vec3 H=t3.xyz;\n"
+  "#define FAM_SURFACE famMask=base.a;base=vec4(0.);\n"},
+ {{"pixel_program/specmap_cbmp_light_pass_ps20.psh",936,0xe24ad8bab7f65702ULL,"AK_F_SPECMAP_CBMP_LIGHT_PASS",true,false,271,3,0},false,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_COMPRESSED 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define FAM_SHINE_ONLY 1\n"
+  "#define FAM_OWN_SHINE 1\n"
+  "#define FAM_LAMPS_IN_SHINE 1\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t1.xy;vec3 L=t2.xyz;vec3 vertexSpecular=v0.xyz;vec3 H=t3.xyz;\n"
+  "#define FAM_SURFACE famMask=base.a;base=vec4(0.);\n"},
+ {{"pixel_program/specmap_bump_aniso_light_pass_ps20.psh",1008,0xa12ab09b8bbb5f6aULL,"AK_F_SPECMAP_BUMP_ANISO_LIGHT_PASS",true,false,271,3,0},false,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define ANISO_LOBE 1\n"
+  "#define FAM_SHINE_ONLY 1\n"
+  "#define FAM_OWN_SHINE 1\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t1.xy;vec3 L=t2.xyz;vec3 vertexSpecular=v0.xyz;vec3 H=t3.xyz;\n"
+  "#define FAM_SURFACE famMask=base.a;base=vec4(0.);\n"},
+ {{"pixel_program/specmap_cbmp_aniso_light_pass_ps20.psh",1100,0x47f157b175486124ULL,"AK_F_SPECMAP_CBMP_ANISO_LIGHT_PASS",true,false,271,3,0},false,
+  "#define AK_FAMILY 1\n"
+  "#define FAM_COMPRESSED 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define ANISO_LOBE 1\n"
+  "#define FAM_SHINE_ONLY 1\n"
+  "#define FAM_OWN_SHINE 1\n"
+  "#define reliefMap s1\n"
+  "#define FAM_SAMPLERS uniform highp sampler2D s1;\n"
+  "#define FAM_INPUTS vec2 reliefUV=t1.xy;vec3 L=t2.xyz;vec3 vertexSpecular=v0.xyz;vec3 H=t3.xyz;\n"
+  "#define FAM_SURFACE famMask=base.a;base=vec4(0.);\n"},
+ {{"pixel_program/specmap_light_pass_pp_ps20.psh",788,0x02c0a041ecb72623ULL,"AK_F_SPECMAP_LIGHT_PASS_PP",true,false,263,1,0},false,
+  "#define AK_FAMILY 1\n"
+  "#define OBJ_NORMAL 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define FAM_SHINE_ONLY 1\n"
+  "#define FAM_OWN_SHINE 1\n"
+  "#define FAM_SAMPLERS \n"
+  "#define FAM_INPUTS vec3 N=t1.xyz;vec3 vertexSpecular=v0.xyz;vec3 H=t2.xyz;\n"
+  "#define FAM_SURFACE famMask=base.a;base=vec4(0.);\n"},
+ {{"pixel_program/specmap_aniso_light_pass_ps20.psh",924,0x75a61a50cdfdb068ULL,"AK_F_SPECMAP_ANISO_LIGHT_PASS",true,false,263,1,0},false,
+  "#define AK_FAMILY 1\n"
+  "#define OBJ_NORMAL 1\n"
+  "#define FAM_SPEC 1\n"
+  "#define ANISO_LOBE 1\n"
+  "#define FAM_SHINE_ONLY 1\n"
+  "#define FAM_MASK_TWICE 1\n"
+  "#define FAM_OWN_SHINE 1\n"
+  "#define FAM_SAMPLERS \n"
+  "#define FAM_INPUTS vec3 N=t1.xyz;vec3 vertexSpecular=v0.xyz;vec3 H=t2.xyz;\n"
+  "#define FAM_SURFACE famMask=base.a;base=vec4(0.);\n"},
 };
+static constexpr size_t familiesFirst=58; // the ones after these: shinyReliefRest

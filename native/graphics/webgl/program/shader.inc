@@ -104,6 +104,27 @@ vec3 saturate(vec3 x){return clamp(x,0.,1.);}
 #define AK_FLOOR 1
 #endif
 #define localDirection pc[0]
+#ifdef AK_STEADY
+// The light is added up in squares. Kept as squares up to the end that is one root for every pixel instead of up to six.
+#define akFirst(square) vec3 akKey2 = square
+#define akKeep(square) akKey2 = square
+// ... and the colour with it: akShow for the first time, akShowAgain for another light
+#define akShow(square) vec3 akRgb2 = square; vec3 rgb = base.rgb * sqrt(akRgb2); akRgb2 *= base.rgb*base.rgb
+#define akShowAgain(square) akRgb2 = square; rgb = base.rgb * sqrt(akRgb2); akRgb2 *= base.rgb*base.rgb
+#define akSum(square) akRgb2 = square; rgb = sqrt(akRgb2)
+#define akWrap(square) vec3 wrapped2 = square, wrapped = sqrt(wrapped2)
+#else
+#define akAcross dot(L,H)
+#define akFirst(square) vec3 key = sqrt(square)
+#define akKeep(square) key = sqrt(square)
+#define akShow(square) vec3 rgb = base.rgb * sqrt(square)
+#define akShowAgain(square) rgb = base.rgb * sqrt(square)
+#define akSum(square) rgb = sqrt(square)
+#define akRgb2 rgb*rgb
+#define akWrap(square) vec3 wrapped = sqrt(square)
+#define wrapped2 wrapped*wrapped
+#define akKey2 key*key
+#endif
 #define keyDiffuse pc[1]
 #define keySpecular pc[2]
 #define tangentMinusDiffuse pc[3]
@@ -215,12 +236,23 @@ float surfaceRoughness(float mask)
 	return clamp(sqrt(sqrt(width2)) + 0.17 * (1.0 - mask), 0.32, 0.9);
 }
 
+#ifdef AK_WOVEN
+// Woven shine is a ring beside the highlight. From far that ring is narrower than what one pixel sees of the turning surface, and flashes:
+// it is spread as wide as that, and as much flatter. The sum of the light stays.
+// Worked out once, by the highlight; the floor (never darker) uses the same.
+float akSpread = 1.0;
+float akWoven(float h, float power)
+{
+	float wide = power * akSpread;
+	return positive(pow(1.0 - abs(1.0 - 1.25 * h), wide) - 0.15) * (wide + 1.0) / (power + 1.0);
+}
+#endif
 vec3 surfaceSpecular(vec3 N, vec3 L, vec3 H, float mask, float roughness,
                        vec3 otherLights, out vec3 diffuseLoss)
 {
 	float ndl = saturate(dot(N,L));
 	float ndh = saturate(dot(N,H));
-	float vdh = saturate(dot(L,H));
+	float vdh = saturate(akAcross);
 	// The stock VS passes H = normalize(V + L). Invert the reflection
 	// before clamping cosines so a back-facing view cannot produce a glint.
 	float viewCos = dot(N, 2.0 * vdh * H - L);
@@ -244,8 +276,14 @@ vec3 surfaceSpecular(vec3 N, vec3 L, vec3 H, float mask, float roughness,
 	vec3 response = F * (D * visibility);
 #ifdef ANISO_LOBE
 	// Keep a secondary off-axis lobe from the two-hue armor/cloth shader.
+#ifdef AK_WOVEN
+	float power = max(0.15, localDirection.w * 0.15), turnX = dFdx(ndh), turnY = dFdy(ndh);
+	akSpread = inversesqrt(1.0 + power * power * min(1.0, turnX*turnX + turnY*turnY));
+	response += f0 * (akWoven(ndh, power) * ndl);
+#else
 	float peak = 1.0 - abs(1.0 - 1.25 * ndh);
 	response += f0 * (positive(pow(peak, max(0.15, localDirection.w * 0.15)) - 0.15) * ndl);
+#endif
 #endif
 	return mask * (otherLights + keySpecular.rgb * (visible * response));
 }
@@ -337,7 +375,12 @@ vec3 row2 = t7.xyz;
 		}
 	}
 #endif
+#if defined(AK_WOVEN) && defined(FAM_GLOWS)
+	// Lights itself, so its colours show undimmed, and from far they flicker once no false shine lies over them: a twentieth of a level softer.
+	vec4 base = texture(baseMap, baseUV, 0.05);
+#else
 	vec4 base = texture(baseMap, baseUV);
+#endif
 #if defined(AK_SEAMLESS) && defined(PAINT_SURFACE)
 	// Faces use the two-colour program of dyed armour but have no dye (both tints pure white); the neck and scalp beside them use
 	// the plain one. As paint, the face got another light than the scalp: an edge along the hairline.
@@ -579,7 +622,7 @@ vec3 row2 = t7.xyz;
 	floorN *= inversesqrt(max(dot(floorN,floorN),0.0001));
 #endif
 	vec3 floorSoft = floorN;
-#if defined(AK_NEVER_DARKER) && !defined(OBJ_NORMAL)
+#if defined(AK_NEVER_DARKER) && !defined(OBJ_NORMAL) && !defined(FAM_OWN_SHINE)
 	// The light of the floor reads the relief two picture levels coarser: read sharp, it flashes on our finer relief when the camera moves.
 	// Mirrors keep floorN.
 	// The level is worked out here: the same through texture(..., 2.0) costs twice as much, for filtering at a slant that a floor does not need.
@@ -610,9 +653,18 @@ vec3 row2 = t7.xyz;
 	// Where the picture is mirrored, the directions of its two halves differ and L shrinks between them. The original keeps it
 	// short, so the light passes smoothly from one half to the other. Stretched back to full length it pointed straight at the
 	// surface: a bright line down the middle of the forehead.
+#ifdef AK_STEADY
+	float span = 1.0; // the frame is put right below, nothing is left to shorten
+#else
 	float span = min(1.0, sqrt(dot(L,L)));
 #endif
+#endif
+#ifdef AK_STEADY
+	vec3 up = akUp * inversesqrt(max(dot(akUp,akUp),1e-20));
+	L = akTilt(L, dot(up,localDirection.xyz));
+#else
 	L *= inversesqrt(max(dot(L,L), 0.0001));
+#endif
 #endif
 	float facing = clamp(dot(N,L), -1.0, 1.0);
 #if defined(AK_SEAMLESS) && defined(AK_BRDF) && !defined(OBJ_NORMAL)
@@ -661,7 +713,7 @@ vec3 row2 = t7.xyz;
 	vec3 hemi = mix(tangent*tangent, front*front, saturate(facing))
 		+ (back*back - tangent*tangent) * saturate(-facing);
 #endif
-	vec3 key = sqrt(positive(hemi + bounce*bounce));
+	akFirst(positive(hemi + bounce*bounce));
 #if defined(AK_LEAF_TRANSMISSION) && !defined(AK_LEAF_CONTINUITY) && defined(AK_SCENE_RADIANCE) && defined(AK_BRDF) && (defined(AK_BLEND) || defined(AK_CUTOUT))
 	// Only the approved MAIN/NRML pass receives this private c7.w marker.
 	// The same two samples and authored coverage are used for every pass.
@@ -683,7 +735,7 @@ vec3 row2 = t7.xyz;
 		float through = 0.34 * saturate(-facing) + 0.075 * side * side;
 		vec3 pigment = 0.50 + 0.50 * saturate(2.0 * base.rgb);
 #endif
-		key = sqrt(positive(hemi + bounce*bounce + directEnergy * pigment * through));
+		akKeep(positive(hemi + bounce*bounce + directEnergy * pigment * through));
 	}
 #endif
 #ifdef AK_RELIEF_LIGHT
@@ -763,7 +815,7 @@ vec3 row2 = t7.xyz;
 #else
 	vec3 beam = positive(front*front - tangent*tangent) * saturate(facing);
 #endif
-	key = sqrt(beam*keyAccess + (positive(hemi-beam) + bounce*bounce)*skyAccess);
+	akKeep(beam*keyAccess + (positive(hemi-beam) + bounce*bounce)*skyAccess);
 #ifndef AK_W26_INTERIOR
 	indirect *= sqrt(skyAccess);
 #endif
@@ -803,7 +855,7 @@ vec3 row2 = t7.xyz;
 #ifdef AK_RELIEF_LIGHT
 		direct *= keyAccess;
 #endif
-		key = sqrt(positive(key*key + direct*(coefficient-saturate(facing))));
+		akKeep(positive(akKey2 + direct*(coefficient-saturate(facing))));
 	}
 #if defined(AK_CANOPY) && (defined(AK_BLEND) || defined(AK_FAR_ALPHA))
 	// Only exact, non-specular tree pairs may supply these c7 flags.
@@ -835,7 +887,7 @@ vec3 row2 = t7.xyz;
 		// the same distribution as front faces, without leaf transmission.
 		incident = mix(incident,vec3(0.20+0.48*abs(sheet)),wood);
 		vec3 direct = positive(front*front-tangent*tangent);
-		key = sqrt(positive(hemi + bounce*bounce + direct*(incident-saturate(facing))));
+		akKeep(positive(hemi + bounce*bounce + direct*(incident-saturate(facing))));
 
 		// Retain baked veins and seasonal hue. Compress only the bright
 		// yellow-green excess, not the orange leaves or the whole scene.
@@ -849,9 +901,15 @@ vec3 row2 = t7.xyz;
 	}
 #endif
 #endif
+#ifdef AK_STEADY
+	vec3 key = sqrt(akKey2);
+#endif
 #else
 	vec3 key = keyDiffuse.rgb + (1.0 - positive(facing)) * tangentMinusDiffuse.rgb
 		+ min(0.0, facing) * tangentMinusBack.rgb;
+#ifdef AK_STEADY
+	vec3 akKey2 = key*key;
+#endif
 #endif
 #ifdef AK_EMIT_COMP
 	float emission = texture(emissionMap, baseUV).a;
@@ -863,7 +921,7 @@ vec3 row2 = t7.xyz;
 	// in the same squared-light approximation as the hemisphere above.
 	// A single source keeps its intensity, two bright lights no longer
 	// flatten the surface as soon as their display values sum to one.
-	vec3 irradiance = indirect*indirect + key*key;
+	vec3 irradiance = indirect*indirect + akKey2;
 #ifdef AK_COCKPIT_COMP
 	// The cockpit mesh modulates diffuse with vertex colour but never
 	// its instrument illumination. Only the cockpit uses emissive bloom.
@@ -876,7 +934,7 @@ vec3 row2 = t7.xyz;
 #ifdef AK_FAMILY
 	irradiance += famEmit*famEmit;
 #endif
-	vec3 rgb = base.rgb * sqrt(irradiance);
+	akShow(irradiance);
 #else
 	// Keep light above unity until the LDR shoulder, or a bright material
 	// loses relief before specular is even added.
@@ -885,14 +943,21 @@ vec3 row2 = t7.xyz;
 #if defined(AK_SCENE_RADIANCE) && !defined(AK_EMIT_COMP)
 #ifdef AK_WINDOW_EMISSIVE
 	// MAIN.a is emission. Keep the authored emissive floor and fade in c2.a.
-	vec3 rgb = base.rgb * sqrt(indirect*indirect + key*key + base.a*base.a);
+	akShow(indirect*indirect + akKey2 + base.a*base.a);
+#elif defined(FAM_VCOLOR)
+	// The colour painted on the corners dims the light, never the glow and never the shine.
+	vec3 famPaint = FAM_VCOLOR;
+	akShow((indirect*indirect + akKey2)*famPaint*famPaint + famEmit*famEmit);
 #elif defined(AK_FAMILY)
-	vec3 rgb = base.rgb * sqrt(indirect*indirect + key*key + famEmit*famEmit);
+	akShow(indirect*indirect + akKey2 + famEmit*famEmit);
 #else
-    vec3 rgb = base.rgb * sqrt(indirect*indirect + key*key);
+    akShow(indirect*indirect + akKey2);
 #endif
 #else
     vec3 rgb = base.rgb * positive(indirect + key);
+#ifdef AK_STEADY
+	vec3 akRgb2 = rgb*rgb;
+#endif
 #endif
 #endif
 #else
@@ -938,7 +1003,14 @@ vec3 row2 = t7.xyz;
 #endif
 	// Keep both material and vertex specular. Suppress direct highlights on
 	// the unlit side without suppressing contributions from other lights.
+#ifdef AK_STEADY
+	vec3 halfway = localDirection.xyz + akLook * inversesqrt(max(dot(akLook,akLook),1e-20));
+	halfway *= inversesqrt(max(dot(halfway,halfway),1e-8));
+	H = akTilt(H, dot(up,halfway));
+	akAcross = dot(localDirection.xyz,halfway);
+#else
 	H *= inversesqrt(max(dot(H,H), 0.0001));
+#endif
 #ifdef AK_BRDF
 	float roughness = surfaceRoughness(mask);
 #ifdef HAS_MATERIAL_MAP
@@ -952,7 +1024,9 @@ vec3 row2 = t7.xyz;
 		roughness = sqrt(mix(roughness*roughness, authored*authored, share <= 0.5 ? share*mask : mix(0.5*mask, 1.0, 2.0*share - 1.0)));
 		float metal = saturate(finishMap.g);
 		vec3 own = base.rgb * (dot(surfaceF0,vec3(0.2126,0.7152,0.0722)) / max(0.05,dot(base.rgb,vec3(0.2126,0.7152,0.0722))));
+#ifndef FAM_SHINE_ONLY // no surface colour here to turn it towards
 		surfaceF0 = mix(surfaceF0, min(own,vec3(1.0)), metal);
+#endif
 	}
 #endif
 #ifdef AK_FILTERED_VARIANCE
@@ -997,12 +1071,19 @@ vec3 row2 = t7.xyz;
 	if (!paintless) {
 #endif
 	#ifdef AK_SCENE_RADIANCE
-    rgb = base.rgb * sqrt(indirect*indirect + paintLight*paintLight);
+    akShowAgain(indirect*indirect + paintLight*paintLight);
 #ifdef AK_SURFACE_ENERGY
+#ifdef AK_STEADY
+	akKey2 = paintLight*paintLight;
+#else
 	key = paintLight;
+#endif
 #endif
 #else
     rgb = base.rgb * positive(indirect + paintLight);
+#ifdef AK_STEADY
+	akRgb2 = rgb*rgb;
+#endif
 #endif
 #ifdef AK_SEAMLESS
 	}
@@ -1013,29 +1094,51 @@ vec3 row2 = t7.xyz;
 	// front and back poles and leave zero-mask samples unchanged.
 	float spread = 0.30 * roughness * sqrt(mask) * (1.0 - abs(facing));
 	#ifdef AK_RELIEF_LIGHT
-	vec3 wrapped = sqrt(positive(mix(key*key,front*front*keyAccess,spread)));
+	akWrap(positive(mix(akKey2,front*front*keyAccess,spread)));
 #else
-	vec3 wrapped = sqrt(positive(mix(key*key,front*front,spread)));
+	akWrap(positive(mix(akKey2,front*front,spread)));
 #endif
 	#ifdef AK_SCENE_RADIANCE
-    rgb = base.rgb * sqrt(indirect*indirect + wrapped*wrapped);
+    akShowAgain(indirect*indirect + wrapped2);
 #ifdef AK_SURFACE_ENERGY
+#ifdef AK_STEADY
+	akKey2 = wrapped2;
+#else
 	key = wrapped;
+#endif
 #endif
 #else
     rgb = base.rgb * positive(indirect + wrapped);
+#ifdef AK_STEADY
+	akRgb2 = rgb*rgb;
+#endif
 #endif
 #endif
 	vec3 diffuseLoss;
+#ifdef FAM_OWN_SHINE
+	vec3 spec = vec3(0.0); // a second drawing step (fur, glass, visors, hair strands): the original's shine, worked out with the floor below
+	diffuseLoss = spec;
+#ifdef AK_WOVEN
+	{
+		float power = max(0.15, localDirection.w * 0.15), turning = saturate(dot(N,H)), turnX = dFdx(turning), turnY = dFdy(turning);
+		akSpread = inversesqrt(1.0 + power * power * min(1.0, turnX*turnX + turnY*turnY));
+	}
+#endif
+#else
 	vec3 spec = surfaceSpecular(N,L,H,mask,roughness,vertexSpecular,diffuseLoss);
+#endif
+#ifdef FAM_VCOLOR
+	diffuseLoss *= famPaint;
+#endif
 #if defined(AK_SEAMLESS) && !defined(OBJ_NORMAL)
 	spec = mix(mask * vertexSpecular, spec, span);
 	diffuseLoss *= span;
 #endif
-#if defined(AK_LIGHTING) && !defined(OBJ_CUBE) && !defined(AK_ENV_COMP) && !defined(FAM_CUBE)
+#if defined(AK_LIGHTING) && !defined(OBJ_CUBE) && !defined(AK_ENV_COMP) && !defined(FAM_CUBE) && !defined(FAM_SHINE_ONLY)
+	// Not for a second drawing step: added on top of a colour it cannot see, the sky made fur up to a tenth too bright.
 	// Where ENVM is absent, approximate broad reflected sky from c1/c3/c4.
 	// Use the existing surface mask. MAIN.a is often hue, not reflectance.
-	vec3 view = 2.0 * saturate(dot(L,H)) * H - L;
+	vec3 view = 2.0 * saturate(akAcross) * H - L;
 	float nv = saturate(dot(N,view));
 	float rim = 1.0 - nv;
 	vec3 f0 = SURFACE_F0;
@@ -1058,7 +1161,7 @@ vec3 row2 = t7.xyz;
 	vec3 reflection = sqrt(positive(fSky)) * reflectedSky
 		* (mask * (1.0 - 0.60 * roughness) * saturate(nv * 16.0));
 	reflection *= saturate(50.0 * max(f0.r,max(f0.g,f0.b)));
-	rgb = sqrt(rgb*rgb + reflection*reflection);
+	akSum(akRgb2 + reflection*reflection);
 #endif
 	// Only direct diffuse shares energy with this lobe. Keep the vertex
 	// lights, hemisphere fill and emissive terms independent.
@@ -1075,12 +1178,12 @@ vec3 row2 = t7.xyz;
 	incident *= keyAccess;
 	beamReturn *= keyAccess;
 #endif
-	vec3 spent = base.rgb * base.rgb * min(key*key,incident*diffuseLoss);
+	vec3 spent = base.rgb * base.rgb * min(akKey2,incident*diffuseLoss);
 	// COLOR1 is display-referred. The directional lobe already has one
 	// factor of keySpecular, so multiply only its light by itself above.
 	vec3 specEnergy = vertexReturn*vertexReturn + beamReturn;
 	float bloomScale = tangentMinusDiffuse.a > 0.0 ? 0.25 : 1.0;
-	rgb = sqrt(positive(rgb*rgb - spent) + bloomScale * specEnergy);
+	rgb = sqrt(positive(akRgb2 - spent) + bloomScale * specEnergy);
 #else
 	rgb = positive(rgb - base.rgb * keyDiffuse.rgb * diffuseLoss);
 #endif
@@ -1132,12 +1235,16 @@ vec3 row2 = t7.xyz;
 #ifdef AK_HAIR_COMP
 	alpha = saturate(base.a + hue) * keySpecular.a;
 #else
-#ifdef AK_FAR_COLOR2_ANISO
+#if defined(AK_FAR_COLOR2_ANISO) || defined(FAM_OWN_GLOW)
 	// Stock bloom alpha comes from the authored off-axis lobe before
 	// RGB scaling, independently of the new material's reflected light.
 	float stockPeak = 1.0 - abs(1.0 - 1.25 * saturate(dot(H,N)));
 	float stockLobe = positive(pow(stockPeak, localDirection.w * 0.15) - 0.15);
+#ifdef FAM_OWN_GLOW
+	stockLobe *= saturate(dot(L,N));
+#else
 	stockLobe *= saturate(dot(localDirection.xyz,N));
+#endif
 	vec3 glowSource = (stockLobe * keySpecular.rgb * materialSpec.rgb + vertexSpecular) * mask;
 	float glow = dot(glowSource, vec3(0.30,0.59,0.11)) * (tangentMinusDiffuse.a > 0.0 ? 0.65 : 1.0);
 #else
@@ -1149,7 +1256,11 @@ vec3 row2 = t7.xyz;
 #ifdef FAM_BLOOM
 	glow += famBloom * tintA.r;
 #endif
+#ifdef FAM_SHINE_ONLY
+	alpha = keyDiffuse.a > 0.0 ? keySpecular.a * glow : glow;
+#else
 	alpha = keyDiffuse.a > 0.0 ? keySpecular.a : glow;
+#endif
 #endif
 #endif
 #ifdef AK_BRDF
@@ -1165,6 +1276,9 @@ vec3 row2 = t7.xyz;
 	vec3 floorLit = v0.xyz + keyDiffuse.rgb + (1.0 - positive(floorFacing)) * tangentMinusDiffuse.rgb + min(floorFacing,0.0) * tangentMinusBack.rgb;
 #ifdef AK_COCKPIT_COMP
 	floorLit = saturate(floorLit) * cabinColor;
+#endif
+#ifdef FAM_VCOLOR
+	floorLit = saturate(floorLit) * famPaint;
 #endif
 #if defined(AK_EMIT_COMP) && defined(AK_NEVER_DARKER)
 	// Glow is not light from outside: ours has it already, and here it only made glowing edges flash.
@@ -1182,12 +1296,20 @@ vec3 row2 = t7.xyz;
 	floorRgb = mix(floorRgb, environment, base.a);
 #endif
 #ifdef HAS_SPEC
+#ifdef FAM_OWN_SHINE
+	floorSoft = N; // here it is not a floor but the shine itself: as sharp as our relief, spread below
+	floorFacing = facing;
+#endif
 	float floorHalf = saturate(dot(H,floorSoft));
 #ifdef ANISO_LOBE
+#ifdef AK_WOVEN
+	float floorShine = akWoven(floorHalf, max(0.0, localDirection.w) * 0.15) * saturate(floorFacing);
+#else
 	float floorShine = positive(pow(1.0 - abs(1.0 - 1.25 * floorHalf), localDirection.w * 0.15) - 0.15) * saturate(floorFacing);
+#endif
 #else
 	float floorShine = pow(floorHalf, localDirection.w);
-#ifdef AK_NEVER_DARKER
+#if defined(AK_NEVER_DARKER) || defined(FAM_OWN_SHINE)
 	// Where the surface turns against the highlight faster than the pixels can show, the same shine is spread wider and flatter. The sum
 	// of the light stays.
 	vec3 floorTurn = floorSoft - H, floorTurnX = dFdx(floorTurn), floorTurnY = dFdy(floorTurn);
@@ -1198,14 +1320,19 @@ vec3 row2 = t7.xyz;
 #endif
 	vec3 floorKey = materialSpec.rgb * floorShine;
 	bool floorRoom = false;
-#ifdef AK_NEVER_DARKER
+#if defined(AK_NEVER_DARKER) && !defined(FAM_OWN_SHINE)
 	// Rooms with baked light: their lamps reach a wall only as shine, the colour of the key light is black there (CellObject.cpp). The
 	// original room programs spread that shine like plain light (N.L instead of the highlight), times the shine colour of the material, cut at 1 together with the lamps. Divided by
 	// N.z the slopes of the relief average to the flat wall.
 	floorRoom = keyDiffuse.r + keyDiffuse.g + keyDiffuse.b <= 0.0;
 	if(floorRoom) floorKey = materialSpec.rgb * positive(floorFacing / max(floorSoft.z,0.3));
 #endif
+#ifdef FAM_LAMPS_IN_SHINE
+	floorKey += vertexSpecular * floorShine;
+	floorKey *= keySpecular.rgb;
+#else
 	floorKey = vertexSpecular + keySpecular.rgb * floorKey;
+#endif
 	if(floorRoom) floorKey = min(floorKey,vec3(1.0));
 	vec3 floorSpec = mask * floorKey;
 #ifdef AK_HULL_LOD
@@ -1213,7 +1340,20 @@ vec3 row2 = t7.xyz;
 #endif
 	floorRgb += floorSpec * (tangentMinusDiffuse.a > 0.0 && !floorRoom ? 0.5 : 1.0);
 #endif
+#ifdef FAM_OWN_SHINE
+	rgb = floorRgb;
+#else
 	rgb = max(rgb, floorRgb);
+#endif
+#endif
+#ifdef FAM_OWN_SHINE
+	alpha = dot(floorSpec, vec3(0.30,0.59,0.11)) * (tangentMinusDiffuse.a > 0.0 ? 0.65 : 1.0) * (keyDiffuse.a > 0.0 ? keySpecular.a : 1.0);
+#endif
+#ifdef FAM_SHINE_ONLY
+	rgb *= keySpecular.a; // a second drawing step, added on top: it fades by getting darker
+#ifdef FAM_MASK_TWICE
+	rgb *= mask; // the original takes it twice here
+#endif
 #endif
 	vec4 o=vec4(rgb,alpha);
  o.a*=uOpacity;
