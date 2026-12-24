@@ -50,16 +50,18 @@ namespace ClientTerrainStaticBatchesNamespace
 
 
 	struct Page;
+	struct Group;
 
+	// 64 bytes: thousands of them are looked at in each picture, spread over the memory, so each line that has to be fetched counts.
 	struct Block
 	{
 		Shader const *shader;
-		Page *page;
-		int first;   // tile
-		int tiles;
+		Group *group;  // where it is drawn, with its page; the same for its whole life
+		unsigned long long version; // unique for this content and these fans
 		unsigned stitch;
 		unsigned seen;  // s_round when it was last queued
-		unsigned long long version; // unique for this content and these fans
+		int first;   // tile
+		int tiles;
 		std::vector<Index> indices;
 	};
 
@@ -83,20 +85,53 @@ namespace ClientTerrainStaticBatchesNamespace
 		StaticVertexBuffer *vb;
 	};
 
-	// The visible blocks of one material in one page: one draw.
-	struct Group
+	// The visible blocks of one material in one page: one draw. A group lives as long as a block names it, so that a
+	// picture with thousands of blocks does not search for the group of each of them again.
+	struct GroupKey
 	{
-		int sets;
 		Shader const *shader;
-		Page *page;
-		bool operator<(Group const &o) const
+		int sets;
+		int number;      // of the page
+		bool operator<(GroupKey const &o) const
 		{
 			if (sets != o.sets) return sets < o.sets;
 			if (shader != o.shader) return shader < o.shader;
-			return page->number < o.page->number;
+			return number < o.number;
 		}
 	};
-	typedef std::map<Group, std::vector<Block const *> > Groups;
+	struct Group
+	{
+		GroupKey key;
+		Page *page;
+		int owners;      // blocks that name it
+		unsigned round;  // s_round for which 'place' holds
+		int place;       // in s_groups
+		int rank;        // place among all groups in drawing order, while s_ranked
+	};
+	// A group in this pass.
+	struct Shown
+	{
+		Group const *group;
+		int blocks;
+		int indices;     // of those blocks, and where they begin among s_blocks: both set by draw()
+		int first;
+		explicit Shown(Group const *g) : group(g), blocks(0), indices(0), first(0) {}
+	};
+	typedef std::map<GroupKey, Group *> AllGroups;
+	typedef std::vector<Shown> Groups;
+	// What draw() needs of a block, noted while the block is at hand, so that draw() does not have to fetch each of them again.
+	struct Piece
+	{
+		Block const *block;
+		unsigned long long version;
+		Index const *indices;
+		int count;
+		int place; // of its group in s_groups
+		Piece() {}
+		Piece(Block const *b, int p) : block(b), place(p) { read(); }
+		void read() { version = block->version; count = static_cast<int>(block->indices.size()); indices = count ? &block->indices[0] : 0; }
+	};
+	typedef std::vector<Piece> Pieces;
 	typedef std::map<Shader const *, Page *> Homes;
 
 	struct UV { float u, v; };
@@ -113,7 +148,15 @@ namespace ClientTerrainStaticBatchesNamespace
 	bool s_pageOrder;
 	Pages *s_pages; // [cs_maximumSets + 1], by number of texture coordinate sets
 	Homes *s_homes; // the same
-	Groups *s_groups; // this pass
+	AllGroups *s_allGroups; // in drawing order: texture set count, shader, page
+	bool s_ranked;
+	int s_ranks;
+	// This pass. In a few lists, not one for each group: they are used again in each picture and stay in the cache.
+	Groups *s_groups;  // as they came
+	Pieces *s_queued;  // as they came
+	bool s_readAgain;  // a block has changed after it was queued
+	Pieces *s_blocks; // in drawing order, made by draw()
+	std::vector<int> *s_order; // places of s_groups in drawing order, made by draw()
 	int s_pageNumber;
 	int s_pageFrame = -1;
 	bool s_pageRefused; // a set found no room and this frame already has its new page
@@ -330,6 +373,7 @@ namespace ClientTerrainStaticBatchesNamespace
 			{
 				p.blocks[i]->version = 0;
 				p.blocks[i]->indices.clear();
+				s_readAgain = true;
 			}
 		p.blocks.clear();
 		p.data.clear();
@@ -346,11 +390,11 @@ namespace ClientTerrainStaticBatchesNamespace
 	{
 		Pending &p = s_pending[sets];
 		size_t const bytes = size_t(block.tiles) * cs_tileVertices * stride(sets);
-		if (!p.blocks.empty() && (p.page != block.page || p.first + p.tiles != block.first || p.data.size() + bytes > size_t(cs_batchBytes)))
+		if (!p.blocks.empty() && (p.page != block.group->page || p.first + p.tiles != block.first || p.data.size() + bytes > size_t(cs_batchBytes)))
 			sendPending(p);
 		if (p.blocks.empty())
 		{
-			p.page = block.page;
+			p.page = block.group->page;
 			p.first = block.first;
 			p.tiles = 0;
 		}
@@ -373,6 +417,8 @@ namespace ClientTerrainStaticBatchesNamespace
 				block.indices.push_back(static_cast<Index>(base + source[k]));
 		}
 		block.version = ++s_version;
+		if (block.seen == s_round)
+			s_readAgain = true;
 	}
 
 	class Node : public ShaderPrimitive
@@ -407,35 +453,92 @@ namespace ClientTerrainStaticBatchesNamespace
 		Graphics::setIndexBuffer(m_ib);
 	}
 
-	int countIndices(std::vector<Block const *> const &blocks)
+	Group *joinGroup(int sets, Shader const *shader, Page *page)
 	{
-		size_t n = 0;
-		for (size_t i = 0; i < blocks.size(); ++i)
-			n += blocks[i]->indices.size();
-		return static_cast<int>(n);
+		GroupKey const key = { shader, sets, page->number };
+		Group *&group = (*s_allGroups)[key];
+		if (!group)
+		{
+			group = new Group;
+			group->key = key;
+			group->page = page;
+			group->owners = 0;
+			group->round = 0;
+			group->place = 0;
+			group->rank = 0;
+			s_ranked = false;
+		}
+		++group->owners;
+		return group;
 	}
 
-	void copyIndices(Groups const &groups, Index *out)
+	// Only while nothing is queued: clear() empties s_groups first.
+	void leaveGroup(Group *group)
 	{
-		for (Groups::const_iterator g = groups.begin(); g != groups.end(); ++g)
-			for (size_t i = 0; i < g->second.size(); ++i)
-			{
-				std::vector<Index> const &in = g->second[i]->indices;
-				if (in.empty())
-					continue;
-				std::memcpy(out, &in[0], in.size() * sizeof(Index));
-				out += in.size();
-			}
+		if (--group->owners)
+			return;
+		s_allGroups->erase(group->key);
+		delete group;
+	}
+
+	// Same material order as the original map walk: texture set count, then shader. Inside a group the order they came in.
+	void sortBlocks()
+	{
+		int const groups = static_cast<int>(s_groups->size());
+		if (!s_ranked) // a group has been added; one that goes away only leaves a gap
+		{
+			int rank = 0;
+			for (AllGroups::iterator g = s_allGroups->begin(); g != s_allGroups->end(); ++g)
+				g->second->rank = rank++;
+			s_ranks = rank;
+			s_ranked = true;
+		}
+		s_order->assign(s_ranks, -1);
+		for (int i = 0; i < groups; ++i)
+			(*s_order)[(*s_groups)[i].group->rank] = i;
+		s_order->erase(std::remove(s_order->begin(), s_order->end(), -1), s_order->end());
+		int first = 0;
+		for (int i = 0; i < groups; ++i)
+		{
+			Shown &group = (*s_groups)[(*s_order)[i]];
+			group.first = first;
+			group.indices = 0;
+			first += group.blocks;
+		}
+		s_blocks->resize(first);
+		for (size_t i = 0; i < s_queued->size(); ++i)
+		{
+			Piece &piece = (*s_queued)[i];
+			if (s_readAgain)
+				piece.read();
+			Shown &group = (*s_groups)[piece.place];
+			(*s_blocks)[group.first++] = piece;
+			group.indices += piece.count;
+		}
+		for (int i = 0; i < groups; ++i)
+			(*s_groups)[i].first -= (*s_groups)[i].blocks;
+		s_readAgain = false;
+	}
+
+	void copyIndices(Index *out)
+	{
+		for (size_t i = 0; i < s_blocks->size(); ++i)
+		{
+			Piece const &piece = (*s_blocks)[i];
+			if (!piece.count)
+				continue;
+			std::memcpy(out, piece.indices, piece.count * sizeof(Index));
+			out += piece.count;
+		}
 	}
 
 	// The lists of all pages in one buffer. A pass that shows the same blocks as before gets its last buffer back;
 	// the first change goes through the dynamic buffer, so a moving camera costs one copy and one upload for each pass.
-	HardwareIndexBuffer const *joinIndices(Groups const &groups, int total)
+	HardwareIndexBuffer const *joinIndices(int total)
 	{
 		s_now->clear();
-		for (Groups::const_iterator g = groups.begin(); g != groups.end(); ++g)
-			for (size_t i = 0; i < g->second.size(); ++i)
-				s_now->push_back(g->second[i]->version);
+		for (size_t i = 0; i < s_blocks->size(); ++i)
+			s_now->push_back((*s_blocks)[i].version);
 		int slot = 0;
 		while (slot < cs_lists && s_lists[slot].last != *s_now)
 			++slot;
@@ -460,7 +563,7 @@ namespace ClientTerrainStaticBatchesNamespace
 			list.ib = new StaticIndexBuffer(total);
 			list.ib->lock();
 			++s_counters[C_indexUploads];
-			copyIndices(groups, list.ib->begin());
+			copyIndices(list.ib->begin());
 			list.ib->unlock();
 		}
 		if (list.ib)
@@ -472,7 +575,7 @@ namespace ClientTerrainStaticBatchesNamespace
 		++s_counts.copied;
 		++s_counters[C_indexUploads];
 		s_dynamicIndexBuffer->lock(total);
-		copyIndices(groups, s_dynamicIndexBuffer->begin());
+		copyIndices(s_dynamicIndexBuffer->begin());
 		s_dynamicIndexBuffer->unlock();
 		return s_dynamicIndexBuffer;
 	}
@@ -482,10 +585,40 @@ using namespace ClientTerrainStaticBatchesNamespace;
 
 // ======================================================================
 
+// The ground's material and the cloud shadows over it lie side by side; a third shader (a lot being placed) is rare.
 class ClientTerrainStaticBatches::Blocks
 {
 public:
-	std::vector<Block *> list;
+	enum { cs_beside = 2 };
+	int beside;
+	Block block[cs_beside];
+	std::vector<Block *> more; // never moved either: s_pending and the groups name blocks
+
+	Blocks() : beside(0), more() {}
+	~Blocks() { for (size_t i = 0; i < more.size(); ++i) delete more[i]; }
+	int count() const { return beside + static_cast<int>(more.size()); }
+	Block &at(int i) { return i < cs_beside ? block[i] : *more[i - cs_beside]; }
+	Block &add()
+	{
+		if (beside < cs_beside)
+			return block[beside++];
+		more.push_back(new Block);
+		return *more.back();
+	}
+	Block *find(Shader const *shader)
+	{
+		for (int i = 0; i < beside; ++i)
+			if (block[i].shader == shader)
+				return &block[i];
+		for (size_t i = 0; i < more.size(); ++i)
+			if (more[i]->shader == shader)
+				return more[i];
+		return 0;
+	}
+
+private:
+	Blocks(Blocks const &);
+	Blocks &operator=(Blocks const &);
 };
 
 // ----------------------------------------------------------------------
@@ -504,6 +637,12 @@ void ClientTerrainStaticBatches::install()
 	s_pages = new Pages[cs_maximumSets + 1];
 	s_homes = new Homes[cs_maximumSets + 1];
 	s_groups = new Groups;
+	s_queued = new Pieces;
+	s_blocks = new Pieces;
+	s_order = new std::vector<int>;
+	s_allGroups = new AllGroups;
+	s_ranked = false;
+	s_ranks = 0;
 	s_pending = new Pending[cs_maximumSets + 1];
 	std::memset(s_counters, 0, sizeof(s_counters));
 	s_nodes = new std::vector<ShaderPrimitive *>;
@@ -540,10 +679,11 @@ namespace
 		pthread_mutex_unlock(&s_releasedMutex);
 		for (size_t i = 0; i < gone.size(); ++i)
 		{
-			for (size_t k = 0; k < gone[i]->list.size(); ++k)
+			for (int k = 0; k < gone[i]->count(); ++k)
 			{
-				Block *const block = gone[i]->list[k];
-				Page *const page = block->page;
+				Block *const block = &gone[i]->at(k);
+				Page *const page = block->group->page;
+				leaveGroup(block->group);
 				give(*page, block->first, block->tiles);
 				Pages &pages = s_pages[page->sets];
 				if (!page->used && pages.size() > 1) // the last page of a layout stays for the next chunk
@@ -557,7 +697,6 @@ namespace
 					pages.erase(std::find(pages.begin(), pages.end(), page));
 					destroy(page);
 				}
-				delete block;
 			}
 			delete gone[i];
 		}
@@ -584,12 +723,22 @@ void ClientTerrainStaticBatches::remove()
 	delete s_dynamicIndexBuffer;
 	delete s_nodes;
 	delete s_groups;
+	delete s_queued;
+	delete s_blocks;
+	delete s_order;
+	for (AllGroups::iterator g = s_allGroups->begin(); g != s_allGroups->end(); ++g)
+		delete g->second;
+	delete s_allGroups;
 	delete[] s_pending;
 	delete[] s_homes;
 	delete[] s_pages;
 	s_dynamicIndexBuffer = 0;
 	s_nodes = 0;
 	s_groups = 0;
+	s_queued = 0;
+	s_blocks = 0;
+	s_order = 0;
+	s_allGroups = 0;
 	s_pending = 0;
 	s_homes = 0;
 	s_pages = 0;
@@ -668,14 +817,7 @@ bool ClientTerrainStaticBatches::queue(Blocks *&blocks, Shader const *const shad
 	if (tiles.empty())
 		return true;
 
-	Block *block = 0;
-	if (blocks)
-		for (size_t i = 0; i < blocks->list.size(); ++i)
-			if (blocks->list[i]->shader == shader)
-			{
-				block = blocks->list[i];
-				break;
-			}
+	Block *block = blocks ? blocks->find(shader) : 0;
 
 	if (!block)
 	{
@@ -704,17 +846,16 @@ bool ClientTerrainStaticBatches::queue(Blocks *&blocks, Shader const *const shad
 		if (!page)
 			return false;
 
-		block = new Block;
+		if (!blocks)
+			blocks = new Blocks;
+		block = &blocks->add();
 		block->shader = shader;
-		block->page = page;
+		block->group = joinGroup(sets, shader, page);
 		block->first = first;
 		block->tiles = count;
 		block->stitch = stitch;
 		block->version = 0;
 		block->seen = 0;
-		if (!blocks)
-			blocks = new Blocks;
-		blocks->list.push_back(block);
 		unsigned char *const data = append(*block, sets);
 		for (int i = 0; i < count; ++i)
 			packTile(data + size_t(i) * cs_tileVertices * stride(sets), *tiles[i], shader, sets);
@@ -743,8 +884,15 @@ bool ClientTerrainStaticBatches::queue(Blocks *&blocks, Shader const *const shad
 		return true;
 	block->seen = s_round;
 
-	Group const group = { block->page->sets, shader, block->page };
-	(*s_groups)[group].push_back(block);
+	Group *const group = block->group;
+	if (group->round != s_round)
+	{
+		group->round = s_round;
+		group->place = static_cast<int>(s_groups->size());
+		s_groups->push_back(Shown(group));
+	}
+	++(*s_groups)[group->place].blocks;
+	s_queued->push_back(Piece(block, group->place));
 	++s_counters[C_drawnSets];
 	++s_counts.sets;
 	s_counts.tiles += block->tiles;
@@ -759,20 +907,21 @@ void ClientTerrainStaticBatches::draw(ShaderPrimitiveSorter::LightBitSet const &
 		PackTime const time;
 		sendPending();
 	}
-	// Same material order as the original map walk: texture set count, then shader.
+	sortBlocks();
 	int total = 0;
-	for (Groups::const_iterator g = s_groups->begin(); g != s_groups->end(); ++g)
-		total += countIndices(g->second);
+	for (size_t i = 0; i < s_groups->size(); ++i)
+		total += (*s_groups)[i].indices;
 	if (!total)
 		return;
-	HardwareIndexBuffer const *const ib = joinIndices(*s_groups, total);
+	HardwareIndexBuffer const *const ib = joinIndices(total);
 	int first = 0;
-	for (Groups::const_iterator g = s_groups->begin(); g != s_groups->end(); ++g)
+	for (size_t i = 0; i < s_order->size(); ++i)
 	{
-		int const count = countIndices(g->second);
+		Shown const &group = (*s_groups)[(*s_order)[i]];
+		int const count = group.indices;
 		if (!count)
 			continue;
-		Node *const node = new Node(g->first.shader, *g->first.page, *ib, first, count);
+		Node *const node = new Node(group.group->key.shader, *group.group->page, *ib, first, count);
 		first += count;
 		s_nodes->push_back(node);
 		ShaderPrimitiveSorter::add(*node, lights);
@@ -789,6 +938,9 @@ void ClientTerrainStaticBatches::clear()
 		delete (*s_nodes)[i];
 	s_nodes->clear();
 	s_groups->clear();
+	s_queued->clear();
+	s_blocks->clear();
+	s_readAgain = false;
 	++s_round;
 	sendPending(); // before a block it names can go
 	freeReleased();
