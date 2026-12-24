@@ -153,6 +153,7 @@ namespace AsynchronousLoaderNamespace
 	NamedFiles                                  ms_namedFiles;         // loader thread only, until it has exited
 	bool                                        ms_loadNamedFiles = false;
 	bool                                        ms_unpackFiles = false;
+	bool                                        ms_loadUnlisted = false;   // meshes that the list doesn't name: read as listed ones
 	int                                         ms_shaderExtension = -1;
 	int                                         ms_textureExtension = -1;
 
@@ -1050,6 +1051,8 @@ void AsynchronousLoader::install(const char *fileName)
 	ms_loadNamedFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderNamedFiles", true);
 	ms_unpackFiles = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderUnpack", true);
 	ms_waitLimitMs = ConfigFile::getKeyInt("SharedFile", "asynchronousLoaderWaitLimitMs", 500);
+	// The list is older than some meshes (signs, collection items): without this the game thread reads them itself
+	ms_loadUnlisted = ConfigFile::getKeyBool("SharedFile", "asynchronousLoaderUnlisted", ms_loadNamedFiles);
 
 	// Not set: as many as the processor has room for. 0: the loader thread unpacks everything itself.
 	ms_unpackThreads = ConfigFile::getKeyInt("SharedFile", "asynchronousLoaderUnpackThreads", ThreadBudget::getThreads(ThreadBudget::K_unpack));
@@ -1279,7 +1282,7 @@ void AsynchronousLoader::add(const char *fileName, Callback callback, void *data
 #ifdef __EMSCRIPTEN__
 	if (ms_addFile)
 		fileRecordList = ms_fileOnly >= 0 ? getUnlistedFile(buffer, true) : NULL;
-	else if (!fileRecordList && ms_patient)
+	else if (!fileRecordList && (ms_patient || ms_loadUnlisted))
 		fileRecordList = getUnlistedFile(buffer);
 #endif
 	if (fileRecordList)

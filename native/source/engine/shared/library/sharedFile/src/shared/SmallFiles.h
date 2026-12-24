@@ -25,6 +25,11 @@ public:
 	// game and stay. That changes when a file is read, never what is played or when.
 	static void addAnimationTable(char const *fileName);
 
+	// Any thread, for every file that is opened from an archive. Some name others that a later object of the same kind
+	// needs on the game thread: a face its wrinkles and tattoos, armor its patterns. A small list of kinds is followed.
+	// Those files are fetched beside the game and stay, as with animations.
+	static void opened(char const *fileName);
+
 	// Any thread. False for a file that is not in an archive.
 	static bool isInArchive(char const *fileName);
 	static bool isInMemory(char const *fileName);                            // reading it takes no request

@@ -24,6 +24,10 @@ public:
 	// The list of another character ends the one that is being fetched. Without such a list nothing is fetched.
 	static void fetch(char const *listName);
 	static void cancel();
+	// From the start of the client to the first list of a character: the same with a list of its own.
+	static void updateStart();
+	static void endStart();
+	static bool isStarting() { return ms_starting; }
 	// Call each frame until the world begins.
 	static void update();
 
@@ -38,6 +42,7 @@ public:
 private:
 
 	static bool volatile ms_recording;
+	static bool volatile ms_starting;
 };
 
 #endif

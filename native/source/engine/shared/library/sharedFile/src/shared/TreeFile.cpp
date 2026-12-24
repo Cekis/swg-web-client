@@ -841,6 +841,9 @@ AbstractFile* TreeFile::open(const char *fileName, AbstractFile::PriorityType pr
 
 	const int length = file->length();
 #ifdef __EMSCRIPTEN__
+	SmallFiles::opened(fixedFileName);
+	if (FetchAhead::isStarting())
+		FetchAhead::updateStart();
 	if (FetchAhead::isRecording())
 		FetchAhead::note(fixedFileName, file->isZlibCompressed() ? file->getZlibCompressedLength() : length);
 #endif

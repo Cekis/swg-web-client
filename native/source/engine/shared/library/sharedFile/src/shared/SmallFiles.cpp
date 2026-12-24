@@ -9,6 +9,7 @@
 
 #ifdef __EMSCRIPTEN__
 
+#include "sharedFile/FileEdition.h"
 #include "sharedFile/OsFile.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedCompression/ZlibCompressor.h"
@@ -19,6 +20,7 @@
 #include <emscripten.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 // ======================================================================
 
@@ -75,10 +77,11 @@ namespace SmallFilesNamespace
 	};
 	Set             ms_small;
 	Set             ms_interfaceSounds;   // before the small files
-	Set             ms_sounds;            // after them
+	Set             ms_floors;            // after them, in what they leave of the limit
+	Set             ms_sounds;            // last
 
-	int const       cms_sets = 3;
-	Set * const     ms_sets[cms_sets] = { &ms_interfaceSounds, &ms_small, &ms_sounds };
+	int const       cms_sets = 4;
+	Set * const     ms_sets[cms_sets] = { &ms_interfaceSounds, &ms_small, &ms_floors, &ms_sounds };
 	int             ms_nextSet;
 	int64           ms_soundRoom;         // bytes that are left of the limit
 	Set *           ms_wantedFor;         // of the file isWanted() was asked about last
@@ -93,8 +96,35 @@ namespace SmallFilesNamespace
 	int             ms_numberOfTables;
 	int             ms_nextTable;
 
+	// Files that name others. Each is taken once per edition; two whose numbers are the same count as one.
+	struct Opened
+	{
+		Opened *           next;
+		FileEdition::Type  edition;
+		char               name[1];
+	};
+	int const       cms_opened = 16384;        // a power of two
+	int const       cms_largestChoice = 192 * 1024;
+	int const       cms_largestMesh = 4 * 1024;    // the coarsest detail level, which the game thread reads itself, is nearly always smaller
+	int const       cms_namesPerCall = 64;
+	int const       cms_namedPause = 20000;    // milliseconds between two lists: every read looks through all of them
+	int const       cms_namedLists = 160;
+	Mutex           ms_openedMutex;            // for the next four
+	uint32          ms_known[cms_opened];
+	int             ms_numberOfKnown;
+	Opened *        ms_firstOpened;
+	Opened *        ms_lastOpened;
+	Set             ms_named;                  // the fetching thread, as the next three
+	int64           ms_namedRoom;
+	double          ms_nextNamed;
+	int             ms_numberOfNamedLists;
+	int             ms_namedLimit;             // bytes, 0 = off
+
 	int             ms_animationLimit; // bytes, 0 = off
 	int             ms_limit;          // bytes, 0 = off
+	bool            ms_moreKinds;
+	int64           ms_room;           // bytes that are left of it
+	int             ms_largestFloor;   // bytes, 0 = off. The game thread reads all floors of a building when it comes into range
 	int             ms_soundLimit;     // bytes, 0 = off
 	int             ms_delay;          // milliseconds
 	double          ms_startAt;
@@ -113,6 +143,11 @@ namespace SmallFilesNamespace
 	bool fetchNext(Set &set);
 	bool readTable(char const *name);
 	int  workOnAnimations();
+	bool isFollowed(char const *name);
+	void addNamed(byte const *data, int length, char const *folder, char const *extension, int largest);
+	void readNames(Opened const &file);
+	int  workOnNamed();
+	int  workOnSets();
 	int  work();
 }
 using namespace SmallFilesNamespace;
@@ -123,12 +158,19 @@ void SmallFiles::install()
 {
 	int const megabytes = ConfigFile::getKeyInt("SharedFile", "smallFilesMB", 64);   // 0 = off
 	ms_limit = (megabytes < 0 ? 0 : megabytes > 256 ? 256 : megabytes) * 1024 * 1024;
+	ms_room = ms_limit;
+	ms_moreKinds = ConfigFile::getKeyBool("SharedFile", "smallFilesMoreKinds", true);
+	int const floors = ConfigFile::getKeyInt("SharedFile", "smallFloorsKB", 16);   // 0 = off
+	ms_largestFloor = (floors < 0 ? 0 : floors > 64 ? 64 : floors) * 1024;
 	int const sounds = ConfigFile::getKeyInt("SharedFile", "soundsMB", 0);   // 0 = off; meant: 56
 	ms_soundLimit = (sounds < 0 ? 0 : sounds > 256 ? 256 : sounds) * 1024 * 1024;
 	ms_soundRoom = ms_soundLimit;
 	int const animations = ConfigFile::getKeyInt("SharedFile", "animationsMB", 48);   // 0 = off
 	ms_animationLimit = (animations < 0 ? 0 : animations > 256 ? 256 : animations) * 1024 * 1024;
 	ms_animationRoom = ms_animationLimit;
+	int const named = ConfigFile::getKeyInt("SharedFile", "namedFilesMB", 24);   // 0 = off
+	ms_namedLimit = (named < 0 ? 0 : named > 256 ? 256 : named) * 1024 * 1024;
+	ms_namedRoom = ms_namedLimit;
 	ms_delay = ConfigFile::getKeyInt("SharedFile", "smallFilesDelay", 10) * 1000;   // seconds of play before the first request
 }
 
@@ -137,10 +179,10 @@ void SmallFiles::install()
 void SmallFiles::start()
 {
 	OsFile::setPlaying();
-	if (ms_started || (!ms_limit && !ms_soundLimit && !ms_animationLimit))
+	if (ms_started || (!ms_limit && !ms_soundLimit && !ms_animationLimit && !ms_namedLimit))
 		return;
 	ms_startAt = emscripten_get_now() + ms_delay;
-	ms_started = OsFile::setIdleWork(work);
+	__atomic_store_n(&ms_started, OsFile::setIdleWork(work), __ATOMIC_RELEASE);
 }
 
 // ----------------------------------------------------------------------
@@ -150,6 +192,7 @@ void SmallFiles::stop()
 	if (ms_started)
 		OsFile::setIdleWork(NULL);
 	ms_animationLimit = 0;
+	__atomic_store_n(&ms_namedLimit, 0, __ATOMIC_RELAXED);
 }
 
 // ----------------------------------------------------------------------
@@ -169,6 +212,52 @@ void SmallFiles::addAnimationTable(char const * const fileName)
 
 	// before the start it waits in the list
 	if (isNew && ms_started)
+		IGNORE_RETURN(OsFile::setIdleWork(work));
+}
+
+// ----------------------------------------------------------------------
+
+void SmallFiles::opened(char const * const fileName)
+{
+	if (!__atomic_load_n(&ms_namedLimit, __ATOMIC_RELAXED) || !isFollowed(fileName))
+		return;
+
+	FileEdition::Type const edition = FileEdition::getCurrent();
+	uint32 number = 2166136261u + static_cast<uint32>(edition);
+	for (char const *i = fileName; *i; ++i)
+		number = (number ^ static_cast<byte>(*i)) * 16777619u;
+	if (!number)
+		number = 1;
+
+	ms_openedMutex.enter();
+		int at = static_cast<int>(number & (cms_opened - 1));
+		while (ms_known[at] && ms_known[at] != number)
+			at = (at + 1) & (cms_opened - 1);
+		bool wake = false;
+		// half full is enough: from then on nothing new is followed
+		if (!ms_known[at] && ms_numberOfKnown < cms_opened / 2)
+		{
+			size_t const length = strlen(fileName);
+			Opened * const file = static_cast<Opened *>(malloc(sizeof(Opened) + length));
+			if (file)
+			{
+				ms_known[at] = number;
+				++ms_numberOfKnown;
+				file->next = NULL;
+				file->edition = edition;
+				memcpy(file->name, fileName, length + 1);
+				wake = !ms_firstOpened;
+				if (wake)
+					ms_firstOpened = file;
+				else
+					ms_lastOpened->next = file;
+				ms_lastOpened = file;
+			}
+		}
+	ms_openedMutex.leave();
+
+	// before the start it waits in the list
+	if (wake && __atomic_load_n(&ms_started, __ATOMIC_ACQUIRE))
 		IGNORE_RETURN(OsFile::setIdleWork(work));
 }
 
@@ -255,6 +344,9 @@ bool SmallFilesNamespace::isWanted(char const * const name, int const bytes)
 	ms_wantedFor = ms_soundLimit ? getSoundSet(name) : NULL;
 	if (!ms_wantedFor && ms_limit && isSmallFile(name))
 		ms_wantedFor = &ms_small;
+	size_t const length = strlen(name);
+	if (!ms_wantedFor && ms_limit && bytes <= ms_largestFloor && length > 4 && !strcmp(name + length - 4, ".flr"))
+		ms_wantedFor = &ms_floors;
 	return ms_wantedFor != NULL;
 }
 
@@ -266,7 +358,10 @@ bool SmallFilesNamespace::isSmallFile(char const * const name)
 	if (!dot)
 		return false;
 	if (!strcmp(dot + 1, "iff"))
-		return !strncmp(name, "object/", 7) || !strncmp(name, "datatables/", 11);
+		return !strncmp(name, "object/", 7) || !strncmp(name, "datatables/", 11) || (ms_moreKinds && (!strncmp(name, "abstract/", 9) || !strncmp(name, "appearance/", 11)));
+	// The traffic in the sky and the looks of a face: about 600 files of 2 KB, each on its own the first time it is seen.
+	if (ms_moreKinds && (strstr(name, "/distant_") || strstr(name, "_face_idl_")) && (!strcmp(dot + 1, "ans") || !strcmp(dot + 1, "mgn")))
+		return true;
 	for (size_t i = 0; i < sizeof(cms_kinds) / sizeof(cms_kinds[0]); ++i)
 		if (!strcmp(dot + 1, cms_kinds[i]))
 			return true;
@@ -496,6 +591,134 @@ int SmallFilesNamespace::workOnAnimations()
 }
 
 // ----------------------------------------------------------------------
+
+bool SmallFilesNamespace::isFollowed(char const * const name)
+{
+	size_t const length = strlen(name);
+	if (length < 4 || name[length - 4] != '.')
+		return false;
+	char const * const extension = name + length - 3;
+	return !strcmp(extension, "sht") || !strcmp(extension, "trt") || !strcmp(extension, "apt") || !strcmp(extension, "lod") || !strcmp(extension, "sat") || !strcmp(extension, "lmg") || !strcmp(extension, "cmp");
+}
+
+// ----------------------------------------------------------------------
+// Names stand in the files as zero-terminated text with their folder. The byte before one can look like a letter.
+
+void SmallFilesNamespace::addNamed(byte const * const data, int const length, char const * const folder, char const * const extension, int const largest)
+{
+	int const folderLength = static_cast<int>(strlen(folder));
+	for (int i = 0; i + folderLength < length; ++i)
+	{
+		char const * const text = reinterpret_cast<char const *>(data + i);
+		if (strncasecmp(text, folder, static_cast<size_t>(folderLength)) != 0 || (text[folderLength] != '/' && text[folderLength] != '\\'))
+			continue;
+		int const textLength = static_cast<int>(strnlen(text, static_cast<size_t>(length - i)));
+		if (i + textLength == length)
+			return;
+		i += textLength;
+		if (textLength < 5 || textLength >= cms_tableName || strcasecmp(text + textLength - 4, extension) != 0)
+			continue;
+
+		int archive = -1;
+		int offset = 0;
+		int bytes = 0;
+		int unpacked = 0;
+		// meshes leave their first folder out, or not
+		char name[cms_tableName + 16];
+		strcpy(name, strcmp(folder, "mesh") ? "" : "appearance/");
+		strcat(name, text);
+		if (TreeFile::findStoredFile(name, archive, offset, bytes, unpacked) && archive >= 0 && bytes > 0 && bytes <= largest && !OsFile::isKept(archive, offset))
+			add(ms_named, archive, offset, bytes);
+	}
+}
+
+// ----------------------------------------------------------------------
+
+void SmallFilesNamespace::readNames(Opened const &file)
+{
+	FileEdition::Scope const edition(file.edition);
+	byte *data = NULL;
+	int length = 0;
+	if (!SmallFiles::readFile(file.name, data, length))
+		return;
+
+	char const * const extension = file.name + strlen(file.name) - 3;
+	if (strcmp(extension, "sht") != 0 && strcmp(extension, "trt") != 0)
+	{
+		addNamed(data, length, "mesh", ".msh", cms_largestMesh);
+		addNamed(data, length, "mesh", ".mgn", cms_largestMesh);
+	}
+	else if (strcmp(extension, "trt") == 0)
+		addNamed(data, length, "texture", ".dds", cms_largestChoice);
+	else if (length > 36 && !memcmp(data + 8, "CSHD", 4) && !memcmp(data + 32, "SSHT", 4))
+	{
+		// The plain shader inside loads with the object. After it come the textures that a player or a creature chooses from.
+		unsigned int const plain = (static_cast<unsigned int>(data[28]) << 24) | (static_cast<unsigned int>(data[29]) << 16) | (static_cast<unsigned int>(data[30]) << 8) | data[31];
+		if (plain < static_cast<unsigned int>(length - 32))
+			addNamed(data + 32 + plain, length - 32 - static_cast<int>(plain), "texture", ".dds", cms_largestChoice);
+	}
+	delete [] data;
+}
+
+// ----------------------------------------------------------------------
+// 0: call again at once. More: the milliseconds until the next list may be made. -1: nothing to do.
+
+int SmallFilesNamespace::workOnNamed()
+{
+	if (ms_named.requests)
+	{
+		if (fetchNext(ms_named))
+			return cms_pauseMilliseconds;
+		free(ms_named.requests);
+		memset(&ms_named, 0, sizeof(ms_named));
+		ms_nextNamed = emscripten_get_now() + cms_namedPause;
+	}
+	if (ms_numberOfNamedLists == cms_namedLists || ms_namedRoom <= 0)
+		return -1;
+
+	ms_openedMutex.enter();
+		bool const some = ms_firstOpened != NULL;
+	ms_openedMutex.leave();
+	if (!some && !ms_named.numberOfPieces)
+		return -1;
+	// The small files come first: most of the game's waits are for them. What is opened until then stays in the list.
+	if (ms_limit && ms_nextSet <= 1)
+		return 1000;
+
+	double const left = ms_nextNamed - emscripten_get_now();
+	if (left > 0.0)
+		return static_cast<int>(left) + 1;
+
+	for (int i = 0; i < cms_namesPerCall; ++i)
+	{
+		ms_openedMutex.enter();
+			Opened *file = ms_firstOpened;
+			if (file)
+				ms_firstOpened = file->next;
+		ms_openedMutex.leave();
+		if (!file)
+		{
+			ms_failures = 0;
+			if (!ms_named.numberOfPieces)
+				return -1;
+			if (plan(ms_named, ms_namedRoom))
+			{
+				ms_namedRoom -= getMemory(ms_named);
+				++ms_numberOfNamedLists;
+				return 0;
+			}
+			free(ms_named.pieces);
+			free(ms_named.requests);
+			memset(&ms_named, 0, sizeof(ms_named));
+			return 1000;
+		}
+		readNames(*file);
+		free(file);
+	}
+	return 0;
+}
+
+// ----------------------------------------------------------------------
 // See OsFile::setIdleWork.
 
 int SmallFilesNamespace::work()
@@ -506,6 +729,17 @@ int SmallFilesNamespace::work()
 		if (next >= 0)
 			return next;
 	}
+	int const named = ms_namedLimit ? workOnNamed() : -1;
+	if (named == 0 || ms_named.requests)
+		return named;
+	int const sets = workOnSets();
+	return named < 0 ? sets : sets < 0 ? named : std::min(named, sets);
+}
+
+// ----------------------------------------------------------------------
+
+int SmallFilesNamespace::workOnSets()
+{
 	if (ms_nextSet == cms_sets)
 		return -1;
 
@@ -539,14 +773,17 @@ int SmallFilesNamespace::work()
 		}
 
 	case P_plan:
-		if (plan(*ms_sets[ms_nextSet], ms_nextSet == 1 ? ms_limit : ms_soundRoom))
 		{
-			if (ms_nextSet != 1)
-				ms_soundRoom -= getMemory(*ms_sets[ms_nextSet]);
-			ms_phase = P_fetch;
-			return 0;
+			Set &set = *ms_sets[ms_nextSet];
+			int64 &room = &set == &ms_small || &set == &ms_floors ? ms_room : ms_soundRoom;
+			if (room > 0 && plan(set, room))
+			{
+				room -= getMemory(set);
+				ms_phase = P_fetch;
+				return 0;
+			}
+			return ++ms_nextSet < cms_sets ? 0 : -1;
 		}
-		return ++ms_nextSet < cms_sets ? 0 : -1;
 
 	case P_fetch:
 	default:

@@ -10,6 +10,8 @@
 #include "sharedObject/PortalPropertyTemplate.h"
 
 #include "sharedFile/Iff.h"
+#include "sharedFile/TreeFile.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/DataResourceList.h"
 #include "sharedMath/AxialBox.h"
 #include "sharedMath/IndexedTriangleList.h"
@@ -1025,6 +1027,21 @@ bool PortalPropertyTemplate::extractPortalLayoutCrc (const char *fileName, uint3
 
 // ======================================================================
 
+// The cells of a building load their floors one after the other, up to 100 of them. Naming all first lets them arrive together.
+
+static void prefetchFloors(std::vector<PortalPropertyTemplateCell *> const &cells)
+{
+	static bool const enabled = ConfigFile::getKeyBool("SharedObject", "prefetchFloors", true);
+	if (!enabled || !TreeFile::isPrefetching())
+		return;
+
+	for (std::vector<PortalPropertyTemplateCell *>::const_iterator i = cells.begin(); i != cells.end(); ++i)
+		if ((*i)->getFloorName())
+			TreeFile::prefetch((*i)->getFloorName());
+}
+
+// ----------------------------------------------------------------------
+
 PortalPropertyTemplate::PortalPropertyTemplate(const CrcString &name)
 :
 	m_referenceCount(0),
@@ -1044,6 +1061,7 @@ PortalPropertyTemplate::PortalPropertyTemplate(const CrcString &name)
 
 	Iff iff(m_name.getString());
 	load(iff);
+	prefetchFloors(*m_cellList);
 	buildRadarPortalGeometry();
 }
 

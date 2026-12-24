@@ -51,10 +51,15 @@ namespace FetchAheadNamespace
 	};
 	std::vector<Recorded>    ms_recorded[2];                   // opened by the game thread, by the loader
 	std::set<std::string>    ms_known;
+
+	char const * const       cms_startName = "start.fetch";   // in the folder of the player's own files
+	void                     read(char const *listName);
+	void                     write();
 }
 using namespace FetchAheadNamespace;
 
 bool volatile FetchAhead::ms_recording = false;
+bool volatile FetchAhead::ms_starting = false;
 
 // ======================================================================
 
@@ -65,6 +70,13 @@ void FetchAhead::install()
 	ms_limit = static_cast<int64>(megabytes < 0 ? 0 : megabytes > 64 ? 64 : megabytes) * 1024 * 1024;
 	ms_on = ms_limit > 0 && TreeFile::isPrefetching() && ConfigFile::getKeyBool("SharedFile", "fetchAhead", true);
 	SmallFiles::install();
+
+	if (ms_on && ConfigFile::getKeyBool("SharedFile", "fetchAheadStart", true))
+	{
+		read(cms_startName);
+		beginRecording(cms_startName);
+		ms_starting = true;
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -74,9 +86,16 @@ void FetchAhead::fetch(char const * const listName)
 	if (!ms_on || ms_fetchName == listName)
 		return;
 
+	endStart();
 	cancel();
-	ms_fetchName = listName;
+	read(listName);
+}
 
+// ----------------------------------------------------------------------
+
+void FetchAheadNamespace::read(char const * const listName)
+{
+	ms_fetchName = listName;
 	FILE * const file = fopen(listName, "rb");
 	if (!file)
 		return;
@@ -90,6 +109,28 @@ void FetchAhead::fetch(char const * const listName)
 			ms_files.push_back(line);
 	}
 	fclose(file);
+}
+
+// ----------------------------------------------------------------------
+// The start is over: its list is written, and what is left of the old one is not fetched any more.
+
+void FetchAhead::endStart()
+{
+	if (!ms_starting)
+		return;
+	ms_starting = false;
+	ms_recording = false;
+	cancel();
+	write();
+}
+
+// ----------------------------------------------------------------------
+// While the client starts there are no frames: every file the game thread opens asks for the next ones.
+
+void FetchAhead::updateStart()
+{
+	if (Os::isMainThread())
+		update();
 }
 
 // ----------------------------------------------------------------------
@@ -136,6 +177,7 @@ void FetchAhead::beginRecording(char const * const listName)
 	if (!ms_on)
 		return;
 
+	endStart();
 	ms_mutex.enter();
 		ms_recordName = listName;
 		ms_recorded[0].clear();
@@ -168,9 +210,16 @@ void FetchAhead::note(char const * const fileName, int const storedBytes)
 void FetchAhead::endRecording()
 {
 	SmallFiles::start();
+	ms_starting = false;
 	ms_recording = false;
 	cancel();
+	write();
+}
 
+// ----------------------------------------------------------------------
+
+void FetchAheadNamespace::write()
+{
 	ms_mutex.enter();
 		std::string name;
 		name.swap(ms_recordName);
