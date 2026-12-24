@@ -62,7 +62,6 @@ extern "C" GLuint swg_program_link(const char* vn,const void* v,size_t nv,const 
    fail("sampler dimension mismatch at s%d",i);return 0;
   }
  }
- if(ps.reads&~vs.writes){fail("missing VS outputs: %x",ps.reads&~vs.writes);return 0;}
  GLuint vsh=compile(GL_VERTEX_SHADER,vs);if(!vsh)return 0;
  GLuint psh=compile(GL_FRAGMENT_SHADER,ps);if(!psh){glDeleteShader(vsh);return 0;}
  GLuint id=glCreateProgram();

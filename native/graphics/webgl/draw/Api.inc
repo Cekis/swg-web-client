@@ -59,12 +59,12 @@ void prepareApi(Gl_api&a){
  a.update=[](float t){g.elapsed=t;g.time+=t;g.vs[48][0]=g.time;};
  a.beginScene=begin;a.endScene=end;
  a.lockBackBuffer=lockBack;a.unlockBackBuffer=unlockBack;
- a.present=present;
+ a.present=[]{bool const shown=present();Ahead::step();Demand::step();return shown;}; // R5-MATS-10: links for later, after this frame is handed over
  a.presentToWindow=[](HWND,int,int){return fail("presentToWindow","one canvas only");};
  a.setRenderTarget=[](Texture*t,CubeFace f,int m){bindTarget(t?texture(*t):nullptr,f,m);};
  a.copyRenderTargetToNonRenderTargetTexture=copyFromTarget;
  a.screenShot=Capture::screenShot; // GU-26: Capture.inc (native Direct3d9 screenShot formats and errors)
- a.createShaderImplementationGraphicsData=[](ShaderImplementation const&v)->ShaderImplementationGraphicsData*{return Direct3d9_ShaderImplementationData::varyingMismatch(v)?nullptr:new Direct3d9_ShaderImplementationData(v);};
+ a.createShaderImplementationGraphicsData=[](ShaderImplementation const&v)->ShaderImplementationGraphicsData*{return new Direct3d9_ShaderImplementationData(v);};
  a.createStaticShaderGraphicsData=[](StaticShader const&s)->StaticShaderGraphicsData*{return new Shader(s);};
  a.setBadVertexShaderStaticShader=[](StaticShader const*s){g.bad=s;};
  a.setStaticShader=[](StaticShader const&s,int pass){
@@ -155,8 +155,8 @@ void prepareApi(Gl_api&a){
  a.pixBeginEvent=[](WCHAR const*){++g.pixDepth;};
  a.pixEndEvent=[](WCHAR const*){if(g.pixDepth)--g.pixDepth;else fail("PIX","unbalanced event");};
  a.writeImage=[](char const*,int,int,int,int const*,bool,Gl_imageFormat,Rectangle2d const*){return fail("writeImage","host export required");};
- a.supportsAntialias=[](){return false;};
- a.setAntialiasEnabled=[](bool enabled){if(enabled)fail("antialias","cannot toggle browser context MSAA");};
+ a.supportsAntialias=Primary::supported;
+ a.setAntialiasEnabled=Primary::setEnabled;
  a.beginRenderPhase=[](Tag phase){g.phase=phase;};
  a.setDepthOnlyTarget=nullptr;
  a.restorePrimaryRenderTarget=detachTarget;
@@ -172,6 +172,9 @@ void prepareApi(Gl_api&a){
  };
  a.setPreviousCameraTransform=[](Transform const&t,GlMatrix4x4 const&m){setTransform(g.prevView,t);g.prevProjection=m;};
  a.getPrimaryDepthTexture=nullptr;
+#ifdef SWG_CONTACT
+ a.beginRenderPhase=[](Tag phase){g.phase=phase;Contact::phase(phase);}; // R5-FILAMENT-02
+#endif
 }
 }
 extern "C" Gl_api const* GetApi(){
@@ -179,6 +182,10 @@ extern "C" Gl_api const* GetApi(){
  if(!table.verify)Web::prepareApi(table);
  return &table;
 }
+extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_texture_bytes(){return double(Web::cardBytes.now);}
+extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_texture_peak_bytes(){return double(Web::cardBytes.peak);}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned swg_gl_texture_count(){return Web::cardBytes.count;}
+extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_array_bytes(){return KeptGround::megabytes*1048576.;}
 extern "C" unsigned swg_gl_errors(){return Web::g.errors;}
 extern "C" char const*swg_gl_error(){return Web::g.error;}
 extern "C" unsigned swg_gl_draws(){return Web::g.draws;}

@@ -155,8 +155,14 @@ uniform sampler2D s7;
 #define map7 s7
 
 // Single-layer matte has room for the same relief as the specular passes.
+#ifndef AK_GROUND_FLOOR
+#define AK_GROUND_FLOOR 0
+#endif
+// Matt tiles of several layers had to fit 22 registers and 64 reads, so they kept a plainer shading than the matt tile of one
+// layer beside them: the tile border showed. With the floor all tiles run the same code.
+#define AK_FULL (SPEC || AK_VARIANT == 0 || AK_GROUND_FLOOR)
 // Keep the reflectivity texture and specular output exclusive to SPEC.
-#define AK_RELIEF_LAYER (SPEC || (AK_VARIANT == 0 && AK_RELIEF_FILTER && AK_LANDSCAPE))
+#define AK_RELIEF_LAYER (SPEC || ((AK_VARIANT == 0 || AK_GROUND_FLOOR) && AK_RELIEF_FILTER && AK_LANDSCAPE))
 // Only the landscape programs with a full relief layer and tagged flight
 // distance can use the extra octave. The multi-layer matte path stays intact.
 #ifndef AK_DETAIL_CONTINUITY
@@ -172,8 +178,23 @@ uniform sampler2D s7;
 #define AK_GROUND_FILTER 0
 #endif
 #define AK_ALBEDO_FILTER (AK_CONTINUOUS && AK_GROUND_FILTER)
+#define AK_PLAIN (AK_GROUND_FLOOR && AK_FLIGHT && AK_FULL && AK_LANDSCAPE)
+// What has weight 0 is not read: side planes on flat ground, the fine octave far away, the ninety-meter octave nearby, a layer
+// where its mask is 0. A read inside a branch needs its slopes given, so they are worked out before.
+#define AK_SKIP (AK_GROUND_FLOOR && AK_CONTINUOUS && AK_GROUND_FILTER >= 4)
+#if AK_SKIP
+#define AK_TAP(s,p,a,b) tex2D(s,p,a,b)
+#define AK_TAPB(s,p,l,a,b) tex2D(s,p,a,b)
+#else
+#define AK_TAP(s,p,a,b) tex2D(s,p)
+#define AK_TAPB(s,p,l,a,b) tex2Dbias(s,vec4(p,0.,l))
+#endif
 struct Footprint
 {
+#if AK_SKIP
+    vec2 yzx, yzy, xyx, xyy, brx, bry, bbx, bby, mcx, mcy; // slopes: side planes, broad, broad blurred, ninety-meter
+    vec4 sideYZ, sideXY; // side planes, blurred as the colour wants it
+#endif
     vec2 u0, u1, u2, dx, dy;
     vec3 weights;
 #if AK_LANDSCAPE
@@ -187,13 +208,13 @@ struct Footprint
     float groundRange;
 #endif
 #endif
-#if AK_TERRAIN_VARIANCE && (SPEC || AK_VARIANT == 0)
+#if AK_TERRAIN_VARIANCE && AK_FULL
     float preserve;
 #endif
 #if AK_RELIEF_LAYER
     float tangentScale;
 #endif
-#if AK_FLIGHT && (SPEC || AK_VARIANT == 0)
+#if AK_FLIGHT && AK_FULL
     float flightMix;
 #endif
 #endif
@@ -233,7 +254,7 @@ void landscape(inout Footprint f, vec4 position, vec3 normal)
     vec2 uv = position.xy;
     float h = position.z * AK_SCALE * valid;
     float dist = max(0., position.w - 4.);
-#if AK_TERRAIN_VARIANCE && (SPEC || AK_VARIANT == 0)
+#if AK_TERRAIN_VARIANCE && AK_FULL
 #if AK_CONTINUOUS
     // Maintain contrast through the ground-to-flight handoff without
     // exaggerating the lowest mips in the far field.
@@ -244,6 +265,13 @@ void landscape(inout Footprint f, vec4 position, vec3 normal)
 #endif
     f.yz = vec2(h, uv.y);
     f.xy = vec2(uv.x, h);
+#if AK_SKIP
+    vec2 hd = vec2(dFdx(h),dFdy(h));
+    f.yzx = vec2(hd.x,f.dx.y); f.yzy = vec2(hd.y,f.dy.y);
+    f.xyx = vec2(f.dx.x,hd.x); f.xyy = vec2(f.dy.x,hd.y);
+    f.brx = vec2(.17*f.dx.x+.08*f.dx.y,.17*f.dx.y-.08*f.dx.x);
+    f.bry = vec2(.17*f.dy.x+.08*f.dy.y,.17*f.dy.y-.08*f.dy.x);
+#endif
     vec2 steep = n.xz * n.xz;
     vec2 axes = steep * steep;
     float slope = smoothstep(.16, .76, dot(steep,vec2(1.,1.)));
@@ -257,7 +285,7 @@ void landscape(inout Footprint f, vec4 position, vec3 normal)
     f.bitangent = vec3(0., n.z, -n.y) * f.tangentScale;
     f.tangent = cross(f.bitangent,n);
 #endif
-#if AK_FLIGHT && (SPEC || AK_VARIANT == 0)
+#if AK_FLIGHT && AK_FULL
     // Meters from the tagged vertex program, shared by every material pass.
     f.flightMix = valid * smoothstep(28.,310.,dist);
 #endif
@@ -300,6 +328,13 @@ void landscape(inout Footprint f, vec4 position, vec3 normal)
     f.groundRange = saturate(.08*dist);
     f.nearMix = saturate(1. - .015625*dist) * (1. - slope) * (1.-f.unresolved);
     f.farMix = (.25 + .32*f.flightMix) * (1. - slope) + .24*f.groundRange*f.nearMix;
+#if AK_SKIP
+    // Once for all layers of the tile.
+    float blur = exp2(.60 + .64*f.nearMix), side = EMIT>0. ? 1. : 1.6471821;
+    f.bbx = f.brx*blur; f.bby = f.bry*blur;
+    f.mcx = f.brx.yx*.25 + vec2(.02,-.02)*f.yzx.x; f.mcy = f.bry.yx*.25 + vec2(.02,-.02)*f.yzy.x;
+    f.sideYZ = vec4(f.yzx,f.yzy)*side; f.sideXY = vec4(f.xyx,f.xyy)*side;
+#endif
 #else
     f.nearMix = saturate(1. - .02*dist) * (1. - slope) * (1.-f.unresolved);
     f.farMix = (.25 + .32*f.flightMix) * (1. - slope);
@@ -385,19 +420,30 @@ R"AKT(#elif AK_GROUND_FILTER == 3
     vec2 axis = f.axis;
     float top = 1. - axis.x - axis.y;
 #if AK_RELIEF_LAYER
+#if AK_SKIP
+    vec4 sideX = vec4(.5,.5,1.,0.), sideZ = sideX;
+    if(axis.x > 0.) sideX = tex2D(relief,f.yz,f.yzx,f.yzy);
+    if(axis.y > 0.) sideZ = tex2D(relief,f.xy,f.xyx,f.xyy);
+#else
     vec4 sideX = tex2D(relief,f.yz), sideZ = tex2D(relief,f.xy);
+#endif
 #if AK_CONTINUOUS && AK_GROUND_FILTER >= 4
     // Ignore lattice-cell derivative jumps in the same manner as the
     // primary projection. Keep relief and color at the same location.
+#if AK_SKIP
+    vec4 grain = vec4(.5,.5,1.,0.);
+    if(f.nearMix > 0.) grain = tex2D(relief,f.grain,.32*vec2(f.dx.y,-f.dx.x),.32*vec2(f.dy.y,-f.dy.x));
+#else
     vec4 grain = tex2D(relief,f.grain,.32*vec2(f.dx.y,-f.dx.x),.32*vec2(f.dy.y,-f.dy.x));
+#endif
 #else
     vec4 grain = tex2D(relief,f.grain);
 #endif
-    vec3 broadNormal = tex2D(relief,f.broad).xyz * 2. - 1.;
+    vec3 broadNormal = AK_TAP(relief,f.broad,f.brx,f.bry).xyz * 2. - 1.;
     // Bring the rotated macro texture's gradient back into the top plane.
     broadNormal.xy = .904819 * broadNormal.xy + vec2(-.425797,.425797) * broadNormal.yx;
 #endif
-#if AK_VARIANT != 5
+#if AK_VARIANT != 5 || AK_GROUND_FLOOR
 #if AK_ALBEDO_FILTER
 #if AK_GROUND_FILTER == 2
     vec3 broad = tex2D(albedo,f.broad).rgb;
@@ -410,13 +456,18 @@ R"AKT(#elif AK_GROUND_FILTER == 3
     // A wide pixel can cross several strokes on the rotated projection.
     // Co-filterTerm broad reflectivity, restoring the former bias in flight.
     float broadBias = .60 + .64*f.nearMix;
-    vec3 broad = tex2Dbias(albedo,vec4(f.broad,0.,broadBias)).rgb;
+    vec3 broad = AK_TAPB(albedo,f.broad,broadBias,f.bbx,f.bby).rgb;
 #else
     vec3 broad = tex2Dbias(albedo,vec4(f.broad,0.,.60)).rgb;
 #endif
 #if AK_CONTINUOUS && AK_GROUND_FILTER >= 4
     // Filter the intermediate albedo along both projected axes.
+#if AK_SKIP
+    vec3 fine = broad;
+    if(f.nearMix > 0.) fine = tex2D(albedo,f.grain,.8*vec2(f.dx.y,-f.dx.x),.8*vec2(f.dy.y,-f.dy.x)).rgb;
+#else
     vec3 fine = tex2D(albedo,f.grain,.8*vec2(f.dx.y,-f.dx.x),.8*vec2(f.dy.y,-f.dy.x)).rgb;
+#endif
 #else
     vec3 fine = tex2Dbias(albedo,vec4(f.grain,0.,.65)).rgb;
 #endif
@@ -476,12 +527,18 @@ R"AKT(#elif AK_GROUND_FILTER == 3
 #else
     float sideBias = l.emission>0. ? 0.0 : .72;
 #endif
+#if AK_SKIP
+    color *= top;
+    if(axis.x > 0.) color += axis.x*tex2D(albedo,f.yz,f.sideYZ.xy,f.sideYZ.zw);
+    if(axis.y > 0.) color += axis.y*tex2D(albedo,f.xy,f.sideXY.xy,f.sideXY.zw);
+#else
     color = top*color + axis.x*tex2Dbias(albedo,vec4(f.yz,0.,sideBias))
                       + axis.y*tex2Dbias(albedo,vec4(f.xy,0.,sideBias));
+#endif
 #else
     color = top * color + axis.x * tex2D(albedo,f.yz) + axis.y * tex2D(albedo,f.xy);
 #endif
-#if AK_TERRAIN_VARIANCE && (SPEC || AK_VARIANT == 0)
+#if AK_TERRAIN_VARIANCE && AK_FULL
     // Approximate retained variance from the combined tap coefficients.
     // The macro image also contributes negatively to the grain difference.
 #if AK_CONTINUOUS
@@ -521,17 +578,28 @@ R"AKT(#elif AK_GROUND_FILTER == 3
 #endif
     color.rgb += clamp(recoveredRGB,-.6*color.rgb,.6*(1.-color.rgb));
 #endif
-#if AK_FLIGHT && (SPEC || AK_VARIANT == 0)
+#if AK_FLIGHT && AK_FULL
     // Extend the existing 4. m and 21. m scales to an oblique ~90. m octave.
     // The y component keeps relief on vertical cliffs. Keep coordinates
     // world locked: interpolating the UV with distance would swim in flight.
     vec2 macroUV = f.broad.yx*.25 + vec2(.02,-.02)*f.yz.x;
+#if AK_SKIP
+    vec3 macroColor = centerRGB;
+    vec2 macroN = vec2(0.);
+    if(f.flightMix > 0.) {
+        macroColor = tex2D(albedo,macroUV,f.mcx,f.mcy).rgb;
+        macroN = tex2D(relief,macroUV,f.mcx,f.mcy).xy * 2. - 1.;
+    }
+#else
     vec3 macroColor = tex2D(albedo,macroUV).rgb;
+#endif
 #if AK_CONTINUOUS
     // The broad and ninety-meter octaves are projected differently.
     // Recover the macro slope through the transpose of its coordinate
     // transform (X, height, -Z) and project it onto the same terrain basis.
+#if !AK_SKIP
     vec2 macroN = tex2D(relief,macroUV).xy * 2. - 1.;
+#endif
     vec3 macroSlope = vec3(.904819*macroN.y-.425797*macroN.x,
                               .425797*(macroN.x-macroN.y),
                               -.904819*macroN.x-.425797*macroN.y);
@@ -616,7 +684,7 @@ R"AKT(#elif AK_GROUND_FILTER == 3
     normal = normalize(normal * 2. - 1.);
 #endif
     float nl = dot(normal,l.key);
-#if AK_FLIGHT && (SPEC || AK_VARIANT == 0) && AK_LANDSCAPE
+#if AK_FLIGHT && AK_FULL && AK_LANDSCAPE
     // Match the AK_BASE object ramp. The terrain VS has already tinted
     // ambient, but leaves the directional term for this shader.
 #if AK_CONTINUOUS && AK_TERRAIN_VARIANCE && AK_GROUND_FILTER == 5 && AK_VARIANT == 10 && !AK_GROUND
@@ -656,7 +724,11 @@ R"AKT(t every normal texel.
     hemi *= 1. - .32 * recess * (1. - saturate(nl));
 #endif
     float lum = color.a * l.emission;
-#if AK_FLIGHT && (SPEC || AK_VARIANT == 0) && AK_LANDSCAPE
+#if AK_PLAIN
+    // The original's light on our picture and our normal, term by term: the floor for what follows.
+    vec3 plain = color.rgb * max(saturate(l.ambient + l.tint*(cKey.rgb + cSide.rgb*(1.-max(nl,0.)) + cBack.rgb*min(nl,0.))),lum);
+#endif
+#if AK_FLIGHT && AK_FULL && AK_LANDSCAPE
 #if AK_RELIEF_FILTER
     // Combine the tinted directional and ambient terms in squared space.
     // Keep the original emissive floor and output alpha.
@@ -698,12 +770,20 @@ R"AKT(t every normal texel.
         + axis.y*tex2D(reflectivity,f.xy).r;
 #else
 #if AK_CONTINUOUS && AK_GROUND_FILTER >= 4
+#if AK_SKIP
+    spec = mix(spec,tex2D(reflectivity,f.broad,f.bbx,f.bby).r,f.farMix)*top;
+    if(axis.x > 0.) spec += axis.x*tex2D(reflectivity,f.yz,f.yzx*1.6471821,f.yzy*1.6471821).r;
+    if(axis.y > 0.) spec += axis.y*tex2D(reflectivity,f.xy,f.xyx*1.6471821,f.xyy*1.6471821).r;
+#else
     spec = mix(spec,tex2Dbias(reflectivity,vec4(f.broad,0.,broadBias)).r,f.farMix)*top
+#endif
 #else
     spec = mix(spec,tex2Dbias(reflectivity,vec4(f.broad,0.,.60)).r,f.farMix)*top
 #endif
+#if !AK_SKIP
         + axis.x*tex2Dbias(reflectivity,vec4(f.yz,0.,.72)).r
         + axis.y*tex2Dbias(reflectivity,vec4(f.xy,0.,.72)).r;
+#endif
 #endif
     // A cliff can occupy the full pixel. Charge measured normal variance
     // for the side projection only for its own fraction of the footprint.
@@ -714,6 +794,9 @@ R"AKT(t every normal texel.
     spec = mix(spec,tex2D(reflectivity,f.broad).r,f.farMix) * top
         + axis.x * tex2D(reflectivity,f.yz).r + axis.y * tex2D(reflectivity,f.xy).r;
 #endif
+#if AK_PLAIN
+    float plainSpec = spec;
+#endif
 #if AK_GROUND
     // The old highlight survived even on a patch facing away from the key.
     spec *= sun;
@@ -722,12 +805,15 @@ R"AKT(t every normal texel.
     float filtered = power / (1. + .33 * power * variance);
     spec *= (filtered + 2.)/(power + 2.) * (1. - .55*recess);
     vec3 r = cSpecular.rgb*cMaterial.rgb*spec*pow(saturate(dot(normal,l.halfway)),filtered);
+#if AK_PLAIN
+    plain += cSpecular.rgb*cMaterial.rgb*(plainSpec*(filtered + 2.)/(power + 2.)*pow(saturate(dot(normal,l.halfway)),filtered));
+#endif
 #else
     vec3 r = cSpecular.rgb*cMaterial.rgb*spec*pow(saturate(dot(normal,l.halfway)),cPower.w);
 #endif
     result += vec4(r,.5*cMaterial.a*dot(r,vec3(.3,.59,.11)));
 #endif
-#if AK_FLIGHT && (SPEC || AK_VARIANT == 0) && AK_LANDSCAPE
+#if AK_FLIGHT && AK_FULL && AK_LANDSCAPE
 #if AK_GROUND
     // Match the masonry shoulder without changing the resolve or LUT.
     float peak = max(result.r,max(result.g,result.b));
@@ -740,9 +826,19 @@ R"AKT(t every normal texel.
     result.rgb *= (peak-over+over/(1.+over/.25))/max(.0001,peak);
 #endif
 #endif
+#if AK_PLAIN
+    // Before the masks of the passes, so that the shares of a tile still add up to one.
+    result.rgb = max(result.rgb,plain);
+#endif
     return result;
 }
 
+#if AK_SKIP && !SPEC
+vec4 share(float w,Footprint f, Light l, sampler2D albedo, sampler2D relief)
+{
+    return w > 0. ? w*layer(f,l,albedo,relief,albedo) : vec4(0.);
+}
+#endif
 vec4 terrainValue(){
     vec3 indirect=v0.rgb,vertex=v1.rgb,t0=swgTex0.xyz;
     Light l;
@@ -769,43 +865,111 @@ vec4 terrainValue(){
     return layer(f,l,sD0,sN0,map2);
 #endif
 #if AK_VARIANT == 2
+#if AK_SKIP
+    float m = mask(f,tex2D(map4,t2.xy).a);
+    return share(1.-m,f,l,sD0,sN0)
+         + share(m,f,l,map2,map3);
+#else
     return mix(layer(f,l,sD0,sN0,sD0),layer(f,l,map2,map3,sD0),mask(f,tex2D(map4,t2.xy).a));
 #endif
+#endif
 #if AK_VARIANT == 3
+#if AK_SKIP
+    float weight = (1. - mask(f,tex2D(map2,t2.xy).a));
+    return weight > 0. ? layer(f,l,sD0,sN0,map3) * weight : vec4(0.);
+#else
     return layer(f,l,sD0,sN0,map3) * (1. - mask(f,tex2D(map2,t2.xy).a));
 #endif
+#endif
 #if AK_VARIANT == 4
+#if AK_SKIP
+    float weight = mask(f,tex2D(map2,t2.xy).a);
+    return weight > 0. ? layer(f,l,sD0,sN0,map3) * weight : vec4(0.);
+#else
     return layer(f,l,sD0,sN0,map3) * mask(f,tex2D(map2,t2.xy).a);
 #endif
+#endif
 #if AK_VARIANT == 5
+#if AK_SKIP
+    float m = mask(f,tex2D(map4,t2.xy).a);
+    float q = mask(f,tex2D(map7,t3.xy).a);
+    return share((1.-m)*(1.-q),f,l,sD0,sN0)
+         + share(m*(1.-q),f,l,map2,map3)
+         + share(q,f,l,map5,map6);
+#else
     return mix(mix(layer(f,l,sD0,sN0,sD0),layer(f,l,map2,map3,sD0),mask(f,tex2D(map4,t2.xy).a)),layer(f,l,map5,map6,sD0),mask(f,tex2D(map7,t3.xy).a));
 #endif
+#endif
 #if AK_VARIANT == 6
+#if AK_SKIP
+    float weight = (1. - mask(f,tex2D(map2,t2.xy).a)) * (1. - mask(f,tex2D(map3,t3.xy).a));
+    return weight > 0. ? layer(f,l,sD0,sN0,map4) * weight : vec4(0.);
+#else
     return layer(f,l,sD0,sN0,map4) * (1. - mask(f,tex2D(map2,t2.xy).a)) * (1. - mask(f,tex2D(map3,t3.xy).a));
 #endif
+#endif
 #if AK_VARIANT == 7
+#if AK_SKIP
+    float weight = mask(f,tex2D(map2,t2.xy).a) * (1. - mask(f,tex2D(map3,t3.xy).a));
+    return weight > 0. ? layer(f,l,sD0,sN0,map4) * weight : vec4(0.);
+#else
     return layer(f,l,sD0,sN0,map4) * mask(f,tex2D(map2,t2.xy).a) * (1. - mask(f,tex2D(map3,t3.xy).a));
 #endif
+#endif
 #if AK_VARIANT == 8
+#if AK_SKIP
+    float weight = mask(f,tex2D(map2,t3.xy).a);
+    return weight > 0. ? layer(f,l,sD0,sN0,map3) * weight : vec4(0.);
+#else
     return layer(f,l,sD0,sN0,map3) * mask(f,tex2D(map2,t3.xy).a);
 #endif
+#endif
 #if AK_VARIANT == 9
+#if AK_SKIP
+    float m = mask(f,tex2D(map4,t2.xy).a);
+    float q = mask(f,tex2D(map5,t3.xy).a);
+    return share((1.-m)*(1.-q),f,l,sD0,sN0)
+         + share(m*(1.-q),f,l,map2,map3);
+#else
     return mix(layer(f,l,sD0,sN0,sD0),layer(f,l,map2,map3,sD0),mask(f,tex2D(map4,t2.xy).a)) * (1. - mask(f,tex2D(map5,t3.xy).a));
 #endif
+#endif
 #if AK_VARIANT == 10
+#if AK_SKIP
+    float weight = (1. - mask(f,tex2D(map2,t2.xy).a)) * (1. - mask(f,tex2D(map3,t3.xy).a)) * (1. - mask(f,tex2D(map4,t4.xy).a));
+    return weight > 0. ? layer(f,l,sD0,sN0,map5) * weight : vec4(0.);
+#else
     return layer(f,l,sD0,sN0,map5) * (1. - mask(f,tex2D(map2,t2.xy).a)) * (1. - mask(f,tex2D(map3,t3.xy).a)) * (1. - mask(f,tex2D(map4,t4.xy).a));
 #endif
+#endif
 #if AK_VARIANT == 11
+#if AK_SKIP
+    float m = mask(f,tex2D(map5,t4.xy).a);
+    float q = mask(f,tex2D(map2,t3.xy).a);
+    return share((1.-m)*q,f,l,sD0,sN0)
+         + share(m*q,f,l,map3,map4);
+#else
     return mix(layer(f,l,sD0,sN0,sD0),layer(f,l,map3,map4,sD0),mask(f,tex2D(map5,t4.xy).a)) * mask(f,tex2D(map2,t3.xy).a);
+#endif
 #endif
 #if AK_VARIANT == 12
     return layer(f,l,sD0,sN0,map5) * mask(f,tex2D(map2,t2.xy).a) * (1. - mask(f,tex2D(map3,t3.xy).a)) * (1. - mask(f,tex2D(map4,t4.xy).a));
 #endif
 #if AK_VARIANT == 13
+#if AK_SKIP
+    float weight = mask(f,tex2D(map2,t3.xy).a) * (1. - mask(f,tex2D(map3,t4.xy).a));
+    return weight > 0. ? layer(f,l,sD0,sN0,map4) * weight : vec4(0.);
+#else
     return layer(f,l,sD0,sN0,map4) * mask(f,tex2D(map2,t3.xy).a) * (1. - mask(f,tex2D(map3,t4.xy).a));
 #endif
+#endif
 #if AK_VARIANT == 14
+#if AK_SKIP
+    float weight = mask(f,tex2D(map2,t4.xy).a);
+    return weight > 0. ? layer(f,l,sD0,sN0,map3) * weight : vec4(0.);
+#else
     return layer(f,l,sD0,sN0,map3) * mask(f,tex2D(map2,t4.xy).a);
+#endif
 #endif
 }
 void main(){

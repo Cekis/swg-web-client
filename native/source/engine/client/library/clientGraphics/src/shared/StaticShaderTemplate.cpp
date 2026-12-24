@@ -8,6 +8,7 @@
 #include "clientGraphics/FirstClientGraphics.h"
 #include "clientGraphics/StaticShaderTemplate.h"
 
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
@@ -308,6 +309,53 @@ static void skipOptionalForm(Iff &iff, Tag tag)
 
 // ----------------------------------------------------------------------
 
+// Companions of the MAIN texture that no shader file names: the HD pack holds them only where they are approved, so a
+// file that exists is a map to use. Both switches are off by default; without them nothing is looked up.
+//   materialMaps  texture/NAME.dds -> texture/pbr/rm/NAME_rm.dds     green metal, alpha roughness
+//   eyeMaps       texture/NAME.dds -> texture/pbr/eye/NAME_eye.dds   red depth of the iris, alpha roughness
+
+static bool findMaterialMap(char const *name, char (&fileName)[256])
+{
+	static bool const materials = ConfigFile::getKeyBool("NextGen/Materials", "materialMaps", false);
+	static bool const eyes = ConfigFile::getKeyBool("NextGen/Materials", "eyeMaps", false);
+	if (!materials && !eyes)
+		return false;
+
+	size_t const length = name ? strlen(name) : 0;
+	if (length <= 12 || length > 200 || _strnicmp(name, "texture", 7) != 0 || (name[7] != '/' && name[7] != '\\') || _stricmp(name + length - 4, ".dds") != 0)
+		return false;
+
+	int const stem = static_cast<int>(length - 12);
+	if (materials)
+	{
+		snprintf(fileName, sizeof(fileName), "texture/pbr/rm/%.*s_rm.dds", stem, name + 8);
+		if (TreeFile::exists(fileName))
+			return true;
+	}
+	if (eyes)
+	{
+		snprintf(fileName, sizeof(fileName), "texture/pbr/eye/%.*s_eye.dds", stem, name + 8);
+		if (TreeFile::exists(fileName))
+			return true;
+	}
+	return false;
+}
+
+//   reliefByName  texture/NAME.dds -> texture/NAME_w2n.dds           relief of the HD pack, off by default
+
+static bool findNamedRelief(char const *name, char (&fileName)[256])
+{
+	static bool const on = ConfigFile::getKeyBool("NextGen/Materials", "reliefByName", false);
+	size_t const length = on && name ? strlen(name) : 0;
+	if (length <= 12 || length > 200 || _stricmp(name + length - 4, ".dds") != 0)
+		return false;
+
+	snprintf(fileName, sizeof(fileName), "%.*s_w2n.dds", static_cast<int>(length - 4), name);
+	return TreeFile::exists(fileName);
+}
+
+// ----------------------------------------------------------------------
+
 #ifdef __EMSCRIPTEN__
 static bool usesTexture(ShaderImplementation const *implementation, Tag tag)
 {
@@ -341,6 +389,11 @@ static void prefetchTextures(Iff &iff, ShaderImplementation const *implementatio
 					iff.read_string(fileName, sizeof(fileName));
 					iff.exitChunk(TAG_NAME, true);
 					TextureList::prefetch(fileName);
+					char companion[256];
+					if (tag == TAG(M,A,I,N) && findMaterialMap(fileName, companion))
+						TextureList::prefetch(companion);
+					if (tag == TAG(M,A,I,N) && !usesTexture(implementation, TAG(N,R,M,L)) && !usesTexture(implementation, TAG(C,N,R,M)) && findNamedRelief(fileName, companion))
+						TextureList::prefetch(companion);
 				}
 			}
 			iff.exitForm(version, true);
@@ -407,6 +460,7 @@ void StaticShaderTemplate::load_0000(Iff &iff)
 			while (!iff.atEndOfForm())
 				load_texture(iff);
 
+			loadMaterialMap();
 			iff.exitForm(TAG_TXMS);
 		}	
 
@@ -572,6 +626,7 @@ void StaticShaderTemplate::load_0001(Iff &iff)
 			while (!iff.atEndOfForm())
 				load_texture(iff);
 
+			loadMaterialMap();
 			iff.exitForm(TAG_TXMS);
 		}	
 
@@ -788,6 +843,37 @@ void	StaticShaderTemplate::load_texture_0000(Iff & iff)
 	// if the texture wasn't used, we can bail out early
 	// some placeholder shaders have texture names when they shouldn't
 	iff.exitForm(TAG_0000, true);
+}
+
+// ----------------------------------------------------------------------
+
+void StaticShaderTemplate::loadMaterialMap()
+{
+	if (!m_textureDataMap)
+		return;
+
+	TextureDataMap::iterator const main = m_textureDataMap->find(TAG(M,A,I,N));
+	char fileName[256];
+	if (main == m_textureDataMap->end() || main->second.placeholder || !main->second.texture)
+		return;
+
+	TextureData textureData = main->second;
+	// Only where the shader brings no relief of its own.
+	if (m_textureDataMap->find(TAG(N,R,M,L)) == m_textureDataMap->end() && m_textureDataMap->find(TAG(C,N,R,M)) == m_textureDataMap->end() && findNamedRelief(textureData.texture->getName(), fileName))
+	{
+		textureData.texture = TextureList::fetch(fileName);
+		std::pair<TextureDataMap::iterator, bool> const added = m_textureDataMap->insert(TextureDataMap::value_type(TAG(R,L,F,N), textureData));
+		if (!added.second && textureData.texture)
+			textureData.texture->release();
+		textureData = m_textureDataMap->find(TAG(M,A,I,N))->second;
+	}
+	if (!findMaterialMap(textureData.texture->getName(), fileName))
+		return;
+
+	textureData.texture = TextureList::fetch(fileName);
+	std::pair<TextureDataMap::iterator, bool> const result = m_textureDataMap->insert(TextureDataMap::value_type(TAG(R,M,A,P), textureData));
+	if (!result.second && textureData.texture)
+		textureData.texture->release();
 }
 
 // ----------------------------------------------------------------------

@@ -51,10 +51,18 @@ class Tile {
     friend struct CasterProbe41;
 #endif
 public:
+#if defined(__EMSCRIPTEN__) && defined(__wasm_simd128__)
+    // The browser fill skips empty box texels, so tested texels no longer stand
+    // for time. The old limits dropped a whole building 25 m away in every
+    // recorded Mos Eisley frame. These are guards against runaway input only.
+    enum { Size = 512, Width = 48, Length = 80, MaxTriangles = 262144,
+           MaxSamples = 128*1024*1024 };
+#else
     enum { Size = 512, Width = 48, Length = 80, MaxTriangles = 65536,
            MaxSamples = 4*1024*1024 };
+#endif
     enum State { Off, Unsafe, Building, Ready, Empty, OverBudget };
-    Tile():state(Off),span(1),triangles(0),samples(0),writes(0),side(0),depth(0)
+    Tile():onCard(false),state(Off),span(1),triangles(0),samples(0),writes(0),side(0),depth(0)
 #if defined(__EMSCRIPTEN__) && defined(__wasm_simd128__)
         ,scalar(false)
 #endif
@@ -69,12 +77,18 @@ public:
     }
     unsigned size() const { return side; }
     unsigned sampleLimit() const {
+#if defined(__EMSCRIPTEN__) && defined(__wasm_simd128__)
+        if(!scalar) return unsigned(MaxSamples);
+        return side<=512 ? 4194304u : side==1024 ? 8388608u : 16777216u;
+#endif
         // Keep the default cap. At high resolution admit at most one full
         // 4096 grid's worth of tests. Mesh and projection caps stay fixed.
         return side<=512 ? unsigned(MaxSamples) : side==1024 ? 2u*MaxSamples : 4u*MaxSamples;
     }
     // One call per world frame even on invalid input. False always invalidates the last map.
-    bool begin(bool enabled, V receiver, V toSun,unsigned scale=1,unsigned requested=Size) {
+    // card: only place the grid. The renderer draws the map, no texels are kept here.
+    bool begin(bool enabled, V receiver, V toSun,unsigned scale=1,unsigned requested=Size,bool card=false) {
+        onCard=card;
         state=enabled?Unsafe:Off;
         triangles=samples=writes=0;
         span=scale;
@@ -82,7 +96,9 @@ public:
         if(!enabled || !receiver.validNumbers() || receiver.dot(receiver)>1e11f ||
            !toSun.normalize() || toSun.y<0.05f) return false;
         if(requested<256 || requested>4096 || (requested&(requested-1))) return false;
-        if(requested!=side) {
+        if(card) {
+            if(requested!=side) {std::free(depth);depth=0;side=requested;}
+        } else if(requested!=side || !depth) {
             std::free(depth);
             depth=0;
             side=0;
@@ -98,7 +114,7 @@ public:
         v=toSun.cross(u); w=toSun*(-1.f);
         u=u*(1.f/width()); v=v*(1.f/width()); w=w*(1.f/length());
         offsets=V(.5f-snap(u.dot(receiver)),.5f-snap(v.dot(receiver)),.5f-w.dot(receiver));
-        std::fill(depth,depth+side*side,1.f);
+        if(!card) std::fill(depth,depth+side*side,1.f);
         state=Building; return true;
     }
     float width() const {return float(Width*span);}
@@ -133,7 +149,21 @@ public:
         }
         return true;
     }
-    const float *pixels() const {return state==Ready?depth:0;}
+    const float *pixels() const {return state==Ready&&!onCard?depth:0;}
+    bool finishCard(unsigned casters) {
+        if(state!=Building || !onCard) return false;
+        state=casters?Ready:Empty; return state==Ready;
+    }
+    // Model space straight to map u,v,depth in 0..1. In double: the big world offsets cancel here
+    // instead of in the card's 32-bit arithmetic. Matrix is the engine's 3x4 object-to-world.
+    template<class Matrix> void modelRows(Matrix const &m,V scale,float (&out)[12]) const {
+        V const axis[3]={u,v,w};
+        double const bias[3]={offsets.x,offsets.y,offsets.z},size[3]={scale.x,scale.y,scale.z};
+        for(int i=0;i<3;++i) for(int j=0;j<4;++j) {
+            double const sum=double(axis[i].x)*m[0][j]+double(axis[i].y)*m[1][j]+double(axis[i].z)*m[2][j];
+            out[4*i+j]=float(j<3?sum*size[j]:sum+bias[i]);
+        }
+    }
     bool finish() {
         if(state!=Building) return false;
         state=writes?Ready:Empty; return state==Ready;
@@ -362,6 +392,7 @@ private:
     int hi(float a,float b,float c) const {
         return (std::min)(int(side)-1,int(std::floor((std::max)(a,(std::max)(b,c))-.5f)));
     }
+    bool onCard;
     State state;
     unsigned span,triangles,samples,writes;
     V u,v,w,offsets;

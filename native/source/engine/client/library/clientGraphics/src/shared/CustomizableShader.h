@@ -12,6 +12,7 @@
 // ======================================================================
 
 #include "clientGraphics/Shader.h"
+#include "sharedObject/SceneChange.h"
 
 class CustomizableShaderTemplate;
 class PackedArgb;
@@ -64,6 +65,7 @@ private:
 	const CustomizableShaderTemplate &getCustomizableShaderTemplate() const;
 
 	void                              handleCustomizationModification(const CustomizationData &customizationData);
+	static void                       lookAt(void const *customizableShader, SceneChange::State &state);
 
 	// disabled
 	CustomizableShader();
@@ -82,6 +84,7 @@ private:
 	CustomizationData *m_customizationData;
 	IntVector *const   m_intValues;
 	mutable bool       m_isModified;
+	SceneChange::Id    m_sceneId;
 
 };
 

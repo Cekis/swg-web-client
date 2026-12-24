@@ -8,6 +8,8 @@
 #include "clientGraphics/FirstClientGraphics.h"
 #include "clientGraphics/StaticShader.h"
 
+#include "sharedObject/SceneChange.h"
+
 #include "clientGraphics/ConfigClientGraphics.h"
 #include "clientGraphics/Graphics.h"
 #include "clientGraphics/Material.h"
@@ -111,6 +113,7 @@ StaticShader::StaticShader(const StaticShaderTemplate &staticShaderTemplate)
 		m_optionTags = shaderImplementation->getOptionTags();
 		createGlData();
 	}
+	m_sceneId = SceneChange::born(SceneChange::shader, this, stateNumber);
 }
 
 // ----------------------------------------------------------------------
@@ -149,6 +152,7 @@ StaticShader::StaticShader(const StaticShaderTemplate &staticShaderTemplate, Mod
 		m_optionTags = shaderImplementation->getOptionTags();
 		createGlData();
 	}
+	m_sceneId = SceneChange::born(SceneChange::shader, this, stateNumber);
 }
 
 // ----------------------------------------------------------------------
@@ -204,12 +208,15 @@ StaticShader::StaticShader(const StaticShader &staticShader)
 		m_stencilReferenceValueMap = new StaticShaderTemplate::StencilReferenceValueMap(*staticShader.m_stencilReferenceValueMap);
 
 	createGlData();
+	m_sceneId = SceneChange::born(SceneChange::shader, this, stateNumber);
 }
 
 // ----------------------------------------------------------------------
 
 StaticShader::~StaticShader()
 {
+	SceneChange::gone(m_sceneId);
+
 	if (m_shared)
 		getStaticShaderTemplate().destroyStaticShader(*this);
 
@@ -269,6 +276,45 @@ bool StaticShader::obeysCustomizationData() const
 
 // ----------------------------------------------------------------------
 
+void StaticShader::stateNumber(void const *staticShader, SceneChange::State &state)
+{
+	StaticShader const &s = *static_cast<StaticShader const *>(staticShader);
+	SceneChange::Number n;
+	n << s.m_phase << s.m_obeysLightScale;
+	if (s.m_materialMap)
+		for (StaticShaderTemplate::MaterialMap::const_iterator i = s.m_materialMap->begin(); i != s.m_materialMap->end(); ++i)
+		{
+			static_assert(sizeof(Material) == 17 * sizeof(float), "a gap would be compared too");
+			(n << i->first).bytes(&i->second, sizeof(Material));
+		}
+	if (s.m_textureDataMap)
+		for (StaticShaderTemplate::TextureDataMap::const_iterator i = s.m_textureDataMap->begin(); i != s.m_textureDataMap->end(); ++i)
+		{
+			StaticShaderTemplate::TextureData const &t = i->second;
+			n << i->first << t.placeholder << t.addressU << t.addressV << t.addressW << t.mipFilter << t.minificationFilter << t.magnificationFilter << t.maxAnisotropy << (t.texture ? t.texture->getSceneId() : SceneChange::Id());
+			if (t.texture)
+				SceneChange::takeOver(t.texture->getSceneId());
+		}
+	if (s.m_textureCoordinateSetMap)
+		for (StaticShaderTemplate::TextureCoordinateSetMap::const_iterator i = s.m_textureCoordinateSetMap->begin(); i != s.m_textureCoordinateSetMap->end(); ++i)
+			n << i->first << i->second;
+	if (s.m_textureFactorMap)
+		for (StaticShaderTemplate::TextureFactorMap::const_iterator i = s.m_textureFactorMap->begin(); i != s.m_textureFactorMap->end(); ++i)
+			n << i->first << i->second;
+	if (s.m_textureScrollMap)
+		for (StaticShaderTemplate::TextureScrollMap::const_iterator i = s.m_textureScrollMap->begin(); i != s.m_textureScrollMap->end(); ++i)
+			n << i->first << i->second.u1 << i->second.v1 << i->second.u2 << i->second.v2;
+	if (s.m_alphaTestReferenceValueMap)
+		for (StaticShaderTemplate::AlphaTestReferenceValueMap::const_iterator i = s.m_alphaTestReferenceValueMap->begin(); i != s.m_alphaTestReferenceValueMap->end(); ++i)
+			n << i->first << i->second;
+	if (s.m_stencilReferenceValueMap)
+		for (StaticShaderTemplate::StencilReferenceValueMap::const_iterator i = s.m_stencilReferenceValueMap->begin(); i != s.m_stencilReferenceValueMap->end(); ++i)
+			n << i->first << i->second;
+	state.field[SceneChange::settings] = n.value;
+}
+
+// ----------------------------------------------------------------------
+
 void StaticShader::createGlData() const
 {
 	m_graphicsData = Graphics::createStaticShaderGraphicsData(*this);
@@ -301,6 +347,7 @@ int StaticShader::getShaderImplementationSortKey() const
 
 const StaticShader &StaticShader::prepareToView() const
 {
+	SceneChange::takeOver(m_sceneId);
 	return *this;
 }
 
@@ -312,6 +359,7 @@ const StaticShader &StaticShader::prepareToView() const
 void StaticShader::setPhaseTag(Tag tag)
 {
 	m_phase = ShaderPrimitiveSorter::getPhase(tag);
+	SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
 }
 
 // ----------------------------------------------------------------------
@@ -327,6 +375,7 @@ void StaticShader::setObeysLightScale(const bool obeysLightScale)
 {
 	DEBUG_FATAL(m_shared, ("Trying to change a shared static shader"));
 	m_obeysLightScale = obeysLightScale;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
 }
 
 // ----------------------------------------------------------------------
@@ -351,6 +400,7 @@ void StaticShader::setMaterial(Tag tag, const Material &material)
 	i->second = material;
 
 	m_graphicsData->update(*this);
+	SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
 }
 
 // ----------------------------------------------------------------------
@@ -392,6 +442,7 @@ void StaticShader::setTexture(Tag tag, const Texture &texture)
 		i->second.texture->fetch();
 
 		m_graphicsData->update(*this);
+		SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
 		m_textureSortKey = m_graphicsData->getTextureSortKey();
 	}
 }
@@ -415,6 +466,7 @@ void StaticShader::setTextureCoordinateSet(Tag tag, uint8 textureCoordinateSet)
 	i->second = textureCoordinateSet;
 
 	m_graphicsData->update(*this);
+	SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
 }
 
 // ----------------------------------------------------------------------
@@ -432,6 +484,7 @@ void StaticShader::setAlphaTestReferenceValue(Tag tag, uint8 alphaTestReferenceV
 	i->second = alphaTestReferenceValue;
 
 	m_graphicsData->update(*this);
+	SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
 }
 
 // ----------------------------------------------------------------------
@@ -449,6 +502,7 @@ void StaticShader::setStencilReferenceValue(Tag tag, uint32 stencilReferenceValu
 	i->second = stencilReferenceValue;
 
 	m_graphicsData->update(*this);
+	SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
 }
 
 // ----------------------------------------------------------------------
@@ -475,6 +529,7 @@ void StaticShader::setTextureFactor(Tag tag, uint32 textureFactor)
 	{
 		i->second = textureFactor;
 		m_graphicsData->update(*this);
+		SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
 	}
 }
 
@@ -502,6 +557,7 @@ void StaticShader::setTextureScroll(const Tag tag, const StaticShaderTemplate::T
 	{
 		i->second = textureScroll;
 		m_graphicsData->update(*this);
+		SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
 	}
 }
 

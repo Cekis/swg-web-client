@@ -12,6 +12,7 @@
 #include "clientGraphics/StaticShader.h"
 #include "sharedDebug/DataLint.h"
 #include "sharedFile/AsynchronousLoader.h"
+#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/CrashReportInformation.h"
@@ -28,7 +29,7 @@
 namespace ShaderTemplateListNamespace
 {
 	typedef std::map<Tag, ShaderTemplateList::CreationFunction>                   CreationFunctionMap;
-	typedef std::map<const CrcString*, ShaderTemplate *, LessPointerComparator>   ShaderTemplateMap;
+	typedef std::map<FileEditionKey, ShaderTemplate *>                            ShaderTemplateMap;
 
 	bool                 ms_installed;
 	RecursiveMutex       ms_criticalSection;
@@ -592,9 +593,10 @@ void ShaderTemplateList::stopTracking(const ShaderTemplate *shaderTemplate)
 	const char *name = shaderTemplate->getName().getString();
 	if (name && *name)
 	{
-		ShaderTemplateMap::iterator it = ms_shaderTemplateMap.find(&shaderTemplate->getName());
+		ShaderTemplateMap::iterator it = FileEditionKey::find(ms_shaderTemplateMap, shaderTemplate->getName(), shaderTemplate);
 		DEBUG_FATAL(it == ms_shaderTemplateMap.end(), ("Could not find named shader template %s", name));
-		ms_shaderTemplateMap.erase(it);
+		if (it != ms_shaderTemplateMap.end())
+			ms_shaderTemplateMap.erase(it);
 	}
 
 	ms_criticalSection.leave();

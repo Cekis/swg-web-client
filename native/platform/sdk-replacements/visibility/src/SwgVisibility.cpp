@@ -12,6 +12,17 @@
 #include "PortalWalk.h"
 #include "DepthTiles.h"
 #include <map>
+#if defined(PLATFORM_WASM)
+#ifndef DLLEXPORT
+#define DLLEXPORT
+#endif
+#include "sharedDebug/Profiler.h"   // part times for tests (SwgPerfParts.h)
+// One cell's test, compared with the frame before: the cell counts every change of its members (packed.clock).
+#define VISIBILITY_ITEM(which,cell) SwgPerf::Item item(SwgPerf::ItemVisibility,reinterpret_cast<char const *>(&(cell))+(which),SwgPerf::Culling); item.inputs([&](SwgPerf::Hash &h) { h << (cell).packed.serial << (cell).packed.clock; })
+#else
+#define PROFILER_AUTO_BLOCK_DEFINE(a)
+#define VISIBILITY_ITEM(which,cell)
+#endif
 static inline void oneThread(char const *) {}
 
 namespace DPVS
@@ -541,6 +552,8 @@ namespace DPVS
 		// clear: only occluders wholly farther from the eye than this count (0 = all).
 		void buildDepth(Cell &cell, SwgVisibility::DepthTiles &into, Windows const &windows, double clear)
 		{
+			PROFILER_AUTO_BLOCK_DEFINE("visibility of a cell");
+			VISIBILITY_ITEM(0,cell);
 			Held &held = &into == &depth ? heldDepth : heldBeyond;
 			if (!hasOccluder(cell)) { into.reset(c->m_frustum,c->m_width,c->m_height); held.stamp = 0; return; }
 			Matrix4x4 const toCamera = multiply(worldToCamera,cell.pose());
@@ -691,7 +704,9 @@ namespace DPVS
 
 	void Camera::Query::prepare(Commander &out, Link<Cell> const &cell, Windows const &windows, bool testDepth)
 	{
+		PROFILER_AUTO_BLOCK_DEFINE("visibility of a cell");
 		if (!*cell || !(*cell)->getUserPointer()) return;
+		VISIBILITY_ITEM(1,**cell);
 		out.report(Commander::CELL_IMMEDIATE_REPORT,*cell);
 		if (!*cell) return;
 		Matrix4x4 const toCamera = multiply(worldToCamera,(*cell)->pose());
@@ -717,7 +732,9 @@ namespace DPVS
 
 	void Camera::Query::submit(Commander &out, Link<Cell> const &cell, Windows const &windows, PhysicalPortal *entrance, bool testDepth)
 	{
+		PROFILER_AUTO_BLOCK_DEFINE("visibility of a cell");
 		if (!*cell || !(*cell)->getUserPointer()) return;
+		VISIBILITY_ITEM(2,**cell);
 		Matrix4x4 const toCamera = multiply(worldToCamera,(*cell)->pose());
 		std::vector<Object *> &regions = regionList, &draws = drawList; regions.clear(); draws.clear();
 		bool const simple = !(testDepth && tiles->populated);
@@ -794,6 +811,10 @@ namespace DPVS
 
 	void Camera::Query::run(Commander &out, Cell &origin, int portalDepth)
 	{
+		PROFILER_AUTO_BLOCK_DEFINE("visibility walk");
+#if defined(PLATFORM_WASM)
+		if (SwgPerf::items) { SwgPerf::Hash h; h << worldToCamera << c->m_frustum << c->m_width << c->m_height; SwgPerf::view(h.value); }
+#endif
 		bool const occlusion = (c->m_flags & OCCLUSION_CULLING) != 0 && frustumOn()
 			;
 		tiles = &depth;

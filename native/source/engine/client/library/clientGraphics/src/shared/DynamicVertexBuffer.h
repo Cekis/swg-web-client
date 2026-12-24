@@ -18,6 +18,36 @@ class MemoryBlockManager;
 
 // ======================================================================
 
+// Character vertices that the graphics card bends itself.  See DynamicVertexBuffer::bend().
+
+/// The joints of one vertex: the first four in the low bytes of index, the others in the high bytes.
+struct DynamicVertexBufferJoints
+{
+	uint16 index[4];
+	float  weight[8];
+};
+
+struct DynamicVertexBufferBend
+{
+	enum { cs_maximumJointsPerVertex = 8, cs_maximumJoints = 128 };
+
+	typedef DynamicVertexBufferJoints Joints;
+
+	int          vertexCount;
+	int          dot3Set;      ///< the texture coordinate set that is bent as well, or -1
+	int          jointCount;
+	float const *joints;       ///< 4x4 for each joint, column by column
+	void const  *poseKey;      ///< whose pose it is ...
+	uint32       poseRevision; ///< ... and a number that no other pose of any skeleton has had
+	bool         rigid;        ///< every vertex follows its first joint only, weight 1
+
+	void const  *owner;
+	bool       (*fill)(void const *owner, void *vertices, Joints *joints); ///< write the unbent vertices, asked for once
+	void       (*processor)(void const *owner);                            ///< bend here after all and upload(), before a draw
+};
+
+// ----------------------------------------------------------------------
+
 class DynamicVertexBufferGraphicsData
 {
 public:
@@ -29,6 +59,12 @@ public:
 	virtual const VertexBufferDescriptor  &getDescriptor() const = 0;
 	virtual int                            getNumberOfLockableDynamicVertices(bool withDiscard) = 0;
 	virtual int                            getSortKey() = 0;
+
+	/// See DynamicVertexBuffer::upload().  A graphics layer that shares one buffer between users must return false.
+	virtual bool                           upload(int /*numberOfVertices*/, void const * /*vertices*/) { return false; }
+
+	/// See DynamicVertexBuffer::bend().
+	virtual bool                           bend(DynamicVertexBufferBend const & /*request*/) { return false; }
 };
 
 /**
@@ -71,6 +107,9 @@ public:
 	void                  lock(int numberOfVertices, bool forceDiscard=false);
 	void                  unlock();
 	void                  unlock(int numberOfVertices);
+
+	bool                  upload(int numberOfVertices, void const *vertices);
+	bool                  bend(DynamicVertexBufferBend const &request);
 
 	VertexBufferWriteIterator  begin();
 	VertexBufferWriteIterator  end();
@@ -226,6 +265,49 @@ inline void DynamicVertexBuffer::unlock(int numberOfVertices)
 #endif
 	m_graphicsData->unlock(numberOfVertices);
 	m_data = NULL;
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Replace the contents with finished vertices, without lock() and a copy.
+ *
+ * The vertices must be laid out as this buffer's descriptor says.
+ * @return true when the contents were taken; they then stay until the next upload() or lock().
+ *         false when the graphics layer cannot do this: use lock(), copy and unlock().
+ */
+
+inline bool DynamicVertexBuffer::upload(int numberOfVertices, void const *vertices)
+{
+	NOT_NULL(m_graphicsData);
+	DEBUG_FATAL(m_data, ("VB is locked"));
+
+	if (!m_graphicsData->upload(numberOfVertices, vertices))
+		return false;
+
+#ifdef _DEBUG
+	m_dynamicId = ++ms_dynamicGlobalId;
+#endif
+	m_numberOfVertices = numberOfVertices;
+	return true;
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Let the graphics card bend the vertices for the draws until the next bend(), upload() or lock().
+ *
+ * @return false when it does not (the default): bend them here and send them as always.
+ */
+
+inline bool DynamicVertexBuffer::bend(DynamicVertexBufferBend const &request)
+{
+	NOT_NULL(m_graphicsData);
+	DEBUG_FATAL(m_data, ("VB is locked"));
+
+	if (!m_graphicsData->bend(request))
+		return false;
+
+	m_numberOfVertices = request.vertexCount;
+	return true;
 }
 
 // ----------------------------------------------------------------------

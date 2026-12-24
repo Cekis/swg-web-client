@@ -62,6 +62,7 @@ static void capture(){
 }
 static GLuint filter(GLuint &sampler,GLint mode){
  if(sampler)return sampler;
+ glDrain("river depth sampler (earlier)");
  glGenSamplers(1,&sampler);
  if(!sampler)return 0;
  glSamplerParameteri(sampler,GL_TEXTURE_MIN_FILTER,mode);
@@ -69,7 +70,7 @@ static GLuint filter(GLuint &sampler,GLint mode){
  glSamplerParameteri(sampler,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
  glSamplerParameteri(sampler,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
  glSamplerParameteri(sampler,GL_TEXTURE_WRAP_R,GL_CLAMP_TO_EDGE);
- if(!glCheck("river depth sampler")){
+ if(!glCheckAlways("river depth sampler")){
   glDeleteSamplers(1,&sampler);sampler=0;
  }
  return sampler;

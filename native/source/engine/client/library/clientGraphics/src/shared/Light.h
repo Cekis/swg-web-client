@@ -114,6 +114,11 @@ private:
 	Light &operator =(const Light &);
 
 	void updateGhostLights(void);
+	static void lookAtLight(void const *light, SceneChange::State &state);
+
+public:
+
+	SceneChange::Id getLightId() const { return m_lightId; }
 
 private:
 
@@ -161,6 +166,7 @@ private:
 	bool                     m_affectsShadersWithPrecalculatedVertexLighting;
 
 	mutable int              m_shaderPrimitiveSorterLightIndex;
+	SceneChange::Id          m_lightId;
 };
 
 // ======================================================================
@@ -254,6 +260,7 @@ inline void Light::setDiffuseColor(const VectorArgb &diffuseColor)
 		m_diffuseIntensityScaled = m_diffuseColorScaled.rgbIntensity();
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -268,6 +275,7 @@ inline void Light::setDiffuseColorScale(const float diffuseColorScale)
 		m_diffuseIntensityScaled = m_diffuseColorScaled.rgbIntensity();
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -280,6 +288,7 @@ inline void Light::setDiffuseBackColor(const VectorArgb &newColor)
 		m_diffuseBackColorScaled     = m_diffuseBackColor * m_diffuseBackColorScale;
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -293,6 +302,7 @@ inline void Light::setDiffuseBackColorScale(const float diffuseColorScale)
 		m_diffuseBackColorScaled     = m_diffuseBackColor * m_diffuseBackColorScale;
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -305,6 +315,7 @@ inline void Light::setDiffuseTangentColor(const VectorArgb &newColor)
 		m_diffuseTangentColorScaled   = m_diffuseTangentColor * m_diffuseTangentColorScale;
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -318,6 +329,7 @@ inline void Light::setDiffuseTangentColorScale(const float diffuseColorScale)
 		m_diffuseTangentColorScaled   = m_diffuseTangentColor * m_diffuseTangentColorScale;
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -373,6 +385,7 @@ inline void Light::setSpecularColor(const VectorArgb &specularColor)
 		m_specularIntensityScaled = m_specularColorScaled.rgbIntensity();
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -387,6 +400,7 @@ inline void Light::setSpecularColorScale(const float specularColorScale)
 		m_specularIntensityScaled = m_specularColorScaled.rgbIntensity();
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -458,6 +472,7 @@ inline void Light::setConstantAttenuation(real constantAttenuation)
 		m_constantAttenuation = constantAttenuation;
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -479,6 +494,7 @@ inline void Light::setLinearAttenuation(real linearAttenuation)
 		m_linearAttenuation = linearAttenuation;
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -498,6 +514,7 @@ inline void Light::setQuadraticAttenuation(real quadraticAttenuation)
 		m_quadraticAttenuation = quadraticAttenuation;
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -557,6 +574,7 @@ inline real Light::getSpotFallOff(void) const
 inline void Light::setSpotTheta(real theta)
 {
 	m_theta = theta;
+	SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 }
 
 // ----------------------------------------------------------------------
@@ -573,6 +591,7 @@ inline void Light::setSpotTheta(real theta)
 inline void Light::setSpotPhi(real phi)
 {
 	m_phi = phi;
+	SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 }
 
 // ----------------------------------------------------------------------
@@ -589,6 +608,7 @@ inline void Light::setSpotPhi(real phi)
 inline void Light::setSpotFallOff(real fallOff)
 {
 	m_fallOff = fallOff;
+	SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 }
 
 // ----------------------------------------------------------------------
@@ -600,6 +620,7 @@ inline void Light::setAffectsShadersWithoutPrecalculatedVertexLighting(bool affe
 		m_affectsShadersWithoutPrecalculatedVertexLighting = affectsShadersWithoutPrecalculatedVertexLighting;
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 
@@ -619,6 +640,7 @@ inline void Light::setAffectsShadersWithPrecalculatedVertexLighting(bool affects
 		m_affectsShadersWithPrecalculatedVertexLighting = affectsShadersWithPrecalculatedVertexLighting;
 
 		m_ghostLightsDirty = true;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 	}
 }
 

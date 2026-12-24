@@ -74,6 +74,15 @@ void begin(SwgGLSL& r){
  r.emit("%s",prelude);
  r.emit("layout(location=4) in vec4 uv0; out vec4 swgTex0;\n");
  for(int i=1;i<8;i++)r.emit("layout(location=%d) in vec4 uv%d; out vec4 t%d;\n",4+i,i,i);
+ if(r.place)r.emit("out vec3 akPlace,akFacing;\n");
+ if(r.room)r.emit(R"(out vec3 akLean,akGlint;
+float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}
+void leanPoint(vec3 p,vec3 n,vec4 at,vec4 c,vec4 fall,inout vec3 g){
+ vec3 d=at.xyz-p;float d2=dot(d,d);if(d2<=0.)return;
+ float k=inversesqrt(d2),a=dot(fall.xyz,vec3(1.,d2*k,d2));
+ if(a>0.&&dot(n,d)>0.)g+=d*k*lum(c.rgb)/a;
+}
+)");
  r.emit(R"(
 void main(){
  vec4 clip=vec4(dot(vc[0],position),dot(vc[1],position),dot(vc[2],position),dot(vc[3],position));
@@ -86,8 +95,30 @@ void main(){
 )");
  for(int i=0;i<8;i++)r.emit("t%d=vec4(0.);",i);
  r.emit("\n");
+ if(r.place)r.emit("akPlace=position.xyz;akFacing=normal;\n");
 }
 bool end(SwgGLSL& r){
+ if(r.room)r.emit(R"(
+ {
+  // The slope of the corner light over the surface direction, in shares of that light. The lights are the ones summed above;
+  // of the baked colour no direction is known: half of it is taken to come from above and a little from one side.
+  float all=max(lum(v0.rgb),.02);
+  vec3 g=vec3(.18,.43,.18)*lum(col.rgb);
+  g+=vc[17].xyz*lum(dot(N,vc[17].xyz)>0.?-vc[63].rgb:vc[62].rgb);
+  if(dot(N,vc[20].xyz)>0.)g+=vc[20].xyz*lum(vc[21].rgb);
+  if(dot(N,vc[22].xyz)>0.)g+=vc[22].xyz*lum(vc[23].rgb);
+  leanPoint(world,N,vc[24],vc[25],vec4(vc[26].xyz,0.),g);
+  leanPoint(world,N,vc[28],vc[29],vec4(vc[30].xyz,0.),g);
+  leanPoint(world,N,vc[31],vc[32],vec4(vc[33].xyz,0.),g);
+  leanPoint(world,N,vc[34],vc[35],vec4(vc[36].xyz,0.),g);
+  leanPoint(world,N,vc[37],vc[38],vec4(vc[39].xyz,0.),g);
+  g/=all;
+  vec3 V=unit(eye),D=vc[24].xyz-world;
+  float a=litTerm(N,V,vc[17].xyz)*lum(vc[19].rgb),d2=dot(D,D),f=dot(vc[26].xyz,vec3(1.,sqrt(d2),d2)),b=d2>0.&&f>0.?litTerm(N,V,unit(D))*lum(vc[27].rgb)/f:0.;
+  vec3 h=a+b>0.?(unit(V+vc[17].xyz)*a+unit(V+unit(D))*b)/(a+b)*clamp(vc[15].x,1.,8.):vec3(0.);
+  akLean=vc[4].xyz*g.x+vc[5].xyz*g.y+vc[6].xyz*g.z;akGlint=vc[4].xyz*h.x+vc[5].xyz*h.y+vc[6].xyz*h.z;
+ }
+)");
  return r.emit(R"(
  v0=clamp(v0,0.,1.);v1=clamp(v1,0.,1.);
  clip.xy+=uRaster.xy*clip.w;
@@ -135,4 +166,8 @@ bool swg_convert_vs(SwgGLSL& out,const unsigned char*p,size_t n){
   return end(out);
  }
  return out.reject("unmapped vertex program");
+}
+bool swg_ground_vs(SwgGLSL& out){
+ for(auto& e:entries)if(e.uv==4&&e.dot&&e.spec&&e.eye)return terrain(out,e);
+ return out.reject("no ground vertex program");
 }

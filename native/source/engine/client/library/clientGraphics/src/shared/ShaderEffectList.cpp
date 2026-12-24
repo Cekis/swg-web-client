@@ -12,6 +12,7 @@
 #include "sharedDebug/DataLint.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFile/AsynchronousLoader.h"
+#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ExitChain.h"
@@ -30,7 +31,7 @@ const Tag TAG_EFCT = TAG(E,F,C,T);
 
 namespace ShaderEffectListNamespace
 {
-	typedef std::map<CrcString const *, ShaderEffect *, LessPointerComparator> ShaderEffectMap;
+	typedef std::map<FileEditionKey, ShaderEffect *> ShaderEffectMap;
 
 	RecursiveMutex    ms_criticalSection;
 	ShaderEffectMap * ms_shaderEffectMap;
@@ -55,7 +56,7 @@ void ShaderEffectList::remove()
 
 	const ShaderEffectMap::iterator endIt = ms_shaderEffectMap->end();
 	for (ShaderEffectMap::iterator it = ms_shaderEffectMap->begin(); it != endIt; ++it)
-		DEBUG_REPORT_LOG(true, ("--| leaked [%s]\n", it->first->getString()));
+		DEBUG_REPORT_LOG(true, ("--| leaked [%s]\n", it->first.getName()->getString()));
 #endif _DEBUG
 
 	delete ms_shaderEffectMap;
@@ -238,9 +239,10 @@ void ShaderEffectList::remove(const ShaderEffect *shaderEffect)
 {
 	if (!shaderEffect->getCrcString().isEmpty())
 	{
-		ShaderEffectMap::iterator it = ms_shaderEffectMap->find(&shaderEffect->getCrcString());
+		ShaderEffectMap::iterator it = FileEditionKey::find(*ms_shaderEffectMap, shaderEffect->getCrcString(), shaderEffect);
 		DEBUG_FATAL(it == ms_shaderEffectMap->end(), ("Could not find named shader effect %s", shaderEffect->getName()));
-		ms_shaderEffectMap->erase(it);
+		if (it != ms_shaderEffectMap->end())
+			ms_shaderEffectMap->erase(it);
 	}
 }
 

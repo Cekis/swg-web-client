@@ -15,6 +15,7 @@ class  ShaderImplementation;
 
 #include "clientGraphics/Shader.h"
 #include "clientGraphics/StaticShaderTemplate.h"
+#include "sharedObject/SceneChange.h"
 #include <vector>
 
 // ======================================================================
@@ -92,6 +93,10 @@ public:
 
 	bool isHeatPass(int pass) const;
 
+	/// One number for everything the setters can change.
+	static void stateNumber(void const *staticShader, SceneChange::State &state);
+	SceneChange::Id getSceneId() const { return m_sceneId; }
+
 	virtual const StaticShader *getStaticShader() const;
 	virtual StaticShader *getStaticShader();
 
@@ -123,6 +128,7 @@ private:
 
 private:
 
+	SceneChange::Id                                      m_sceneId;
 	mutable StaticShaderGraphicsData                    *m_graphicsData;
 	bool                                                 m_shared;
 	bool                                                 m_addedDot3Placeholder;

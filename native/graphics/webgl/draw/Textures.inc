@@ -1,3 +1,41 @@
+namespace Web {
+// Memory reused for texture locks (0) and pixel conversion (1). Game thread only. A second lock at the same time gets
+// its own memory. At most KEEP bytes per kind stay allocated; anything larger is given back, as before.
+struct Scratch {
+ static size_t const KEEP=24*1024*1024;
+ static Bytes&spare(int kind){static Bytes b[2];return b[kind];}
+ static void take(int kind,Bytes&out,size_t size){
+  if(uploadReuse()&&out.capacity()<size&&spare(kind).capacity()>=size)out.swap(spare(kind));
+  if(out.size()<size)out.resize(size);
+ }
+ static void give(int kind,Bytes&in){
+  if(uploadReuse()&&in.capacity()<=KEEP&&in.capacity()>spare(kind).capacity())in.swap(spare(kind));
+  Bytes().swap(in);
+ }
+};
+}
+namespace Web {
+// Bytes of all living game textures by the sizes they were created with (no driver padding). For the frame record: WebGL has no
+// question for it. A texture that writes into a layer of a ground array has no storage of its own and is not counted here; the
+// arrays count themselves (KeptGround::megabytes).
+struct CardBytes { unsigned long long now=0,peak=0; unsigned count=0; };
+static CardBytes cardBytes;
+static unsigned long long textureBytes(GLenum type,GLenum internal,TextureFormat f,bool compressed,int w,int h,int d,int levels){
+ unsigned long long sum=0;
+ for(int m=0;m<levels;m++){
+  unsigned long long const x=(w>>m)?(w>>m):1,y=(h>>m)?(h>>m):1,z=(d>>m)?(d>>m):1;
+  sum+=compressed?((x+3)/4)*((y+3)/4)*(f==TF_DXT1?8:16)*z:x*y*z*(internal==GL_RGBA32F?16:internal==GL_RGBA16F?8:4);
+ }
+ return type==GL_TEXTURE_CUBE_MAP?6*sum:sum;
+}
+}
+namespace Web { namespace Demand {
+struct Next{void*source=nullptr;void const*bytes=nullptr;int format=0;};
+static Next next;
+static void forget(Gl08TextureData&),settle(Gl08TextureData&);
+static bool readSmall(Gl08TextureData&,TextureGraphicsData::LockData&),readDone(Gl08TextureData&,TextureGraphicsData::LockData&);
+static TextureGraphicsData*make(Texture const&,TextureFormat const*,int);
+}}
 class Gl08TextureData final:public TextureGraphicsData {
 public:
  int w,h,d,levels;
@@ -5,9 +43,16 @@ public:
  GLenum type,internal;
  TextureFormat format;
  GLuint id=0,fbo=0,depthBuffer=0;
- int dw=0,dh=0;
- LockData*active=nullptr;
- Web::Bytes staging;
+ int dw=0,dh=0,fboKey=-1;
+ // Second place of a ground texture: a layer of an array. wanted: 0 never asked, 1 waiting, 2 there, 3 cannot.
+ KeptGround::Place place;unsigned char wanted=0;int writes=0;std::string file;
+ // While this is set, a new texture writes into that layer and has no storage of its own.
+ struct Copy{KeptGround::TextureClass kind;KeptGround::Place place;int written=0;bool wrong=false;};
+ static inline Copy*copy=nullptr;Copy*into=nullptr;
+ struct Later;Later*later=nullptr;static inline Later*making=nullptr; // Demand.inc: large levels come when it is drawn
+ LockData*active=nullptr;unsigned long long card=0;
+ short closeup=-2; // R5-CLOSEUP: row of the material table, -1 none, -2 not looked up
+ Web::Bytes staging;size_t stagingBytes=0;   // staging may be larger than the lock
  // The native representative-color query locks the last mip as ARGB.
  // WebGL cannot attach a BC surface to a framebuffer, so cache exactly
  // the single affected pixel, not a duplicate texture allocation.
@@ -26,12 +71,20 @@ public:
   for(int i=0;i<n;i++){
    auto f=formats[i];
    if(!unit(f)||f==TF_P_8||(render&&high(f)&&!g.floatRT))continue;
+   // Without OES_texture_float_linear a filtered 32F texture would sample black: prefer a later 16F candidate.
+   if(f==TF_ABGR_32F&&!g.floatLinear){bool alt=false;for(int k=i+1;k<n;k++)if(formats[k]==TF_ABGR_16F)alt=true;if(alt)continue;}
    format=f;break;
   }
   if(format==TF_Count){fail("create texture","no supported runtime format");return;}
-  compressed=bc(format)&&type!=GL_TEXTURE_3D&&g.s3tc&&!render&&!(w%4)&&!(h%4)&&(w&(w-1))==0&&(h&(h-1))==0;
+  compressed=bc(format)&&type!=GL_TEXTURE_3D&&(format==TF_BC5?g.rgtc:g.s3tc)&&!render&&!(w%4)&&!(h%4)&&(w&(w-1))==0&&(h&(h-1))==0;
   internal=compressed?s3format(format):format==TF_ABGR_16F?GL_RGBA16F:format==TF_ABGR_32F?GL_RGBA32F:GL_RGBA8;
   if(!compressed&&bc(format))format=TF_ARGB_8888;
+  if(copy){
+   into=copy;copy=nullptr;valid=true;
+   if(render||type!=GL_TEXTURE_2D||!(into->kind==KeptGround::TextureClass{w,h,levels,internal}))into->wrong=true;
+   return;
+  }
+  if(making){later=making;making=nullptr;valid=true;return;}
   glGenTextures(1,&id);
   glBindTexture(type,id);
   if(type==GL_TEXTURE_3D)glTexStorage3D(type,levels,internal,w,h,d);
@@ -40,9 +93,13 @@ public:
   glTexParameteri(type,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
   glTexParameteri(type,GL_TEXTURE_MAX_LEVEL,levels-1);
   valid=glCheck("allocate texture");
+  if(valid){card=textureBytes(type,internal,format,compressed,w,h,d,levels);cardBytes.now+=card;cardBytes.count++;if(cardBytes.now>cardBytes.peak)cardBytes.peak=cardBytes.now;}
  }
  ~Gl08TextureData()override{
   using namespace Web;
+  if(card){cardBytes.now-=card;cardBytes.count--;}
+  if(wanted)keptReleased(*this);
+  if(later)Demand::forget(*this);
   for(auto &entry:g.globals)if(entry.tex==this)entry={};
   if(g.target==this)detachTarget();
   if(!g.handle||g.lost)return;
@@ -56,22 +113,26 @@ public:
  void unlock(LockData&l)override;
  void copyFrom(int,TextureGraphicsData const&,int,int,int,int,int,int,int,int)override;
  static TextureGraphicsData *create(Texture const&t,TextureFormat const*formats,int n){
+  if(Web::Demand::next.source)return Web::Demand::make(t,formats,n);
   return new Gl08TextureData(t.getWidth(),t.getHeight(),t.getDepth(),t.getMipmapLevelCount(),
     t.isCubeMap()?GL_TEXTURE_CUBE_MAP:t.isVolumeMap()?GL_TEXTURE_3D:GL_TEXTURE_2D,t.isRenderTarget(),formats,n);
  }
 };
 namespace Web {
-GLuint attached(){return g.target?g.target->fbo:0;}
+namespace Primary { static GLuint id(); }
+GLuint attached(){return g.target?g.target->fbo:Primary::id();}
 Tex *texture(Texture const&v){return const_cast<Tex*>(static_cast<Tex const*>(v.getGraphicsData()));}
 bool canRead(Tex const&t){return t.type!=GL_TEXTURE_3D&&!t.compressed&&!high(t.format);}
 bool accessFace(Tex const&t,GLenum face,int level,GLenum target,GLuint &fb){
  glGenFramebuffers(1,&fb);glBindFramebuffer(target,fb);
  glFramebufferTexture2D(target,GL_COLOR_ATTACHMENT0,face,t.id,level);
+ if(!g.strictGL&&t.internal==GL_RGBA8)return true;   // always complete
  return glCheckFramebufferStatus(target)==GL_FRAMEBUFFER_COMPLETE;
 }
 }
 void Gl08TextureData::lock(LockData&l){
  using namespace Web;
+ if(later){if(Demand::readSmall(*this,l))return;Demand::settle(*this);if(later)return;}
  int m=l.m_level,x=l.m_x,y=l.m_y,z=l.m_z,width=l.m_width,height=l.m_height,depth=l.m_depth;
  if(l.m_format==TF_Native)l.m_format=format;
  auto f=l.m_format;
@@ -82,7 +143,9 @@ void Gl08TextureData::lock(LockData&l){
   fail("texture lock","invalid lock or allocation failed");return;
  }
  int rowBytes=pitch(f,width),slice=rowBytes*rows(f,height);
- staging.resize(slice*depth);l.m_pitch=rowBytes;l.m_slicePitch=slice;l.m_pixelData=&staging[0];active=&l;
+ stagingBytes=size_t(slice)*depth;Scratch::take(0,staging,stagingBytes);
+ if(uploadReuse())memset(&staging[0],0,stagingBytes);   // callers have always received zeros
+ l.m_pitch=rowBytes;l.m_slicePitch=slice;l.m_pixelData=&staging[0];active=&l;
  if(l.m_readOnly){
   bool ok=false;
   int slot=type==GL_TEXTURE_CUBE_MAP?int(l.m_cubeFace):0;
@@ -102,14 +165,17 @@ void Gl08TextureData::lock(LockData&l){
 }
 void Gl08TextureData::unlock(LockData&l){
  using namespace Web;
+ if(later&&Demand::readDone(*this,l))return;
  if(active!=&l){fail("texture unlock","unpaired lock");return;}
  if(!l.m_readOnly){
   const int x=l.m_x,y=l.m_y,z=l.m_z,m=l.m_level,width=l.m_width,height=l.m_height,depth=l.m_depth;
   GLenum target=face(l.m_cubeFace);TextureFormat f=l.m_format;
   auto *data=&staging[0];
-  glBindTexture(type,id);
+  bool const array=into!=nullptr;if(!array){++writes;if(wanted)keptReleased(*this);}else if(into->wrong||m>=into->kind.levels)goto done;else ++into->written;
+  if(array)glBindTexture(GL_TEXTURE_2D_ARRAY,KeptGround::arrays[into->place.array].id);else glBindTexture(type,id);
   if(compressed&&f==format&&!(x&3)&&!(y&3)){
-   glCompressedTexSubImage2D(target,m,x,y,width,height,internal,GLsizei(staging.size()),data);
+   if(array)glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY,m,x,y,into->place.layer,width,height,1,internal,GLsizei(stagingBytes),data);
+   else glCompressedTexSubImage2D(target,m,x,y,width,height,internal,GLsizei(stagingBytes),data);
    if(!glCheck("texture upload"))valid=false;
    if(m==levels-1&&x==0&&y==0){
     int slot=type==GL_TEXTURE_CUBE_MAP?int(l.m_cubeFace):0;
@@ -119,34 +185,45 @@ void Gl08TextureData::unlock(LockData&l){
   else if(!compressed){
    // RT-01-02: the upload type follows the immutable storage (internal), not the lock format; a rejected
    // source fails this upload only and leaves the texture usable, as a D3D9 UnlockRect would.
-   GLenum component=GL_UNSIGNED_BYTE;Bytes rgba,converted;bool ok=true;
+   GLenum component=GL_UNSIGNED_BYTE;Bytes converted;
+   struct Held{Bytes b;~Held(){Scratch::give(1,b);}}held;Bytes&rgba=held.b;
+   bool ok=true;
    size_t const texels=size_t(width)*height*depth;
    Upload::Source source=Upload::U8;
    if(high(f))source=f==TF_ABGR_16F?Upload::Half:Upload::Float;
    else if(texels<=64*1024*1024){
-    rgba.resize(4*texels);
-    if(!decode(f,data,width,height,depth,&rgba[0]))ok=fail("texture upload","unsupported source format");
-    data=&rgba[0];
+    // four bytes in, four bytes out: convert in place, the lock's memory isn't read again
+    bool const inPlace=(f==TF_ARGB_8888||f==TF_XRGB_8888)&&uploadReuse();
+    if(!inPlace)Scratch::take(1,rgba,4*texels);
+    unsigned char*to=inPlace?&staging[0]:&rgba[0];
+    if(!decode(f,data,width,height,depth,to))ok=fail("texture upload","unsupported source format");
+    data=to;
    }else ok=fail("texture upload","decoded bytes exceed bound");
    void const*pixels=ok?Upload::prepare(source,internal,data,4*texels,converted,component):nullptr;
    if(ok&&!pixels)ok=fail("texture upload","converted bytes exceed bound");
    if(ok){
-    if(type==GL_TEXTURE_3D)glTexSubImage3D(target,m,x,y,z,width,height,depth,GL_RGBA,component,pixels);
+    if(array)glTexSubImage3D(GL_TEXTURE_2D_ARRAY,m,x,y,into->place.layer,width,height,1,GL_RGBA,component,pixels);
+    else if(type==GL_TEXTURE_3D)glTexSubImage3D(target,m,x,y,z,width,height,depth,GL_RGBA,component,pixels);
     else glTexSubImage2D(target,m,x,y,width,height,GL_RGBA,component,pixels);
     if(!glCheck("texture upload"))valid=false;
    }
   }else fail("texture upload","incompatible BC source");
  }
- l.m_pitch=l.m_slicePitch=0;l.m_pixelData=nullptr;active=nullptr;Bytes().swap(staging);
+ done:
+ l.m_pitch=l.m_slicePitch=0;l.m_pixelData=nullptr;active=nullptr;Scratch::give(0,staging);
 }
 void Gl08TextureData::copyFrom(int m,TextureGraphicsData const&rhs,int sx,int sy,int sw,int sh,int dx,int dy,int dw_,int dh_){
  using namespace Web;
  auto const&r=static_cast<Tex const&>(rhs);
+ if(later)Demand::settle(*this);
+ if(r.later)Demand::settle(const_cast<Tex&>(r));
+ if(later||r.later)return;
  if(&r==this||type!=GL_TEXTURE_2D||r.type!=GL_TEXTURE_2D||r.compressed||compressed||!r.valid||!valid||
    m<0||m>=r.levels||m>=levels||!inRange(sx,sw,mipDim(r.w,m))||!inRange(sy,sh,mipDim(r.h,m))||
    !inRange(dx,dw_,mipDim(w,m))||!inRange(dy,dh_,mipDim(h,m))){
   fail("copyFrom","invalid texture region");return;
  }
+ writes=1000;if(wanted)keptReleased(*this); // no longer the picture of its file, nor is its copy
  GLuint src=0,dst=0;
  if(accessFace(r,type,m,GL_READ_FRAMEBUFFER,src)&&accessFace(*this,type,m,GL_DRAW_FRAMEBUFFER,dst)){
    const bool clipped=glIsEnabled(GL_SCISSOR_TEST);

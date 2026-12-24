@@ -81,6 +81,12 @@ vec3 saturate(vec3 x){return clamp(x,0.,1.);}
 #if defined(COMPRESSED_NORMAL) || defined(ANISO_LOBE) || defined(AK_SPEC) || defined(AK_SPEC_FULL) || defined(AK_SPEC_DETAIL) || defined(AK_TINT_SPEC) || defined(AK_HUE_SPEC)
 #define HAS_SPEC 1
 #endif
+#ifdef FAM_COMPRESSED
+#define COMPRESSED_NORMAL 1
+#endif
+#ifdef FAM_SPEC
+#define HAS_SPEC 1
+#endif
 // Restrict paint response to two-hue materials that carry a separate
 // reflectance channel. The object's colour alpha remains a palette mix.
 #if defined(AK_LIGHTING) && (defined(AK_HUE_SPEC) || defined(AK_HUE_ANISO) || defined(AK_HUE_COMP) || defined(AK_OBJ_H_COLOR2_SPECMAP_PP))
@@ -94,6 +100,9 @@ vec3 saturate(vec3 x){return clamp(x,0.,1.);}
 #if defined(AK_SCENE_RADIANCE) && defined(AK_LIGHTING) && defined(AK_BRDF) && defined(HAS_SPEC) && !defined(HULL_SURFACE) && !defined(AK_COCKPIT_COMP) && !defined(AK_HAIR_COMP) && !defined(AK_EMIT_COMP) && !defined(AK_ENV_COMP) && !defined(OBJ_CUBE)
 #define AK_SURFACE_ENERGY 1
 #endif
+#if defined(AK_BRDF) && (defined(AK_FAMILY) || defined(AK_NEVER_DARKER))
+#define AK_FLOOR 1
+#endif
 #define localDirection pc[0]
 #define keyDiffuse pc[1]
 #define keySpecular pc[2]
@@ -104,7 +113,9 @@ vec3 saturate(vec3 x){return clamp(x,0.,1.);}
 #define materialSpec pc[7]
 uniform highp sampler2D s0;
 #define baseMap s0
-#if defined(OBJ_NORMAL)
+#if defined(AK_FAMILY)
+FAM_SAMPLERS
+#elif defined(OBJ_NORMAL)
 #if defined(AK_FAR_DIRT)
 uniform highp sampler2D s1;
 #define secondMap s1
@@ -184,6 +195,15 @@ uniform highp sampler2D s2;
 #endif
 #endif
 
+#if defined(AK_MATERIAL_MAP) && defined(AK_BRDF) && defined(HAS_SPEC)
+#define HAS_MATERIAL_MAP 1
+// Companion of the MAIN texture: green = metal, alpha = roughness. A one-texel texture means there is none.
+uniform highp sampler2D s15;
+vec3 surfaceF0;
+#define SURFACE_F0 surfaceF0
+#else
+#define SURFACE_F0 (saturate(materialSpec.rgb) * 0.16)
+#endif
 #ifdef AK_BRDF
 // GGX with correlated visibility. Preserve the Legacy material register
 // contract rather than treating the hue and specular masks as ORM data.
@@ -213,7 +233,7 @@ vec3 surfaceSpecular(vec3 N, vec3 L, vec3 H, float mask, float roughness,
 	vec2 c = vec2(ndl, ndv);
 	vec2 projected = sqrt(a2 + (1.0 - a2) * c*c);
 	float visibility = 0.5 * ndl / max(dot(c, projected.yx), 0.0001);
-	vec3 f0 = saturate(materialSpec.rgb) * 0.16;
+	vec3 f0 = SURFACE_F0;
 	float f = 1.0 - vdh;
 	float grazing = saturate(50.0 * max(f0.r, max(f0.g, f0.b)));
 	vec3 F = mix(f0, vec3(grazing), f*f*f*f*f);
@@ -235,11 +255,13 @@ void main(){
  vec4 t0=swgTex0; if(uRaster.w>0.)t0=vec4(gl_PointCoord.x,uRaster.z<0.?1.-gl_PointCoord.y:gl_PointCoord.y,0.,1.);
 
 vec3 indirect = v0.xyz;
-#ifdef HAS_SPEC
+#if defined(HAS_SPEC) && !defined(AK_FAMILY)
 vec3 vertexSpecular = v1.xyz;
 #endif
 vec2 baseUV = t0.xy;
-#if defined(AK_FAR_DIRT)
+#if defined(AK_FAMILY)
+FAM_INPUTS
+#elif defined(AK_FAR_DIRT)
 vec2 secondUV = t1.xy;
 vec2 maskUV = t2.xy;
 vec2 dirtUV = t3.xy;
@@ -295,7 +317,32 @@ vec3 row2 = t7.xyz;
 #endif
 #endif
             
+#if defined(HAS_MATERIAL_MAP) && defined(AK_EYE_MAP) && defined(OBJ_NORMAL)
+	// Iris behind the cornea: red is its depth below the surface (0 outside the iris). An eye is a ball, so the change of
+	// the normal across the screen gives the directions of the texture; the original eye models carry no tangents.
+	if (textureSize(s15, 0).x > 1) {
+		vec3 eyeN = N * inversesqrt(max(dot(N,N),0.0001));
+		vec3 nx = dFdx(eyeN), ny = dFdy(eyeN);
+		vec2 ux = dFdx(baseUV), uy = dFdy(baseUV);
+		float area = ux.x*uy.y - ux.y*uy.x;
+		float depth = texture(s15, baseUV).r;
+		if (depth > 0.0 && abs(area) > 1e-12) {
+			vec3 alongU = (nx*uy.y - ny*ux.y) / area, alongV = (ny*ux.x - nx*uy.x) / area;
+			vec3 eyeL = localDirection.xyz, eyeH = H * inversesqrt(max(dot(H,H),0.0001));
+			vec3 view = 2.0 * saturate(dot(eyeL,eyeH)) * eyeH - eyeL;
+			float facing = dot(eyeN,view);
+			vec3 bent = (eyeN*facing - view) / max(facing,0.35) * (0.18/1.376*depth) * saturate(facing*4.0);
+			vec2 shift = vec2(dot(bent,alongU)/max(dot(alongU,alongU),0.0001), dot(bent,alongV)/max(dot(alongV,alongV),0.0001));
+			baseUV += shift * min(1.0, 0.06*inversesqrt(max(dot(shift,shift),1e-8)));
+		}
+	}
+#endif
 	vec4 base = texture(baseMap, baseUV);
+#if defined(AK_SEAMLESS) && defined(PAINT_SURFACE)
+	// Faces use the two-colour program of dyed armour but have no dye (both tints pure white); the neck and scalp beside them use
+	// the plain one. As paint, the face got another light than the scalp: an edge along the hairline.
+	bool paintless = min(min(tintA.r,min(tintA.g,tintA.b)),min(tintB.r,min(tintB.g,tintB.b))) >= 1.0;
+#endif
 #ifdef AK_WINDOW_EMISSIVE
 	// The paired a_simple_bump_vs11_for_ps11 explicitly packs L into [0,1].
 	L = L * 2.0 - 1.0;
@@ -352,6 +399,19 @@ vec3 row2 = t7.xyz;
 #elif defined(AK_TINT) || defined(AK_TINT_SPEC) || defined(AK_TINT_BLEND) || defined(AK_TINT_ANISO) || defined(AK_TINT_COMP)
 	base.rgb *= tintA.rgb;
 #endif
+#ifdef AK_FAMILY
+	// What this program does with its pictures; the light below is the same for all.
+	float famMask = 0.0, famEnv = 0.0, famCover = 1.0, famGlow = 0.0, famBloom = 0.0, famFlat = 0.0;
+	vec3 famEmit = vec3(0.0);
+	FAM_SURFACE
+#endif
+#ifdef AK_CLOSEUP
+#ifdef OBJ_NORMAL
+	base.rgb *= akCloseup(baseMap,baseUV,true);
+#else
+	base.rgb *= akCloseup(baseMap,baseUV,false);
+#endif
+#endif
 
 	// Use the authored normal and the same signed hemispheric interpolation
 	// as the Source pixel_program/include/functions.inc. DOT3 vertex shaders
@@ -364,6 +424,12 @@ vec3 row2 = t7.xyz;
 #elif !defined(OBJ_NORMAL)
 	vec3 N = relief.rgb * 2.0 - 1.0;
 #endif
+#if defined(AK_FLOOR) && !defined(OBJ_NORMAL)
+	vec3 floorN = N; // as the original reads it: not sharpened, not smoothed
+#ifdef COMPRESSED_NORMAL
+	floorN.z = sqrt(abs(1.0 - dot(xy,xy))); // and with its own rule for slopes over 1
+#endif
+#endif
 #if defined(AK_MIP_ROUGHNESS) && defined(AK_SURFACE_ENERGY) && (defined(AK_SPEC) || defined(AK_SPEC_DETAIL))
 #define AK_FILTERED_VARIANCE 1
 	// These W2 programs have RGB normals. Read the lost vector length
@@ -375,6 +441,9 @@ vec3 row2 = t7.xyz;
 #if defined(PAINT_SURFACE) && !defined(OBJ_NORMAL)
 	// Recover shallow slopes lost to filtered normal maps. Never change a
 	// flat or geometric normal. The alpha reflectance channel stays intact.
+#ifdef AK_SEAMLESS
+	if (!paintless)
+#endif
 	N.xy *= 1.08;
 #endif
 #if defined(AK_RELIEF_LIGHT)
@@ -485,11 +554,46 @@ vec3 row2 = t7.xyz;
 	// geometric normal where that coat covers the underlying plaster.
 	N = mix(vec3(0.0,0.0,1.0),N,wallWeight);
 #endif
+#ifdef AK_FAMILY
+	N = mix(N,vec3(0.0,0.0,1.0),famFlat);
+#endif
+#if defined(AK_NAMED_RELIEF) && defined(OBJ_NORMAL)
+	N = akRelief(N,baseUV);
+#endif
+#ifdef AK_CLOSEUP
+	N += akSlope;
+#endif
+#ifdef AK_FLOOR
+	// The surface and the light as the original has them; ours are used for everything above this floor.
+#ifdef OBJ_NORMAL
+	vec3 floorN = N;
+#else
+#ifdef AK_FAMILY
+	floorN = mix(floorN,vec3(0.0,0.0,1.0),famFlat);
+#endif
+#ifdef AK_CLOSEUP
+	floorN += akSlope;
+#endif
+#endif
+#if defined(HAS_SPEC) || defined(OBJ_NORMAL) || defined(COMPRESSED_NORMAL)
+	floorN *= inversesqrt(max(dot(floorN,floorN),0.0001));
+#endif
+	float floorFacing = dot(floorN,L);
+#endif
 	N *= inversesqrt(max(dot(N,N), 0.0001));
 #ifdef AK_BRDF
+#if defined(AK_SEAMLESS) && !defined(OBJ_NORMAL)
+	// Where the picture is mirrored, the directions of its two halves differ and L shrinks between them. The original keeps it
+	// short, so the light passes smoothly from one half to the other. Stretched back to full length it pointed straight at the
+	// surface: a bright line down the middle of the forehead.
+	float span = min(1.0, sqrt(dot(L,L)));
+#endif
 	L *= inversesqrt(max(dot(L,L), 0.0001));
 #endif
 	float facing = clamp(dot(N,L), -1.0, 1.0);
+#if defined(AK_SEAMLESS) && defined(AK_BRDF) && !defined(OBJ_NORMAL)
+	facing *= span;
+#endif
 #ifdef AK_LIGHTING
 	// Legacy ramps are display-referred. Interpolate squared radiances,
 	// preserving the authored front and back colors. Use a broad diffuse
@@ -745,6 +849,9 @@ vec3 row2 = t7.xyz;
 	float emission = texture(emissionMap,baseUV).a;
 	irradiance += emission*emission;
 #endif
+#ifdef AK_FAMILY
+	irradiance += famEmit*famEmit;
+#endif
 	vec3 rgb = base.rgb * sqrt(irradiance);
 #else
 	// Keep light above unity until the LDR shoulder, or a bright material
@@ -755,6 +862,8 @@ vec3 row2 = t7.xyz;
 #ifdef AK_WINDOW_EMISSIVE
 	// MAIN.a is emission. Keep the authored emissive floor and fade in c2.a.
 	vec3 rgb = base.rgb * sqrt(indirect*indirect + key*key + base.a*base.a);
+#elif defined(AK_FAMILY)
+	vec3 rgb = base.rgb * sqrt(indirect*indirect + key*key + famEmit*famEmit);
 #else
     vec3 rgb = base.rgb * sqrt(indirect*indirect + key*key);
 #endif
@@ -772,10 +881,25 @@ vec3 row2 = t7.xyz;
 	rgb = mix(rgb, texture(environmentMap, reflected).rgb, base.a);
 #endif
 	float alpha = keySpecular.a;
+#ifdef AK_FAMILY
+	vec3 famSky = vec3(0.0);
+	rgb = mix(rgb, base.rgb, famGlow);
+	alpha *= famCover;
+#if defined(FAM_BLOOM) && !defined(HAS_SPEC)
+	if (keyDiffuse.a <= 0.0) alpha = famBloom * tintA.r;
+#endif
+#if defined(FAM_CUBE) && !defined(HAS_SPEC)
+	// No highlight here, so nothing says how rough the surface is: the reflection keeps the original's full share.
+	famSky = texture(FAM_CUBE, reflect(-viewer*inversesqrt(max(dot(viewer,viewer),0.0001)), N)).rgb;
+	rgb = mix(rgb, famSky, famEnv);
+#endif
+#endif
 #if defined(AK_CUTOUT) || defined(AK_BLEND) || defined(AK_TINT_BLEND) || defined(AK_FAR_ALPHA) || defined(AK_FAR_PUNCHOUT)
 	alpha *= base.a;
 #elif defined(HAS_SPEC)
-#ifdef OBJ_UNMASKED
+#ifdef AK_FAMILY
+	float mask = famMask;
+#elif defined(OBJ_UNMASKED)
 	float mask = 1.0;
 #elif defined(AK_OBJ_A_DETAIL_SPECMAP)
 	float mask = texture(specMap, specUV).a;
@@ -793,6 +917,20 @@ vec3 row2 = t7.xyz;
 	H *= inversesqrt(max(dot(H,H), 0.0001));
 #ifdef AK_BRDF
 	float roughness = surfaceRoughness(mask);
+#ifdef HAS_MATERIAL_MAP
+	// Same join as the armour of the older web client: the shine mask still gates the finish, half of the squared
+	// roughness comes from the map (materialMapPercent=50; 100 = the map alone, without the mask). Metal only turns the colour of the highlight towards the surface colour.
+	surfaceF0 = saturate(materialSpec.rgb) * 0.16;
+	vec4 finishMap = texture(s15, baseUV);
+	if (textureSize(s15, 0).x > 1) {
+		float authored = clamp(finishMap.a, 0.34, 0.98);
+		float share = MAP_SHARE * 0.01;
+		roughness = sqrt(mix(roughness*roughness, authored*authored, share <= 0.5 ? share*mask : mix(0.5*mask, 1.0, 2.0*share - 1.0)));
+		float metal = saturate(finishMap.g);
+		vec3 own = base.rgb * (dot(surfaceF0,vec3(0.2126,0.7152,0.0722)) / max(0.05,dot(base.rgb,vec3(0.2126,0.7152,0.0722))));
+		surfaceF0 = mix(surfaceF0, min(own,vec3(1.0)), metal);
+	}
+#endif
 #ifdef AK_FILTERED_VARIANCE
 	// Use the larger estimate of GGX alpha squared. The wider mip
 	// measures some of the same energy, so never add both estimates.
@@ -811,6 +949,18 @@ vec3 row2 = t7.xyz;
 	// contrast to a subpixel highlight. A flat surface keeps its power.
 	roughness = min(0.90,sqrt(sqrt(roughness*roughness*roughness*roughness + 0.16 * variance)));
 #endif
+#ifdef AK_CALM_HIGHLIGHTS
+	{
+		// R5-FILAMENT-06. How fast the surface turns against the highlight between neighbouring pixels (bump, curvature and
+		// far detail alike). A highlight narrower than that sparkles when the camera moves, so widen it to the pixel. The
+		// estimates above measure some of the same turning: take the larger one, never the sum. Energy stays (GGX is normalized).
+		vec3 turning = N - H;
+		vec3 turnX = dFdx(turning), turnY = dFdy(turning);
+		float sharp = surfaceRoughness(mask);
+		sharp *= sharp;
+		roughness = max(roughness, min(0.90, sqrt(sqrt(sharp * sharp + min(0.2, 0.30 * (dot(turnX,turnX) + dot(turnY,turnY)))))));
+	}
+#endif
 #ifdef PAINT_SURFACE
 	// The two-hue maps already contain painted highlight and shade. Share
 	// direct light between diffuse and the reflective finish. Avoid adding
@@ -819,6 +969,9 @@ vec3 row2 = t7.xyz;
 	float finish = sqrt(mask) * saturate(2.0 * max(materialSpec.r,max(materialSpec.g,materialSpec.b)));
 	vec3 paintKey = tangent + saturate(facing)*(front-tangent) + saturate(-facing)*(back-tangent);
 	vec3 paintLight = mix(key, paintKey, finish) * (1.0 - 0.36 * finish * saturate(facing));
+	#ifdef AK_SEAMLESS
+	if (!paintless) {
+#endif
 	#ifdef AK_SCENE_RADIANCE
     rgb = base.rgb * sqrt(indirect*indirect + paintLight*paintLight);
 #ifdef AK_SURFACE_ENERGY
@@ -826,6 +979,9 @@ vec3 row2 = t7.xyz;
 #endif
 #else
     rgb = base.rgb * positive(indirect + paintLight);
+#endif
+#ifdef AK_SEAMLESS
+	}
 #endif
 #elif defined(DETAIL_SURFACE)
 	// A rough specular detail material sees the broad key even near the
@@ -848,13 +1004,17 @@ vec3 row2 = t7.xyz;
 #endif
 	vec3 diffuseLoss;
 	vec3 spec = surfaceSpecular(N,L,H,mask,roughness,vertexSpecular,diffuseLoss);
-#if defined(AK_LIGHTING) && !defined(OBJ_CUBE) && !defined(AK_ENV_COMP)
+#if defined(AK_SEAMLESS) && !defined(OBJ_NORMAL)
+	spec = mix(mask * vertexSpecular, spec, span);
+	diffuseLoss *= span;
+#endif
+#if defined(AK_LIGHTING) && !defined(OBJ_CUBE) && !defined(AK_ENV_COMP) && !defined(FAM_CUBE)
 	// Where ENVM is absent, approximate broad reflected sky from c1/c3/c4.
 	// Use the existing surface mask. MAIN.a is often hue, not reflectance.
 	vec3 view = 2.0 * saturate(dot(L,H)) * H - L;
 	float nv = saturate(dot(N,view));
 	float rim = 1.0 - nv;
-	vec3 f0 = saturate(materialSpec.rgb) * 0.16;
+	vec3 f0 = SURFACE_F0;
 	vec3 fSky = mix(f0, max(f0, 1.0 - roughness), rim*rim*rim*rim*rim);
 	float alignment = saturate(dot(reflect(-view,N),L));
 	vec3 reflectedSky = mix(sky, front, 0.40 * alignment * alignment);
@@ -864,6 +1024,9 @@ vec3 row2 = t7.xyz;
 #ifdef PAINT_SURFACE
 	// Tint the broad return only. The dielectric highlight remains the
 	// colour of the key. Suppress the broad return on dark unpainted trim.
+#ifdef AK_SEAMLESS
+	if (!paintless)
+#endif
 	reflectedSky *= mix(vec3(0.12,0.12,0.12),paint,0.88) * (0.4 + 0.6 * finish);
 #endif
 	// One transfer for the indirect reflection. Preserve disabled masks and
@@ -897,23 +1060,36 @@ vec3 row2 = t7.xyz;
 #else
 	rgb = positive(rgb - base.rgb * keyDiffuse.rgb * diffuseLoss);
 #endif
-#if defined(AK_ENV_COMP) || defined(OBJ_CUBE)
-#ifdef OBJ_CUBE
+#if defined(AK_ENV_COMP) || defined(OBJ_CUBE) || defined(FAM_CUBE)
+#if defined(OBJ_CUBE) || (defined(FAM_CUBE) && !defined(FAM_WORLD))
 	// The legacy visor passes both viewer and N in object space.
 	vec3 nWorld = N;
 #else
 	// ENVM has its own reflection coverage in MAIN.a. Orthonormality of
 	// interpolated basis rows is not guaranteed. Normalize in world space.
+#ifdef AK_FAMILY
+	vec3 nWorld = floorN.x * row0 + floorN.y * row1 + floorN.z * row2; // a mirror: the original's direction
+#else
 	vec3 nWorld = N.x * row0 + N.y * row1 + N.z * row2;
 	nWorld *= inversesqrt(max(dot(nWorld,nWorld), 0.0001));
+#if defined(AK_FLOOR) && defined(COMPRESSED_NORMAL)
+	if(dot(xy,xy) > 1.0) nWorld = floorN.x * row0 + floorN.y * row1 + floorN.z * row2;
+#endif
+#endif
 #endif
 	viewer *= inversesqrt(max(dot(viewer,viewer), 0.0001));
 	vec3 reflected = reflect(-viewer,nWorld);
 	float angle = 1.0 - saturate(dot(viewer,nWorld));
 	float falloff = mix(1.0 - 0.65 * roughness, 1.0, angle*angle*angle*angle*angle);
 	// Positive bias softens reflection detail only when the cube has mips.
+#ifdef AK_FAMILY
+	// The original's full share and sharpness: these are mirrors (helmets, droids, chrome) and nobody has looked at them yet.
+	famSky = texture(FAM_CUBE, reflected).rgb;
+	rgb = mix(rgb, famSky, famEnv);
+#else
 	vec3 environment = texture(environmentMap, reflected, 3.0 * roughness * roughness).rgb;
 	rgb = mix(rgb, environment, base.a * falloff);
+#endif
 #endif
 #else
 #ifdef ANISO_LOBE
@@ -946,6 +1122,9 @@ vec3 row2 = t7.xyz;
 #if defined(AK_EMIT_COMP) || defined(AK_COCKPIT_COMP)
 	glow += emission * tintA.r;
 #endif
+#ifdef FAM_BLOOM
+	glow += famBloom * tintA.r;
+#endif
 	alpha = keyDiffuse.a > 0.0 ? keySpecular.a : glow;
 #endif
 #endif
@@ -955,6 +1134,41 @@ vec3 row2 = t7.xyz;
 	float peakRgb = max(rgb.r,max(rgb.g,rgb.b));
 	float over = positive(peakRgb - 0.76);
 	rgb *= (peakRgb - over + over / (1.0 + over / 0.24)) / max(0.00001, peakRgb);
+#endif
+#ifdef AK_FLOOR
+	// Light plus shine of the original, term by term, are the floor: our light adds squares, so two weak lamps, or a lamp and its
+	// shine, came out darker than the original's plain sum.
+	vec3 floorLit = v0.xyz + keyDiffuse.rgb + (1.0 - positive(floorFacing)) * tangentMinusDiffuse.rgb + min(floorFacing,0.0) * tangentMinusBack.rgb;
+#ifdef AK_COCKPIT_COMP
+	floorLit = saturate(floorLit) * cabinColor;
+#endif
+#if defined(AK_EMIT_COMP) || defined(AK_HULL_EMIT) || defined(AK_COCKPIT_COMP)
+	floorLit += emission;
+#elif defined(AK_WINDOW_EMISSIVE)
+	floorLit += base.a;
+#elif defined(AK_FAMILY)
+	floorLit += famEmit;
+#endif
+	vec3 floorRgb = base.rgb * saturate(floorLit);
+#ifdef AK_FAMILY
+	floorRgb = mix(mix(floorRgb, base.rgb, famGlow), famSky, famEnv);
+#elif defined(AK_ENV_COMP) || defined(OBJ_CUBE)
+	floorRgb = mix(floorRgb, environment, base.a);
+#endif
+#ifdef HAS_SPEC
+	float floorHalf = saturate(dot(H,floorN));
+#ifdef ANISO_LOBE
+	float floorShine = positive(pow(1.0 - abs(1.0 - 1.25 * floorHalf), localDirection.w * 0.15) - 0.15) * saturate(floorFacing);
+#else
+	float floorShine = pow(floorHalf, localDirection.w);
+#endif
+	vec3 floorSpec = mask * (vertexSpecular + keySpecular.rgb * materialSpec.rgb * floorShine);
+#ifdef AK_HULL_LOD
+	floorSpec *= mask; // the original takes the mask twice here
+#endif
+	floorRgb += floorSpec * (tangentMinusDiffuse.a > 0.0 ? 0.5 : 1.0);
+#endif
+	rgb = max(rgb, floorRgb);
 #endif
 	vec4 o=vec4(rgb,alpha);
  o.a*=uOpacity;

@@ -1,6 +1,8 @@
 #include "select.h"
 namespace NativeMaterial {
 #include "shader.inc"
+#include "closeup.inc"
+#include "relief.inc"
 #ifdef SWG_NATIVE_COMPANIONS
 static const char companionSource[]=R"SWGCOMP(precision highp float;
 precision highp int;
@@ -97,6 +99,9 @@ vec3 saturate(vec3 x){return clamp(x,0.,1.);}
 // cubemaps, ship paint, cutouts, bloom assets and their alpha contract alone.
 #if defined(AK_SCENE_RADIANCE) && defined(AK_LIGHTING) && defined(AK_BRDF) && defined(HAS_SPEC) && !defined(HULL_SURFACE) && !defined(AK_COCKPIT_COMP) && !defined(AK_HAIR_COMP) && !defined(AK_EMIT_COMP) && !defined(AK_ENV_COMP) && !defined(OBJ_CUBE)
 #define AK_SURFACE_ENERGY 1
+#endif
+#if defined(AK_BRDF) && defined(AK_NEVER_DARKER)
+#define AK_FLOOR 1
 #endif
 #define localDirection pc[0]
 #define keyDiffuse pc[1]
@@ -356,6 +361,13 @@ vec3 row2 = t7.xyz;
 #elif defined(AK_TINT) || defined(AK_TINT_SPEC) || defined(AK_TINT_BLEND) || defined(AK_TINT_ANISO) || defined(AK_TINT_COMP)
 	base.rgb *= tintA.rgb;
 #endif
+#ifdef AK_CLOSEUP
+#ifdef OBJ_NORMAL
+	base.rgb *= akCloseup(baseMap,baseUV,true);
+#else
+	base.rgb *= akCloseup(baseMap,baseUV,false);
+#endif
+#endif
 
 	// Use the authored normal and the same signed hemispheric interpolation
 	// as the Source pixel_program/include/functions.inc. DOT3 vertex shaders
@@ -367,6 +379,12 @@ vec3 row2 = t7.xyz;
 	vec3 N = vec3(xy, sqrt(saturate(1.0 - dot(xy,xy))));
 #elif !defined(OBJ_NORMAL)
 	vec3 N = relief.rgb * 2.0 - 1.0;
+#endif
+#if defined(AK_FLOOR) && !defined(OBJ_NORMAL)
+	vec3 floorN = N; // as the original reads it: not sharpened, not smoothed
+#ifdef COMPRESSED_NORMAL
+	floorN.z = sqrt(abs(1.0 - dot(xy,xy))); // and with its own rule for slopes over 1
+#endif
 #endif
 #if defined(AK_MIP_ROUGHNESS) && defined(AK_SURFACE_ENERGY) && (defined(AK_SPEC) || defined(AK_SPEC_DETAIL))
 #define AK_FILTERED_VARIANCE 1
@@ -488,6 +506,26 @@ vec3 row2 = t7.xyz;
 	// The second coat carries no authored relief. Blend toward the
 	// geometric normal where that coat covers the underlying plaster.
 	N = mix(vec3(0.0,0.0,1.0),N,wallWeight);
+#endif
+#ifdef AK_CLOSEUP
+	N += akSlope;
+#endif
+#ifdef AK_FLOOR
+	// The surface and the light as the original has them; ours are used for everything above this floor.
+#ifdef OBJ_NORMAL
+	vec3 floorN = N;
+#else
+#ifdef AK_FAMILY
+	floorN = mix(floorN,vec3(0.0,0.0,1.0),famFlat);
+#endif
+#ifdef AK_CLOSEUP
+	floorN += akSlope;
+#endif
+#endif
+#if defined(HAS_SPEC) || defined(OBJ_NORMAL) || defined(COMPRESSED_NORMAL)
+	floorN *= inversesqrt(max(dot(floorN,floorN),0.0001));
+#endif
+	float floorFacing = dot(floorN,L);
 #endif
 	N *= inversesqrt(max(dot(N,N), 0.0001));
 #ifdef AK_BRDF
@@ -815,6 +853,18 @@ vec3 row2 = t7.xyz;
 	// contrast to a subpixel highlight. A flat surface keeps its power.
 	roughness = min(0.90,sqrt(sqrt(roughness*roughness*roughness*roughness + 0.16 * variance)));
 #endif
+#ifdef AK_CALM_HIGHLIGHTS
+	{
+		// R5-FILAMENT-06. How fast the surface turns against the highlight between neighbouring pixels (bump, curvature and
+		// far detail alike). A highlight narrower than that sparkles when the camera moves, so widen it to the pixel. The
+		// estimates above measure some of the same turning: take the larger one, never the sum. Energy stays (GGX is normalized).
+		vec3 turning = N - H;
+		vec3 turnX = dFdx(turning), turnY = dFdy(turning);
+		float sharp = surfaceRoughness(mask);
+		sharp *= sharp;
+		roughness = max(roughness, min(0.90, sqrt(sqrt(sharp * sharp + min(0.2, 0.30 * (dot(turnX,turnX) + dot(turnY,turnY)))))));
+	}
+#endif
 #ifdef PAINT_SURFACE
 	// The two-hue maps already contain painted highlight and shade. Share
 	// direct light between diffuse and the reflective finish. Avoid adding
@@ -960,6 +1010,41 @@ vec3 row2 = t7.xyz;
 	float over = positive(peakRgb - 0.76);
 	rgb *= (peakRgb - over + over / (1.0 + over / 0.24)) / max(0.00001, peakRgb);
 #endif
+#ifdef AK_FLOOR
+	// Light plus shine of the original, term by term, are the floor: our light adds squares, so two weak lamps, or a lamp and its
+	// shine, came out darker than the original's plain sum.
+	vec3 floorLit = v0.xyz + keyDiffuse.rgb + (1.0 - positive(floorFacing)) * tangentMinusDiffuse.rgb + min(floorFacing,0.0) * tangentMinusBack.rgb;
+#ifdef AK_COCKPIT_COMP
+	floorLit = saturate(floorLit) * cabinColor;
+#endif
+#if defined(AK_EMIT_COMP) || defined(AK_HULL_EMIT) || defined(AK_COCKPIT_COMP)
+	floorLit += emission;
+#elif defined(AK_WINDOW_EMISSIVE)
+	floorLit += base.a;
+#elif defined(AK_FAMILY)
+	floorLit += famEmit;
+#endif
+	vec3 floorRgb = base.rgb * saturate(floorLit);
+#ifdef AK_FAMILY
+	floorRgb = mix(mix(floorRgb, base.rgb, famGlow), famSky, famEnv);
+#elif defined(AK_ENV_COMP) || defined(OBJ_CUBE)
+	floorRgb = mix(floorRgb, environment, base.a);
+#endif
+#ifdef HAS_SPEC
+	float floorHalf = saturate(dot(H,floorN));
+#ifdef ANISO_LOBE
+	float floorShine = positive(pow(1.0 - abs(1.0 - 1.25 * floorHalf), localDirection.w * 0.15) - 0.15) * saturate(floorFacing);
+#else
+	float floorShine = pow(floorHalf, localDirection.w);
+#endif
+	vec3 floorSpec = mask * (vertexSpecular + keySpecular.rgb * materialSpec.rgb * floorShine);
+#ifdef AK_HULL_LOD
+	floorSpec *= mask; // the original takes the mask twice here
+#endif
+	floorRgb += floorSpec * (tangentMinusDiffuse.a > 0.0 ? 0.5 : 1.0);
+#endif
+	rgb = max(rgb, floorRgb);
+#endif
 	vec4 o=vec4(rgb,alpha);
  o.a*=uOpacity;
  int cmp=uAlpha.x, a=int(floor(clamp(o.w,0.,1.)*255.+.5)), ref=uAlpha.y;
@@ -1072,8 +1157,9 @@ static bool emitCompanion(SwgGLSL&stage,const Case&c,unsigned mode){
  if(&c==&lamp)return stage.emit("%s",lampSource);
  if(&c==&tree)return stage.emit("%s",treeSource);
  const Policies p=policy(c,mode&4095);
- const bool w=bool(mode&Wall), carved=bool(mode&Relief);
- return stage.emit("#version 300 es\n#define %s 1\n#define AK_BRDF 1\n#define AK_LIGHTING 1\n#define AK_SCENE_RADIANCE 1\n%s%s%s%s%s%s%s%s%s%s",c.name,
+ const bool w=bool(mode&Wall), carved=bool(mode&Relief), close=closeupFor(c);
+ if(close)stage.samplers[13]=stage.samplers[14]=2;
+ return stage.emit("#version 300 es\n#define %s 1\n#define AK_BRDF 1\n#define AK_LIGHTING 1\n#define AK_SCENE_RADIANCE 1\n%s%s%s%s%s%s%s%s%s%s%s%s%s",c.name,
    (mode&Irr)?"#define AK_MASONRY_IRRADIANCE 1\n":"",
    (mode&Filter)?"#define AK_MASONRY_FILTER 1\n":"",
    (mode&Signed)?"#define AK_SIGNED_SKY 1\n":"",
@@ -1082,7 +1168,7 @@ static bool emitCompanion(SwgGLSL&stage,const Case&c,unsigned mode){
    p.mip?"#define AK_MIP_ROUGHNESS 1\n":"",
    carved?"#define AK_CARVED 1\n":"",
    (mode&Ledge)?"#define AK_LEDGE_GUARD 1\n":"",
-   !carved&&p.continuity?"#define AK_LEAF_CONTINUITY 1\n":"",companionSource);
+   !carved&&p.continuity?"#define AK_LEAF_CONTINUITY 1\n":"",calm,never,close?closeupSource:"",companionSource);
 }
 // Link only permutations the native program would have built. Flags use the same defaults.
 struct Bundle {const Case*c=nullptr;unsigned variant=0,relief=0,ledge=0;};
@@ -1114,6 +1200,9 @@ static Bundle lookup(char const*path,const void*bytes,size_t len,unsigned mode,u
 }
 #endif
 
+// Roughness and metal of the HD material maps on unit 15, only for lit materials with a highlight.
+static unsigned materialMaps=0,materialShare=50; // 1 materials, 2 eyes; share of the map in the roughness, percent
+static bool readsMaterialMap(const Case&c,unsigned mode){return materialMaps&&(mode&3)>=2&&!(c.slots>>15&1);}
 static bool convert(SwgGLSL&stage,const Case&c,unsigned mode){
  unsigned slots=0,cubes=0;
  for(int i=0;i<16;++i){
@@ -1130,7 +1219,17 @@ static bool convert(SwgGLSL&stage,const Case&c,unsigned mode){
  if(!p.enabled)return false;
  stage.used=0;
  stage.reads=c.reads;
- return stage.emit("#version 300 es\n#define %s 1\n%s%s%s%s%s%s%s%s%s%s",c.name,
+ const bool maps=readsMaterialMap(c,mode);
+ char mapDefines[96]="";
+ if(maps){
+  stage.samplers[15]=2;
+  snprintf(mapDefines,sizeof mapDefines,"#define AK_MATERIAL_MAP 1\n#define MAP_SHARE %u.0\n%s",materialShare,materialMaps&2?"#define AK_EYE_MAP 1\n":"");
+ }
+ Family const*const family=familyOf(c);
+ const bool close=closeupFor(c),named=reliefFor(c);
+ if(named)stage.samplers[12]=2;
+ if(close)stage.samplers[13]=stage.samplers[14]=2;
+ return stage.emit("#version 300 es\n#define %s 1\n%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s",c.name,family?family->text:"",
   level>=2?"#define AK_BRDF 1\n":"", level==3?"#define AK_LIGHTING 1\n":"",
   p.radiance?"#define AK_SCENE_RADIANCE 1\n":"",
   p.continuity?"#define AK_LEAF_CONTINUITY 1\n":p.leaf?"#define AK_LEAF_TRANSMISSION 1\n":"",
@@ -1138,6 +1237,6 @@ static bool convert(SwgGLSL&stage,const Case&c,unsigned mode){
   p.mip?"#define AK_MIP_ROUGHNESS 1\n":"",
   p.sheetLobe?"#define AK_SHEET_LOBE 1\n":"",
   p.canopy?"#define AK_CANOPY 1\n":"",
-  "",source);
+  calm,never,seamless,mapDefines,close?closeupSource:"",named?reliefSource:"",source);
 }
 }

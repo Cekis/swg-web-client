@@ -37,7 +37,8 @@ struct Pixel {
   switch(type(a)){
    case 0: if(index>31)return out.reject("temp >31");snprintf(n,sizeof n,"r%d",index);break;
    case 1: if(index>1)return out.reject("color >1");snprintf(n,sizeof n,"v%d",index);out.reads|=1u<<(index+8);break;
-   case 2: if(index>31)return out.reject("const >31");snprintf(n,sizeof n,defined[index]?"d%d":"pc[%d]",index);break;
+   case 2: if(index>31)return out.reject("const >31");// ps_1_x constant registers hold -1..1; DXVK 3.1 clamps every read (ps_1_1 and ps_1_4 read back).
+    snprintf(n,sizeof n,defined[index]?"d%d":legacyMode?"clamp(pc[%d],-1.,1.)":"pc[%d]",index);break;
    case 3: if(index>7)return out.reject("coord >7");snprintf(n,sizeof n,legacyMode?"a%d":"t%d",index);if(!legacyMode||!(assigned&(1u<<index)))out.reads|=1u<<index;break;
    default:return out.reject("unexpected reg %08x",a);
   }
@@ -116,7 +117,7 @@ struct Pixel {
    case 19:out.emit("fract(%s)",x);break;
    case 32:out.emit("vec4(pow(abs(%s.x),%s.x))",x,y);break;
    case 35:out.emit("abs(%s)",x);break;
-   case 36:out.emit("(%s*inversesqrt(dot(%s.xyz,%s.xyz)))",x,x,x);break;
+   case 36:out.emit("(%s*(dot(%s.xyz,%s.xyz)>0.?inversesqrt(dot(%s.xyz,%s.xyz)):0.))",x,x,x,x,x);break; // D3D9 nrm of zero is zero
    case 37:out.emit("vec4(cos(%s.x),sin(%s.x),0.,0.)",x,x);break;
    case 66:{
     int i=reg(a[2]);

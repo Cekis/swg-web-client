@@ -19,6 +19,7 @@ class Gl08TextureData;
 #include "sharedFoundation/PersistentCrcString.h"
 #include "clientGraphics/Texture.def"
 #include "sharedMath/PackedArgb.h"
+#include "sharedObject/SceneChange.h"
 
 // ======================================================================
 
@@ -116,7 +117,16 @@ public:
 
 	typedef TextureGraphicsData::LockData LockData;
 
+	SceneChange::Id getSceneId() const { return m_sceneId; }
+
 private:
+
+	// The picture inside this texture was written again. Exchanging a texture for another is told by the shader.
+	void        contentChanged() const;
+	static void lookAt(void const *texture, SceneChange::State &state);
+
+	SceneChange::Id                          m_sceneId = SceneChange::born(SceneChange::texture, this, lookAt);
+	mutable unsigned                         m_contentNumber = 0;
 
 	mutable int                              m_referenceCount;
 	PersistentCrcString                      m_crcString;

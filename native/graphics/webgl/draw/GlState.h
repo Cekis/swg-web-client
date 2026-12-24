@@ -21,10 +21,15 @@ extern "C" bool swg_program_current(GLuint*id);
 extern "C" void swg_program_unknown();
 #if SWG_GL_STATE
 namespace Web { namespace GlState {
+// Ground layers wait here until something else touches the card (KeptGround.inc).
+inline bool waiting=false;
+inline void (*letGo)()=nullptr;
+inline void first(){if(waiting)letGo();}
 enum {Units=16,Attributes=16};
 template<class T> struct Known {
  T v{};bool known=false;
  // True when the caller must send the new value.
+ bool change(T const&n){if(known&&!memcmp(&v,&n,sizeof(T)))return false;first();return set(n);}
  bool set(T const&n){if(known&&!memcmp(&v,&n,sizeof(T)))return false;v=n;known=true;return true;}
 };
 struct Rect{GLint a[4];};
@@ -62,52 +67,55 @@ inline bool pointerIs(int i,Pointer const&p){
  return mainBound()&&unsigned(i)<Attributes&&s.pointer[i].known&&!memcmp(&s.pointer[i].v,&p,sizeof p);
 }
 
-inline void toggle(GLenum k,bool on){auto*c=cap(k);if(c&&!c->set(on))return;if(on)::glEnable(k);else ::glDisable(k);}
+inline void toggle(GLenum k,bool on){
+ bool const own=k==GL_SCISSOR_TEST||k==GL_CULL_FACE||k==GL_POLYGON_OFFSET_FILL;auto*c=cap(k);
+ if(!own||!c||!c->known||c->v!=int(on))first();
+ if(c&&!c->set(on))return;if(on)::glEnable(k);else ::glDisable(k);}
 inline void enable(GLenum k){toggle(k,true);}
 inline void disable(GLenum k){toggle(k,false);}
-inline GLboolean isEnabled(GLenum k){
+inline GLboolean isEnabled(GLenum k){first();
  auto*c=cap(k);if(!c)return ::glIsEnabled(k);
  if(!c->known)c->set(::glIsEnabled(k)!=0);
  return c->v?GL_TRUE:GL_FALSE;
 }
-inline void viewport(GLint x,GLint y,GLsizei w,GLsizei h){if(s.viewport.set({{x,y,w,h}}))::glViewport(x,y,w,h);}
-inline void scissor(GLint x,GLint y,GLsizei w,GLsizei h){if(s.scissor.set({{x,y,w,h}}))::glScissor(x,y,w,h);}
-inline void colorMask(GLboolean r,GLboolean g,GLboolean b,GLboolean a){
+inline void viewport(GLint x,GLint y,GLsizei w,GLsizei h){if(s.viewport.change({{x,y,w,h}}))::glViewport(x,y,w,h);}
+inline void scissor(GLint x,GLint y,GLsizei w,GLsizei h){if(s.scissor.change({{x,y,w,h}}))::glScissor(x,y,w,h);}
+inline void colorMask(GLboolean r,GLboolean g,GLboolean b,GLboolean a){first();
  auto n=[](GLboolean v){return GLboolean(v?1:0);};
  if(s.colorMask.set({{n(r),n(g),n(b),n(a)}}))::glColorMask(r,g,b,a);
 }
-inline void depthMask(GLboolean on){if(s.depthMask.set(on?1:0))::glDepthMask(on);}
-inline void depthFunc(GLenum f){if(s.depthFunc.set(f))::glDepthFunc(f);}
-inline void cullFace(GLenum f){if(s.cullFace.set(f))::glCullFace(f);}
-inline void frontFace(GLenum f){if(s.frontFace.set(f))::glFrontFace(f);}
-inline void stencilMask(GLuint m){if(s.stencilMask.set(m))::glStencilMask(m);}
+inline void depthMask(GLboolean on){first();if(s.depthMask.set(on?1:0))::glDepthMask(on);}
+inline void depthFunc(GLenum f){first();if(s.depthFunc.set(f))::glDepthFunc(f);}
+inline void cullFace(GLenum f){if(s.cullFace.change(f))::glCullFace(f);}
+inline void frontFace(GLenum f){if(s.frontFace.change(f))::glFrontFace(f);}
+inline void stencilMask(GLuint m){first();if(s.stencilMask.set(m))::glStencilMask(m);}
 inline void clearStencil(GLint v){if(s.clearStencil.set(v))::glClearStencil(v);}
 inline void clearDepth(GLfloat v){if(s.clearDepth.set(v))::glClearDepthf(v);}
 inline void clearColor(GLfloat r,GLfloat g,GLfloat b,GLfloat a){if(s.clearColor.set({{r,g,b,a}}))::glClearColor(r,g,b,a);}
-inline void depthRange(GLfloat n,GLfloat f){if(s.depthRange.set({{n,f,0,0}}))::glDepthRangef(n,f);}
-inline void polygonOffset(GLfloat a,GLfloat b){if(s.polygonOffset.set({{a,b,0,0}}))::glPolygonOffset(a,b);}
-inline void blendFuncSeparate(GLenum a,GLenum b,GLenum c,GLenum d){if(s.blendFunc.set({{a,b,c,d}}))::glBlendFuncSeparate(a,b,c,d);}
-inline void blendFunc(GLenum a,GLenum b){if(s.blendFunc.set({{a,b,a,b}}))::glBlendFunc(a,b);}
-inline void blendEquationSeparate(GLenum a,GLenum b){if(s.blendEquation.set({{GLint(a),GLint(b),0,0}}))::glBlendEquationSeparate(a,b);}
-inline void blendEquation(GLenum a){if(s.blendEquation.set({{GLint(a),GLint(a),0,0}}))::glBlendEquation(a);}
+inline void depthRange(GLfloat n,GLfloat f){if(s.depthRange.change({{n,f,0,0}}))::glDepthRangef(n,f);}
+inline void polygonOffset(GLfloat a,GLfloat b){if(s.polygonOffset.change({{a,b,0,0}}))::glPolygonOffset(a,b);}
+inline void blendFuncSeparate(GLenum a,GLenum b,GLenum c,GLenum d){first();if(s.blendFunc.set({{a,b,c,d}}))::glBlendFuncSeparate(a,b,c,d);}
+inline void blendFunc(GLenum a,GLenum b){first();if(s.blendFunc.set({{a,b,a,b}}))::glBlendFunc(a,b);}
+inline void blendEquationSeparate(GLenum a,GLenum b){first();if(s.blendEquation.set({{GLint(a),GLint(b),0,0}}))::glBlendEquationSeparate(a,b);}
+inline void blendEquation(GLenum a){first();if(s.blendEquation.set({{GLint(a),GLint(a),0,0}}))::glBlendEquation(a);}
 
-inline void activeTexture(GLenum u){if(s.unit.set(u-GL_TEXTURE0))::glActiveTexture(u);}
-inline void bindTexture(GLenum t,GLuint id){
+inline void activeTexture(GLenum u){first();if(s.unit.set(u-GL_TEXTURE0))::glActiveTexture(u);}
+inline void bindTexture(GLenum t,GLuint id){first();
  int const k=target(t),u=unit();
  if(k>=0&&u>=0&&!s.texture[u][k].set(id))return;
  if(k>=0&&u<0)for(auto&x:s.texture)x[k]={}; // unknown or untracked unit: some binding changed
  ::glBindTexture(t,id);
 }
-inline void deleteTextures(GLsizei n,GLuint const*ids){
+inline void deleteTextures(GLsizei n,GLuint const*ids){first();
  ::glDeleteTextures(n,ids);
  for(GLsizei i=0;i<n;i++)if(ids[i])for(auto&u:s.texture)for(auto&k:u)if(k.known&&k.v==ids[i])k.v=0;
 }
-inline void bindSampler(GLuint u,GLuint id){if(u<Units&&!s.sampler[u].set(id))return;::glBindSampler(u,id);}
-inline void deleteSamplers(GLsizei n,GLuint const*ids){
+inline void bindSampler(GLuint u,GLuint id){first();if(u<Units&&!s.sampler[u].set(id))return;::glBindSampler(u,id);}
+inline void deleteSamplers(GLsizei n,GLuint const*ids){first();
  ::glDeleteSamplers(n,ids);
  for(GLsizei i=0;i<n;i++)if(ids[i])for(auto&k:s.sampler)if(k.known&&k.v==ids[i])k.v=0;
 }
-inline void bindBuffer(GLenum t,GLuint id){
+inline void bindBuffer(GLenum t,GLuint id){first();
  if(t==GL_ARRAY_BUFFER){if(!s.arrayBuffer.set(id))return;}
  else if(t==GL_PIXEL_UNPACK_BUFFER){if(!s.unpackBuffer.set(id))return;}
  else if(t==GL_ELEMENT_ARRAY_BUFFER){
@@ -116,7 +124,7 @@ inline void bindBuffer(GLenum t,GLuint id){
  }
  ::glBindBuffer(t,id);
 }
-inline void deleteBuffers(GLsizei n,GLuint const*ids){
+inline void deleteBuffers(GLsizei n,GLuint const*ids){first();
  ::glDeleteBuffers(n,ids);
  for(GLsizei i=0;i<n;i++)if(ids[i]){
   Known<GLuint>*const bound[]={&s.arrayBuffer,&s.unpackBuffer};
@@ -126,15 +134,15 @@ inline void deleteBuffers(GLsizei n,GLuint const*ids){
   for(auto&p:s.pointer)if(p.known&&p.v.buffer==ids[i])p={};
  }
 }
-inline void bindVertexArray(GLuint id){if(s.vao.set(id))::glBindVertexArray(id);}
-inline void deleteVertexArrays(GLsizei n,GLuint const*ids){
+inline void bindVertexArray(GLuint id){first();if(s.vao.set(id))::glBindVertexArray(id);}
+inline void deleteVertexArrays(GLsizei n,GLuint const*ids){first();
  ::glDeleteVertexArrays(n,ids);
  for(GLsizei i=0;i<n;i++)if(ids[i]){
   if(s.vao.known&&s.vao.v==ids[i])s.vao.v=0;
   if(s.mainVao==ids[i])mainVertexArray(0);
  }
 }
-inline void attribEnabled(GLuint i,bool on){
+inline void attribEnabled(GLuint i,bool on){first();
  if(i<Attributes){
   if(mainBound()){if(!s.enabled[i].set(on))return;}
   else if(!s.vao.known)s.enabled[i]={};
@@ -143,11 +151,11 @@ inline void attribEnabled(GLuint i,bool on){
 }
 inline void enableAttrib(GLuint i){attribEnabled(i,true);}
 inline void disableAttrib(GLuint i){attribEnabled(i,false);}
-inline void attrib4f(GLuint i,GLfloat x,GLfloat y,GLfloat z,GLfloat w){
+inline void attrib4f(GLuint i,GLfloat x,GLfloat y,GLfloat z,GLfloat w){first();
  if(i<Attributes&&!s.constant[i].set({{x,y,z,w}}))return;
  ::glVertexAttrib4f(i,x,y,z,w);
 }
-inline void attribPointer(GLuint i,GLint size,GLenum type,GLboolean norm,GLsizei stride,void const*offset){
+inline void attribPointer(GLuint i,GLint size,GLenum type,GLboolean norm,GLsizei stride,void const*offset){first();
  if(i<Attributes){
   size_t const at=reinterpret_cast<size_t>(offset);
   if(mainBound()&&s.arrayBuffer.known&&at==GLuint(at)){
@@ -156,12 +164,12 @@ inline void attribPointer(GLuint i,GLint size,GLenum type,GLboolean norm,GLsizei
  }
  ::glVertexAttribPointer(i,size,type,norm,stride,offset);
 }
-inline void bindFramebuffer(GLenum t,GLuint id){
+inline void bindFramebuffer(GLenum t,GLuint id){first();
  bool const draw=t!=GL_READ_FRAMEBUFFER,read=t!=GL_DRAW_FRAMEBUFFER;
  bool const a=draw&&s.drawFbo.set(id),b=read&&s.readFbo.set(id);
  if(a||b)::glBindFramebuffer(t,id);
 }
-inline void deleteFramebuffers(GLsizei n,GLuint const*ids){
+inline void deleteFramebuffers(GLsizei n,GLuint const*ids){first();
  ::glDeleteFramebuffers(n,ids);
  Known<GLuint>*const bound[]={&s.drawFbo,&s.readFbo};
  for(GLsizei i=0;i<n;i++)if(ids[i])for(auto*f:bound)if(f->known&&f->v==ids[i])f->v=0;
@@ -172,7 +180,7 @@ inline void readBuffer(GLenum b){
  ::glReadBuffer(b);
 }
 
-inline void getIntegerv(GLenum k,GLint*out){
+inline void getIntegerv(GLenum k,GLint*out){first();
  auto one=[&](Known<GLuint>&f){if(!f.known){GLint v=0;::glGetIntegerv(k,&v);f.set(GLuint(v));}*out=GLint(f.v);};
  auto rect=[&](Known<Rect>&f){if(!f.known){Rect r;::glGetIntegerv(k,r.a);f.set(r);}memcpy(out,f.v.a,sizeof(Rect));};
  int const u=unit();
@@ -203,7 +211,7 @@ inline void getIntegerv(GLenum k,GLint*out){
   for(auto&f:s.surface)if(f.name==k){if(!f.value.known){GLint v=0;::glGetIntegerv(k,&v);f.value.set(v);}*out=f.value.v;return;}
  ::glGetIntegerv(k,out);
 }
-inline void getBooleanv(GLenum k,GLboolean*out){
+inline void getBooleanv(GLenum k,GLboolean*out){first();
  if(k==GL_COLOR_WRITEMASK){
   if(!s.colorMask.known){Mask m;::glGetBooleanv(k,m.a);for(auto&b:m.a)b=b?1:0;s.colorMask.set(m);}
   memcpy(out,s.colorMask.v.a,4);return;
@@ -285,9 +293,12 @@ inline void newFrame(GLuint){}
 inline void beforeDraw(){}
 inline void verify(){}
 #endif
-inline void drawArrays(GLenum m,GLint a,GLsizei n){verify();::glDrawArrays(m,a,n);}
-inline void drawElements(GLenum m,GLsizei n,GLenum t,void const*p){verify();::glDrawElements(m,n,t,p);}
-inline void deleteProgram(GLuint id){::glDeleteProgram(id);swg_program_deleted(id);}
+inline void drawArrays(GLenum m,GLint a,GLsizei n){first();verify();::glDrawArrays(m,a,n);}
+inline void drawElements(GLenum m,GLsizei n,GLenum t,void const*p){first();verify();::glDrawElements(m,n,t,p);}
+inline void drawElementsInstanced(GLenum m,GLsizei n,GLenum t,void const*p,GLsizei k){first();verify();::glDrawElementsInstanced(m,n,t,p,k);}
+inline void useProgram(GLuint id){first();swg_program_use(id);}
+inline void clearTargets(GLbitfield m){first();::glClear(m);}
+inline void deleteProgram(GLuint id){first();::glDeleteProgram(id);swg_program_deleted(id);}
 }}
 #define glEnable Web::GlState::enable
 #define glDisable Web::GlState::disable
@@ -330,7 +341,9 @@ inline void deleteProgram(GLuint id){::glDeleteProgram(id);swg_program_deleted(i
 #define glGetBooleanv Web::GlState::getBooleanv
 #define glDrawArrays Web::GlState::drawArrays
 #define glDrawElements Web::GlState::drawElements
-#define glUseProgram swg_program_use
+#define glUseProgram Web::GlState::useProgram
+#define glClear Web::GlState::clearTargets
+#define glDrawElementsInstanced Web::GlState::drawElementsInstanced
 #define glDeleteProgram Web::GlState::deleteProgram
 #else
 namespace Web { namespace GlState {

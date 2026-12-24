@@ -12,6 +12,7 @@
 #endif
 extern "C" unsigned swg_contact_depth();
 #endif
+namespace Web { namespace Primary { static void copyColor(GLuint,int,int); } }
 namespace Web { namespace River {
 #include "RiverPrograms.inc"
 
@@ -108,6 +109,7 @@ static bool snapshot(){
   r.fresh=false;
   if(r.color)glDeleteTextures(1,&r.color);
   r.color=0;r.w=r.h=0;
+  glDrain("river storage (earlier)");
   glGenTextures(1,&r.color);
   if(!r.color)return fail("river capture","allocation");
   glBindTexture(GL_TEXTURE_2D,r.color);
@@ -117,11 +119,11 @@ static bool snapshot(){
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-  if(!glCheck("river storage"))return false;
+  if(!glCheckAlways("river storage"))return false;
   r.w=g.w;r.h=g.h;
  }else glBindTexture(GL_TEXTURE_2D,r.color);
  if(!r.fresh){
-  glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,r.w,r.h);
+  Primary::copyColor(r.color,r.w,r.h);
   if(!glCheck("river capture"))return false;
   r.fresh=true;
 #ifdef SWG_GL07_RIVER_DEPTH

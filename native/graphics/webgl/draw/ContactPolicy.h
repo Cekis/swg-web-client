@@ -7,9 +7,10 @@ struct Policy {
  enum { Size=256, Length=80 };
  bool enabled=false, published=false, adaptive=false;
  float intensity=0, rayScale=0, tileScale=0, score=0;
+ float weight=1; // weather switch of the cast sun shadows, this frame only
  float proj[4]={}, sun[4]={}, tile[16]={};
  void begin(){
-  published=false;proj[0]=score=sun[3]=0.f;
+  published=false;proj[0]=score=sun[3]=0.f;weight=1.f;
  }
  void perspective(float x,float y,float q,float offset,float w){
   if(w==1.f && q>1.f && offset<0.f && x>0.f && y>0.f){
@@ -54,10 +55,13 @@ struct Policy {
   if(score>0.f && sun[3]>=0.f && len>.9f && len<1.1f){
    float scale=1.f/__builtin_sqrtf(len);
    for(int i=0;i<3;++i)p[16+i]=sun[i]*scale;
-   p[19]=sun[3]>.65f?.65f:sun[3];
+   p[19]=(sun[3]>.65f?.65f:sun[3])*weight;
   }
   if(published && tile[12]>0.f && tile[12]<=.60f)
+  {
    for(int i=0;i<16;++i)p[20+i]=tile[i];
+   p[32]*=weight;
+  }
   for(int i=0;i<36;++i)c[i]=p[i];
   return true;
  }

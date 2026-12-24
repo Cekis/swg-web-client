@@ -124,7 +124,11 @@ GLuint buildFF(){
  if(!ok){char why[160]={};glGetProgramInfoLog(pr,sizeof(why),nullptr,why);fail("fixed link",why);glDeleteProgram(pr);return 0;}
  return pr;
 }
+namespace Ahead { void restart(); }
 void forgetResources(){
+ if(g.handle&&!g.lost)swg_ahead_dispose();
+ Ahead::restart();
+ Closeup::sampler=0;reliefSampler=0;
  for(auto&name:nullStage)name=0;
  swg_program_forget_all();ff=0;for(auto &s:samples)s={};
  emitters.clear();memset(ambient,0,sizeof(ambient));

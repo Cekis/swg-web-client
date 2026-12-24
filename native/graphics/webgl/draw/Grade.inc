@@ -33,6 +33,7 @@ struct Resources {
  GLenum format=0;
  bool tested=false,admitted=false;
  int failedPair=0,failedW=0,failedH=0;
+ GLuint seen=0; // the finished world this frame, as the colour step reads it
 };
 static Resources r;
 #if defined(SWG_GRADE_PINNED_QA)
@@ -167,7 +168,7 @@ void release(){
  if(r.linearClamp)glDeleteSamplers(1,&r.linearClamp);
  if(r.pointWrap)glDeleteSamplers(1,&r.pointWrap);
  r.linearClamp=r.pointWrap=r.mask=0;
- r.program=r.vao=r.source=0;r.w=r.h=r.pair=r.format=0;
+ r.program=r.vao=r.source=r.seen=0;r.w=r.h=r.pair=r.format=0;
 }
 GLuint compile(GLenum stage,char const *src){
  GLuint id=glCreateShader(stage);
@@ -185,12 +186,14 @@ bool fallback(char const *reason,GLenum error=GL_NO_ERROR){
  std::fprintf(stderr,"SWG WebGL optional grade fallback %s gl=0x%x\n",reason,unsigned(error));
  return false;
 }
-bool stageCheck(char const *reason){
+bool stageCheckAlways(char const *reason){
  GLenum const first=glGetError();
  if(first==GL_NO_ERROR)return true;
  for(int i=0;i<8 && glGetError()!=GL_NO_ERROR;++i){}
  return fallback(reason,first);
 }
+// PERF-03: per-frame stage checks only in strict mode (see Common.h glCheck).
+bool stageCheck(char const *reason){return !g.strictGL||stageCheckAlways(reason);}
 bool sampler(GLuint&name,GLenum mode,GLenum filter){
  if(name)return true;
  glGenSamplers(1,&name);
@@ -231,7 +234,7 @@ bool prepare(int pair,int w,int h,GLenum format,unsigned mask){
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-  if(!stageCheck("grade storage")){release();return false;}
+  if(!stageCheckAlways("grade storage")){release();return false;}
   r.w=w;r.h=h;r.format=format;
  }else glBindTexture(GL_TEXTURE_2D,r.source);
  return true;
@@ -241,8 +244,11 @@ bool run(int pair,float const *v,Maps&maps){
  if(!g.handle||g.lost||!g.scene||g.target||w<=0||h<=0)return false;
  GLint draw=-1,read=-1,alpha=-1,buffer=0;
  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
- glGetIntegerv(GL_ALPHA_BITS,&alpha);glGetIntegerv(GL_READ_BUFFER,&buffer);
- if(draw||read||(alpha!=0&&alpha!=8)||buffer!=GL_BACK)return false;
+ GLint const primary=GLint(Primary::id());
+ // Our own multisampled surface is always RGB8 (Multisample.inc); asking would stop the game.
+ if(primary){alpha=0;buffer=GL_COLOR_ATTACHMENT0;}
+ else{glGetIntegerv(GL_ALPHA_BITS,&alpha);glGetIntegerv(GL_READ_BUFFER,&buffer);}
+ if(draw!=primary||read!=primary||(alpha!=0&&alpha!=8)||buffer!=(primary?GL_COLOR_ATTACHMENT0:GL_BACK))return false;
 #if defined(SWG_CONTACT)
  if(pair==1&&sky.enabled&&sky.air[0]>0&&sky.air[1]>sky.air[0]&&
     (sky.air[7]>0||sky.air[11]>0||(v[9]>0&&sky.score>0))){
@@ -268,7 +274,7 @@ bool run(int pair,float const *v,Maps&maps){
  glBindSampler(0,0);
  // Read the WebGL default buffer's implicit resolve only. No CPU readback,
  // no FBO rebinding or state changes to the depth or stencil attachments.
- glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,w,h);
+ Primary::copyColor(r.source,w,h);
  if(!stageCheck("grade copy"))return false;
  glUseProgram(r.program);glBindVertexArray(r.vao);
  glViewport(0,0,w,h);
@@ -302,6 +308,7 @@ bool run(int pair,float const *v,Maps&maps){
  glUniform4f(loc("c12"),v[2],1,maps.noise?1.f:0.f,g.time);
  if(!stageCheck("grade bind"))return false;
  glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+ r.seen=r.source;
  return (trial.complete=stageCheck("grade draw"));
 }
 bool resolve(Texture const *source,Texture const *lut,Texture const *noise,float strength){
@@ -338,6 +345,8 @@ static void gradeDrop(bool lost){
  Grade::r=Grade::Resources{};Grade::sky=Grade::Atmosphere{};
 }
 } // Web
+// The finished world as the colour step read it (nearest, same size as the canvas).
+extern "C" unsigned swg_grade_source(){return Web::Grade::r.seen;}
 extern "C" bool DrawSceneGradeV2(Texture const *s,Texture const *l,Texture const *n,float strength){
  return Web::Grade::resolve(s,l,n,strength);
 }

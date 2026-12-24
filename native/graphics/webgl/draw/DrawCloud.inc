@@ -21,6 +21,7 @@ static bool render(GLenum mode,int base,Index const*ix,int n){
  // Only the immutable input normal and tangent are retained verbatim. The
  // original shader has no use for vertex colors or UV7, validated at link.
  GLuint vao=0,vbo=0;GLint previous=0;glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&previous);
+ GLint layout=0;glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&layout);   // the draw goes on with it when the cloud cannot be split
  glGenVertexArrays(1,&vao);glGenBuffers(1,&vbo);
  bool rendered=false;
  if(vao&&vbo){
@@ -33,7 +34,7 @@ static bool render(GLenum mode,int base,Index const*ix,int n){
   if(glCheck("cloud near split setup")){
    glDrawArrays(GL_TRIANGLES,0,clipped.n);rendered=true;issued=clipped.n;
   }
-  glBindBuffer(GL_ARRAY_BUFFER,GLuint(previous));glBindVertexArray(g.vao);
+  glBindBuffer(GL_ARRAY_BUFFER,GLuint(previous));glBindVertexArray(GLuint(layout));
  }
  if(vao)glDeleteVertexArrays(1,&vao);if(vbo)glDeleteBuffers(1,&vbo);
  return rendered;

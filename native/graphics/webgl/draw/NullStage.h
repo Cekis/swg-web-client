@@ -4,8 +4,8 @@
 // R2-GFX-01: ps_1_1..1_4 included (previously ps_2_0 only). ps_1_x declares no sampler type; with nothing bound
 //            the stage is sampled as 2D (dimension 0 -> 2).
 // R2-GFX-02: a local record that is only a placeholder (texture NULL) is treated as absent.
-// The bound backing is opaque black (0,0,0,1), D3D9's documented result for a NULL stage. Not read back from
-// the reference DXVK renderer.
+// The bound backing is opaque black (0,0,0,1), D3D9's documented result for a NULL stage. Read back from
+// the reference DXVK 3.1 for ps_1_1, ps_1_4 and ps_2_0 (2D, cube, volume): perf-fanout/shaders/oracle.
 // Unknown declarations, globals, ENVM and invalid/active resources keep the renderer's normal validation path.
 namespace SwgNullStage {
 inline bool psVersionDrawn(unsigned version){

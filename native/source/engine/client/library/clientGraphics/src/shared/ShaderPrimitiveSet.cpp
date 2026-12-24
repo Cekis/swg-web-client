@@ -28,6 +28,7 @@
 
 #include <vector>
 #include <algorithm>
+#include <typeinfo>
 
 // ======================================================================
 
@@ -70,6 +71,9 @@ public:
 	void                        setTexture(Tag tag, const Texture &texture);
 
 	bool                        collide(Vector const & start_o, Vector const & end_o, CollideParameters const & collideParameters, CollisionInfo & result) const;
+#ifdef __EMSCRIPTEN__
+	Appearance const &          getOwner() const { return m_owner; }
+#endif
 
 private:
 
@@ -228,6 +232,27 @@ void ShaderPrimitiveSet::LocalShaderPrimitive::prepareToDraw() const
 	Graphics::setObjectToWorldTransformAndScale(m_owner.getTransform_w(), m_owner.getScale());
 	m_template.prepareToDraw(m_owner.getTransform_w());
 }
+
+// ----------------------------------------------------------------------
+#ifdef __EMSCRIPTEN__
+// For ShaderPrimitiveSorter: the mesh of a static mesh primitive, or 0 for any other kind of primitive. Two primitives
+// with the same mesh differ only in their shader and in the transform and scale returned here.
+
+void const *shaderPrimitiveSetGetMesh(ShaderPrimitive const &shaderPrimitive, Transform const *&transform, Vector const *&scale)
+{
+	if (typeid(shaderPrimitive) != typeid(ShaderPrimitiveSet::LocalShaderPrimitive))
+		return 0;
+
+	ShaderPrimitiveSet::LocalShaderPrimitive const &primitive = static_cast<ShaderPrimitiveSet::LocalShaderPrimitive const &>(shaderPrimitive);
+	if (!primitive.getShaderPrimitiveTemplate().drawsStaticTriangles())
+		return 0;
+
+	transform = &primitive.getOwner().getTransform_w();
+	scale = &primitive.getOwner().getScale();
+	return &primitive.getShaderPrimitiveTemplate();
+}
+
+#endif
 
 // ----------------------------------------------------------------------
 

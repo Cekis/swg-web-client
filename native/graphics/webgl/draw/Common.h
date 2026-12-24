@@ -1,6 +1,9 @@
 #pragma once
 #include "Interface.h"
 #include "GlState.h"
+#include "KeptGround.h"
+#include "sharedFoundation/TemporaryCrcString.h"
+#include "sharedFoundation/ConfigFile.h"
 class Gl08TextureData;
 namespace Web {
  using Pass=ShaderImplementationPass;
@@ -11,7 +14,11 @@ namespace Web {
  struct Target;
  struct Context {
   EMSCRIPTEN_WEBGL_CONTEXT_HANDLE handle=0;
-  bool owns=false,scene=false,lost=false,reset=false,srgb=false,floatRT=false,s3tc=false,frameError=false;
+  bool owns=false,scene=false,lost=false,reset=false,srgb=false,floatRT=false,floatLinear=false,s3tc=false,rgtc=false,frameError=false;
+  // R5 PRESENT, BACKEND-07. A question for errors stops the game until the graphics process has caught up. With
+  // [Direct3d9] lazyGlChecks (default on) they are asked where the card is idle anyway, at most every 120 pictures. The
+  // first error brings back every single check for 600 pictures, and for good at the third time.
+  bool strictGL=true,lazyGL=false;unsigned strictTrips=0,strictClean=0,sinceCheck=0;
   bool wire=false,bloom=false,scissor=false;
   int width=0,height=0,w=0,h=0,viewportW=0,viewportH=0,capability=0;
   bool anisotropy=false;float maxAnisotropy=1;GlCullMode cull=GCM_none;uint32 fogArgb=0;bool fogEnabled=false;
@@ -50,14 +57,55 @@ namespace Web {
   snprintf(g.error,sizeof(g.error),"%s: %.144s",op,why?why:"unknown");
   return false;
  }
- bool glCheck(char const *op){
+ // Allocations made once, and set-up.
+ bool glCheckAlways(char const *op){
   const GLenum error=glGetError();if(!error)return true;
   char buf[24];snprintf(buf,sizeof(buf),"GL 0x%04x",error);return fail(op,buf);
  }
+ // Call sites inside a picture: a question only in strict mode.
+ bool glCheck(char const *op){return !g.strictGL||glCheckAlways(op);}
+ void (*cardAsked)(bool full)=nullptr; // Demand.inc wants to know when storage was refused, and until when all was well
+ // The question on behalf of all calls so far.
+ void glCheckFrame(char const *op){
+  g.sinceCheck=0;
+  GLenum error=glGetError();
+  if(error&&cardAsked){ // refused storage isn't a mistake of a call: Demand.inc makes room. The uploads into it fail too, and may be told first.
+   GLenum other=0;bool full=false;
+   for(int i=0;i<8&&error;++i){if(error==GL_OUT_OF_MEMORY)full=true;else if(!other)other=error;error=glGetError();}
+   if(full){cardAsked(true);return;}
+   error=other;
+  }
+  if(!error){
+   if(cardAsked)cardAsked(false);
+   if(g.lazyGL&&g.strictGL&&g.strictTrips<3&&++g.strictClean>=600)g.strictGL=false;
+   return;
+  }
+  g.strictClean=0;
+  if(!g.strictGL){g.strictGL=true;++g.strictTrips;std::fprintf(stderr,"SWG WebGL: error 0x%x before %s; every call group is checked again\n",unsigned(error),op);}
+  char buf[24];snprintf(buf,sizeof(buf),"GL 0x%04x",error);fail(op,buf);
+  for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+ }
+ // After a shown picture. idle: the card has finished everything, so the answer comes at once.
+ void glCheckShown(bool idle){
+  static bool was=g.lazyGL;if(was!=g.lazyGL){was=g.lazyGL;g.strictGL=!was;g.strictClean=0;}   // changed by a test
+  ++g.sinceCheck;
+  if(g.strictGL||(idle&&g.sinceCheck>=120)||g.sinceCheck>=1200)glCheckFrame("present");
+ }
+ // Before calls judged by glCheckAlways: an older error must not fail this allocation.
+ void glDrain(char const *op){glCheckFrame(op);}
  bool inRange(int x,int len,int max){return x>=0&&len>0&&len<=max&&x<=max-len;}
  void toggle(GLenum key,bool enabled){if(enabled)glEnable(key);else glDisable(key);}
  bool setupShader(bool transformed,int uvMap[8],bool points);
  void detachTarget();
  void disposeShaders();
  void forgetResources();
+ // Ground layers from tables (KeptGround.inc)
+ bool keptTake(GLenum mode,int base,Buffer&indices,int first,int n);
+ void keptGoAll();
+ void keptForget();
+ void keptConfigure();
+ void keptStep();
+ void keptRemove();
+ void keptLost();
+ void keptReleased(Tex&t);
 }

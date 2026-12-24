@@ -10,11 +10,17 @@ static_assert(sizeof(void*)==8, "64-bit client required");
 #include <math.h>
 #include <string.h>
 
+#include <string>
+#ifdef SWG_INSTANCES_VERIFY
+#include <time.h>
+#endif
 #include "CloudProgram.h"
+#include "SkyNoise.h"
 #include "extra.inc"
 #ifdef SWG_NATIVE_TERRAIN
 #include "terrain44.inc"
 #endif
+struct BendRecipe;struct BendVariant;
 namespace {
 struct Program {
  GLuint id;
@@ -22,8 +28,12 @@ struct Program {
  int vsCount,psCount;
  Program *next;
  unsigned mode,role;
+ GLint closeup;float closeupHeld[4]; // R5-CLOSEUP: -1 in programs without the layer
+ int refs; // R5-MATS-10: passes that use it, plus one while the ahead list keeps it. 0 is one user, as before.
  // PERF-04: the uniform values this program already holds (GL keeps them per program).
  bool sent;
+ BendRecipe*recipe;BendVariant*bent;GLint rigid;int rigidHeld; // Bend.inc; rigidHeld 0: not sent yet
+ char*vText,*pText;GLuint instanced;bool instancedTried; // see swg_program_instanced
  float vHeld[68*4],pHeld[32*4],rasterHeld[4],fogHeld[4],opacityHeld;int alphaHeld[2];
 };
 // Send only the span of registers that changed. Compared as bytes, so -0 and NaN payloads are changes too.
@@ -38,30 +48,61 @@ void uploadChanged(GLint at,float*held,float const*now,int count,bool all){
  glUniform4fv(at+a,b-a,now+4*a); // element locations of one array are consecutive in Emscripten
 }
 Program *head=nullptr;
+// The list holds every linked program (hundreds) and was walked for each draw. A slot answers only for its own id;
+// everything else goes to the list. GL names are never reused by Emscripten.
+Program *slots[1024]={};
+bool quick=true;
+Program *find(GLuint id){
+ Program*&slot=slots[id&1023];
+ if(quick&&slot&&slot->id==id)return slot;
+ Program*r=head;while(r&&r->id!=id)r=r->next;
+ if(r)slot=r;
+ return r;
+}
 char error[1024]={};
 int width=0,height=0;
 unsigned samplerCubes=0,samplerVolumes=0;
-float point=-1.f,target=1,opacity=1,fog[4]={};
+float point=-1.f,target=1,opacity=1,fog[4]={},closeupNow[4]={};
 int alpha=0,ref=0;
 bool fail(const char *fmt,...){
  va_list args;va_start(args,fmt);vsnprintf(error,sizeof error,fmt,args);va_end(args);
  return false;
 }
-GLuint compile(GLenum stage,SwgGLSL& text){
+bool keepSources=false;
+GLuint compile(GLenum stage,const char*code,size_t used){
  GLuint h=glCreateShader(stage);
  if(!h){fail("glCreateShader failed");return 0;}
- GLint n=GLint(text.used);const char* code=text.bytes;
+ GLint n=GLint(used);
  glShaderSource(h,1,&code,&n);glCompileShader(h);
  GLint ok=0;glGetShaderiv(h,GL_COMPILE_STATUS,&ok);
  if(!ok){glGetShaderInfoLog(h,sizeof(error),nullptr,error);glDeleteShader(h);return 0;}
  return h;
 }
+GLuint compile(GLenum stage,SwgGLSL& text){return compile(stage,text.bytes,text.used);}
 int active(GLuint id,const char* base,int count){
  char name[32];while(count){snprintf(name,sizeof(name),"%s[%d]",base,count-1);if(glGetUniformLocation(id,name)>=0)return count;--count;}
  return 0;
 }
+// Reads the uniform locations of a linked program. Not in the list of programs in use yet.
+Program*makeProgram(GLuint id,unsigned mode,unsigned role,unsigned samplers){
+ Program *r=(Program*)calloc(1,sizeof(Program));
+ if(!r){glDeleteProgram(id);fail("out of memory");return nullptr;}
+ r->mode=mode;r->role=role;r->id=id;
+ r->v=glGetUniformLocation(id,"vc[0]");r->p=glGetUniformLocation(id,"pc[0]");
+ r->vsCount=r->v<0?0:active(id,"vc",68);r->psCount=r->p<0?0:active(id,"pc",32);
+ r->raster=glGetUniformLocation(id,"uRaster");r->fog=glGetUniformLocation(id,"uFog");r->alpha=glGetUniformLocation(id,"uAlpha");r->opacity=glGetUniformLocation(id,"uOpacity");
+ r->closeup=samplers>>13&1?glGetUniformLocation(id,"uClose"):-1;
+ for(int i=0;i<16;i++){char name[8];snprintf(name,sizeof(name),"s%d",i);r->sampler[i]=samplers>>i&1?glGetUniformLocation(id,name):-1;}
+ return r;
 }
+}
+extern "C" void swg_program_deleted(GLuint);
+static void freeProgram(Program*,bool);
+#include "LinkAhead.inc"
+#include "rooms.inc"
+#include "Bend.inc"
 extern "C" const char* swg_program_error(){return error;}
+extern "C" void swg_material_maps(unsigned on,unsigned share){NativeMaterial::materialMaps=on;NativeMaterial::materialShare=share>100?100:share;}
 extern "C" void swg_program_viewport(int w,int h){width=w;height=h;}
 // uRaster.w sign selects semantics. Magnitude is the GL point footprint in pixels.
 extern "C" void swg_program_point(int sprite,float size){
@@ -75,6 +116,7 @@ extern "C" void swg_program_tests(int enabled,unsigned argb,int cmp,unsigned tes
  fog[3]=enabled?1.f:0.f;alpha=cmp;ref=test>255?-1:int(test);
 }
 extern "C" void swg_program_opacity(float a){opacity=a;}
+extern "C" void swg_program_quick(bool on){quick=on;}
 static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char* pn,const void* p,size_t np,const NativeMaterial::Case* enhanced,unsigned mode,bool
 #ifdef SWG_NATIVE_TERRAIN
  ,const NativeTerrain::Pair* terrain=nullptr,const TerrainOptions44* options=nullptr
@@ -82,10 +124,37 @@ static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char*
  ,int cloud=0
 ){
  error[0]=0;
- SwgGLSL vs,ps;ps.cubes=samplerCubes;ps.volumes=samplerVolumes;
+ Ahead::Key key={v,nv,p,np,samplerCubes,samplerVolumes,mode,enhanced,nullptr,cloud,{},!enhanced&&!cloud&&Rooms::pair(vn,pn)};
+#ifdef SWG_NATIVE_TERRAIN
+ key.terrain=terrain;
+#endif
+ if(Ahead::on){
+#ifdef SWG_NATIVE_TERRAIN
+  if(options){
+   unsigned const o[10]={options->enabled,options->landscape,options->flight,options->relief,options->continuity,
+     options->variance,options->ground,unsigned(options->repeat),unsigned(options->filter),options->af};
+   memcpy(key.options,o,sizeof o);
+  }
+#endif
+  if(Ahead::Entry*e=Ahead::find(key)){
+   if(Ahead::starting){Ahead::startedMode=mode;return !e->failed;}
+   if(e->program){++Ahead::block.used;return Ahead::use(*e);}
+   if(!e->failed){
+    Ahead::Timer const wait(Ahead::block.late,Ahead::block.lateMs);
+    if(Ahead::finish(*e))return Ahead::use(*e);
+    error[0]=0; // linked again the ordinary way below, which reports the error
+   }
+  }
+ }
+ SwgGLSL vs,ps;vs.place=key.room||(enhanced&&NativeMaterial::wantsPlace(*enhanced));vs.room=key.room;ps.cubes=samplerCubes;ps.volumes=samplerVolumes;
  if((ps.cubes&ps.volumes)||((ps.cubes|ps.volumes)>>16)){fail("invalid sampler dimensions");return 0;}
  if(!(cloud?CEdge::vertex(cloud==2,vs,(const unsigned char*)v,nv):swg_convert_vs(vs,(const unsigned char*)v,nv))){fail("VS %.180s: %s",vn?vn:"?",vs.error);return 0;}
  if(!(cloud?CEdge::pixel(cloud==2,ps,(const unsigned char*)p,np):swg_convert_ps(ps,(const unsigned char*)p,np))){fail("PS %.180s: %s",pn?pn:"?",ps.error);return 0;}
+ if(SkyNoise::on&&!enhanced&&SkyNoise::gradientSky(pn,(const unsigned char*)p,np)&&!SkyNoise::apply(ps)){fail("sky noise: %s",ps.error);return 0;}
+#ifdef SWG_NATIVE_TERRAIN
+ if(terrain)key.room=false;
+#endif
+ if(key.room&&!Rooms::apply(ps)){fail("room relief: %s",pn?pn:"?");return 0;}
 #ifdef SWG_NATIVE_TERRAIN
  if(terrain&&(!options||enhanced||!NativeTerrain::convert(vs,ps,*terrain,*options))){
    fail("terrain signature unavailable");return 0;
@@ -97,7 +166,16 @@ static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char*
    fail("sampler dimension mismatch at s%d",i);return 0;
   }
  }
- if(ps.reads&~vs.writes){fail("missing VS outputs: %x",ps.reads&~vs.writes);return 0;}
+ unsigned role=0;if(enhanced){auto flags=NativeMaterial::policy(*enhanced,mode);role=flags.canopy?2u:flags.leaf?1u:0u;}
+ if(Ahead::on&&Ahead::starting){
+  if(!Ahead::start(key,vs,ps,role))return 0;
+  Ahead::startedMode=mode;++Ahead::block.started;return 1;
+ }
+ Ahead::Timer const timer(Ahead::block.missed,Ahead::block.missedMs);
+ if(Ahead::on&&!Ahead::find(key))if(Ahead::Entry*e=Ahead::start(key,vs,ps,role)){
+  if(Ahead::finish(*e))return Ahead::use(*e);
+  error[0]=0;
+ }
  GLuint vsh=compile(GL_VERTEX_SHADER,vs);if(!vsh)return 0;
  GLuint psh=compile(GL_FRAGMENT_SHADER,ps);if(!psh){glDeleteShader(vsh);return 0;}
  GLuint id=glCreateProgram();
@@ -106,15 +184,71 @@ static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char*
  if(!id){fail("glCreateProgram failed");return 0;}
  GLint ok=0;glGetProgramiv(id,GL_LINK_STATUS,&ok);
  if(!ok){glGetProgramInfoLog(id,sizeof(error),nullptr,error);glDeleteProgram(id);return 0;}
- Program *r=(Program*)calloc(1,sizeof(Program));
- if(!r){glDeleteProgram(id);fail("out of memory");return 0;}
- r->mode=mode;if(enhanced){auto flags=NativeMaterial::policy(*enhanced,mode);r->role=flags.canopy?2u:flags.leaf?1u:0u;}
- r->id=id;r->next=head;head=r;
- r->v=glGetUniformLocation(id,"vc[0]");r->p=glGetUniformLocation(id,"pc[0]");
- r->vsCount=r->v<0?0:active(id,"vc",68);r->psCount=r->p<0?0:active(id,"pc",32);
- r->raster=glGetUniformLocation(id,"uRaster");r->fog=glGetUniformLocation(id,"uFog");r->alpha=glGetUniformLocation(id,"uAlpha");r->opacity=glGetUniformLocation(id,"uOpacity");
- for(int i=0;i<16;i++){char name[8];snprintf(name,sizeof(name),"s%d",i);r->sampler[i]=ps.samplers[i]?glGetUniformLocation(id,name):-1;}
+ unsigned samplers=0;for(int i=0;i<16;i++)if(ps.samplers[i])samplers|=1u<<i;
+ Program*r=makeProgram(id,mode,role,samplers);
+ if(!r)return 0;
+ Bend::remember(*r,key);
+ r->next=head;head=r;
+ if(keepSources&&!cloud){r->vText=strndup(vs.bytes,vs.used);r->pText=strndup(ps.bytes,ps.used);}
  return id;
+}
+extern "C" void swg_program_keep_sources(int on){keepSources=on!=0;}
+// Same text, with only the registers that depend on the object's transform renamed, so the arithmetic is unchanged.
+static int renameRegister(std::string&s,char const*from,std::string const&to){
+ int n=0;size_t const len=strlen(from);
+ for(size_t at=s.find(from);at!=std::string::npos;at=s.find(from,at+to.size()),++n)s.replace(at,len,to);
+ return n;
+}
+static GLuint makeInstanced(Program const&r){
+ std::string v=r.vText,p=r.pText;
+ int const registers[SWG_INSTANCE_REGISTERS]={0,1,2,3,4,5,6,40,41};
+ for(int k=0;k<SWG_INSTANCE_REGISTERS;k++){
+  char from[8],to[48];snprintf(from,sizeof from,"vc[%d]",registers[k]);
+  snprintf(to,sizeof to,"swgI[gl_InstanceID*%d+%d]",SWG_INSTANCE_REGISTERS,k);
+  renameRegister(v,from,to);
+ }
+ bool const light=renameRegister(p,"pc[0]","swgLight")>0;
+ char block[96];snprintf(block,sizeof block,"layout(std140) uniform SwgInstances{highp vec4 swgI[%d];};\n",SWG_INSTANCE_MAX*SWG_INSTANCE_REGISTERS);
+ size_t const vAt=v.find('\n'),pAt=p.find('\n'),close=v.rfind('}');
+ if(vAt==std::string::npos||pAt==std::string::npos||close==std::string::npos)return 0;
+ if(light){
+  char copy[64];snprintf(copy,sizeof copy," swgLight=swgI[gl_InstanceID*%d+8];\n",SWG_INSTANCE_REGISTERS);
+  v.insert(close,copy);p.insert(pAt+1,"flat in highp vec4 swgLight;\n");
+ }
+ v.insert(vAt+1,std::string(block)+(light?"flat out highp vec4 swgLight;\n":""));
+ GLuint const vsh=compile(GL_VERTEX_SHADER,v.data(),v.size());if(!vsh)return 0;
+ GLuint const psh=compile(GL_FRAGMENT_SHADER,p.data(),p.size());if(!psh){glDeleteShader(vsh);return 0;}
+ GLuint const id=glCreateProgram();
+ if(id){glAttachShader(id,vsh);glAttachShader(id,psh);glLinkProgram(id);glDetachShader(id,vsh);glDetachShader(id,psh);}
+ glDeleteShader(vsh);glDeleteShader(psh);
+ if(!id)return 0;
+ GLint ok=0;glGetProgramiv(id,GL_LINK_STATUS,&ok);
+ GLuint const at=ok?glGetUniformBlockIndex(id,"SwgInstances"):GL_INVALID_INDEX;
+ if(at==GL_INVALID_INDEX){if(!ok)glGetProgramInfoLog(id,sizeof(error),nullptr,error);glDeleteProgram(id);return 0;}
+ glUniformBlockBinding(id,at,0);
+ unsigned samplers=0;for(int i=0;i<16;i++)if(r.sampler[i]>=0)samplers|=1u<<i;
+ Program*q=makeProgram(id,r.mode,r.role,samplers);
+ if(!q)return 0;
+ q->next=head;head=q;
+ return id;
+}
+extern "C" GLuint swg_program_instanced(GLuint id){
+ Program*r=head;while(r&&r->id!=id)r=r->next;
+ if(!r||!r->vText||!r->pText)return 0;
+ if(!r->instancedTried){
+  r->instancedTried=true;error[0]=0;
+#ifdef SWG_INSTANCES_VERIFY
+  timespec from,to;clock_gettime(CLOCK_MONOTONIC,&from);
+#endif
+  r->instanced=makeInstanced(*r);
+#ifdef SWG_INSTANCES_VERIFY
+  static int links=0;static double total=0;
+  clock_gettime(CLOCK_MONOTONIC,&to);double const ms=(to.tv_sec-from.tv_sec)*1e3+(to.tv_nsec-from.tv_nsec)/1e6;
+  fprintf(stderr,"SWG WebGL instanced variant %d linked in %.1f ms, %.1f ms so far\n",++links,ms,total+=ms);
+#endif
+  if(!r->instanced)fprintf(stderr,"SWG WebGL: no instanced variant of program %u: %.300s\n",id,error);
+ }
+ return r->instanced;
 }
 // PERF-04: every glUseProgram of the renderer comes through here, so an unchanged program is not sent again and
 // GL_CURRENT_PROGRAM needs no query. Unknown after install, context loss and deletion of the current program.
@@ -131,7 +265,7 @@ extern "C" bool swg_program_current(GLuint*id){*id=currentProgram;return current
 extern "C" void swg_program_unknown(){currentKnown=false;currentProgram=0;}
 extern "C" bool swg_program_bind(GLuint id,const float *v,int vc,const float *p,int pc){
  error[0]=0;
- Program*r=head;while(r&&r->id!=id)r=r->next;
+ Program*r=Bend::pick&&Bend::pick->id==id?Bend::pick:find(id);
  if(!r)return fail("unknown or released program");
  if(width<=0||height<=0||!(opacity>=0.f&&opacity<=1.f)||ref<0||alpha<0||alpha>8)return fail("bad viewport or draw tests");
  if((!v&&r->vsCount)||(!p&&r->psCount)||vc<r->vsCount||pc<r->psCount)return fail("short VS/PS constants: need %d/%d got %d/%d",r->vsCount,r->psCount,vc,pc);
@@ -147,6 +281,7 @@ extern "C" bool swg_program_bind(GLuint id,const float *v,int vc,const float *p,
  if(all||memcmp(fog,r->fogHeld,sizeof fog)){memcpy(r->fogHeld,fog,sizeof fog);glUniform4fv(r->fog,1,fog);}
  if(all||memcmp(tests,r->alphaHeld,sizeof tests)){memcpy(r->alphaHeld,tests,sizeof tests);glUniform2i(r->alpha,alpha,ref);}
  if(all||memcmp(&opacity,&r->opacityHeld,sizeof opacity)){r->opacityHeld=opacity;glUniform1f(r->opacity,opacity);}
+ if(r->closeup>=0&&(all||memcmp(closeupNow,r->closeupHeld,sizeof closeupNow))){memcpy(r->closeupHeld,closeupNow,sizeof closeupNow);glUniform4fv(r->closeup,1,closeupNow);}
  if(all)for(int i=0;i<16;i++)if(r->sampler[i]>=0)glUniform1i(r->sampler[i],i);
 #ifdef SWG_GL_STATE_VERIFY
  static unsigned long binds=0,checks=0,bad=0;
@@ -166,11 +301,23 @@ extern "C" bool swg_program_bind(GLuint id,const float *v,int vc,const float *p,
 extern "C" void swg_program_release(GLuint id){
  Program**p=&head;
  while(*p&&(*p)->id!=id)p=&(*p)->next;
- if(*p){Program*r=*p;*p=r->next;glDeleteProgram(id);swg_program_deleted(id);free(r);}
+ if(slots[id&1023]==*p)slots[id&1023]=nullptr; // before it can leave the list
+ if(*p&&(*p)->refs>1){
+  Program*r=*p;
+  if(--r->refs==1){*p=r->next;r->next=nullptr;} // only the ahead list is left: stays linked, out of the search list
+  return;
+ }
+ if(*p){
+  Program*r=*p;*p=r->next;glDeleteProgram(id);swg_program_deleted(id);
+  if(r->instanced)swg_program_release(r->instanced);
+  freeProgram(r,false);
+ }
 }
 // Called only after the context is gone. Never send stale names to a new GL instance.
 extern "C" void swg_program_forget_all(){
- while(head){Program*p=head;head=head->next;free(p);}
+ Ahead::forget();
+ while(head){Program*p=head;head=head->next;freeProgram(p,true);}
+ memset(slots,0,sizeof slots);
  width=0;height=0;point=-1.f;target=1.f;opacity=1.f;alpha=ref=0;samplerCubes=samplerVolumes=0;
  memset(fog,0,sizeof fog);error[0]=0;
 }
@@ -186,6 +333,13 @@ extern "C" GLuint swg_cloud_link(char const*vn,const void*v,size_t nv,char const
 extern "C" GLuint swg_program_link(const char* vn,const void* v,size_t nv,const char* pn,const void* p,size_t np){
  return swgLinkInternal(vn,v,nv,pn,p,np,nullptr,0,false);
 }
+extern "C" void swg_material_closeup(bool on){NativeMaterial::closeup=on;}
+extern "C" void swg_program_closeup(float const*v){memcpy(closeupNow,v,sizeof closeupNow);}
+extern "C" void swg_material_named_relief(bool on){NativeMaterial::namedRelief=on;}
+extern "C" void swg_material_families(bool on){NativeMaterial::moreFamilies=on;}
+extern "C" void swg_material_calm(bool on){NativeMaterial::calm=on?"#define AK_CALM_HIGHLIGHTS 1\n":"";}
+extern "C" void swg_material_never_darker(bool on){NativeMaterial::never=on?"#define AK_NEVER_DARKER 1\n":"";}
+extern "C" void swg_material_seamless(bool on){NativeMaterial::seamless=on?"#define AK_SEAMLESS 1\n":"";}
 extern "C" GLuint swg_material_link(const char* vn,const void* v,size_t nv,const char* pn,const void* p,size_t np,unsigned mode,bool){
  using namespace NativeMaterial;
  const Case* mismatch=nullptr;
@@ -213,6 +367,15 @@ extern "C" unsigned swg_leaf_role(GLuint id){
 }
 
 #ifdef SWG_NATIVE_TERRAIN
+// Number of a lit ground program, 0 for every other program.
+extern "C" int swg_terrain_kind(const char*vn,const void*v,size_t nv,const char*pn,const void*p,size_t np){
+ auto const*k=NativeTerrain::select(vn,v,nv,pn,p,np);return k&&k->spec?int(k->index):0;
+}
+extern "C" void swg_ground_never_darker(bool on){NativeTerrain::floorOn=on;}
+bool swg_ground_texts(std::string&vs,std::string&ps,TerrainOptions44 const&options){
+ SwgGLSL a,b;if(!NativeTerrain::ground(a,b,options))return false;
+ vs=a.bytes;ps=b.bytes;return true;
+}
 extern "C" GLuint swg_terrain_link(const char*vn,const void*v,size_t nv,const char*pn,const void*p,size_t np,const TerrainOptions44* options){
  if(!options||!options->enabled)return 0;
  const NativeTerrain::Pair* k=NativeTerrain::select(vn,v,nv,pn,p,np);
@@ -231,7 +394,8 @@ extern "C" void swg_companion_link(const char*vn,const void*v,size_t nv,const ch
  if(!auxiliary){
   Program *r=head;while(r&&r->id!=original)r=r->next;
   // An unsupported or untranslated regular program cannot admit a companion.
-  if(!r||!(r->mode&7)||r->mode>=4096)return;
+  unsigned const regular=Ahead::starting?(original?Ahead::startedMode:0u):r?r->mode:0u;
+  if(!(regular&7)||regular>=4096)return;
  }
  auto create=[&](unsigned code)->GLuint{
   GLuint const result=swgLinkInternal(vn,v,nv,pn,p,np,b.c,code,false);

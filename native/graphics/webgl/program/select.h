@@ -13,6 +13,18 @@ struct Case {
  unsigned reads,slots,cubes;
 };
 #include "cases.inc"
+// More lit programs of the game, drawn with the same light. [NextGen/Materials] moreMaterialFamilies, off: never looked at.
+struct Family {
+ Case c;
+ bool closeup;    // may carry the close-up layer
+ char const*text; // defines in front of the common source: samplers, varyings and what the original does with its pictures
+};
+#include "families.inc"
+static bool moreFamilies=false;
+static Family const*familyOf(Case const&c){
+ for(auto const&f:families)if(&f.c==&c)return &f;
+ return nullptr;
+}
 constexpr unsigned count=sizeof(cases)/sizeof(cases[0]);
 #include "options.h"
 static const Case* select(const char*path,const void*data,size_t bytes,unsigned mode,const Case*&mismatch){
@@ -26,6 +38,13 @@ static const Case* select(const char*path,const void*data,size_t bytes,unsigned 
   auto*p=static_cast<const unsigned char*>(data);
   for(size_t i=0;i<bytes;++i)hash=(hash^p[i])*1099511628211ULL;
   if(hash==c.hash){mismatch=nullptr;return &c;}
+ }
+ if(moreFamilies&&(mode&7)==7)for(auto const&f:families){
+  if(strcasecmp(path,f.c.path)||bytes!=f.c.bytes)continue;
+  uint64_t hash=14695981039346656037ULL;
+  auto*p=static_cast<const unsigned char*>(data);
+  for(size_t i=0;i<bytes;++i)hash=(hash^p[i])*1099511628211ULL;
+  if(hash==f.c.hash)return &f.c;
  }
  return nullptr;
 }

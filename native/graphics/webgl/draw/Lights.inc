@@ -67,6 +67,11 @@ void prioritize(Ranked *slots,Ranked c,int n,bool point){
   }
  }
 }
+// The registers that hold the camera and the main light in the object's own space.
+void objectLight(){
+ inverseCoordinates(g.vs[40],g.rigidModel.matrix[0],g.vs[8],true);g.vs[40][3]=1;
+ inverseCoordinates(g.vs[41],g.rigidModel.matrix[0],g.vs[17],false);g.vs[41][3]=g.vs[15][0];
+}
 void lightData(bool scale,bool baked){
  memset(g.vs+16,0,28*16);
  memset(g.vs+60,0,4*16);
@@ -104,8 +109,7 @@ void lightData(bool scale,bool baked){
   memcpy(g.vs[at+2],l.attenuation,16);if(!i)memcpy(g.vs[27],c.specular,16);
  }
  g.vs[63][3]=g.bloom?1:0;
- inverseCoordinates(g.vs[40],g.rigidModel.matrix[0],g.vs[8],true);g.vs[40][3]=1;
- inverseCoordinates(g.vs[41],g.rigidModel.matrix[0],g.vs[17],false);g.vs[41][3]=g.vs[15][0];
+ objectLight();
  memcpy(g.vs[42],g.vs[18],16);memcpy(g.vs[43],g.vs[19],16);
  g.vs[42][3]=g.alphaFade?1:0;
 #ifdef SWG_GL07_OPACITY

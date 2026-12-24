@@ -9,12 +9,14 @@
 
 #include "clientGraphics/FirstClientGraphics.h"
 #include "clientGraphics/TextureList.h"
+#include "sharedThread/HelperPool.h"
 
 #include "clientGraphics/Graphics.h"
 #include "clientGraphics/Texture.h"
 #include "clientGraphics/TextureFormatInfo.h"
 #include "sharedDebug/DataLint.h"
 #include "sharedFile/AsynchronousLoader.h"
+#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConstCharCrcString.h"
@@ -32,7 +34,7 @@
 
 namespace TextureListNamespace
 {
-	typedef std::map<CrcString const *,Texture *, LessPointerComparator> NamedContainer;
+	typedef std::map<FileEditionKey, Texture *> NamedContainer;
 
 #ifdef _DEBUG
 	class LeakReporter
@@ -160,7 +162,13 @@ void TextureList::remove()
 void TextureList::assignAsynchronousLoaderFunctions()
 {
 	if (AsynchronousLoader::isInstalled())
+	{
 		AsynchronousLoader::bindFetchReleaseFunctions("dds", &asynchronousLoaderFetchNoCreate, &asynchronousLoaderRelease);
+#ifdef __EMSCRIPTEN__
+		struct Create { static void const *fetch(char const *fileName) { return TextureList::fetch(fileName); } };
+		AsynchronousLoader::bindCreateFunction("dds", &Create::fetch);
+#endif
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -169,7 +177,10 @@ void TextureList::reloadTextures()
 {
 	NamedContainer::iterator const iEnd = ms_namedTextures->end();
 	for (NamedContainer::iterator i = ms_namedTextures->begin(); i != iEnd; ++i)
-		i->second->load(i->first->getString());
+	{
+		FileEdition::Scope const scope(i->first.getEdition());
+		i->second->load(i->first.getName()->getString());
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -431,6 +442,7 @@ Texture *TextureList::fetch(int textureCreationFlags, int width, int height, int
 
 void Texture::fetch() const
 {
+	HelperPool::forbidden("reference count: texture");
 	TextureLock lock;
 	++m_referenceCount;
 }
@@ -439,6 +451,7 @@ void Texture::fetch() const
 
 void Texture::release() const
 {
+	HelperPool::forbidden("reference count: texture");
 	{
 		TextureLock lock;
 		FATAL(m_referenceCount <= 0, ("Texture released without a live reference"));
@@ -464,8 +477,8 @@ void TextureList::removeFromList(const Texture *texture)
 	if (name.isEmpty())
 		return;
 
-	NamedContainer::iterator it = ms_namedTextures->find(&name);
-	if (it != ms_namedTextures->end() && it->second == texture)
+	NamedContainer::iterator it = FileEditionKey::find(*ms_namedTextures, name, texture);
+	if (it != ms_namedTextures->end())
 		ms_namedTextures->erase(it);
 	else
 		DEBUG_FATAL(true, ("named texture [%s] missing or replaced", name.getString()));

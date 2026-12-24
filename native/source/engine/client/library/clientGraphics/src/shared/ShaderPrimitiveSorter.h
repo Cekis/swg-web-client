@@ -32,7 +32,8 @@ public:
 
 	enum
 	{
-		MAX_NUMBER_OF_LIGHTS = 32
+		// Room in the set, one 64-bit word. How many are used: [ClientGraphics] maximumLights, 32 as in 2003.
+		MAX_NUMBER_OF_LIGHTS = 64
 	};
 
 	enum Sort

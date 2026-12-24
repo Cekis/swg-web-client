@@ -20,6 +20,7 @@
 #include "clientGraphics/StaticShaderTemplate.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFile/AsynchronousLoader.h"
+#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ExitChain.h"
@@ -2701,7 +2702,7 @@ ShaderImplementationPassPixelShaderProgramGraphicsData::~ShaderImplementationPas
 
 namespace ShaderImplementationPassPixelShaderProgramNamespace
 {
-	typedef std::map<CrcString const *, ShaderImplementationPassPixelShaderProgram *, LessPointerComparator> ProgramMap;
+	typedef std::map<FileEditionKey, ShaderImplementationPassPixelShaderProgram *> ProgramMap;
 
 	static ProgramMap      ms_programMap;
 	static RecursiveMutex  ms_criticalSection;
@@ -2794,9 +2795,10 @@ ShaderImplementationPassPixelShaderProgram::~ShaderImplementationPassPixelShader
 {
 	using namespace ShaderImplementationPassPixelShaderProgramNamespace;
 
-	ProgramMap::iterator i = ms_programMap.find(&m_fileName);
+	ProgramMap::iterator i = FileEditionKey::find(ms_programMap, m_fileName, this);
 	DEBUG_FATAL(i == ms_programMap.end(), ("pixel program %s not found", m_fileName));
-	ms_programMap.erase(i);
+	if (i != ms_programMap.end())
+		ms_programMap.erase(i);
 
 	delete [] m_exe;
 	delete m_graphicsData;
@@ -2843,9 +2845,10 @@ void ShaderImplementationPassPixelShaderProgram::reload()
 	{
 		using namespace ShaderImplementationPassPixelShaderProgramNamespace;
 
-		ProgramMap::iterator i = ms_programMap.find(&m_fileName);
+		ProgramMap::iterator i = FileEditionKey::find(ms_programMap, m_fileName, this);
 		DEBUG_FATAL(i == ms_programMap.end(), ("pixel program %s not found", m_fileName));
-		ms_programMap.erase(i);
+		if (i != ms_programMap.end())
+			ms_programMap.erase(i);
 
 		delete [] m_exe;
 		delete m_graphicsData;

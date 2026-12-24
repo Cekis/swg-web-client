@@ -137,6 +137,7 @@ private:
 	void load_texture_0000(Iff & iff);
 	void load_texture_0001(Iff & iff);
 	void load_texture_0002(Iff & iff);
+	void loadMaterialMap();
 
 private:
 

@@ -40,8 +40,10 @@
 #include "sharedMath/IndexedTriangleList.h"
 #include "sharedMath/Plane.h"
 #include "sharedMath/PositionVertexIndexer.h"
+#include "sharedMath/SegmentReject.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <string>
 #include <vector>
 
@@ -72,6 +74,10 @@ namespace ShaderPrimitiveSetTemplateNamespace
 	bool  ms_createCollisionDataForNonCollidablePrimitives;
 	bool  ms_reportCollision;
 	bool  ms_logCollisionSplit;
+	bool  ms_meshPickingBlocks = true;
+
+	int const cms_facesPerBlock  = 16;
+	int const cms_blocksPerGroup = 16;
 #if PROFILE_COLLISION == 1
 	int   ms_collide1Calls = 0;
 	float ms_collide1Time = 0.f;
@@ -437,6 +443,7 @@ ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::BucketedCollisionData:
 	{
 		m_bucketedIndices[i] = 0;
 		m_bucketedFaceNormals[i] = 0;
+		m_faceBlocks[i] = 0;
 	}
 
 	{
@@ -515,6 +522,7 @@ ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::BucketedCollisionData:
 {
 	for (int i = 0; i < 9; ++i)
 	{
+		delete m_faceBlocks[i];
 		delete m_bucketedIndices[i];
 		delete [] m_bucketedFaceNormals[i];
 	}
@@ -522,10 +530,100 @@ ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::BucketedCollisionData:
 
 // ----------------------------------------------------------------------
 
+// Tests the faces of one bucket in their stored order; result holds the nearest hit so far.
+
+void ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::BucketedCollisionData::collideFaces(int const bucket, int const firstFace, int const lastFace, Vector const & start_o, Vector const & dir, CollisionInfo & result, bool & found) const
+{
+	Vector const * const vertices = &getIndexedTriangleList()->getVertices()[0];
+	uint16 const * indices = &(*m_bucketedIndices[bucket])[0] + firstFace * 3;
+
+	Plane plane;
+	Vector intersection;
+
+	for (int i = firstFace; i < lastFace; i++)
+	{
+#if PROFILE_COLLISION == 1
+		++ms_collide2Primitives;
+#endif
+
+		Vector const & v0 = vertices[*indices++];
+		Vector const & v1 = vertices[*indices++];
+		Vector const & v2 = vertices[*indices++];
+		Vector const & normal = m_bucketedFaceNormals[bucket][i];
+
+		//-- ignore backfaces
+		if (dir.dot(normal) < 0.f)
+		{
+			//-- it doesn't matter that the normal is not normalized
+			plane.set(normal, v0);
+
+			//-- see if the end points intersect the plane the polygon lies on, lies within the polygon, and is closer to start than the previous point
+			if ((plane.findIntersection(start_o, result.getPoint(), intersection)) &&
+				(start_o.magnitudeBetweenSquared(intersection) < start_o.magnitudeBetweenSquared(result.getPoint())) &&
+				(intersection.inPolygon(v0, v1, v2)))
+			{
+#if PROFILE_COLLISION == 1
+				++ms_collide2Hits;
+#endif
+
+				found = true;
+
+				Vector normalizedNormal(normal);
+				normalizedNormal.normalize();
+
+				result.setPoint(intersection);
+				result.setNormal(normalizedNormal);
+			}
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+
+ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::BucketedCollisionData::FaceBlockList const & ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::BucketedCollisionData::getFaceBlocks(int const bucket) const
+{
+	if (m_faceBlocks[bucket])
+		return *m_faceBlocks[bucket];
+
+	Vector const * const vertices = &getIndexedTriangleList()->getVertices()[0];
+	std::vector<uint16> const & indices = *m_bucketedIndices[bucket];
+	int const numberOfFaces = static_cast<int>(indices.size()) / 3;
+	int const numberOfBlocks = (numberOfFaces + cms_facesPerBlock - 1) / cms_facesPerBlock;
+	int const numberOfGroups = (numberOfBlocks + cms_blocksPerGroup - 1) / cms_blocksPerGroup;
+
+	FaceBlock empty;
+	empty.minimum  = Vector(FLT_MAX, FLT_MAX, FLT_MAX);
+	empty.maximum  = Vector(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+	empty.thinness = 0.f;
+	FaceBlockList * const blocks = new FaceBlockList(static_cast<size_t>(numberOfBlocks + numberOfGroups), empty);
+
+	for (int i = 0; i < numberOfFaces; ++i)
+	{
+		Vector const * const v[3] = { vertices + indices[static_cast<size_t>(i * 3)], vertices + indices[static_cast<size_t>(i * 3 + 1)], vertices + indices[static_cast<size_t>(i * 3 + 2)] };
+		float const thinness = SegmentReject::getThinness(*v[0], *v[1], *v[2]);
+		int const block = i / cms_facesPerBlock;
+		FaceBlock * const boxes[2] = { &(*blocks)[static_cast<size_t>(block)], &(*blocks)[static_cast<size_t>(numberOfBlocks + block / cms_blocksPerGroup)] };
+
+		for (int b = 0; b < 2; ++b)
+		{
+			boxes[b]->thinness = std::max(boxes[b]->thinness, thinness);
+			for (int k = 0; k < 3; ++k)
+			{
+				boxes[b]->minimum = Vector(std::min(boxes[b]->minimum.x, v[k]->x), std::min(boxes[b]->minimum.y, v[k]->y), std::min(boxes[b]->minimum.z, v[k]->z));
+				boxes[b]->maximum = Vector(std::max(boxes[b]->maximum.x, v[k]->x), std::max(boxes[b]->maximum.y, v[k]->y), std::max(boxes[b]->maximum.z, v[k]->z));
+			}
+		}
+	}
+
+	m_faceBlocks[bucket] = blocks;
+	return *blocks;
+}
+
+// ----------------------------------------------------------------------
+
 bool ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::BucketedCollisionData::collide(Vector const & start_o, Vector const & end_o, CollisionInfo & result) const
 {
-	IndexedTriangleList const * const indexedTriangleList = getIndexedTriangleList();
-	NOT_NULL(indexedTriangleList);
+	NOT_NULL(getIndexedTriangleList());
 
 #if PROFILE_COLLISION == 1
 	PerformanceTimer timer;
@@ -540,8 +638,6 @@ bool ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::BucketedCollision
 
 	if (getExtent().intersect(start_o, result.getPoint()))
 	{
-		Vector const * const vertices = &indexedTriangleList->getVertices()[0];
-
 		for (int j = 0; j < 9; ++j)
 		{
 			if (!m_bucketedIndices[j])
@@ -550,48 +646,30 @@ bool ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::BucketedCollision
 			if (!m_bucketedBoxExtent[j].intersect(start_o, result.getPoint ()))
 				continue;
 
-			uint16 const * indices = &(*m_bucketedIndices[j])[0];
 			int const numberOfFaces = static_cast<int>(m_bucketedIndices[j]->size()) / 3;
 			Vector const dir = end_o - start_o;
 
-			Plane plane;
-			Vector intersection;
-
-			int i;
-			for (i = 0; i < numberOfFaces; i++)
+			if (!ms_meshPickingBlocks || numberOfFaces <= cms_facesPerBlock * 2)
 			{
-#if PROFILE_COLLISION == 1
-				++ms_collide2Primitives;
-#endif
+				collideFaces(j, 0, numberOfFaces, start_o, dir, result, found);
+				continue;
+			}
 
-				Vector const & v0 = vertices[*indices++];
-				Vector const & v1 = vertices[*indices++];
-				Vector const & v2 = vertices[*indices++];
-				Vector const & normal = m_bucketedFaceNormals[j][i];
+			FaceBlockList const & blocks = getFaceBlocks(j);
+			int const numberOfBlocks = (numberOfFaces + cms_facesPerBlock - 1) / cms_facesPerBlock;
 
-				//-- ignore backfaces
-				if (dir.dot(normal) < 0.f)
+			for (int group = 0; group * cms_blocksPerGroup < numberOfBlocks; ++group)
+			{
+				FaceBlock const & groupBox = blocks[static_cast<size_t>(numberOfBlocks + group)];
+				if (SegmentReject(start_o, result.getPoint()).missesBox(groupBox.minimum, groupBox.maximum, groupBox.thinness))
+					continue;
+
+				int const lastBlock = std::min(numberOfBlocks, (group + 1) * cms_blocksPerGroup);
+				for (int block = group * cms_blocksPerGroup; block < lastBlock; ++block)
 				{
-					//-- it doesn't matter that the normal is not normalized
-					plane.set(normal, v0);
-
-					//-- see if the end points intersect the plane the polygon lies on, lies within the polygon, and is closer to start than the previous point
-					if ((plane.findIntersection(start_o, result.getPoint(), intersection)) &&
-						(start_o.magnitudeBetweenSquared(intersection) < start_o.magnitudeBetweenSquared(result.getPoint())) &&
-						(intersection.inPolygon(v0, v1, v2)))
-					{
-#if PROFILE_COLLISION == 1
-						++ms_collide2Hits;
-#endif
-
-						found = true;
-
-						Vector normalizedNormal(normal);
-						normalizedNormal.normalize();
-
-						result.setPoint(intersection);
-						result.setNormal(normalizedNormal);
-					}
+					FaceBlock const & box = blocks[static_cast<size_t>(block)];
+					if (!SegmentReject(start_o, result.getPoint()).missesBox(box.minimum, box.maximum, box.thinness))
+						collideFaces(j, block * cms_facesPerBlock, std::min(numberOfFaces, (block + 1) * cms_facesPerBlock), start_o, dir, result, found);
 				}
 			}
 		}
@@ -695,6 +773,8 @@ void ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::install()
 	DebugFlags::registerFlag(ms_logCollisionSplit, "ClientGraphics/ShaderPrimitiveSetTemplate", "logCollisionSplit");
 
 	ms_createCollisionDataForNonCollidablePrimitives = ConfigFile::getKeyBool("ClientGraphics/ShaderPrimitiveSetTemplate", "createCollisionDataForNonCollidablePrimitives", false);
+	ms_meshPickingBlocks = ConfigFile::getKeyBool("ClientGraphics/ShaderPrimitiveSetTemplate", "meshPickingBlocks", true);
+	SwgLive::at("meshPickingBlocks", ms_meshPickingBlocks);
 
 	ExitChain::add(ShaderPrimitiveSetTemplateNamespace::remove, "ShaderPrimitiveSetTemplateNamespace::remove");
 }
@@ -1287,6 +1367,17 @@ void ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::draw() const
 	NOT_NULL(m_drawFunction);
 	m_drawFunction();
 }
+
+// ----------------------------------------------------------------------
+#ifdef __EMSCRIPTEN__
+
+bool ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::drawsStaticTriangles() const
+{
+	DrawFunction const indexedTriangleList = &Graphics::drawIndexedTriangleList;
+	return m_vertexBuffer && m_indexBuffer && !m_sortedIndices && m_drawFunction == indexedTriangleList;
+}
+
+#endif
 
 // ----------------------------------------------------------------------
 

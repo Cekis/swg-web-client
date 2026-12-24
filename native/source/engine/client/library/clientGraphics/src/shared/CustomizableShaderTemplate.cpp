@@ -17,6 +17,7 @@
 #include "clientGraphics/TextureList.h"
 #include "sharedDebug/DataLint.h"
 #include "sharedDebug/DebugFlags.h"
+#include "sharedFile/FileEdition.h"
 #include "sharedFile/Iff.h"
 #include "sharedFoundation/CrcString.h"
 #include "sharedFoundation/ExitChain.h"
@@ -321,6 +322,7 @@ private:
 
 	PersistentCrcString     m_texturePathName;
 	mutable const Texture  *m_texture;
+	FileEdition::Type const m_fileEdition;
 };
 
 // ======================================================================
@@ -1043,7 +1045,8 @@ void CustomizableShaderTemplate::TextureFactorIntOperation::load_0001(Iff &iff, 
 
 CustomizableShaderTemplate::CachedTexture::CachedTexture(const char *texturePathName) :
 	m_texturePathName(texturePathName, true),
-	m_texture(0)
+	m_texture(0),
+	m_fileEdition(FileEdition::getCurrent())
 {
 #ifdef _DEBUG
 	if (DataLint::isEnabled())
@@ -1075,6 +1078,7 @@ const Texture *CustomizableShaderTemplate::CachedTexture::fetchTexture() const
 	if (!m_texture)
 	{
 		//-- Fetch local cached reference to the texture kept by this instance.
+		FileEdition::Scope const editionScope(m_fileEdition);
 		m_texture = TextureList::fetch(m_texturePathName.getString());
 	}
 

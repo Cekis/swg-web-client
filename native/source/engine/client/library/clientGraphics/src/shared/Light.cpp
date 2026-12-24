@@ -63,6 +63,7 @@ Light::Light(Type newType, const VectorArgb &newColor)
 	m_shaderPrimitiveSorterLightIndex(-1)
 {
 	RenderWorld::addObjectNotifications(*this);
+	m_lightId = SceneChange::born(SceneChange::light, this, lookAtLight);
 
 	switch (m_type)
 	{
@@ -102,6 +103,8 @@ Light::Light(Type newType, const VectorArgb &newColor)
 
 Light::~Light(void)
 {
+	SceneChange::gone(m_lightId);
+
 	if (isInWorld())
 		removeFromWorld();
 
@@ -132,6 +135,7 @@ void Light::setRange(real range)
 	if (range != m_range)
 	{
 		m_range = range;
+		SceneChange::tell(m_lightId, 1u << SceneChange::settings);
 
 		switch (m_type)
 		{
@@ -164,6 +168,20 @@ void Light::setRange(real range)
 				DEBUG_FATAL(true, ("unknown light type"));
 		};
 	}
+}
+
+// ----------------------------------------------------------------------
+
+void Light::lookAtLight(void const *light, SceneChange::State &state)
+{
+	Light const &l = *static_cast<Light const *>(light);
+	SceneChange::Number n;
+	n << l.m_type << l.m_diffuseColor << l.m_diffuseColorScale << l.m_diffuseBackColor << l.m_diffuseBackColorScale
+	  << l.m_diffuseTangentColor << l.m_diffuseTangentColorScale << l.m_specularColor << l.m_specularColorScale
+	  << l.m_range << l.m_constantAttenuation << l.m_linearAttenuation << l.m_quadraticAttenuation
+	  << l.m_theta << l.m_phi << l.m_fallOff
+	  << l.m_affectsShadersWithoutPrecalculatedVertexLighting << l.m_affectsShadersWithPrecalculatedVertexLighting;
+	state.field[SceneChange::settings] = n.value;
 }
 
 // ----------------------------------------------------------------------

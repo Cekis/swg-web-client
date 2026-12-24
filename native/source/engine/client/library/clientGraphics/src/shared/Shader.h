@@ -9,6 +9,8 @@
 #ifndef INCLUDED_Shader_H
 #define INCLUDED_Shader_H
 
+#include "sharedSynchronization/InterlockedInteger.h"
+
 // ======================================================================
 
 class CustomizationData;
@@ -66,7 +68,8 @@ private:
 
 private:
 
-	mutable int            m_users;
+	// The ground worker takes and gives back references to materials the game thread also uses.
+	mutable InterlockedInteger m_users;
 	const ShaderTemplate &m_template;
 };
 

@@ -129,6 +129,8 @@ float CustomizableShader::alter(float time) const
 
 const StaticShader &CustomizableShader::prepareToView() const
 {
+	SceneChange::takeOver(m_sceneId);
+
 	//-- apply changes any have occurred since last prepareToView
 	const StaticShader &baseStaticShader = m_baseShader->prepareToView();
 
@@ -203,12 +205,28 @@ CustomizableShader::CustomizableShader(const CustomizableShaderTemplate &customi
 	m_intValues(new IntVector(static_cast<size_t>(customizableShaderTemplate.getCustomizationVariableCount()))),
 	m_isModified(true)
 {
+	m_sceneId = SceneChange::born(SceneChange::customization, this, lookAt);
+}
+
+// ----------------------------------------------------------------------
+// The colours wished for. They reach the static shader only when somebody calls prepareToView(), so a kept row that is not
+// asked for each frame has to hear of the wish itself.
+
+void CustomizableShader::lookAt(void const *customizableShader, SceneChange::State &state)
+{
+	IntVector const &values = *static_cast<CustomizableShader const *>(customizableShader)->m_intValues;
+	SceneChange::Number n;
+	for (IntVector::const_iterator i = values.begin(); i != values.end(); ++i)
+		n << *i;
+	state.field[SceneChange::settings] = n.value;
 }
 
 // ----------------------------------------------------------------------
 
 CustomizableShader::~CustomizableShader()
 {
+	SceneChange::gone(m_sceneId);
+
 	//lint -esym(1740, CustomizableShader::m_baseShader) // neither freed nor zero'ed // it's okay, it is reference counted and released
 	m_baseShader->release();
 
@@ -285,7 +303,10 @@ void CustomizableShader::handleCustomizationModification(const CustomizationData
 	//   have multiple CustomizationData changes, resulting in multiple
 	//   calls to this function, prior to making changes.
 	if (modified)
+	{
 		m_isModified = true;
+		SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
+	}
 }
 
 // ======================================================================

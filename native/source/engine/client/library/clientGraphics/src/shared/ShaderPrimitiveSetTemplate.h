@@ -73,6 +73,9 @@ public:
 
 		void          prepareToDraw(const Transform &objectToWorld) const;
 		void          draw() const;
+#ifdef __EMSCRIPTEN__
+		bool          drawsStaticTriangles() const; // no view-dependent index order
+#endif
 
 		void          load_old(Iff &iff);
 		void          load(Iff & iff);
@@ -176,8 +179,21 @@ public:
 
 			virtual void createUpwardIndices() const;
 
+			// The box around 16 neighbouring faces, and one around 16 of those boxes. Made the first time a line reaches the bucket.
+			struct FaceBlock
+			{
+				Vector minimum;
+				Vector maximum;
+				float  thinness;
+			};
+			typedef stdvector<FaceBlock>::fwd FaceBlockList;
+
+			FaceBlockList const & getFaceBlocks(int bucket) const;
+			void collideFaces(int bucket, int firstFace, int lastFace, Vector const & start_o, Vector const & dir, CollisionInfo & result, bool & found) const;
+
 		private:
 
+			mutable FaceBlockList * m_faceBlocks[9];
 			BoxExtent m_bucketedBoxExtent[9];
 			stdvector<uint16>::fwd * m_bucketedIndices[9];
 			Vector * m_bucketedFaceNormals[9];

@@ -1,11 +1,35 @@
+#include "sharedFoundation/ConfigFile.h"
 #ifdef SWG_TRANSFER_PRESENT
+extern "C" void swg_material_calm(bool);
+extern "C" void swg_material_seamless(bool);
+extern "C" void swg_material_never_darker(bool);extern "C" void swg_ground_never_darker(bool);
+extern "C" void swg_material_families(bool);extern "C" void swg_program_room_relief(bool);extern "C" void swg_material_named_relief(bool);
 #include "PresentBridge.inc"
 #endif
 #ifndef SWG_CANVAS
 #define SWG_CANVAS "#canvas"
 #endif
 #include "PerfBlock.inc"
+#include "FrameGate.h"
+#include "sharedFoundation/ConfigFile.h"
 namespace Web {
+void clear(bool,uint32,bool,real,bool,uint32);
+void bindTarget(Tex*,CubeFace,int);
+}
+#include "Multisample.inc"
+namespace Web {
+#ifdef SWG_TRANSFER_PRESENT
+struct GateOps {
+ typedef GLsync Mark;
+ static Mark mark(){return glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);}
+ // Answered by the browser from what it noted in the event loop; no trip to the graphics process.
+ static bool done(Mark m){GLint v=GL_SIGNALED;glGetSynciv(m,GL_SYNC_STATUS,1,nullptr,&v);return v!=GL_UNSIGNALED;}
+ static void drop(Mark m){if(m)glDeleteSync(m);}
+ static bool nap(){return swg_frame_nap()!=0;}
+ static double now(){return emscripten_get_now();}
+};
+static FrameGate<GateOps> gate;
+#endif
 void callbacks(Gl_api::CallbackFunction *p){
  Gl_api::CallbackFunction list[64];memcpy(list,p,sizeof(list));
  for(auto f:list)if(f)f();
@@ -20,7 +44,9 @@ void registration(Gl_api::CallbackFunction *p,Gl_api::CallbackFunction f,bool ad
  if(add&&empty>=0)p[empty]=f;
  else fail("device callback","full or unmatched");
 }
-bool lostCallback(int,void const*,void*){
+static bool pendingLost=false,pendingRestored=false;
+static void contextLost(){
+ keptLost();
  g.lost=true;g.scene=false;g.shader=nullptr;clearBuffers();g.target=nullptr;
 #ifdef SWG_GL07_RIVER
  River::release(true);
@@ -28,15 +54,23 @@ bool lostCallback(int,void const*,void*){
 #ifdef SWG_CONTACT
  Contact::remove();
 #endif
- Gamma::release(true);gradeDrop(true);forgetResources();GlState::forget();callbacks(g.lostList);
- return true;
+ Primary::release(true);Gamma::release(true);gradeDrop(true);forgetResources();GlState::forget();Layouts::forget();dropPoses(true);callbacks(g.lostList);
+#ifdef SWG_TRANSFER_PRESENT
+ gate.forget();
+#endif
 }
-bool restoredCallback(int,void const*,void*){
+static void contextRestored(){
  // Old object IDs do not survive WebGL context loss. Do not resume
  // submission until scene owners rebuild all resources on a new backend.
  g.reset=true;fail("context restored","requires scene reload");
  callbacks(g.restoreList);
- return true;
+}
+// Event handlers only note the event: they may run while the game is suspended in the middle of present().
+bool lostCallback(int,void const*,void*){pendingLost=true;return true;}
+bool restoredCallback(int,void const*,void*){pendingRestored=true;return true;}
+static void contextEvents(){
+ if(pendingLost){pendingLost=false;contextLost();}
+ if(pendingRestored){pendingRestored=false;contextRestored();}
 }
 void identity(GlMatrix4x4&m){
  m={};for(int i=0;i<4;i++)m.matrix[i][i]=1;
@@ -56,9 +90,37 @@ void setTransform(GlMatrix4x4&m,Transform const&t,float x=1,float y=1,float z=1)
  identity(m);
  for(int i=0;i<3;i++)for(int j=0;j<4;j++)m.matrix[i][j]=t.getMatrix()[i][j]*(j==0?x:j==1?y:j==2?z:1);
 }
+// Object to screen. Places lie up to 8 km from the planet's centre; turning them and the camera separately and then
+// taking the difference leaves an error of up to 3 pixels at 1 m in 2160 lines. exactCameraSums takes the difference
+// first. Every pass of an object comes through here, so passes that must meet at equal depth still do.
+bool exactCameraSums=true;
+struct CameraSums {
+ GlMatrix4x4 projection={},view={},all={},turned={};
+ float eye[4]={};
+ bool known=false,relative=false;
+ void refresh(){
+  if(known&&!memcmp(&projection,&g.projection,sizeof projection)&&!memcmp(&view,&g.view,sizeof view)&&!memcmp(eye,g.vs[8],sizeof eye))return;
+  known=true;projection=g.projection;view=g.view;memcpy(eye,g.vs[8],sizeof eye);
+  product(all,projection,view);
+  // The camera position is given beside the view. Use it only when the view agrees with it.
+  relative=eye[0]!=0||eye[1]!=0||eye[2]!=0;
+  for(int i=0;i<3;i++){
+   double t=view.matrix[i][3];for(int k=0;k<3;k++)t+=double(view.matrix[i][k])*eye[k];
+   relative=relative&&fabs(t)<.01;
+  }
+  GlMatrix4x4 turn=view;for(int i=0;i<3;i++)turn.matrix[i][3]=0;
+  product(turned,projection,turn);
+ }
+};
+static CameraSums cameraSums;
 void updateMatrices(){
- GlMatrix4x4 a,b;
- product(a,g.projection,g.view);product(b,a,g.model);
+ GlMatrix4x4 b;
+ cameraSums.refresh();
+ if(exactCameraSums&&cameraSums.relative){
+  GlMatrix4x4 relative=g.model;
+  for(int i=0;i<3;i++)relative.matrix[i][3]=float(double(g.model.matrix[i][3])-cameraSums.eye[i]);
+  product(b,cameraSums.turned,relative);
+ }else product(b,cameraSums.all,g.model);
  memcpy(g.vs,b.matrix,64);memcpy(g.vs+4,g.model.matrix,64);
 }
 void vec(float*v,float x,float y,float z,float w){v[0]=x;v[1]=y;v[2]=z;v[3]=w;}
@@ -100,26 +162,34 @@ void resetViewport(int w,int h){
 void detachTarget(){
  g.target=nullptr;
  if(g.handle&&!g.lost){
-  glBindFramebuffer(GL_FRAMEBUFFER,0);
+  glBindFramebuffer(GL_FRAMEBUFFER,Primary::id());
   resetViewport(g.width,g.height);
  }
 }
 void bindTarget(Tex *t,CubeFace face,int level){
+ if(t&&t->later){Demand::settle(*t);if(t->later)return;}
  if(!t){detachTarget();return;}
  if(!t->valid||t->active||t->compressed||t->type==GL_TEXTURE_3D||level<0||level>=t->levels||
    (t->type==GL_TEXTURE_CUBE_MAP&&unsigned(face)>=6)){fail("bind target","invalid target");return;}
  int w=mipDim(t->w,level),h=mipDim(t->h,level);
  if(!t->fbo)glGenFramebuffers(1,&t->fbo);
  glBindFramebuffer(GL_FRAMEBUFFER,t->fbo);
- glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,t->face(face),t->id,level);
- if(!t->depthBuffer)glGenRenderbuffers(1,&t->depthBuffer);
- glBindRenderbuffer(GL_RENDERBUFFER,t->depthBuffer);
- if(t->dw!=w||t->dh!=h){
-  glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,w,h);t->dw=w;t->dh=h;
- }
- glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,t->depthBuffer);
- if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE||!glCheck("bind target")){
-  detachTarget();fail("bind target","incomplete framebuffer");return;
+ // The texture's own framebuffer keeps what is attached. Attach again only for another face, level or size.
+ int const key=int(face)*64+level;
+ if(g.strictGL||t->fboKey!=key||t->dw!=w||t->dh!=h){
+  t->fboKey=-1;
+  glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,t->face(face),t->id,level);
+  if(!t->depthBuffer)glGenRenderbuffers(1,&t->depthBuffer);
+  glBindRenderbuffer(GL_RENDERBUFFER,t->depthBuffer);
+  if(t->dw!=w||t->dh!=h){
+   glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,w,h);t->dw=w;t->dh=h;
+  }
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,t->depthBuffer);
+  // RGBA8 with depth and stencil of the same size is always complete (GLES 3.0, 4.4.4): nothing to ask.
+  if((g.strictGL||t->internal!=GL_RGBA8)&&glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE||!glCheck("bind target")){
+   detachTarget();fail("bind target","incomplete framebuffer");return;
+  }
+  t->fboKey=key;
  }
  g.target=t;g.targetFace=int(face);g.targetMip=level;
  resetViewport(w,h);
@@ -142,7 +212,7 @@ void resize(int w,int h){
 #ifdef SWG_CONTACT
  if(g.width!=w||g.height!=h)Contact::release();
 #endif
- g.width=w;g.height=h;resetViewport(w,h);
+ g.width=w;g.height=h;Primary::sync();resetViewport(w,h);
 }
 // Direct3d9.cpp updateWindowSettings (windowed branch; this renderer is always windowed) and its remove(): the
 // engine-owned window gets the windowed style, a client area of the render size centred on the monitor, and is
@@ -170,6 +240,7 @@ void remove(){
  River::release(g.lost||!g.handle);
 #endif
  Gamma::release(g.lost||!g.handle);
+ Primary::release(g.lost||!g.handle);
  clearBuffers();
  if(s_engineOwnsWindow&&s_window)SetWindowPos(s_window,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOCOPYBITS|SWP_HIDEWINDOW);
  s_window=0;s_engineOwnsWindow=false;
@@ -178,21 +249,24 @@ void remove(){
  Contact::remove();
 #endif
 #ifdef SWG_TRANSFER_PRESENT
+ if(g.handle&&!g.lost)gate.clear();else gate.forget();
  SwgScreen::detach();
 #endif
  emscripten_set_webglcontextlost_callback(SWG_CANVAS,nullptr,false,nullptr);
  emscripten_set_webglcontextrestored_callback(SWG_CANVAS,nullptr,false,nullptr);
  free(g.lock);g.lock=nullptr;
  if(!g.lost){
-  gradeDrop(false);disposeShaders();
+  keptRemove();gradeDrop(false);disposeShaders();
+  Layouts::drop();dropPoses(false);
   if(g.vao)glDeleteVertexArrays(1,&g.vao);
   if(g.remap)glDeleteBuffers(1,&g.remap);
   if(g.quad)glDeleteBuffers(1,&g.quad);
  }
  forgetResources();
  if(g.owns)emscripten_webgl_destroy_context(g.handle);
- GlState::forget();g=Context{};
+ GlState::forget();Layouts::forget();dropPoses(true);g=Context{};
 }
+namespace Closeup{void configure();}
 bool install(Gl_install*p){
  if(!p||g.handle||p->width<=0||p->height<=0)return fail("install","invalid parameters");
  g.handle=emscripten_webgl_get_current_context();g.owns=!g.handle;
@@ -200,6 +274,9 @@ bool install(Gl_install*p){
   EmscriptenWebGLContextAttributes cfg;emscripten_webgl_init_context_attributes(&cfg);
   cfg.majorVersion=2;cfg.minorVersion=0;cfg.alpha=false;cfg.antialias=false;cfg.depth=true;cfg.stencil=true;
   cfg.premultipliedAlpha=false;
+  // Native's windowed swap (D3DSWAPEFFECT_COPY) keeps the picture; screenshots and films read it after present.
+  // Without this the browser clears it as soon as the game thread pauses.
+  cfg.preserveDrawingBuffer=true;
   g.handle=emscripten_webgl_create_context(SWG_CANVAS,&cfg);
  }
  if(!g.handle||emscripten_webgl_make_context_current(g.handle)!=EMSCRIPTEN_RESULT_SUCCESS){
@@ -210,13 +287,20 @@ bool install(Gl_install*p){
  glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS,&lights);glGetIntegerv(GL_MAX_VERTEX_ATTRIBS,&count);
  if(lights<16||count<13){remove();return fail("install","device below WebGL2 minimum");}
  updateWindowSettings(p);
+ swg_program_keep_sources(ConfigFile::getKeyBool("ClientGraphics","mergeObjects",false));
+ exactCameraSums=ConfigFile::getKeyBool("ClientGraphics","exactCameraSums",true);
+ SwgLive::at("exactCameraSums", exactCameraSums);
  emscripten_set_webglcontextlost_callback(SWG_CANVAS,nullptr,false,lostCallback);
  emscripten_set_webglcontextrestored_callback(SWG_CANVAS,nullptr,false,restoredCallback);
  g.floatRT=emscripten_webgl_enable_extension(g.handle,"EXT_color_buffer_float");
+ // Found in testing: WebGL2 treats a LINEAR-filtered RGBA32F texture as incomplete (samples
+ // black) unless OES_texture_float_linear is enabled. D3D9 filters 32F on the hardware SWG targets.
+ g.floatLinear=emscripten_webgl_enable_extension(g.handle,"OES_texture_float_linear");
  g.s3tc=emscripten_webgl_enable_extension(g.handle,"WEBGL_compressed_texture_s3tc");
+ g.rgtc=emscripten_webgl_enable_extension(g.handle,"EXT_texture_compression_rgtc");
  g.anisotropy=emscripten_webgl_enable_extension(g.handle,"EXT_texture_filter_anisotropic");
  if(g.anisotropy)glGetFloatv(0x84ff,&g.maxAnisotropy);
- glGenVertexArrays(1,&g.vao);glBindVertexArray(g.vao);GlState::mainVertexArray(g.vao);
+ fromBuffer=0;glGenVertexArrays(1,&g.vao);glBindVertexArray(g.vao);GlState::mainVertexArray(g.vao);
  glPixelStorei(GL_PACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
  p->windowed=true;p->colorBufferBitDepth=24;
  glGetIntegerv(GL_ALPHA_BITS,&p->alphaBufferBitDepth);
@@ -229,18 +313,41 @@ bool install(Gl_install*p){
 #ifdef SWG_GL07_RIVER
  River::install();
 #endif
- if(!g.width||!glCheck("install")){remove();return fail("install","GL initialization");}
+ if(!g.width||!glCheckAlways("install")){remove();return fail("install","GL initialization");}
+ g.lazyGL=ConfigFile::getKeyBool("Direct3d9","lazyGlChecks",true);g.strictGL=!g.lazyGL;
+ SwgLive::at("lazyGlChecks", g.lazyGL);
+ Layouts::kept.on=ConfigFile::getKeyBool("Direct3d9","keepVertexLayouts",false);
+ SwgLive::at("keepVertexLayouts", Layouts::kept.on);
 #ifdef SWG_TRANSFER_PRESENT
- if(!SwgScreen::attach()){remove();return fail("install","screen transfer unavailable");}
+ if(!SwgScreen::attach(ConfigFile::getKeyBool("Direct3d9","directPresent",true))){remove();return fail("install","screen transfer unavailable");}
 #endif
+#ifdef SWG_TRANSFER_PRESENT
+ gate.allowed=ConfigFile::getKeyInt("Direct3d9","directUnfinishedFrames",1)>0?1:0;
+ SwgLive::at("directUnfinishedFrames", gate.allowed);
+#endif
+ keptConfigure();
  if(!p->skipInitialClearViewport)clear(true,0xff000000,true,1,true,0);
 #ifdef SWG_CONTACT
  Contact::configure();
 #endif
+#ifdef SWG_NATIVE_MATERIALS
+ swg_material_calm(ConfigFile::getKeyBool("NextGen/Materials","calmHighlights",false)); // R5-FILAMENT-06
+ swg_material_never_darker(ConfigFile::getKeyBool("NextGen/Materials","neverDarker",false)); // R5-SHADERS-11, off: not looked at in the game
+ swg_ground_never_darker(ConfigFile::getKeyBool("NextGen/Materials","groundNeverDarker",false)); // R5-SHADERS-12, off: not looked at in the game
+ swg_material_seamless(ConfigFile::getKeyBool("NextGen/Materials","seamlessSkin",false)); // R5-SHADERS-10, off: not looked at in the game
+ swg_material_named_relief(ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false)&&ConfigFile::getKeyBool("NextGen/Materials","remasterBump",false));
+ swg_program_room_relief(ConfigFile::getKeyBool("NextGen/Materials","roomRelief",false)&&ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false)&&ConfigFile::getKeyBool("NextGen/Materials","remasterBump",false));
+ swg_material_families(ConfigFile::getKeyBool("NextGen/Materials","moreMaterialFamilies",false));
+ Closeup::configure();
+#endif
  return true;
 }
 void begin(){
+ contextEvents();
  if(!g.handle||g.scene||g.lost){fail("begin scene","invalid state");return;}
+ Primary::begin();
+ keptStep();
+ Demand::begin();
  g.scene=true;g.draws=g.triangles=0;g.reset=false;g.frameError=false;
 #if defined(SWG_GRADE_PROVIDER) && defined(SWG_CONTACT)
  Grade::begin();
@@ -255,23 +362,35 @@ void begin(){
 }
 void end(){
  if(!g.scene){fail("end scene","no scene active");return;}
+ keptGoAll();
  g.scene=false;g.lastDraws=g.draws;glCheck("end scene");
 }
 bool present(){
+ contextEvents();
  GlState::newFrame(g.vao);
  if(!g.handle||g.scene||g.target||g.lost||g.lock)return fail("present","invalid state");
  PerfBlock::begin();
+ Primary::Canvas const canvas;
  Gamma::apply(g.width,g.height);
+#ifdef SWG_TRANSFER_PRESENT
+ if(SwgScreen::direct)gate.submitted();
+#endif
  glFlush();
  // GFX-001 (GFX-PRESENT patch 02, 2aa46f6c, merged by hand around R2-GFX-06): a non-fatal fault earlier in the
  // frame (g.frameError, a GL error) is recorded in g.errors/g.error but no longer withholds the whole frame.
  // Native Direct3d9 present() shows the frame regardless and only returns false for a lost device.
- glCheck("present");
+ // Straight to the screen: asked after the pause (glCheckShown). With the copy: asked here, as the copy waits anyway.
 #ifdef SWG_TRANSFER_PRESENT
- if(!SwgScreen::send()){Gamma::restore();PerfBlock::end();return fail("present","screen transfer failed");}
+ if(!SwgScreen::direct)
+#endif
+ glCheckFrame("present");
+#ifdef SWG_TRANSFER_PRESENT
+ if(!SwgScreen::send(g.width,g.height)){Gamma::restore();PerfBlock::end();return fail("present","screen transfer failed");}
 #endif
 #ifdef SWG_TRANSFER_PRESENT
  Gamma::restore();   // R2-GFX-06: the transferred frame is corrected, the kept backbuffer is not
+ if(SwgScreen::direct)glCheckShown(gate.settle());else gate.clear();
+ PerfBlock::direct(SwgScreen::direct);
 #endif
  PerfBlock::end();
  return true;
@@ -283,8 +402,9 @@ bool lockBack(Gl_pixelRect&r,RECT const*rect){
  if(!inRange(x,w,g.width)||!inRange(y,h,g.height)||size_t(w)*h>64000000)return fail("backbuffer","bad range");
  auto *p=static_cast<unsigned char*>(malloc(size_t(w)*h*4));
  if(!p)return fail("backbuffer","allocation");
- glReadPixels(x,g.height-y-h,w,h,GL_RGBA,GL_UNSIGNED_BYTE,p);
- if(!glCheck("backbuffer")){free(p);return false;}
+ glDrain("backbuffer (earlier)");
+ {Primary::Canvas const canvas;glReadPixels(x,g.height-y-h,w,h,GL_RGBA,GL_UNSIGNED_BYTE,p);}
+ if(!glCheckAlways("backbuffer")){free(p);return false;}
  for(int i=0;i<h;i++)for(int j=0;j<w;j++){
   int a=(i*w+j)*4;Byte b=p[a];p[a]=p[a+2];p[a+2]=b;
  }

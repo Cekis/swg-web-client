@@ -21,6 +21,7 @@
 #include "sharedMath/Transform.h"
 #include "sharedMath/VectorArgb.h"
 #include "sharedObject/Appearance.h"
+#include "sharedObject/SceneChange.h"
 #include "sharedObject/CellProperty.h"
 
 #include "dpvsCell.hpp"
@@ -338,6 +339,7 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 			////////////////////////////////////////////////////////////////////////////////////////////////////
 		case INSTANCE_IMMEDIATE_REPORT:
 			{
+				NP_PROFILER_AUTO_BLOCK_DEFINE("RenderWorldCommander::instance");
 #if PRODUCTION == 0
 				NP_PROFILER_BLOCK_DEFINE(profilerBlockInstanceImmediateReport, "immediate report");
 				if (ms_profileInstanceImmediateReport)
@@ -350,6 +352,9 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 
 				DPVS::Object * dpvsObject = getInstance()->getObject();
 				const Appearance * ourAppearance = static_cast<const Appearance *>(dpvsObject->getUserPointer());
+#if defined(PLATFORM_WASM)
+				SwgPerf::Item item(SwgPerf::ItemWalk, ourAppearance);
+#endif
 				const Object * ourObject = ourAppearance->getOwner();
 
 				// portal appearances don't have objects
@@ -379,6 +384,9 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 				}
 
 				ourAppearance->preRender();
+#if defined(PLATFORM_WASM)
+				if (ourObject) item.inputs([&](SwgPerf::Hash &h) { h << ourObject->getTransform_o2w() << ourObject->getScale() << ourObject->getAppearance() << ourObject->getParentCell(); });
+#endif
 
 				// inform the appearance it was visible this frame
 				if (!akhdReflectingWater) ourAppearance->setRenderedThisFrame();
@@ -393,6 +401,7 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 			////////////////////////////////////////////////////////////////////////////////////////////////////
 		case INSTANCE_VISIBLE:
 			{
+				NP_PROFILER_AUTO_BLOCK_DEFINE("RenderWorldCommander::instance");
 #if PRODUCTION == 0
 				NP_PROFILER_BLOCK_DEFINE(profilerBlockInstanceVisible, "instance visible");
 				if (ms_profileInstanceVisible)
@@ -402,8 +411,16 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 				DPVS::Object * dpvsObject = getInstance()->getObject();
 				const Appearance * ourAppearance = static_cast<const Appearance *>(dpvsObject->getUserPointer());
 				NOT_NULL(ourAppearance);
+#if defined(PLATFORM_WASM)
+				SwgPerf::Item item(SwgPerf::ItemWalk, ourAppearance);
+#endif
 				const Object * ourObject = ourAppearance->getOwner();
 				NOT_NULL(ourObject);
+
+				SceneChange::takeOver(ourObject->getSceneId());
+				SceneChange::takeOver(ourAppearance->getSceneId());
+				if (ourObject->getAppearance())
+					SceneChange::takeOver(ourObject->getAppearance()->getSceneId());
 
 				// @todo if this object had a write shape, it can incorrectly occlude things behind it
 				if (!ourObject->isActive() || (akhdReflectingWater && akhdMirrorExclude(ourAppearance, ourObject)))
@@ -449,7 +466,16 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 					NP_PROFILER_BLOCK_ENTER(profilerBlockRenderCall);
 #endif
 
-				ourAppearance->render();
+#if defined(PLATFORM_WASM)
+				SwgPerf::count(SwgPerf::ObjectsDrawn, 1);
+#endif
+				{
+					NP_PROFILER_AUTO_BLOCK_DEFINE("Appearance::render");
+					ourAppearance->render();
+				}
+#if defined(PLATFORM_WASM)
+				item.inputs([&](SwgPerf::Hash &h) { h << ourObject->getTransform_o2w() << ourObject->getScale() << ourObject->getAppearance() << ourObject->getParentCell(); });
+#endif
 
 				// inform the appearance it was visible this frame
 				if (!akhdReflectingWater) ourAppearance->setRenderedThisFrame();

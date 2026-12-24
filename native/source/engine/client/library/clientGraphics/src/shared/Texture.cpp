@@ -19,6 +19,7 @@
 #include "clientGraphics/TextureList.h"
 #include "sharedDebug/DataLint.h"
 #include "sharedFile/Iff.h"
+#include "sharedFile/MemoryFile.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/MemoryBlockManager.h"
@@ -32,6 +33,13 @@ namespace DDS
 }
 
 // ======================================================================
+
+#ifdef __EMSCRIPTEN__
+// TextureSource.cpp, and the renderer's Demand.inc: large levels go to the card when the picture is first drawn
+extern "C" void *swg_texture_source_new(char const *name, int start, int length, unsigned char *file);
+extern "C" int   swg_texture_demand_on(int width, int height) __attribute__((weak));
+extern "C" void  swg_texture_demand_next(void *source, void const *bytes, int format) __attribute__((weak));
+#endif
 
 namespace TextureNamespace
 {
@@ -122,6 +130,9 @@ void Texture::install(void)
 
 	addConversion(TF_ABGR_16F,  TF_ABGR_16F);
 	addConversion(TF_ABGR_32F,  TF_ABGR_32F);
+
+	addConversion(TF_BC5,       TF_BC5);
+	addConversion(TF_BC5,       TF_ARGB_8888);
 }
 
 // ----------------------------------------------------------------------
@@ -298,8 +309,24 @@ Texture::Texture(int creationFlags, int newWidth, int newHeight, int numberOfMip
 
 // ----------------------------------------------------------------------
 
+void Texture::lookAt(void const *texture, SceneChange::State &state)
+{
+	state.field[SceneChange::settings] = static_cast<Texture const *>(texture)->m_contentNumber;
+}
+
+// ----------------------------------------------------------------------
+
+void Texture::contentChanged() const
+{
+	++m_contentNumber;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::settings);
+}
+
+// ----------------------------------------------------------------------
+
 Texture::~Texture(void)
 {
+	SceneChange::gone(m_sceneId);
 	delete m_graphicsData;
 }
 
@@ -357,6 +384,34 @@ namespace TextureNamespace
 			&& !strstr(base,"bluenoi") && !strstr(base,"_palette") && strcmp(base,"lut.dds") != 0;
 	}
 
+#ifdef __EMSCRIPTEN__
+	// A world picture with all its levels and nothing after them, large enough to be worth it, whose rest may come later.
+	static bool mayComeLater(char const *fileName, TextureFormat format, int width, int height, int levels, int payload)
+	{
+		if (!&swg_texture_demand_on || (width < 256 && height < 256) || (width & (width - 1)) || (height & (height - 1)))
+			return false;
+		if (format != TF_DXT1 && format != TF_DXT3 && format != TF_DXT5 && format != TF_BC5 && format != TF_ARGB_8888)
+			return false;
+		if (!swg_texture_demand_on(width, height) || !(isBudgetedFile(fileName) || !strncmp(fileName, "texture/pbr/", 12)))
+			return false;
+		TextureFormatInfo const &info = TextureFormatInfo::getInfo(format);
+		for (int i = 0; i < levels; ++i)
+		{
+			int pitch, rows;
+			fileLayout(info, width, height, pitch, rows);
+			payload -= pitch * rows;
+			if (i + 1 < levels && width == 1 && height == 1)
+				return false;
+			if (i + 1 < levels)
+			{
+				width = nextMipAxis(width);
+				height = nextMipAxis(height);
+			}
+		}
+		return payload == 0 && width == 1 && height == 1;
+	}
+#endif
+
 	static int budgetMipCount(TextureFormat format, int width, int height, int levels, int tier,
 	                          int payload, int &skipBytes)
 	{
@@ -366,7 +421,7 @@ namespace TextureNamespace
 			return 0;
 		switch (format)
 		{
-			case TF_DXT1: case TF_DXT3: case TF_DXT5:
+			case TF_DXT1: case TF_DXT3: case TF_DXT5: case TF_BC5:
 			case TF_ARGB_8888: case TF_ARGB_1555: case TF_ARGB_4444:
 			case TF_RGB_888: case TF_RGB_565: break;
 			default: return 0;
@@ -536,6 +591,15 @@ void Texture::load(const char * fileName)
 		return;
 	}
 
+#ifdef __EMSCRIPTEN__
+	if (&swg_texture_demand_on && fileInterface->length() > 32768 && swg_texture_demand_on(4096, 4096))
+	{
+		AbstractFile * const inMemory = new MemoryFile(fileInterface);
+		delete fileInterface;
+		fileInterface = inMemory;
+	}
+#endif
+
 	TextureFormat sourceFormat = TF_Count;
 
 	// validate the DDS magic header
@@ -618,6 +682,8 @@ void Texture::load(const char * fileName)
 				sourceFormat = TF_DXT4;
 			else if(ddsHeader.ddspf.dwFourCC == DDS::DDSPF_DXT5.dwFourCC)
 				sourceFormat = TF_DXT5;
+			else if(ddsHeader.ddspf.dwFourCC == DDS::DDSPF_BC5U.dwFourCC)
+				sourceFormat = TF_BC5;
 			else
 				DEBUG_FATAL(true, ("Unknown 4cc texture format"));
 		}
@@ -712,6 +778,23 @@ void Texture::load(const char * fileName)
 		}
 	}
 
+#ifdef __EMSCRIPTEN__
+	if (!m_cube && !m_volume && !m_dynamic && !m_renderTarget && !m_graphicsData && m_depth == 1 && m_mipmapLevelCount > 1)
+	{
+		int const start  = fileInterface->tell();
+		int const length = fileInterface->length() - start;
+		if (mayComeLater(fileName, sourceFormat, m_width, m_height, m_mipmapLevelCount, length))
+		{
+			// a MemoryFile by now, which hands its memory over: no copy
+			byte * const bytes = fileInterface->readEntireFileAndClose();
+			delete fileInterface;
+			swg_texture_demand_next(swg_texture_source_new(fileName, start, length, bytes), bytes + start, sourceFormat);
+			m_graphicsData = Graphics::createTextureData(*this, ms_conversions[sourceFormat], ms_conversionCount[sourceFormat]);
+			return;
+		}
+	}
+#endif
+
 	if (!m_graphicsData)
 		m_graphicsData = Graphics::createTextureData(*this, ms_conversions[sourceFormat], ms_conversionCount[sourceFormat]);
 
@@ -782,6 +865,8 @@ void Texture::unlock(LockData &lockData) const
 	DEBUG_FATAL(!lockData.m_pixelData, ("not locked"));
 	NOT_NULL(m_graphicsData);
 	m_graphicsData->unlock(lockData);
+	if (!lockData.isReadOnly())
+		contentChanged();
 }
 
 // ----------------------------------------------------------------------
@@ -821,6 +906,7 @@ PackedArgb Texture::computeRepresentativeColor() const
 void Texture::copyFrom(int surfaceLevel, Texture const & rhs, int srcX, int srcY, int srcWidth, int srcHeight, int dstX, int dstY, int dstWidth, int dstHeight)
 {
 	m_graphicsData->copyFrom(surfaceLevel, *rhs.getGraphicsData(), srcX, srcY, srcWidth, srcHeight, dstX, dstY, dstWidth, dstHeight);
+	contentChanged();
 }
 
 //----------------------------------------------------------------------

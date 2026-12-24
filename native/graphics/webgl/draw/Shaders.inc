@@ -1,3 +1,6 @@
+#include "sharedFile/TreeFile.h"
+#include "clientGraphics/TextureList.h"
+#include <algorithm>
 #if defined(SWG_NATIVE_COMPANIONS) && !defined(SWG_NATIVE_MATERIALS)
 #error SWG_NATIVE_COMPANIONS requires SWG_NATIVE_MATERIALS
 #endif
@@ -16,15 +19,20 @@ extern "C" GLuint swg_terrain_link(const char*,const void*,size_t,const char*,co
 #include "sharedFoundation/ConfigFile.h"
 #include <strings.h>
 extern "C" unsigned swg_leaf_role(GLuint);
+extern "C" void swg_material_maps(unsigned,unsigned);
+extern "C" void swg_material_closeup(bool);
+extern "C" void swg_program_closeup(float const*);
 extern "C" GLuint swg_material_link(const char*,const void*,size_t,const char*,const void*,size_t,unsigned,bool);
 #endif
 // Native Gl_api resource wrappers. Only Direct3d9_ShaderImplementationData
 // needs ShaderImplementation's existing friendship to inspect its passes.
+extern "C" void swg_program_sky_noise(int);
 namespace Web {
 struct VS final:ShaderImplementationPassVertexShaderGraphicsData {
  bool decoded=false;unsigned writes=0;
  Tag tags[8]={};int count=0;
  explicit VS(ShaderImplementationPassVertexShader const&v){
+  static bool const once=(swg_program_sky_noise(ConfigFile::getKeyBool("ClientTerrain","skyNoise",false)),true);(void)once;
   auto p=v.m_text;if(!p)return;
   // The parser runs once per distinct program. No GL context required.
   SwgGLSL stage;
@@ -83,6 +91,9 @@ struct PS final:ShaderImplementationPassPixelShaderProgramGraphicsData {
   // Same creation-time gates as Direct3d9_PixelShaderProgramData::selectSurface.
   // The WebGL2 highp route supports all three profiles, including ps_2_b.
   const char *section="NextGen/Materials";
+  static const unsigned materialMaps=(ConfigFile::getKeyBool(section,"materialMaps",false)?1u:0u)|(ConfigFile::getKeyBool(section,"eyeMaps",false)?2u:0u);
+  static const int materialShare=ConfigFile::getKeyInt(section,"materialMapPercent",50);
+  swg_material_maps(materialMaps,materialShare<0?0:unsigned(materialShare));
   if(ConfigFile::getKeyBool(section,"remasterBump",false)){
    const bool brdf=ConfigFile::getKeyBool(section,"remasterBrdf",false);
    const bool lit=brdf&&ConfigFile::getKeyBool(section,"remasterLighting",false);
@@ -123,7 +134,8 @@ struct PS final:ShaderImplementationPassPixelShaderProgramGraphicsData {
   if(decoded){reads=stage.reads;for(int i=0;i<16;++i)dimension[i]=static_cast<unsigned char>(stage.samplers[i]);}
  }
 };
-struct Pair { Pass const*p=nullptr;GLuint id=0;bool attempted=false;bool cloud=false;unsigned cubes=0,volumes=0;
+struct Pair { Pass const*p=nullptr;GLuint id=0;bool attempted=false;int ground=-1; // lit ground program, 0 no, -1 not asked
+ bool cloud=false;unsigned cubes=0,volumes=0;
 #ifdef SWG_NATIVE_MATERIALS
  unsigned leafRole=0;
 #ifdef SWG_NATIVE_COMPANIONS
@@ -146,7 +158,7 @@ struct Shader final:StaticShaderGraphicsData {
 #endif
  explicit Shader(StaticShader const&shader){update(shader);}
  void update(StaticShader const&shader)override{
-  s=&shader;key=0;
+  s=&shader;key=0;keptForget();
 #ifdef SWG_NATIVE_MATERIALS
   leafPass=nullptr;
 #ifdef SWG_NATIVE_COMPANIONS
@@ -154,33 +166,21 @@ struct Shader final:StaticShaderGraphicsData {
 #endif
 #endif
   Texture const*t=nullptr;
-  if(shader.getTexture(TAG(M,A,I,N),t)&&t&&texture(*t))key=int(texture(*t)->id);
+  if(shader.getTexture(TAG(M,A,I,N),t)&&t&&texture(*t))key=Demand::orderOf(*texture(*t));
  }
  int getTextureSortKey()const override{return key;}
  ~Shader()override{if(g.shader==this)g.shader=nullptr;}
 };
 }
+namespace Web { namespace Ahead { void created(Web::Pass const*); } }
 class Direct3d9_ShaderImplementationData final:public ShaderImplementationGraphicsData {
 public:
- // This gate only declines pairs for which the very same decoder used
- // for linking proves that the fragment stage needs an unwritten varying.
- // Dimension-specific decoding and unrelated errors retain draw diagnostics.
- static bool varyingMismatch(ShaderImplementation const&i){
-  if(i.m_pass)for(auto*p:*i.m_pass){
-   if(!p||!p->m_vertexShader||!p->m_pixelShader||!p->m_pixelShader->m_program)continue;
-   auto*v=static_cast<Web::VS const*>(p->m_vertexShader->m_graphicsData);
-   auto*f=static_cast<Web::PS const*>(p->m_pixelShader->m_program->m_graphicsData);
-   if(v&&f&&v->decoded&&f->decoded&&(f->reads&~v->writes)){
-    std::fprintf(stderr,"WebGL: declining %s and %s (missing VS outputs %x)\n",
-     p->m_vertexShader->m_fileName.getString(),p->m_pixelShader->m_program->m_fileName.getString(),f->reads&~v->writes);
-    return true;
-   }
-  }
-  return false;
- }
+ // A pixel input the vertex program never writes is 0 (COLOR0 is 1), as the reference DXVK reads it; native draws
+ // those pairs (c_punchout.eft, membrane.sht, holonet.sht, intro_text.eft), so no implementation is declined here.
  std::vector<Web::Pair> passes;
  explicit Direct3d9_ShaderImplementationData(ShaderImplementation const&i){
   if(i.m_pass)for(auto*p:*i.m_pass)passes.push_back(Web::Pair{p,0,false});
+  for(auto const&a:passes)Web::Ahead::created(a.p); // R5-MATS-10
  }
  ~Direct3d9_ShaderImplementationData()override{
   for(auto &a:passes)if(a.id&&Web::g.handle&&!Web::g.lost)swg_program_release(a.id);
@@ -258,22 +258,23 @@ bool passState(StaticShader const&s,Pass const&p){
 struct SampleCache {GLuint slot;unsigned state;};
 static SampleCache samples[16]={};
 // Per-context, single-level null equivalent. Never leave the previous mesh bound.
-static GLuint nullStage[3]={};
+static GLuint nullStage[6]={}; // [0..2] no texture, [3..5] texture of another dimension than the shader declares
 static GLenum stageTarget(int dimension) {
  return dimension==2?GL_TEXTURE_2D:dimension==3?GL_TEXTURE_CUBE_MAP:dimension==4?GL_TEXTURE_3D:0;
 }
-static bool bindNullStage(int slot,int dimension) {
+static bool bindNullStage(int slot,int dimension,bool mismatch=false) {
  GLenum const target=stageTarget(dimension);
  if(!target||unsigned(slot)>=16)return fail("null stage","bad slot or dimension");
- GLuint &cached=nullStage[dimension-2];
+ GLuint &cached=nullStage[dimension-2+(mismatch?3:0)];
  glActiveTexture(GL_TEXTURE0+slot);
  glBindSampler(slot,0);
  if(!cached){
   GLuint name=0;
+  glDrain("null stage allocation (earlier)");
   glGenTextures(1,&name);
   if(!name)return fail("null stage","no texture name");
   glBindTexture(target,name);
-  unsigned char const color[4]={0,0,0,255};
+  unsigned char const color[4]={0,0,0,(unsigned char)(mismatch?0:255)};
   if(target==GL_TEXTURE_3D)
    glTexImage3D(target,0,GL_RGBA8,1,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,color);
   else if(target==GL_TEXTURE_CUBE_MAP){
@@ -283,7 +284,7 @@ static bool bindNullStage(int slot,int dimension) {
   glTexParameteri(target,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
   glTexParameteri(target,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
   glTexParameteri(target,GL_TEXTURE_MAX_LEVEL,0);
-  if(!glCheck("null stage allocation")){glDeleteTextures(1,&name);return false;}
+  if(!glCheckAlways("null stage allocation")){glDeleteTextures(1,&name);return false;}
   cached=name;
  }else glBindTexture(target,cached);
  return true;
@@ -292,8 +293,67 @@ static bool bindNullStage(int slot,int dimension) {
 #ifdef SWG_NATIVE_WORLD_AF
 #include "world44.inc"
 #endif
-template<class T> bool bindUnit(int unitNo,StaticShader const&s,T const&stage,Tex**out=nullptr,PS const*pixel=nullptr){
- if(unitNo<0||unitNo>=16)return fail("sampler","unit out of range");
+// The HD material map of the MAIN texture on unit 15. A character part can carry another MAIN texture than its
+// template, so the names must still belong together. Without a map the unit gets the one-texel stage.
+static bool bindMaterialMap(StaticShader const&s){
+ static const bool on=ConfigFile::getKeyBool("NextGen/Materials","materialMaps",false)||ConfigFile::getKeyBool("NextGen/Materials","eyeMaps",false);
+ if(!on)return true;
+ StaticShaderTemplate::TextureData map={},main={};
+ if(s.getTextureData(TAG(R,M,A,P),map)&&map.texture&&s.getTextureData(TAG(M,A,I,N),main)&&main.texture){
+  char const*a=main.texture->getName(),*b=map.texture->getName();
+  size_t n=a?strlen(a):0;
+  int const eye=b&&!strncmp(b,"texture/pbr/eye/",16),folder=15+eye;
+  if(b&&n>12&&(eye||!strncmp(b,"texture/pbr/rm/",15))&&!strncasecmp(b+folder,a+8,n-12)&&!strcmp(b+folder+n-12,eye?"_eye.dds":"_rm.dds")){
+   Tex*t=texture(*map.texture);
+   if(t&&t->valid&&t!=g.target&&!t->active&&t->type==GL_TEXTURE_2D){
+    glActiveTexture(GL_TEXTURE15);Demand::use(*t);glBindTexture(GL_TEXTURE_2D,t->id);
+    static GLuint slot=0;
+    if(!slot){
+     glGenSamplers(1,&slot);
+     glSamplerParameteri(slot,GL_TEXTURE_WRAP_S,GL_REPEAT);glSamplerParameteri(slot,GL_TEXTURE_WRAP_T,GL_REPEAT);
+     glSamplerParameteri(slot,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glSamplerParameteri(slot,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+    }
+    glBindSampler(15,slot);return true;
+   }
+  }
+ }
+ return bindNullStage(15,2);
+}
+// Relief the HD pack holds for the MAIN texture without a shader file naming it: unit 12, same rules as the material map.
+static GLuint reliefSampler=0;
+static bool bindNamedRelief(StaticShader const&s){
+ static const bool on=ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false);
+ if(!on)return true;
+ StaticShaderTemplate::TextureData map={},main={};
+ if(s.getTextureData(TAG(R,L,F,N),map)&&map.texture&&s.getTextureData(TAG(M,A,I,N),main)&&main.texture){
+  char const*a=main.texture->getName(),*b=map.texture->getName();
+  size_t const n=a?strlen(a):0;
+  if(b&&n>12&&!strncasecmp(b,a,n-4)&&!strcasecmp(b+n-4,"_w2n.dds")){
+   Tex*t=texture(*map.texture);
+   if(t&&t->valid&&t!=g.target&&!t->active&&t->type==GL_TEXTURE_2D){
+    glActiveTexture(GL_TEXTURE12);Demand::use(*t);glBindTexture(GL_TEXTURE_2D,t->id);
+    GLuint&slot=reliefSampler;
+    if(!slot){
+     glGenSamplers(1,&slot);
+     glSamplerParameteri(slot,GL_TEXTURE_WRAP_S,GL_REPEAT);glSamplerParameteri(slot,GL_TEXTURE_WRAP_T,GL_REPEAT);
+     glSamplerParameteri(slot,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glSamplerParameteri(slot,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+     if(g.anisotropy)glSamplerParameterf(slot,0x84FE,g.maxAnisotropy<4.f?g.maxAnisotropy:4.f);
+    }
+    glBindSampler(12,slot);return true;
+   }
+  }
+ }
+ return bindNullStage(12,2);
+}
+#include "Closeup.inc"
+struct UnitState {
+ enum Result{Bad,Missing,OtherDimension,Good};
+ Tex*t=nullptr;Texture const*file=nullptr;char const*where="sampler",*why="";
+ int u=0,v=0,w=0,mip=0,min=0,mag=0,af=1;unsigned key=0;
+};
+// What bindUnit would bind. No GL.
+template<class T> UnitState::Result unitState(int unitNo,StaticShader const&s,T const&stage,bool out,PS const*pixel,UnitState&o){
+ if(unitNo<0||unitNo>=16){o.why="unit out of range";return UnitState::Bad;}
  StaticShaderTemplate::TextureData td={};
  td.mipFilter=td.minificationFilter=td.magnificationFilter=StaticShaderTemplate::TF_linear;
  bool const localRecord=s.getTextureData(stage.m_textureTag,td);
@@ -303,15 +363,19 @@ template<class T> bool bindUnit(int unitNo,StaticShader const&s,T const&stage,Te
  if(out && pixel && !t && SwgNullStage::eligible(unitNo,unsigned(stage.m_textureTag),localRecord,
        td.texture!=nullptr,t!=nullptr,pixel->decoded,pixel->data?unsigned(pixel->data[0]):0,
        pixel->dimension[unitNo])){
-  *out=nullptr;
-  return bindNullStage(unitNo,SwgNullStage::stageDimension(unsigned(pixel->data[0]),pixel->dimension[unitNo]));
+  return UnitState::Missing;
  }
- if(!t||!t->valid||t==g.target||t->active)return fail("sampler","unbound texture or feedback");
+ if(!t||!t->valid||t==g.target||t->active){o.why="unbound texture or feedback";return UnitState::Bad;}
  if(pixel&&pixel->decoded&&pixel->data&&pixel->data[0]==0xffff0200u){
   GLenum const declared=stageTarget(pixel->dimension[unitNo]);
-  if(declared&&t->type!=declared)return fail("shader","resource and sampler dimension mismatch");
+  // Shipped case: a_envmask_specmap_cbmp_ps20 declares s3 (ENVM, a cube map) as 2D. Native draws it, and the
+  // reference DXVK reads the stage as (0,0,0,0), so draw with that instead of dropping the object.
+  if(declared&&t->type!=declared){
+   if(!out){o.where="shader";o.why="resource and sampler dimension mismatch";return UnitState::Bad;}
+   return UnitState::OtherDimension;
+  }
  }
- if(out)*out=t;
+ o.t=t;o.file=globalBound?nullptr:td.texture;
  int u=td.addressU==StaticShaderTemplate::TA_invalid?int(stage.m_textureAddressU):int(td.addressU);
  int v=td.addressV==StaticShaderTemplate::TA_invalid?int(stage.m_textureAddressV):int(td.addressV);
  int w=td.addressW==StaticShaderTemplate::TA_invalid?int(stage.m_textureAddressW):int(td.addressW);
@@ -320,14 +384,7 @@ template<class T> bool bindUnit(int unitNo,StaticShader const&s,T const&stage,Te
  int mag=td.magnificationFilter==StaticShaderTemplate::TF_invalid?int(stage.m_textureMagnificationFilter):int(td.magnificationFilter);
  if(!SamplerModes::addressOk(u)||!SamplerModes::addressOk(v)||(t->type==GL_TEXTURE_3D&&!SamplerModes::addressOk(w))||
     !SamplerModes::filterOk(mag)||!SamplerModes::filterOk(min)||!SamplerModes::filterOk(mip))
-  return fail("sampler","unsupported address or filter");
- glActiveTexture(GL_TEXTURE0+unitNo);glBindTexture(t->type,t->id);
-#ifdef SWG_GL07_RIVER
- River::note(unitNo,t->type==GL_TEXTURE_2D);
-#endif
- SampleCache &q=samples[unitNo];
- if(!q.slot)glGenSamplers(1,&q.slot);
- glBindSampler(unitNo,q.slot);
+  {o.why="unsupported address or filter";return UnitState::Bad;}
  int af=g.anisotropy&&(min==3||mag==3)&&td.maxAnisotropy>1?int(fmin(td.maxAnisotropy,g.maxAnisotropy)):1;
 #ifdef SWG_NATIVE_WORLD_AF
  static const int setting=ConfigFile::getKeyInt("NextGen/Renderer","anisotropyLevel",1);
@@ -343,14 +400,30 @@ template<class T> bool bindUnit(int unitNo,StaticShader const&s,T const&stage,Te
  // RT-01-05: W is only validated for volume textures; an unvalidated W must not spill into the filter bits.
  if(t->type!=GL_TEXTURE_3D)w=0;
  unsigned key=1+(u|(v<<3)|(w<<6)|(min<<9)|(mag<<12)|(mip<<15)|(af<<18));
- if(q.state!=key){
-  q.state=key;
+ o.u=u;o.v=v;o.w=w;o.mip=mip;o.min=min;o.mag=mag;o.af=af;o.key=key;return UnitState::Good;
+}
+void setSampler(GLuint slot,UnitState const&o){
+  int const u=o.u,v=o.v,w=o.w,mip=o.mip,min=o.min,mag=o.mag,af=o.af;struct{GLuint slot;}const q={slot};
   glSamplerParameteri(q.slot,GL_TEXTURE_WRAP_S,SamplerModes::glWrap(u));glSamplerParameteri(q.slot,GL_TEXTURE_WRAP_T,SamplerModes::glWrap(v));
   glSamplerParameteri(q.slot,GL_TEXTURE_WRAP_R,SamplerModes::glWrap(w));
   glSamplerParameteri(q.slot,GL_TEXTURE_MAG_FILTER,mag<2?GL_NEAREST:GL_LINEAR);
   glSamplerParameteri(q.slot,GL_TEXTURE_MIN_FILTER,!mip?(min<2?GL_NEAREST:GL_LINEAR):mip==1?(min<2?GL_NEAREST_MIPMAP_NEAREST:GL_LINEAR_MIPMAP_NEAREST):(min<2?GL_NEAREST_MIPMAP_LINEAR:GL_LINEAR_MIPMAP_LINEAR));
   if(g.anisotropy)glSamplerParameterf(q.slot,0x84fe,af);
- }
+}
+template<class T> bool bindUnit(int unitNo,StaticShader const&s,T const&stage,Tex**out=nullptr,PS const*pixel=nullptr){
+ UnitState o;auto const r=unitState(unitNo,s,stage,out!=nullptr,pixel,o);
+ if(r==UnitState::Bad){if(out&&o.t)*out=o.t;return fail(o.where,o.why);}
+ if(out)*out=o.t;
+ if(r==UnitState::Missing)return bindNullStage(unitNo,SwgNullStage::stageDimension(unsigned(pixel->data[0]),pixel->dimension[unitNo]));
+ if(r==UnitState::OtherDimension)return bindNullStage(unitNo,pixel->dimension[unitNo],true);
+ glActiveTexture(GL_TEXTURE0+unitNo);Demand::use(*o.t);glBindTexture(o.t->type,o.t->id);
+#ifdef SWG_GL07_RIVER
+ River::note(unitNo,o.t->type==GL_TEXTURE_2D);
+#endif
+ SampleCache &q=samples[unitNo];
+ if(!q.slot)glGenSamplers(1,&q.slot);
+ glBindSampler(unitNo,q.slot);
+ if(q.state!=o.key){q.state=o.key;setSampler(q.slot,o);}
  return true;
 }
 bool fixedPipeline(StaticShader const&,Pass const&,bool,int*,int,int,unsigned,bool);
@@ -530,7 +603,11 @@ static bool validTexture(StaticShaderTemplate::TextureData const &td,Tag tag,cha
  char const *name=t->getName();
  if(!name||strncmp(name,"texture/",8)||strlen(name)<=12||strcmp(name+strlen(name)-4,".dds"))return false;
  static bool const masks=ConfigFile::getKeyBool("NextGen/Materials","surfaceMaskFiltering",false);
+#ifdef SWG_NATIVE_WORLD_AF
+ return !World44::excludedCached<excludedWorldName>(name,masks)&&!World44::excludedCached<excludedWorldName>(shaderName,masks);
+#else
  return !excludedWorldName(name,masks)&&!excludedWorldName(shaderName,masks);
+#endif
 }
 static unsigned char select(StaticShader const&s,Pass const&p,unsigned role){
  auto pixel=p.m_pixelShader;
@@ -831,15 +908,41 @@ static GLuint resolve(Shader&state,Pair&pair,PS const&ps,StaticShader const&s,Pa
 }
 }
 #endif
-bool setupShader(bool transformed,int uvMap[8],bool points){
- ClipCloud::enabled=false;
- if(!g.shader||!g.shader->s||g.planeMask)return fail("shader","no shader or unsupported clip plane");
- StaticShader const&s=*g.shader->s;
- Pair*pair=Direct3d9_ShaderImplementationData::get(s,g.pass);
- if(!pair||!pair->p)return fail("shader","pass not present");
- Pass const&p=*pair->p;
- if(!passState(s,p))return false;
- material(s,p);lightData(s.obeysLightScale(),s.containsPrecalculatedVertexLighting());
+// The program for one shader pair, exactly as a draw asks for it. Ahead.inc uses the same function to start links early.
+static GLuint linkPair(ShaderImplementationPassVertexShader const&v,ShaderImplementationPassPixelShaderProgram const&f,
+  VS const&vs,PS const&ps,unsigned cubes,unsigned volumes,bool&isCloud){
+  GLuint id=0;
+  swg_program_sampler_cubes(cubes);swg_program_sampler_volumes(volumes);
+  if(!cubes&&!volumes&&vs.count==0&&
+     CEdge::cloud(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps.data,ps.length)){
+   bool horizon=false;
+#ifdef SWG_NATIVE_TERRAIN
+   horizon=ConfigFile::getKeyBool("ClientTerrain","cloudHorizon",false);
+#endif
+   auto link=[&](bool h){return swg_cloud_link(v.m_fileName.getString(),v.m_text,v.m_textLength,
+          f.m_fileName.getString(),ps.data,ps.length,h);};
+   id=link(horizon);
+   if(!id&&horizon)id=link(false);
+   isCloud=id!=0;
+  }
+  if(!id){
+#ifdef SWG_NATIVE_TERRAIN
+  if(ps.terrain.enabled)
+    id=swg_terrain_link(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps.data,ps.length,&ps.terrain);
+  if(!id)
+#endif
+#ifdef SWG_NATIVE_MATERIALS
+  if(ps.materialMode)
+    id=swg_material_link(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps.data,ps.length,ps.materialMode,false);
+  else
+#endif
+  id=swg_program_link(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps.data,ps.length);
+  ++PerfBlock::links;
+  }
+  return id;
+}
+extern "C" void swg_program_quick(bool);
+uint8 alphaReference(StaticShader const&s,Pass const&p){
  uint8 ref=0;
  if(p.m_alphaTestEnable){
   // Built-in literal tags are pass constants, not shader table references.
@@ -856,8 +959,24 @@ bool setupShader(bool transformed,int uvMap[8],bool points){
  // D3D9 truncates the authored byte after multiplication. The VSPS shader
  // already receives opacity in c42/c43, so do not multiply color again.
  if(g.alphaFade)ref=static_cast<uint8>(float(ref)*g.opacity);
+ return ref;
+}
+unsigned fogColor(Pass const&p){return p.m_fogMode==Pass::FM_Normal?g.fogArgb:p.m_fogMode==Pass::FM_Black?0xff000000u:0xffffffffu;}
+bool setupShader(bool transformed,int uvMap[8],bool points){
+ static bool const &quick=SwgLive::keep("quickProgramLookup", ConfigFile::getKeyBool("NextGen/Renderer","quickProgramLookup",true));
+ static bool told=!quick;if(told!=quick)swg_program_quick(told=quick);
+ bendReady();
+ ClipCloud::enabled=false;
+ if(!g.shader||!g.shader->s||g.planeMask)return fail("shader","no shader or unsupported clip plane");
+ StaticShader const&s=*g.shader->s;
+ Pair*pair=Direct3d9_ShaderImplementationData::get(s,g.pass);
+ if(!pair||!pair->p)return fail("shader","pass not present");
+ Pass const&p=*pair->p;
+ if(!passState(s,p))return false;
+ material(s,p);lightData(s.obeysLightScale(),s.containsPrecalculatedVertexLighting());
+ uint8 const ref=alphaReference(s,p);
  int cmp=p.m_alphaTestEnable?int(p.m_alphaTestFunction)+1:0;
- unsigned fog=p.m_fogMode==Pass::FM_Normal?g.fogArgb:p.m_fogMode==Pass::FM_Black?0xff000000u:0xffffffffu;
+ unsigned fog=fogColor(p);
  if(!p.m_vertexShader&&!p.m_pixelShader)return fixedPipeline(s,p,transformed,uvMap,cmp==6?7:cmp==7?6:cmp,ref,fog,points); // RT-02-02: Fixed.inc decodes engine order; swap to native's Compare[]
  if(!p.m_vertexShader||!p.m_pixelShader||!p.m_pixelShader->m_program)return fail("program","hybrid fixed and programmable");
  auto &v=*p.m_vertexShader;
@@ -887,32 +1006,7 @@ bool setupShader(bool transformed,int uvMap[8],bool points){
  if(!pair->attempted){
   pair->attempted=true;pair->cubes=cubes;
   pair->volumes=volumes;
-  swg_program_sampler_cubes(cubes);swg_program_sampler_volumes(volumes);
-  if(!cubes&&!volumes&&vs->count==0&&
-     CEdge::cloud(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps->data,ps->length)){
-   bool horizon=false;
-#ifdef SWG_NATIVE_TERRAIN
-   horizon=ConfigFile::getKeyBool("ClientTerrain","cloudHorizon",false);
-#endif
-   auto link=[&](bool h){return swg_cloud_link(v.m_fileName.getString(),v.m_text,v.m_textLength,
-          f.m_fileName.getString(),ps->data,ps->length,h);};
-   pair->id=link(horizon);
-   if(!pair->id&&horizon)pair->id=link(false);
-   pair->cloud=pair->id!=0;
-  }
-  if(!pair->id){
-#ifdef SWG_NATIVE_TERRAIN
-  if(ps->terrain.enabled)
-    pair->id=swg_terrain_link(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps->data,ps->length,&ps->terrain);
-  if(!pair->id)
-#endif
-#ifdef SWG_NATIVE_MATERIALS
-  if(ps->materialMode)
-    pair->id=swg_material_link(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps->data,ps->length,ps->materialMode,false);
-  else
-#endif
-  pair->id=swg_program_link(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps->data,ps->length);
-  }
+  pair->id=linkPair(v,f,*vs,*ps,cubes,volumes,pair->cloud);
 #ifdef SWG_NATIVE_MATERIALS
   if(pair->id&&(ps->materialMode&32u))pair->leafRole=swg_leaf_role(pair->id);
 #endif
@@ -924,6 +1018,9 @@ bool setupShader(bool transformed,int uvMap[8],bool points){
 #endif
 #ifdef SWG_NATIVE_MATERIALS
  if(pair->leafRole)FernSheet::apply(*g.shader,s,p,pair->leafRole);
+ if((ps->materialMode&3)>=2&&!ps->dimension[15]&&!bindMaterialMap(s))return false;
+ if(ps->materialMode&&!ps->dimension[12]&&!bindNamedRelief(s))return false;
+ if(Closeup::on&&ps->materialMode&&!Closeup::bind(s))return false;
 #endif
  ClipCloud::enabled=pair->cloud&&!transformed&&!points&&uvMap[0]==0&&uvMap[1]==1;
 #ifdef SWG_NATIVE_COMPANIONS
@@ -934,9 +1031,46 @@ bool setupShader(bool transformed,int uvMap[8],bool points){
  swg_program_opacity(1.f);
  swg_program_point(points&&g.pointSprite,points?float(fmin(g.pointMax,fmax(g.pointMin,g.pointSize))):1.f);
 #ifdef SWG_NATIVE_COMPANIONS
- return swg_program_bind(actualId,g.vs[0],68,g.ps[0],32)||fail("program",swg_program_error());
+ GLuint program=actualId;
 #else
- return swg_program_bind(pair->id,g.vs[0],68,g.ps[0],32)||fail("program",swg_program_error());
+ GLuint program=pair->id;
 #endif
+ if(Instances::issue){
+  GLuint const variant=ClipCloud::enabled||points||transformed||pair->leafRole||program!=pair->id?0:swg_program_instanced(program);
+  Instances::ready=variant!=0;if(variant)program=variant;
+ }
+ if(!swg_program_bind(bendProgram(program,uvMap,vs->count),g.vs[0],68,g.ps[0],32))return fail("program",swg_program_error());
+ bendUniforms();return true;
 }
 }
+namespace Web { namespace Contact { namespace Card {
+// Which picture and which least alpha the first pass of a cut-out surface is drawn with. False: not cut out.
+static bool holeOf(StaticShader const&s,Buffer const&v,bool blended,Hole&h){
+ Pair*pair=Direct3d9_ShaderImplementationData::get(s,0);
+ if(!pair||!pair->p)return false;
+ Pass const&p=*pair->p;
+ bool const soft=p.m_alphaBlendEnable;
+ if(soft){
+  // Leaves and glass are drawn alike. Glass stays below half alpha; light, moving and mirroring surfaces are told by their program.
+  if(!blended||p.m_alphaBlendSource!=ShaderImplementation::Pass::B_SourceAlpha||p.m_alphaBlendDestination!=ShaderImplementation::Pass::B_InverseSourceAlpha)return false;
+  char const*name=p.m_pixelShader&&p.m_pixelShader->m_program?p.m_pixelShader->m_program->m_fileName.getString():0;
+  if(!name||std::strstr(name,"emis")||std::strstr(name,"scroll")||std::strstr(name,"env")||std::strstr(name,"water"))return false;
+ }
+ bool const above=p.m_alphaTestFunction==ShaderImplementation::Pass::C_Greater;
+ if(!soft&&!p.m_alphaTestEnable)return false;
+ if(!soft&&!above&&p.m_alphaTestFunction!=ShaderImplementation::Pass::C_GreaterOrEqual)return false;
+ StaticShaderTemplate::TextureData main;uint8 set=0,ref=1;
+ if(!s.getTextureData(TAG(M,A,I,N),main)||!main.texture)return false;
+ s.getTextureCoordinateSet(TAG(M,A,I,N),set);
+ if(int(set)>=v.sets||v.dims[set]!=2||v.d.offsetTextureCoordinateSet[set]<0)return false;
+ Tag const tag=p.m_alphaTestReferenceValueTag; // the same table as alphaReference(), without the fade of the current draw
+ if(tag==TAG(A,2,5,5))ref=255;else if(tag==TAG(A,1,2,8))ref=128;else if(tag==TAG(A,0,0,1))ref=1;else if(tag==TAG(A,0,0,0))ref=0;
+ else if(!s.getAlphaTestReferenceValue(tag,ref))ref=1;
+ Gl08TextureData*t=texture(*main.texture);
+ if(t&&t->valid)Demand::use(*t);
+ if(!t||!t->valid||!t->id||t->type!=GL_TEXTURE_2D)return false;
+ h.map=t->id;h.uv=v.d.offsetTextureCoordinateSet[set];h.written=t->writes+Demand::changesOf(*t);
+ h.least=soft?.5f:(float(ref)+(above?.5f:-.5f))/255.f;
+ return true;
+}
+}}}

@@ -4,6 +4,7 @@
 #include "DirectionalTile.h"
 #include <vector>
 #include <new>
+#include <functional>
 #if defined(_WIN64) && defined(_M_X64) && !defined(AKHD_MOCK_SCENE)
 #include <cstdio>
 #include <cstring>
@@ -12,6 +13,9 @@
 #include "sharedFoundation/ConfigFile.h"
 #endif
 #include <string.h>
+#if defined(AKHD_MOCK_SCENE) && !defined(AKHD_MOCK_LARGE)
+#define AKHD_MOCK_LARGE false
+#endif
 #ifndef AKHD_MOCK_SCENE
 #include "clientGame/ClientWorld.h"
 #include "clientGraphics/ShaderPrimitiveSetTemplate.h"
@@ -28,8 +32,15 @@
 #include "sharedObject/Appearance.h"
 #include "sharedObject/Object.h"
 #include "sharedObject/World.h"
+#if defined(__EMSCRIPTEN__)
+#include "clientGraphics/Shader.h"
+#include "clientGraphics/ShaderPrimitiveSet.h"
+#include "sharedFoundation/ConfigFile.h"
+#include "sharedObject/CellProperty.h"
+#endif
 #endif
 
+class StaticShader;
 namespace AkShadow {
 inline V vec(Vector const &p) {return V(p.x,p.y,p.z);}
 inline V world(Transform const &tr, Vector const &scale, Vector const &p) {
@@ -435,6 +446,27 @@ struct Selection {
     V receiver;
     std::vector<Candidate> candidates;
 };
+// With outline shadows switched on, objects already darken the ground. The map then
+// keeps only the parts ShadowVolume refuses (more than 65536 generated indices).
+inline bool &outlinesDrawn() {static bool on=false;return on;}
+// ShadowVolume.cpp reads the same key. With it on, no part is refused, and the map must not darken a second time.
+inline bool outlinesLarge() {
+#ifndef AKHD_MOCK_SCENE
+    static bool const on=ConfigFile::getKeyBool("ClientObject","outlineLargeParts",false);
+    return on;
+#else
+    return AKHD_MOCK_LARGE;
+#endif
+}
+template<typename Part>
+inline bool outlineCovers(Part const &part,IndexedTriangleList const &tris) {
+    if(!outlinesDrawn()) return false;
+    if(outlinesLarge()) return true;
+    std::size_t n=tris.getIndices().size();
+    if(!n) for(int bucket=0;bucket<9;++bucket)
+        if(auto const *indices=part.getCollisionBucketIndices(bucket)) n+=indices->size();
+    return n*6<=65536;
+}
 inline bool submitMesh(Tile &tile,Transform const &tr,Vector const &scale,ShaderPrimitiveSetTemplate const *set,
                        Counts &counts,Admission *plan) {
     unsigned const before=tile.submitted();
@@ -451,6 +483,7 @@ inline bool submitMesh(Tile &tile,Transform const &tr,Vector const &scale,Shader
         if(shader->containsPrecalculatedVertexLighting()) {++counts.baked;continue;}
         IndexedTriangleList const *tris=part.getCollisionIndexedTriangleList();
         if(!tris) {++counts.empty;continue;}
+        if(outlineCovers(part,*tris)) continue;
         if(plan && plan->scratch) plan->scratch->beginPart();
         auto const &p=tris->getVertices();
 #if defined(_WIN64) && defined(_M_X64) && !defined(AKHD_MOCK_SCENE)
@@ -532,6 +565,69 @@ inline bool submitObject(Tile &tile, Object const *obj, Counts &counts, int nest
     selection->candidates.push_back(candidate);
     return true;
 }
+// Every part the software map would draw, as the buffers it was drawn with in the world.
+// Same casting rule per part as submitMesh. No triangle or texel budget: the card has none.
+#if defined(__EMSCRIPTEN__) && !defined(AKHD_MOCK_SCENE)
+// Off by default. In the original no part with holes in its picture casts: leaves, fences, nets, grates.
+// The renderer looks at the picture; it leaves out what is see-through instead of cut out.
+// 1: pictures with hard edges. 2: also soft-edged ones, which most leaves use; there half and more of the alpha counts.
+inline int cutOutMode() {
+    static int const mode=ConfigFile::getKeyInt("NextGen/PostProcessing","webShadowCutouts",0);
+    return mode;
+}
+inline StaticShader const *cutOut(Candidate const &c,int part) {
+    if(cutOutMode()<=0) return 0;
+    ShaderPrimitiveSet const *set=c.mesh->getShaderPrimitiveSet();
+    if(!set || part>=set->getNumberOfShaders()) return 0;
+    Shader const *shader=set->getShader(part);
+    return shader ? shader->getStaticShader() : 0;
+}
+#elif !defined(AKHD_MOCK_CUT)
+inline int cutOutMode() {return 0;}
+inline StaticShader const *cutOut(Candidate const &,int) {return 0;}
+#endif
+template<typename Out>
+inline void cardParts(Tile const &tile,Candidate const &c,Counts &counts,Out &out) {
+    int const n=c.set->getNumberOfShaderPrimitiveTemplates();
+    if(n<0 || n>1024) return;
+    std::size_t const before=out.size();
+    typename Out::value_type item;
+    tile.modelRows(c.object->getTransform_o2w().getMatrix(),vec(c.mesh->getScale()),item.rows);
+    for(int i=0;i<n;++i) {
+        auto const &part=c.set->getShaderPrimitiveTemplate(i);
+        ShaderTemplate const *shader=part.getShaderTemplate();
+        if(!shader) continue;
+        item.cut=0;
+        if(!shader->isOpaqueSolid()) {
+            item.cut=cutOut(c,i);
+            item.blended=cutOutMode()>1;
+            if(!item.cut || shader->containsPrecalculatedVertexLighting() || !part.getVertexBuffer() || !part.getIndexBuffer()) continue;
+            item.vertices=part.getVertexBuffer();
+            item.indices=part.getIndexBuffer();
+            out.push_back(item);
+            continue;
+        }
+        if(!shader->castsShadows()) continue;
+        ++counts.opaque;
+        if(shader->containsPrecalculatedVertexLighting()) {++counts.baked;continue;}
+        IndexedTriangleList const *tris=part.getCollisionIndexedTriangleList();
+        if(!tris || !part.getVertexBuffer() || !part.getIndexBuffer()) {++counts.empty;continue;}
+        if(outlineCovers(part,*tris)) continue;
+        item.vertices=part.getVertexBuffer();
+        item.indices=part.getIndexBuffer();
+        out.push_back(item);
+    }
+    if(before!=out.size()) ++counts.casters;
+}
+struct CardOrder {
+    // Copies of one mesh together, so its buffers are bound once.
+    template<typename T> bool operator()(T const &a,T const &b) const {
+        if((a.cut!=0)!=(b.cut!=0)) return !a.cut; // one change of program
+        if(a.indices!=b.indices) return std::less<void const *>()(a.indices,b.indices);
+        if(a.vertices!=b.vertices) return std::less<void const *>()(a.vertices,b.vertices);
+        return memcmp(a.rows,b.rows,sizeof(a.rows))<0;
+    }
+};
 inline bool rasterNear(Tile &tile,Selection &selection,Counts &counts,bool compact=false,bool reuse=false,ProjectionStats *stats=0) {
     Tile::Scratch *scratch=0;
     if(compact && reuse && !selection.candidates.empty()) {
@@ -542,7 +638,11 @@ inline bool rasterNear(Tile &tile,Selection &selection,Counts &counts,bool compa
             stats->allocationFallback=scratch?0u:1u;
         }
     }
+#if defined(__EMSCRIPTEN__) && defined(__wasm_simd128__)
+    static Coverage coverage; // 32 KB here, too much for the scene thread's stack
+#else
     Coverage coverage={};
+#endif
     std::vector<Candidate> &objects=selection.candidates;
     std::sort(objects.begin(),objects.end(),NearFirst());
 #if defined(_WIN64) && defined(_M_X64) && !defined(AKHD_MOCK_SCENE)
@@ -552,7 +652,7 @@ inline bool rasterNear(Tile &tile,Selection &selection,Counts &counts,bool compa
 #endif
     // Limit speculative work too. A rejected full-screen caster may contain
     // many thousands of triangles. Never let repeated rejects multiply cost.
-    unsigned checks=Tile::MaxTriangles*2, parts=Tile::MaxTriangles;
+    unsigned checks=unsigned(Tile::MaxTriangles)*2u, parts=Tile::MaxTriangles;
     for(std::size_t i=0;i<objects.size();++i) {
         if(!checks || tile.submitted()==Tile::MaxTriangles || tile.tested()==tile.sampleLimit()) {
             counts.workSkips+=static_cast<unsigned>(objects.size()-i);
@@ -683,6 +783,78 @@ inline bool rasterNear(Tile &tile,Selection &selection,Counts &counts,bool compa
     return true;
 }
 
+#if defined(__EMSCRIPTEN__) && !defined(AKHD_MOCK_SCENE)
+inline bool castAttached() {
+    static bool const on=ConfigFile::getKeyBool("NextGen/PostProcessing","webShadowAttached",false);
+    return on;
+}
+#elif !defined(AKHD_MOCK_ATTACHED)
+inline bool castAttached() {return false;}
+#endif
+// The world lists leave out child objects: signs, lamps, flags, door parts, mounted equipment.
+// Component parts are attached without being children, and submitObject walks them itself.
+inline bool submitChildren(Tile &tile,Object const *parent,Counts &counts,int nesting,Selection &selection) {
+    if(!parent || nesting>5 || !parent->isInWorld() || !parent->isActive() || !parent->isInWorldCell()) return true;
+    Appearance const *ap=parent->getAppearance();
+    if(ap && ap->asSkeletalAppearance2()) return true; // carried by a body: MeshAppearance::render adds it when drawn
+    int const n=parent->getNumberOfChildObjects();
+    for(int i=0;i<n;++i) {
+        Object const *child=parent->getChildObject(i);
+        if(!child || !child->isChildObject() || child->getCellProperty()) continue; // rooms are not casters
+        if(!submitObject(tile,child,counts,nesting,&selection)) return false;
+        if(!submitChildren(tile,child,counts,nesting+1,selection)) return false;
+    }
+    return true;
+}
+inline bool gatherWorld(Tile &tile,Selection &selection,Counts &counts) {
+    bool const attached=castAttached();
+    int const lists[]={WOL_Tangible,WOL_TangibleNotTargetable,WOL_TangibleFlora};
+    int remaining=8192;
+    selection.candidates.reserve(64);
+    for(int l=0;l<3;++l) {
+        int const n=ClientWorld::getNumberOfObjects(lists[l]);
+        if(n<0 || n>remaining) return tile.exhausted();
+        remaining-=n;
+        for(int i=0;i<n;++i)
+        {
+            Object const *object=ClientWorld::getConstObject(lists[l],i);
+            if(!submitObject(tile,object,counts,0,&selection)) return false;
+            if(attached && !submitChildren(tile,object,counts,1,selection)) return false;
+        }
+    }
+    return true;
+}
+struct NoBodies {};
+template<typename Out> inline void cardBodies(Tile const &,NoBodies const *,Out &) {}
+template<typename Bodies,typename Out>
+inline void cardBodies(Tile const &tile,Bodies const *bodies,Out &out) {
+    if(!bodies) return;
+    for(std::size_t i=0;i<bodies->size();++i) {
+        auto const &body=(*bodies)[i];
+        // A body reaches about 3 m; big creatures more. Outside the box the card clips it anyway.
+        if(!tile.overlaps(vec(body.objectToWorld.getPosition_p()),16.f)) continue;
+        typename Out::value_type item;
+        tile.modelRows(body.objectToWorld.getMatrix(),vec(body.scale),item.rows);
+        item.vertices=body.vertices; item.indices=body.indices;
+        item.first=body.first; item.count=body.count; item.strip=body.strip;
+        out.push_back(item);
+    }
+}
+// Places the grid like buildWorldTile and lists the casters for the card instead of filling texels.
+template<typename Out,typename Bodies>
+inline bool buildWorldCard(Tile &tile,Vector const &receiver,Vector const &toSun,Counts &counts,Out &out,unsigned span,unsigned resolution,Bodies const *bodies) {
+    counts=Counts();
+    out.clear();
+    if(!tile.begin(true,vec(receiver),vec(toSun),span,resolution,true)) return false;
+    if(!ClientWorld::isInstalled()) return tile.abort();
+    Selection selection;
+    selection.receiver=vec(receiver);
+    if(!gatherWorld(tile,selection,counts)) return false;
+    for(std::size_t i=0;i<selection.candidates.size();++i) cardParts(tile,selection.candidates[i],counts,out);
+    cardBodies(tile,bodies,out);
+    std::sort(out.begin(),out.end(),CardOrder());
+    return tile.finishCard(static_cast<unsigned>(out.size()));
+}
 inline bool buildWorldTile(Tile &tile, Vector const &receiver, Vector const &toSun, bool enabled=false,Counts *trace=0,bool prioritize=false,
                            Object const *const *fixtures=0, int fixtureCount=0,bool compact=false,unsigned span=1,unsigned resolution=Tile::Size,bool reuse=false,ProjectionStats *stats=0) {
     Counts fallback={};

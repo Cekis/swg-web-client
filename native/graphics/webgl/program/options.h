@@ -1,3 +1,5 @@
+// [NextGen/Materials] calmHighlights (R5-FILAMENT-06), fixed for the whole run: "" or the define.
+static char const*calm="";
 // The low two bits retain the original native bump -> BRDF -> lighting chain.
 // Other bits are opt-ins, effective only after native prerequisites.
 struct Policies {
@@ -23,3 +25,7 @@ static Policies policy(const Case&c,unsigned mode){
  p.mip=p.radiance&&(mode&1024)&&(!c.lighting||(c.qualified&&(mode&2048)))&&(!strcmp(n,"AK_SPEC")||!strcmp(n,"AK_SPEC_DETAIL"));
  return p;
 }
+// [NextGen/Materials] seamlessSkin (R5-SHADERS-10), fixed for the whole run: "" or the define.
+static char const*seamless="";
+// [NextGen/Materials] neverDarker (R5-SHADERS-11), fixed for the whole run: "" or the define.
+static char const*never="";
