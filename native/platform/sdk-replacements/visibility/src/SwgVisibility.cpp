@@ -132,6 +132,7 @@ namespace DPVS
 		if (!m_cell || kind == Door) return;
 		PackedBounds &k = m_cell->packed;
 		reflag(k);
+		if (m_write) ++k.hulls;
 		k.touch(m_index);
 		if (test(UNBOUNDED) || !m_test) { for (int i = 0; i < 3; ++i) { k.center[i][m_index] = 0; k.extent[i][m_index] = 1e30f; } return; }
 		Vector3 const c = m_pose.point(m_test->center);
@@ -147,7 +148,7 @@ namespace DPVS
 	RegionOfInfluence *RegionOfInfluence::create(Model *test) { return new RegionOfInfluence(test); }
 	PhysicalPortal *PhysicalPortal::create(Model *opening, Cell *target) { return new PhysicalPortal(opening,target); }
 	void Object::setTestModel(Model *m) { oneThread("model"); if (m) m->addReference(); if (m_test) m_test->release(); m_test = m; repack(); }
-	void Object::setWriteModel(Model *m) { if (m) m->addReference(); if (m_write) m_write->release(); m_write = m; repackFlags(); }
+	void Object::setWriteModel(Model *m) { if (m) m->addReference(); if (m_write) m_write->release(); m_write = m; repackFlags(); if (m_cell && kind != Door) ++m_cell->packed.hulls; }
 	void Object::setCell(Cell *next)
 	{
 		oneThread("cell");
@@ -155,7 +156,7 @@ namespace DPVS
 		if (m_cell)
 		{
 			std::vector<Object *> &list = kind == Door ? m_cell->doors : m_cell->members;
-			if (kind != Door) m_cell->packed.moveLastTo(m_index);
+			if (kind != Door) { m_cell->packed.moveLastTo(m_index); if (m_write) ++m_cell->packed.hulls; }
 			list[m_index] = list.back();
 			list[m_index]->m_index = m_index;
 			list.pop_back();
@@ -373,14 +374,76 @@ namespace DPVS
 			}
 			return s;
 		}
+		// A building's proxy is a closed hull that is drawn over its porches and doorways as well. What stands inside such a hull cannot be
+		// hidden by it: the doorway at the back of a porch and the people in front of it. So whatever a grid hides is asked again
+		// without the hulls it stands in. Doorways count as inside up to 25 cm beside the hull, because many lie flush with a wall.
+		struct Hull { Vector3 axis[3], from; Vector3 low, high; };       // camera space to the hull's own box, scaled axes
+		std::vector<Hull> hulls, hullsBeyond;                            // one per mesh of the grid, by number
+		static Hull hull(Matrix4x4 const &m, Model const &w)
+		{
+			Hull h; h.low = w.low; h.high = w.high;
+			for (int j = 0; j < 3; ++j)
+			{
+				double const d = double(m.m[0][j])*m.m[0][j]+double(m.m[1][j])*m.m[1][j]+double(m.m[2][j])*m.m[2][j];
+				for (int i = 0; i < 3; ++i) h.axis[j].v[i] = d > 0 ? float(m.m[i][j]/d) : 0.f;
+			}
+			for (int i = 0; i < 3; ++i) h.from.v[i] = m.m[i][3];
+			return h;
+		}
+		static bool inside(Hull const &h, Vector3 const &p, float room)
+		{
+			for (int j = 0; j < 3; ++j)
+			{
+				float const x = (p.v[0]-h.from.v[0])*h.axis[j].v[0]+(p.v[1]-h.from.v[1])*h.axis[j].v[1]+(p.v[2]-h.from.v[2])*h.axis[j].v[2];
+				if (!(x >= h.low.v[j]-room && x <= h.high.v[j]+room)) return false;
+			}
+			return true;
+		}
+		// hidden(), and still hidden without the hulls around the middle of these corners
+		static bool coveredBy(SwgVisibility::DepthTiles const &grid, std::vector<Hull> const &all, Vector3 const *corner, int n, float room, bool known = false)
+		{
+			if (!known && !grid.hidden(corner,n)) return false;
+#ifdef SWG_VIS_OWN_HULL_HIDES   // the fault, for the tests
+			return true;
+#endif
+			Vector3 mid; double sum[3] = {0,0,0};
+			for (int i = 0; i < n; ++i) for (int a = 0; a < 3; ++a) sum[a] += corner[i].v[a];
+			for (int a = 0; a < 3; ++a) mid.v[a] = float(sum[a]/n);
+			int around = 0, only = -1;
+			for (size_t i = 0; i < all.size(); ++i) if (inside(all[i],mid,room)) { ++around; only = int(i); }
+			if (!around) return true;
+			return grid.hiddenBy(corner,n,false,[&](int i) { return around == 1 ? i != only : i < 0 || size_t(i) >= all.size() || !inside(all[size_t(i)],mid,room); },true);
+		}
+		// Is the middle of a member inside the hull of any occluder of its room? Kept until it or an occluder changes.
+		mutable std::vector<Hull> standing; mutable unsigned standingFor = 0, standingIn = 0;
+		bool housed(Cell const &cell, size_t i) const
+		{
+			PackedBounds const &k = cell.packed;
+			if (k.housedFor != k.hulls) { k.housed.assign(k.flags.size(),0); k.housedFor = k.hulls; }
+			if (k.housed.size() < k.flags.size()) k.housed.resize(k.flags.size(),0);
+			if (k.housed[i]) return k.housed[i] == 2;
+			if (standingIn != k.serial || standingFor != k.hulls)
+			{
+				standing.clear(); standingIn = k.serial; standingFor = k.hulls;
+				for (size_t m = 0; m < cell.members.size(); ++m) if (cell.members[m]->writeModel()) standing.push_back(hull(cell.members[m]->pose(),*cell.members[m]->writeModel()));
+			}
+			Vector3 p; for (int a = 0; a < 3; ++a) p.v[a] = k.center[a][i];
+			bool in = false;
+			for (size_t h = 0; h < standing.size() && !in; ++h) in = inside(standing[h],p,.05f);   // a little wider than the question that follows
+			k.housed[i] = in ? 2 : 1;
+			return in;
+		}
+		std::vector<Hull> const &hullsOf(SwgVisibility::DepthTiles const *t) const { return t == &beyond ? hullsBeyond : hulls; }
+
 		// Calls visit(slot, state) for the members that have every flag in need and are not certainly outside, in member order.
 		// Quick answer for whole runs of 64 and for single members from their packed boxes: hidden there means hidden in behind(), whose
 		// bound lies inside the box. Members with a parent, an occluder or no bound and all light
 		// regions always get the full test.
 		struct Veil
 		{
-			SwgVisibility::DepthTiles const *depth; PackedBounds const *k; unsigned stamp; Matrix4x4 toCamera;
-			bool box(float const *mid, float const *half) const
+			SwgVisibility::DepthTiles const *depth; PackedBounds const *k; unsigned stamp; Matrix4x4 toCamera; std::vector<Hull> const *hulls; Query const *query; Cell const *cell;
+			// own: hidden without the hulls it stands in? Only asked when it is hidden with them.
+			bool box(float const *mid, float const *half, bool own = false) const
 			{
 				double m[3], e[3][3];
 				for (int i = 0; i < 3; ++i)
@@ -392,7 +455,7 @@ namespace DPVS
 				Vector3 v[8];
 				for (int c = 0; c < 8; ++c) for (int i = 0; i < 3; ++i)
 					v[c].v[i] = float(m[i]+(c&1 ? e[0][i] : -e[0][i])+(c&2 ? e[1][i] : -e[1][i])+(c&4 ? e[2][i] : -e[2][i]));
-				return depth->hidden(v,8);
+				return own ? coveredBy(*depth,*hulls,v,8,0,true) : depth->hidden(v,8);
 			}
 			bool run(size_t r) const
 			{
@@ -406,12 +469,12 @@ namespace DPVS
 			bool member(size_t i, bool runHidden, std::vector<unsigned char> &known) const
 			{
 				if (!depth || (k->flags[i] & (1u << Object::UNBOUNDED | unsigned(Object::HasParent) | unsigned(Object::HasWriteModel) | unsigned(Object::IsRegion)))) return false;
-				if (runHidden) return true;
 				if (known[i]) return known[i] == 2;
 				known[i] = 1;
 				float mid[3], half[3];
 				for (int a = 0; a < 3; ++a) { mid[a] = k->center[a][i]; half[a] = k->extent[a][i]; if (!(std::fabs(mid[a]) < 1e29f && half[a] >= 0 && half[a] < 1e29f)) return false; }
-				if (!box(mid,half)) return false;
+				if (!runHidden && !box(mid,half)) return false;
+				if (query->housed(*cell,i) && !box(mid,half,true)) return false;
 				known[i] = 2;
 				return true;
 			}
@@ -421,7 +484,7 @@ namespace DPVS
 #ifdef SWG_VIS_NO_VEIL   // reference for the tests: the full bound for everyone
 			on = false;
 #endif
-			Veil v = {on ? tiles : 0,&cell.packed,tiles == &depth ? heldDepth.stamp : heldBeyond.stamp,toCamera};
+			Veil v = {on ? tiles : 0,&cell.packed,tiles == &depth ? heldDepth.stamp : heldBeyond.stamp,toCamera,&hullsOf(tiles),this,&cell};
 			return v;
 		}
 
@@ -498,7 +561,7 @@ namespace DPVS
 				bound(*p->testModel(),multiply(cellToCamera,p->pose()),pb);
 				if (!finite(pb) || !tiles->hidden(pb.corner,8)) return false;
 			}
-			return tiles->hidden(b.corner,8) && (!s_shadows || shadowHidden(o,b));
+			return tiles->hidden(b.corner,8) && (!housed(*o.getCell(),o.slot()) || coveredBy(*tiles,hullsOf(tiles),b.corner,8,0,true)) && (!s_shadows || shadowHidden(o,b));
 		}
 		// The shadow in six pieces, each longer than the last. A piece beside the picture counts as hidden; rooms always answer no,
 		// because the engine turns the light upright there.
@@ -555,11 +618,12 @@ namespace DPVS
 			PROFILER_AUTO_BLOCK_DEFINE("visibility of a cell");
 			VISIBILITY_ITEM(0,cell);
 			Held &held = &into == &depth ? heldDepth : heldBeyond;
-			if (!hasOccluder(cell)) { into.reset(c->m_frustum,c->m_width,c->m_height); held.stamp = 0; return; }
+			std::vector<Hull> &list = &into == &depth ? hulls : hullsBeyond;
+			if (!hasOccluder(cell)) { list.clear(); into.reset(c->m_frustum,c->m_width,c->m_height); held.stamp = 0; return; }
 			Matrix4x4 const toCamera = multiply(worldToCamera,cell.pose());
 			Sieve const &sieve = sift(cell,toCamera,windows);
 			if (held.holds(cell,sieve.view,clear)) return;
-			into.reset(c->m_frustum,c->m_width,c->m_height);
+			into.reset(c->m_frustum,c->m_width,c->m_height); list.clear();
 			held.view = sieve.view; held.serial = cell.packed.serial; held.occluders = cell.packed.occluders; held.clear = clear; held.stamp = ++stamps ? stamps : ++stamps;
 			held.parented.clear();
 			for (size_t i = 0; i < cell.packed.flags.size(); ++i)
@@ -582,6 +646,7 @@ namespace DPVS
 					for (int k = 0; k < 8; ++k) { double d = 0; for (int a = 0; a < 3; ++a) d += (p[k].v[a]-mid[a])*(p[k].v[a]-mid[a]); far = (std::max)(far,std::sqrt(d)); }
 					if (!(std::sqrt(mid[0]*mid[0]+mid[1]*mid[1]+mid[2]*mid[2])-far > clear)) return;
 				}
+				list.push_back(hull(m,w));
 				into.add(w,[&](Vector3 const &p) { return m.point(p); },turned(m));
 			});
 			into.finish();
@@ -671,7 +736,7 @@ namespace DPVS
 				r.rect.left = (std::min)(r.rect.left,x); r.rect.right = (std::max)(r.rect.right,x);
 				r.rect.bottom = (std::min)(r.rect.bottom,y); r.rect.top = (std::max)(r.rect.top,y);
 			}
-			if (testDepth && r.nearestW > f.zNear && depth.hidden(&v[0],int(v.size()))) return r;
+			if (testDepth && r.nearestW > f.zNear && coveredBy(depth,hulls,&v[0],int(v.size()),.25f)) return r;
 			usable = true;
 			return r;
 		}

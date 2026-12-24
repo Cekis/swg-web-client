@@ -120,11 +120,14 @@ namespace DPVS
 		std::vector<Box> runs;
 		unsigned clock;                                                        // counts changes of boxes or membership
 		unsigned occluders;                                                    // counts changes of members that carry an occluder
+		unsigned hulls;                                                        // counts changes of occluder shapes and places, not of flags
+		mutable std::vector<unsigned char> housed;                             // does a member stand inside an occluder's hull? 0 unknown, 1 no, 2 yes
+		mutable unsigned housedFor;                                            // value of hulls for which that holds
 		unsigned const serial;                                                 // names the cell; an address could be reused
 		static unsigned next() { static unsigned n = 0; return ++n; }
-		PackedBounds() : clock(1), occluders(1), serial(next()) {}
+		PackedBounds() : clock(1), occluders(1), hulls(1), housedFor(0), serial(next()) {}
 
-		void touch(size_t i) { Box &b = runs[i/Run]; b.stale = true; b.changed = ++clock; }
+		void touch(size_t i) { Box &b = runs[i/Run]; b.stale = true; b.changed = ++clock; if (i < housed.size()) housed[i] = 0; }
 		void grow()
 		{
 			for (int a = 0; a < 3; ++a) { center[a].push_back(0); extent[a].push_back(0); }
@@ -209,6 +212,7 @@ namespace DPVS
 		Model const *testModel() const { return m_test; }
 		Model const *writeModel() const { return m_write; }
 		Object const *parent() const { return *m_parent; }
+		size_t slot() const { return m_index; }                 // place in the lists of its cell
 		bool enabled() const;                                   // this object and every parent
 		Kind const kind;
 		Link<Object> life;

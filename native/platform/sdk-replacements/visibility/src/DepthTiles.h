@@ -27,6 +27,9 @@ namespace SwgVisibility
 		struct Point { double x, y, w; };                    // grid position, 1/depth
 		struct Corner { Point p; int edge; };                // edge from this corner to the next, as numbered in the face, -1 = cut by the near plane
 		float grid[Height][Width];                           // 1/depth of the farthest covering surface; 0 = open
+		float second[Height][Width];                         // the same without the mesh that made grid's value
+		int owner[Height][Width], secondOwner[Height][Width];   // which mesh made them, counted by add()
+		float cover[Height][Width];                          // scratch of one mesh: what single faces cover alone
 		float blocks[Down][Across];                          // the smallest value in each block
 		float reach[Height][Width];                          // scratch of one mesh: smallest 1/depth of the faces touching a cell
 		unsigned char state[Height][Width];                  // scratch: 1 = centre covered, 2 = touched by an outline edge
@@ -37,6 +40,7 @@ namespace SwgVisibility
 		int x0, x1, y0, y1;                                  // scratch: the part of the grid the mesh can touch, inclusive
 	public:
 		bool populated;
+		int meshes;                                          // number of the mesh add() takes next
 	private:
 		Point project(double x, double y, double z) const
 		{
@@ -128,7 +132,7 @@ namespace SwgVisibility
 				}
 				if (y >= low+slack && y+1 <= high-slack && std::fabs(turn) > 1e-3 && wallL < x1+1 && wallR > x0)
 				{
-					float *const g = grid[y];
+					float *const g = cover[y];
 					for (int x = int(std::ceil((std::max)(wallL+slack,double(x0)))), end = int(std::floor((std::min)(wallR-slack,x1+1.0))); x < end; ++x)
 					{
 						float const w = start+step*float(x), safe = w-1e-5f*(std::fabs(w)+std::fabs(start)), v = safe > floorW ? safe : floorW;
@@ -139,17 +143,22 @@ namespace SwgVisibility
 			}
 		}
 	public:
-		DepthTiles() : remaining(0), pixelsX(0), pixelsY(0), populated(false) {}
+		DepthTiles() : remaining(0), pixelsX(0), pixelsY(0), populated(false), meshes(0) {}
 		void reset(DPVS::Frustum const &frustum, int width, int height)
 		{
 			f = frustum; pixelsX = width; pixelsY = height; populated = false;
 			remaining = f.zNear > 0 && f.zFar > f.zNear && f.right > f.left && f.top > f.bottom ? int(FaceBudget) : 0;
 			std::fill(&grid[0][0],&grid[0][0]+Width*Height,0.f);
+			std::fill(&second[0][0],&second[0][0]+Width*Height,0.f);
+			std::fill(&owner[0][0],&owner[0][0]+Width*Height,-1);
+			std::fill(&secondOwner[0][0],&secondOwner[0][0]+Width*Height,-1);
+			meshes = 0;
 		}
 		void off() { populated = false; remaining = 0; }
 		// Only faces seen from their front hide anything, as in the original: the wall drawn there is not visible from behind.
 		template <class ToCamera> void add(DPVS::Model const &mesh, ToCamera toCamera, bool mirrored = false)
 		{
+			int const self = meshes++;
 			size_t const count = mesh.polygons.size();
 			if (!count || count > size_t(remaining)) return;
 			remaining -= int(count);
@@ -186,7 +195,7 @@ namespace SwgVisibility
 			if (any[side])
 			{
 				int const want = side ? -1 : 1;
-				for (int y = y0; y <= y1; ++y) { std::fill(&reach[y][x0],&reach[y][x1]+1,FLT_MAX); std::fill(&state[y][x0],&state[y][x1]+1,(unsigned char)(0)); }
+				for (int y = y0; y <= y1; ++y) { std::fill(&reach[y][x0],&reach[y][x1]+1,FLT_MAX); std::fill(&state[y][x0],&state[y][x1]+1,(unsigned char)(0)); std::fill(&cover[y][x0],&cover[y][x1]+1,0.f); }
 				for (size_t i = 0; i < count; ++i)
 				{
 					if (facing[i] != want) continue;
@@ -198,9 +207,17 @@ namespace SwgVisibility
 				}
 				for (int y = y0; y <= y1; ++y)
 				{
-					float *const g = grid[y]; float const *const r = reach[y]; unsigned char const *const s = state[y];
+					float *const g = grid[y], *const h = second[y]; float const *const r = reach[y], *const k = cover[y]; unsigned char const *const s = state[y];
+					int *const a = owner[y], *const b = secondOwner[y];
 					#pragma clang loop vectorize(enable)
-					for (int x = x0; x <= x1; ++x) { float const v = s[x] == SWG_VIS_CLOSED(s[x]) ? r[x] : 0.f; g[x] = g[x] > v ? g[x] : v; }
+					for (int x = x0; x <= x1; ++x)
+					{
+						float const whole = s[x] == SWG_VIS_CLOSED(s[x]) ? r[x] : 0.f, v = whole > k[x] ? whole : k[x], g0 = g[x], h0 = h[x];
+						int const a0 = a[x], b0 = b[x];
+						bool const first = v > g0, next = v > h0;
+						g[x] = first ? v : g0; a[x] = first ? self : a0;
+						h[x] = first ? g0 : next ? v : h0; b[x] = first ? a0 : next ? self : b0;
+					}
 				}
 				populated = true;
 			}
@@ -218,6 +235,12 @@ namespace SwgVisibility
 		// True only if every cell the bound can touch, padded by two pixels, lies behind an occluder.
 		// offScreen: the answer for a bound that lies wholly beside the picture.
 		bool hidden(DPVS::Vector3 const *corners, int n, bool offScreen = false) const
+		{
+			return hiddenBy(corners,n,offScreen,[](int) { return true; });
+		}
+		// The same, but only meshes for which counts(number) is true hide anything. A cell remembers its two nearest meshes; when
+		// neither counts it is taken as open.
+		template <class Counts> bool hiddenBy(DPVS::Vector3 const *corners, int n, bool offScreen, Counts counts, bool ask = false) const
 		{
 			if (!populated) return false;
 			double left = DBL_MAX, right = -DBL_MAX, bottom = DBL_MAX, top = -DBL_MAX, nearest = DBL_MAX;
@@ -239,11 +262,14 @@ namespace SwgVisibility
 			for (int by = cy0/Block; by <= cy1/Block; ++by)
 				for (int bx = cx0/Block; bx <= cx1/Block; ++bx)
 				{
-					if (blocks[by][bx] > need) continue;
+					if (!ask && blocks[by][bx] > need) continue;
 					int const ex = (std::min)(cx1,bx*Block+Block-1), ey = (std::min)(cy1,by*Block+Block-1);
 					for (int y = (std::max)(cy0,by*Block); y <= ey; ++y)
 						for (int x = (std::max)(cx0,bx*Block); x <= ex; ++x)
+						{
 							if (!(grid[y][x] > need)) return false;
+							if (ask && !counts(owner[y][x]) && !(second[y][x] > need && counts(secondOwner[y][x]))) return false;
+						}
 				}
 			return true;
 		}
