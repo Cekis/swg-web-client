@@ -36,15 +36,19 @@ bool MeshGeneratorTemplate::hasOnlyNonCollidableShaderTemplates() const
 
 void MeshGeneratorTemplate::release() const
 {
-	--m_referenceCount;
+	MeshGeneratorTemplateList::enterCriticalSection();
 
-	if (m_referenceCount < 1)
-	{
-		DEBUG_WARNING(m_referenceCount < 0, ("MeshGeneratorTemplate: bad reference counting code [%d].\n", m_referenceCount));
+		--m_referenceCount;
 
-		MeshGeneratorTemplateList::stopTracking(*this);
-		delete const_cast<MeshGeneratorTemplate*>(this);
-	}
+		if (m_referenceCount < 1)
+		{
+			DEBUG_WARNING(m_referenceCount < 0, ("MeshGeneratorTemplate: bad reference counting code [%d].\n", m_referenceCount));
+
+			MeshGeneratorTemplateList::stopTracking(*this);
+			delete const_cast<MeshGeneratorTemplate*>(this);
+		}
+
+	MeshGeneratorTemplateList::leaveCriticalSection();
 }
 
 // ======================================================================

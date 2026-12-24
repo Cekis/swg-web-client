@@ -326,6 +326,20 @@ void MeshGeneratorTemplateList::debugDump()
 
 // ======================================================================
 
+void MeshGeneratorTemplateList::enterCriticalSection()
+{
+	s_criticalSection.enter();
+}
+
+// ----------------------------------------------------------------------
+
+void MeshGeneratorTemplateList::leaveCriticalSection()
+{
+	s_criticalSection.leave();
+}
+
+// ----------------------------------------------------------------------
+
 void MeshGeneratorTemplateList::stopTracking(const MeshGeneratorTemplate &meshGeneratorTemplate)
 {
 	DEBUG_FATAL(!s_installed, ("MeshGeneratorTemplateList not installed"));

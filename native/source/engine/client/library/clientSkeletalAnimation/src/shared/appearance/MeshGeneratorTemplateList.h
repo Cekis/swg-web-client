@@ -45,6 +45,10 @@ public:
 
 private:
 
+	// The loader can fetch by name while the game thread drops the last reference: the count and the entry change together.
+	static void                         enterCriticalSection();
+	static void                         leaveCriticalSection();
+
 	static void                         stopTracking(const MeshGeneratorTemplate &meshGeneratorTemplate);
 	static const MeshGeneratorTemplate *fetch(const CrcString &filename, bool create);
 
