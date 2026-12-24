@@ -28,6 +28,7 @@
 #include "sharedObject/CellProperty.h"
 #include "sharedTerrain/SpaceTerrainAppearanceTemplate.h"
 #include "sharedTerrain/TerrainObject.h"
+#include "sharedFoundation/FrameRule.h"
 
 // ======================================================================
 
@@ -178,7 +179,7 @@ float ShipTurretCamera::alter(float const elapsedTime)
 		m_zoom = clamp(0.f, (*m_zoomSettingList)[static_cast<size_t>(m_zoomSetting)], m_zoomSettingList->back());
 	}
 
-	m_currentZoom = linearInterpolate(m_currentZoom, m_zoom, 0.1f);
+	m_currentZoom = linearInterpolate(m_currentZoom, m_zoom, FrameRule::blend(0.1f));
 
 	move_o(Vector::unitY);
 	pitch_o(PI_OVER_2 * 0.125f);

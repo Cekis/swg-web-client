@@ -325,6 +325,7 @@ namespace
 		unsigned version;              // atomic sequence lock
 		PadDesc  desc;
 		int32_t  raw[cs_joyObjects];   // atomic per element: axes logical 0..65535, POV DWORD, buttons 0x80/0
+		int      quiet;                // atomic, bit i: axis i may not exist (the page cannot tell) and has not moved yet
 	};
 
 	// The page writes one pad's description and values here, then calls swg_dinput_web_pad_connect/_state
@@ -332,7 +333,7 @@ namespace
 	struct PadStage
 	{
 		int32_t values[cs_joyObjects];
-		int32_t axisMask;
+		int32_t axisMask;   // bits 0-7: axis offered; bits 8-15: the same axis may not exist
 		int32_t povs;
 		int32_t buttons;
 		int32_t devType;
@@ -575,6 +576,8 @@ namespace
 		HRESULT STDMETHODCALLTYPE EnumEffectsInFile(LPCSTR lpszFileName, LPDIENUMEFFECTSINFILECALLBACK pec, LPVOID pvRef, DWORD dwFlags);
 		HRESULT STDMETHODCALLTYPE GetDeviceState(DWORD cbData, LPVOID lpvData);
 
+		bool isAxisAwake(int axis) const;
+
 	private:
 		~WebDevice();
 		WebDevice(WebDevice const &);
@@ -628,6 +631,11 @@ namespace
 	WebDevice::~WebDevice()
 	{
 		m_parent->Release();
+	}
+
+	bool WebDevice::isAxisAwake(int const axis) const
+	{
+		return m_kind != K_JOYSTICK || axis < 0 || axis >= cs_joyAxes || (aload(&s_pads[s_slots[m_slotIndex].pad].quiet) & (1 << axis)) == 0;
 	}
 
 	HRESULT WebDevice::QueryInterface(REFIID riid, void **ppvObject)
@@ -1399,6 +1407,15 @@ EMSCRIPTEN_KEEPALIVE void *swg_dinput_web_pad_stage(void)
 
 namespace
 {
+	// axes that still rest at the exact centre
+	int quietAxes(int quiet, int32_t const *values)
+	{
+		for (int a = 0; a < cs_joyAxes; ++a)
+			if (values[a] != 32768)
+				quiet &= ~(1 << a);
+		return quiet;
+	}
+
 	bool boundTo(Slot &slot, int index, GUID const &instance)
 	{
 		return aload(&slot.inUse) && slot.kind == K_JOYSTICK && slot.pad == index && slot.padGuid == instance;
@@ -1437,6 +1454,7 @@ EMSCRIPTEN_KEEPALIVE void swg_dinput_web_pad_connect(int index, int connected)
 		pad.desc.name[sizeof(pad.desc.name) - 1] = '\0';
 		for (int o = 0; o < cs_joyObjects; ++o)
 			astore(&pad.raw[o], s.values[o]);
+		astore(&pad.quiet, quietAxes((s.axisMask >> 8) & ((1 << cs_joyAxes) - 1), s.values));
 		pad.desc.connected = 1;
 	}
 	else
@@ -1508,6 +1526,13 @@ EMSCRIPTEN_KEEPALIVE void swg_dinput_web_pad_state(int index, unsigned timeMs)
 	}
 	for (int o = 0; o < cs_joyObjects; ++o)
 		astore(&pad.raw[o], values[o]);
+	astore(&pad.quiet, quietAxes(aload(&pad.quiet), values));
+}
+
+// DirectInput.cpp JoystickDevice::update: may this axis (0-7) be repeated each frame?
+int swg_dinput_web_axis_awake(IDirectInputDevice8A *device, int axis)
+{
+	return static_cast<WebDevice *>(device)->isAxisAwake(axis) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE void swg_dinput_web_focus(int focused)

@@ -12,6 +12,7 @@
 #include "sharedDebug/InstallTimer.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/Scheduler.h"
+#include "sharedFoundation/FrameRule.h"
 
 // ======================================================================
 
@@ -61,7 +62,15 @@ void GameScheduler::alter(float elapsedTime)
 	DEBUG_FATAL(!s_installed, ("GameScheduler not installed."));
 	NOT_NULL(s_scheduler);
 
-	const unsigned long schedulerTickCount = s_scheduler->getCurrentCount() + static_cast<unsigned long>(elapsedTime * static_cast<float>(cs_ticksPerSecond));
+	// Carry the part of a tick. Without it a frame shorter than 1/60 s adds nothing and the scheduler stands still.
+	static float s_remainder = 0.0f;
+	float ticks = elapsedTime * static_cast<float>(cs_ticksPerSecond);
+	if (FrameRule::isEnabled())
+		ticks += s_remainder;
+	const unsigned long wholeTicks = static_cast<unsigned long>(ticks);
+	s_remainder = ticks - static_cast<float>(wholeTicks);
+
+	const unsigned long schedulerTickCount = s_scheduler->getCurrentCount() + wholeTicks;
 	s_scheduler->update(schedulerTickCount);
 }
 

@@ -34,6 +34,7 @@
 #include "sharedTerrain/TerrainObject.h"
 #include "sharedUtility/CurrentUserOptionManager.h"
 #include "sharedDebug/DebugFlags.h"
+#include "sharedFoundation/FrameRule.h"
 
 // ======================================================================
 
@@ -633,7 +634,7 @@ float CockpitCamera::alter(float const elapsedTime)
 				else
 					value = -clamp(0.0f, sqr(value), 1.0f);
 
-				joystickYawMod = value * 0.1f;
+				joystickYawMod = value * 0.1f * FrameRule::steps();
 			}
 			break;
 
@@ -650,7 +651,7 @@ float CockpitCamera::alter(float const elapsedTime)
 				if (!CuiPreferences::isJoystickInverted())
 					value = -value;
 
-				joystickPitchMod += value * 0.05f;
+				joystickPitchMod += value * 0.05f * FrameRule::steps();
 			}
 			break;
 

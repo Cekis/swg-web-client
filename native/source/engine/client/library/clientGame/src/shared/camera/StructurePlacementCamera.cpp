@@ -29,6 +29,7 @@
 #include "sharedObject/LotManager.h"
 #include "sharedObject/StructureFootprint.h"
 #include "sharedTerrain/TerrainObject.h"
+#include "sharedFoundation/FrameRule.h"
 
 //===================================================================
 // StructurePlacementCameraNamespace
@@ -285,11 +286,19 @@ void StructurePlacementCamera::setActive (bool active)
 		TerrainObject* const terrainObject = TerrainObject::getInstance ();
 		if (terrainObject)
 		{
-			m_lodThreshold = terrainObject->getLevelOfDetailThreshold ();
-			terrainObject->setLevelOfDetailThreshold (1.f);
+			// This view raises the ground detail around the house. Settings that already show more keep theirs:
+			// lowering them would throw away and rebuild the ground on entering and leaving the view.
+			m_lodThreshold = 0.f;
+			m_highLodThreshold = 0.f;
 
-			m_highLodThreshold = terrainObject->getHighLevelOfDetailThreshold ();
-			terrainObject->setHighLevelOfDetailThreshold (12.f);
+			if (terrainObject->getHighLevelOfDetailThreshold () < 12.f)
+			{
+				m_lodThreshold = terrainObject->getLevelOfDetailThreshold ();
+				terrainObject->setLevelOfDetailThreshold (1.f);
+
+				m_highLodThreshold = terrainObject->getHighLevelOfDetailThreshold ();
+				terrainObject->setHighLevelOfDetailThreshold (12.f);
+			}
 		}
 
 		m_rotationType = RT_0;
@@ -363,8 +372,8 @@ float StructurePlacementCamera::alter (float elapsedTime)
 
 	m_zoom = ms_zoom;
 	
-	const Vector x = Vector::unitX * 2.f;
-	const Vector z = Vector::unitZ * 2.f;
+	const Vector x = Vector::unitX * (2.f * FrameRule::steps ());
+	const Vector z = Vector::unitZ * (2.f * FrameRule::steps ());
 	const Vector targetPosition = m_target->getPosition_w ();
 
 	if ((m_pivot.z + z.z < targetPosition.z + ms_glassWallRadius) && (m_keys [K_up] || m_mouseY < 1))

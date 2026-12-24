@@ -24,6 +24,7 @@
 #line 11
 #include "sharedMemoryManager/MemoryManager.h"
 #include "sharedMemoryManager/OsMemory.h"
+#include "sharedThread/HelperPool.h"
 
 #include "sharedFoundation/ConfigSharedFoundation.h"
 #include "sharedFoundation/Production.h"
@@ -1217,6 +1218,7 @@ FreeBlock *MemoryManagerNamespace::searchFreeList(int blockSize)
 
 void * MemoryManager::allocate(size_t size, MemoryManager::OwnerAddress owner, bool array, bool leakTest)
 {
+	HelperPool::forbidden("memory: allocate");
 	if (!ms_installed)
 		new(ms_memoryManagerBuffer) MemoryManager;
 
@@ -1476,6 +1478,7 @@ void *MemoryManager::reallocate(void *userPointer, size_t newSize)
 
 void MemoryManager::free(void * userPointer, bool array)
 {
+	HelperPool::forbidden("memory: free");
 #if DISABLED
 	UNREF(array);
 	operator delete(userPointer);

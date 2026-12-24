@@ -2946,7 +2946,9 @@ static unsigned long long physicalMemoryBytes()
 {
 	unsigned long long const heapMax = static_cast<unsigned long long>(emscripten_get_heap_max());
 	double const deviceGib = swg_win32_device_memory_gib();
-	if (deviceGib > 0.0 && deviceGib < 8.0)
+	// Browsers used to answer 8 for "8 or more"; current ones go on to 16 and 32, so 8 is a computer with 8 GB. Counting it as
+	// 16 let the pool plan for 12 GB there. The plan is a mark for cleaning up, not a wall; an old browser gets 6 GB.
+	if (deviceGib > 0.0 && deviceGib <= 8.0)
 	{
 		unsigned long long const device = static_cast<unsigned long long>(deviceGib * 1073741824.0);
 		return device < heapMax ? device : heapMax;
@@ -3087,6 +3089,17 @@ namespace
 		}
 	}
 
+	// Memory that comes fresh from sbrk is zero already: the wasm heap only grows, new pages are zero, and Emscripten's
+	// dlmalloc never gives memory back (MORECORE_CANNOT_TRIM). memalign may also return memory that was used before, and only
+	// the allocator knows which. So sbrk itself is watched (link flag --wrap=sbrk): what THIS thread got from it during THIS
+	// memalign was never seen by anybody else, because dlmalloc grows and cuts the block without letting go of its lock.
+	// dlmalloc's own notes lie before and behind the block. Growth stays dlmalloc's business; without the flag all is zeroed.
+	int s_freshPages = 1;               // [SharedFoundation] trustFreshPages; 0 zeroes everything, as before
+	volatile size_t s_freshBytes;       // memory that was not zeroed again (under s_virtualMutex)
+	__thread bool      t_watchSbrk;
+	__thread uintptr_t t_freshBegin;
+	__thread uintptr_t t_freshEnd;
+
 	// commit pages [first, first + count) of r: zero those not yet committed
 	void commitPages(VirtualRegion &r, size_t first, size_t count)
 	{
@@ -3103,6 +3116,71 @@ namespace
 			}
 	}
 }
+
+extern "C" void *_sbrk64(int64_t increment);   // Emscripten's libc, what its sbrk calls
+extern "C" void *__wrap_sbrk(intptr_t increment)
+{
+	void *const p = _sbrk64(increment);
+	if (t_watchSbrk && increment > 0 && p != reinterpret_cast<void *>(-1))
+	{
+		uintptr_t const begin = reinterpret_cast<uintptr_t>(p);
+		if (begin != t_freshEnd)   // not the continuation of the piece before
+			t_freshBegin = begin;
+		t_freshEnd = begin + increment;
+	}
+	return p;
+}
+
+// The first write to a new page costs about 1.7 ms per 4 MB, whoever does it. One helper thread does it ahead of the game: after
+// each block that came fresh it touches the next 64 MB of heap that nobody has asked for yet. Adding 0 atomically changes no
+// byte, also when the memory is handed out and written in the same moment. It never grows the heap.
+namespace
+{
+	size_t const cs_pagesAhead = 64 * 1024 * 1024;
+	volatile uint32_t s_helperWake;
+	int s_helperStarted;
+
+	void *touchPagesAhead(void *)
+	{
+		uintptr_t done = 0;
+		for (;;)
+		{
+			uint32_t const seen = __atomic_load_n(&s_helperWake, __ATOMIC_ACQUIRE);
+			for (;;)
+			{
+				uintptr_t const top = reinterpret_cast<uintptr_t>(_sbrk64(0));
+				uintptr_t const heap = emscripten_get_heap_size();
+				uintptr_t const end = heap - top > cs_pagesAhead ? top + cs_pagesAhead : heap;
+				uintptr_t page = ((done > top ? done : top) + cs_pageSize - 1) & ~static_cast<uintptr_t>(cs_pageSize - 1);
+				if (page >= end)
+					break;
+				for (int i = 0; i < 64 && page < end; ++i, page += cs_pageSize)
+					__atomic_fetch_add(reinterpret_cast<unsigned char *>(page), 0, __ATOMIC_RELAXED);
+				done = page;
+			}
+			emscripten_futex_wait(&s_helperWake, seen, 1.0e9);
+		}
+		return 0;
+	}
+}
+
+// Call it from the game thread at start, holding no lock: creating a thread waits for the page's own thread, which may itself be
+// waiting for MemoryManager's lock. VirtualAlloc, which runs under that lock, only wakes the helper and never creates it.
+extern "C" void swg_memory_start_helper()
+{
+	if (__atomic_exchange_n(&s_helperStarted, 1, __ATOMIC_ACQ_REL))
+		return;
+	pthread_attr_t attributes;
+	pthread_attr_init(&attributes);
+	pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setstacksize(&attributes, 64 * 1024);
+	pthread_t thread;
+	pthread_create(&thread, &attributes, touchPagesAhead, 0);   // without the helper everything still works, only slower
+	pthread_attr_destroy(&attributes);
+}
+
+extern "C" void swg_memory_trust_fresh_pages(int on) { __atomic_store_n(&s_freshPages, on, __ATOMIC_RELAXED); }
+extern "C" EMSCRIPTEN_KEEPALIVE double swg_memory_fresh_bytes() { return static_cast<double>(s_freshBytes); }   // Module._swg_memory_fresh_bytes()
 
 extern "C" LPVOID VirtualAlloc(LPVOID address, SIZE_T size, DWORD allocationType, DWORD protect)
 {
@@ -3143,7 +3221,10 @@ extern "C" LPVOID VirtualAlloc(LPVOID address, SIZE_T size, DWORD allocationType
 		s_virtualRegions = grown;
 		s_virtualRegionCapacity = capacity;
 	}
+	t_freshBegin = t_freshEnd = 0;
+	t_watchSbrk = __atomic_load_n(&s_freshPages, __ATOMIC_RELAXED) != 0;
 	void *const block = (bytes < size) ? 0 : memalign(cs_allocationGranularity, bytes);
+	t_watchSbrk = false;
 	unsigned char *const bits = block ? static_cast<unsigned char *>(calloc(1, (pages + 7) / 8)) : 0;
 	if (!block || !bits)
 	{
@@ -3156,9 +3237,28 @@ extern "C" LPVOID VirtualAlloc(LPVOID address, SIZE_T size, DWORD allocationType
 	r.base = reinterpret_cast<uintptr_t>(block);
 	r.size = bytes;
 	r.committed = bits;
+	bool const grew = t_freshEnd != 0;
 	if (kind & MEM_COMMIT)
+	{
+		// whole pages of the block inside the fresh piece are marked committed without zeroing them
+		uintptr_t const freshBegin = (t_freshBegin + cs_pageSize - 1) & ~static_cast<uintptr_t>(cs_pageSize - 1);
+		uintptr_t const freshEnd = t_freshEnd & ~static_cast<uintptr_t>(cs_pageSize - 1);
+		uintptr_t const from = freshBegin > r.base ? freshBegin : r.base;
+		uintptr_t const to = freshEnd < r.base + bytes ? freshEnd : r.base + bytes;
+		if (from < to)
+		{
+			for (size_t p = (from - r.base) / cs_pageSize; p < (to - r.base) / cs_pageSize; ++p)
+				bits[p >> 3] = static_cast<unsigned char>(bits[p >> 3] | (1u << (p & 7)));
+			s_freshBytes = s_freshBytes + (to - from);
+		}
 		commitPages(r, 0, pages);
+	}
 	pthread_mutex_unlock(&s_virtualMutex);
+	if (grew && __atomic_load_n(&s_helperStarted, __ATOMIC_ACQUIRE))
+	{
+		__atomic_add_fetch(&s_helperWake, 1, __ATOMIC_RELEASE);
+		emscripten_futex_wake(&s_helperWake, 1);
+	}
 	return block;
 }
 

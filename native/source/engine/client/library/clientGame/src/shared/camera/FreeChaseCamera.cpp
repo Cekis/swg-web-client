@@ -34,6 +34,7 @@
 #include "sharedFile/Iff.h"
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ConstCharCrcLowerString.h"
+#include "sharedFoundation/FrameRule.h"
 #include "sharedFoundation/GameControllerMessage.h"
 #include "sharedFoundation/MessageQueue.h"
 #include "sharedGame/GameObjectTypes.h"
@@ -43,6 +44,8 @@
 #include "sharedObject/CellProperty.h"
 #include "sharedTerrain/TerrainObject.h"
 #include "sharedUtility/LocalMachineOptionManager.h"
+
+#include "CameraEase.h"
 
 #include <cmath>
 #include <map>
@@ -86,6 +89,10 @@ namespace
 	bool  ms_useCameraOffset;
 	bool  ms_cameraOffsetChanged = false;
 	float ms_defaultCameraHeight = 1.0f;
+
+	// [ClientGame/FreeChaseCamera] quickTurn, quickGlide: the HD speeds per second; 0 is the original's
+	float ms_turnSpeed  = 0.0f;
+	float ms_glideSpeed = 0.0f;
 
 	bool s_installed = false;
 
@@ -169,6 +176,9 @@ FreeChaseCamera::FreeChaseCamera () :
 		LocalMachineOptionManager::registerOption (ms_pitch,           section, "pitch");
 		LocalMachineOptionManager::registerOption (ms_cameraZoomSpeed, section, "cameraZoomSpeed");
 		LocalMachineOptionManager::registerOption (ms_cameraSimpleCollision, section, "cameraSimpleCollision");
+
+		ms_turnSpeed  = ConfigFile::getKeyBool (section, "quickTurn", false) ? 12.0f : 0.0f;
+		ms_glideSpeed = ConfigFile::getKeyBool (section, "quickGlide", false) ? 8.0f : 0.0f;
 
 		s_installed = true;
 	}
@@ -555,13 +565,11 @@ float FreeChaseCamera::alter (float elapsedTime)
 
 	if (turnTotal > 0.0f && m_lastTurnRate >= 0.0f && turnTotal > m_lastTurnRate)
 	{
-		float const alpha = 1.0f - static_cast<float>(std::exp(-12.0f * clamp(0.0f, elapsedTime, 0.10f)));
-		turnTotal = linearInterpolate (m_lastTurnRate, turnTotal, alpha);
+		turnTotal = linearInterpolate (m_lastTurnRate, turnTotal, CameraEase::share (ms_turnSpeed, elapsedTime));
 	}
 	else if (turnTotal < 0.0f && m_lastTurnRate <= 0.0f && turnTotal < m_lastTurnRate)
 	{
-		float const alpha = 1.0f - static_cast<float>(std::exp(-12.0f * clamp(0.0f, elapsedTime, 0.10f)));
-		turnTotal = linearInterpolate (m_lastTurnRate, turnTotal, alpha);
+		turnTotal = linearInterpolate (m_lastTurnRate, turnTotal, CameraEase::share (ms_turnSpeed, elapsedTime));
 	}
 	
 	if ( playerCreatureController )
@@ -606,8 +614,7 @@ float FreeChaseCamera::alter (float elapsedTime)
 		m_zoom *= zoomMultiplier;
 	}
 
-	float const zoomAlpha = 1.0f - static_cast<float>(std::exp(-10.0f * clamp(0.0f, elapsedTime, 0.10f)));
-	m_currentZoom = linearInterpolate (m_currentZoom, m_zoom, zoomAlpha);
+	m_currentZoom = linearInterpolate (m_currentZoom, m_zoom, FrameRule::blend (ms_cameraZoomSpeed));
 	//-- move camera to the avatar's cell and position
 	{
 		const CellProperty* const targetCell = m_target->getParentCell ();
@@ -647,8 +654,7 @@ float FreeChaseCamera::alter (float elapsedTime)
 		//-- yaw the world yaw amount
 		yaw_o (m_yaw_w + (ms_cameraMode == CM_chase ? m_offsetYaw_w : 0.f));
 
-		float const offsetAlpha = 1.0f - static_cast<float>(std::exp(-8.0f * clamp(0.0f, elapsedTime, 0.10f)));
-		m_offset = Vector::linearInterpolate(m_offset, m_desiredOffset, offsetAlpha);
+		m_offset = Vector::linearInterpolate(m_offset, m_desiredOffset, CameraEase::share (ms_glideSpeed, elapsedTime));
 
 		move_o(Vector(m_offset.x, m_offset.y + ms_vehicleCameraOffsetY, m_offset.z));
 

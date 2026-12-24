@@ -181,7 +181,11 @@ var LibrarySwgDInput = {
       var generic = [];
       for (i = 0; i < nb && i < 128; i++) generic.push(i);
       var n = Math.min(na, 8);
-      return { standard: false, axisMask: (1 << n) - 1, povs: 0, buttons: generic,
+      // Chromium numbers these axes by their HID usage (X Y Z Rx Ry Rz slider dial wheel hat) and lists the gaps too,
+      // resting at exactly 0. Such an axis is marked doubtful (bits 8-15) until it moves; X and Y always count.
+      var doubtful = 0;
+      for (i = 2; i < n; i++) if (+gp.axes[i] === 0) doubtful |= 1 << i;
+      return { standard: false, axisMask: (1 << n) - 1, doubtful: doubtful, povs: na >= 10 ? 1 : 0, buttons: generic,
                devType: 0x14 | (2 << 8) | 0x10000 /* DI8DEVTYPE_JOYSTICK, _STANDARD, DIDEVTYPE_HID */, usage: 4 };
     },
 
@@ -214,6 +218,12 @@ var LibrarySwgDInput = {
       return (Math.round(deg < 0 ? deg + 360 : deg) * 100) % 36000;
     },
 
+    // a hat reported as one axis: eight steps clockwise from north on -1..1; at rest it is outside that range
+    hatValue: function(v) {
+      var step = (+v + 1) * 3.5, n = Math.round(step);
+      return n >= 0 && n <= 7 && Math.abs(step - n) < 0.1 ? n * 4500 : -1;
+    },
+
     // write a pad's description (describe) and current values into the C stage
     fillPad: function(gp, lay, describe) {
       if (!SWGDI.stagePtr) SWGDI.stagePtr = Number(_swg_dinput_web_pad_stage());
@@ -229,11 +239,12 @@ var LibrarySwgDInput = {
         HEAP32[base + 8] = SWGDI.povValue(SWGDI.pressed(b[12]), SWGDI.pressed(b[13]), SWGDI.pressed(b[14]), SWGDI.pressed(b[15]));
       } else {
         for (i = 0; i < 8; i++) if (lay.axisMask & (1 << i)) HEAP32[base + i] = SWGDI.axisValue(a[i]);
+        HEAP32[base + 8] = lay.povs ? SWGDI.hatValue(a[9]) : -1;
       }
       for (i = 0; i < lay.buttons.length; i++) HEAP32[base + 12 + i] = SWGDI.pressed(b[lay.buttons[i]]) ? 0x80 : 0;
       if (!describe) return;
       var ident = SWGDI.padIdentity(gp.id);
-      HEAP32[base + 140] = lay.axisMask;
+      HEAP32[base + 140] = lay.axisMask | (lay.doubtful || 0) << 8;
       HEAP32[base + 141] = lay.povs;
       HEAP32[base + 142] = lay.buttons.length;
       HEAP32[base + 143] = lay.devType;

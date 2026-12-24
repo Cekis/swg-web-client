@@ -18,6 +18,11 @@
 #  include <windows.h>
 #endif
 
+#if defined(__EMSCRIPTEN__)
+// Browser build: the motors are driven by the page (clientObject/src/linux/XInputHaptics.cpp).
+bool swgBrowserRumble(float strong, float weak, bool stop);
+#endif
+
 namespace swg
 {
 namespace nextgen
@@ -202,6 +207,11 @@ bool XInputHaptics::initialize()
 
 		FreeLibrary(mod);
 	}
+#elif defined(__EMSCRIPTEN__)
+	m_setStateFn = reinterpret_cast<void *>(&swgBrowserRumble);
+	m_loadedDllName = "browser";
+	m_connected = true;
+	return true;
 #endif
 
 	m_loadedDllName = "";
@@ -410,6 +420,19 @@ bool XInputHaptics::pushMotorState(float leftNorm, float rightNorm, bool forceWr
 
 	if (!m_connected && m_reconnectCooldownSec > 0.0f)
 		return false;
+
+#if defined(__EMSCRIPTEN__)
+	// The page plays short pieces, so a level that stays the same has to be sent again; swgBrowserRumble spaces them out.
+	bool const silent = rawL == 0 && rawR == 0;
+	if (silent && !forceWrite && m_lastSentLeftRaw == 0 && m_lastSentRightRaw == 0)
+		return true;
+	if (swgBrowserRumble(leftNorm, rightNorm, silent))
+	{
+		m_lastSentLeftRaw = rawL;
+		m_lastSentRightRaw = rawR;
+	}
+	return true;
+#endif
 
 	if (!forceWrite && m_connected && rawL == m_lastSentLeftRaw && rawR == m_lastSentRightRaw)
 		return true;

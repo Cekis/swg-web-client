@@ -1,0 +1,147 @@
+// library_swg_frame.js (PERF-LOOP): lets the browser show the picture the game just finished.
+//
+// A browser shows a worker's OffscreenCanvas only when that worker returns to its event loop. The game
+// thread sits in Game::run's endless loop and never returns. swg_frame_yield(), called once at the end of
+// present(), suspends the whole wasm stack (JSPI), lets the event loop run, and resumes in the same place.
+//
+//   int swg_frame_can_wait(void)  1 = this browser can suspend; 0 = use the readback present.
+//   int swg_frame_yield(void)      1 = suspended and resumed; 0 = did not (same reason, or called while suspended);
+//                                  2 = suspended, but this browser has never sent a refresh although the page is
+//                                  visible. That is what a canvas hidden by the page's style looks like.
+//   int swg_frame_nap(void)        about 1 ms in the event loop, no refresh. Markers of finished work on the card
+//                                  only change there. 1 = suspended and resumed; 0 = did not, or the page is hidden.
+//
+// The wait ends at the next display refresh, as native's default D3DPRESENT_INTERVAL_ONE does. A single
+// trip through the event loop is not enough: the last picture before a long load then stays unseen
+// (logs/perf-fanout/loop/out/spec2.log). The refresh is asked for before the frame is made, so a frame that just misses
+// one continues at once and doesn't wait for another.
+//
+// Hidden page: refreshes stop, but native keeps running in the background (network, chat, crafting). The
+// page wakes the wait, and until refreshes come back each frame takes one plain trip through the event loop.
+// Native has no slower background mode: its loop keeps running and drawing, held only by Present (one per
+// refresh) and Clock::limitFrameRate. Here the hidden page is held to 60 frames a second in Present's place.
+//
+// Only one suspended call can exist. While it is suspended nothing calls into the game: this thread's event
+// loop has the refresh, the wake-up and Emscripten's mailbox (work that PeekMessage also runs).
+addToLibrary({
+  $SWGFRAME__deps: ['malloc'],
+  $SWGFRAME: {
+    asked: false,   // a refresh has been asked for and has not come
+    got: null,      // resolves the wait for it
+    away: false,    // refreshes have stopped
+    seen: false,    // a refresh has come at least once
+    busy: false,
+    watching: false,
+    timer: 0,
+    late: 0, naps: 0,   // short timers: how many in a row were coarse, and how many naps there were
+    last: 0,        // when the previous wait ended
+    word: 0,        // shared word the page sets: 1 = hidden
+    port: null, back: null,
+    stats: { waits: 0, away: 0, timeouts: 0 },
+
+    ask() {
+      if (SWGFRAME.asked) return;
+      SWGFRAME.asked = true;
+      requestAnimationFrame(() => {
+        SWGFRAME.asked = SWGFRAME.away = false; SWGFRAME.seen = true;
+        // Ask again at once, before this refresh event ends: the browser then stays subscribed to refreshes.
+        if (SWGFRAME.got) SWGFRAME.ask();
+        SWGFRAME.wake();
+      });
+    },
+    wake() { var g = SWGFRAME.got; SWGFRAME.got = null; if (g) g(); },
+    trip() {
+      if (!SWGFRAME.port) {
+        var c = new MessageChannel();
+        c.port1.onmessage = () => { var b = SWGFRAME.back; SWGFRAME.back = null; if (b) b(); };
+        SWGFRAME.port = c.port2;
+      }
+      return new Promise((r) => { SWGFRAME.back = r; SWGFRAME.port.postMessage(0); });
+    },
+    hidden() { return SWGFRAME.word != 0 && Atomics.load(HEAP32, SWGFRAME.word / 4) != 0; },
+    // The page went hidden while we wait: stop waiting for a refresh.
+    watch() {
+      if (typeof Atomics.waitAsync != 'function') return;   // the timer below covers it
+      var w = Atomics.waitAsync(HEAP32, SWGFRAME.word / 4, 0);
+      var gone = () => { SWGFRAME.watching = false; if (SWGFRAME.hidden()) SWGFRAME.away = true; SWGFRAME.wake(); };
+      SWGFRAME.watching = w.async;
+      if (w.async) w.value.then(gone); else SWGFRAME.away = true;
+    },
+    start() {
+      SWGFRAME.word = Number(_malloc({{{ to64('4') }}}));
+      Atomics.store(HEAP32, SWGFRAME.word / 4, 0);
+      _swg_frame_js_visibility({{{ to64('SWGFRAME.word') }}});
+    },
+    async wait() {
+      if (!SWGFRAME.word) SWGFRAME.start();
+      ++SWGFRAME.stats.waits;
+      SWGFRAME.ask();
+      if (SWGFRAME.hidden()) SWGFRAME.away = true;
+      if (!SWGFRAME.away) {
+        await new Promise((r) => {
+          SWGFRAME.got = r;
+          if (!SWGFRAME.watching) SWGFRAME.watch();
+          if (SWGFRAME.away) return SWGFRAME.wake();
+          // Last resort: no refresh and no word from the page (for example a display that is switched off).
+          SWGFRAME.timer = setTimeout(() => { ++SWGFRAME.stats.timeouts; SWGFRAME.away = true; SWGFRAME.wake(); }, 1000);
+        });
+        clearTimeout(SWGFRAME.timer);
+      }
+      if (SWGFRAME.away) {
+        ++SWGFRAME.stats.away;
+        // No timer here: browsers slow timers down in hidden pages. Blocking is what native's Present does,
+        // and a change of the word (page shown) ends it early.
+        var rest = SWGFRAME.last + 1000 / 60 - performance.now();
+        if (rest > 0) { var i = SWGFRAME.word / 4; Atomics.wait(HEAP32, i, Atomics.load(HEAP32, i), rest); }
+      }
+      // Resume in a task of its own: inside the refresh event the browser would count the whole next
+      // frame as part of that refresh and hold back the following one.
+      await SWGFRAME.trip();
+      SWGFRAME.last = performance.now();
+      return SWGFRAME.seen || SWGFRAME.hidden() ? 1 : 2;
+    },
+    // Runs a wait with the thread kept alive; only one can exist.
+    suspend(start) {
+      if (SWGFRAME.busy) { err('[frame] the game is already suspended'); return 0; }
+      SWGFRAME.busy = true;
+      {{{ runtimeKeepalivePush() }}}   // the thread must outlive events handled while the game is suspended
+      return start().finally(() => { {{{ runtimeKeepalivePop() }}} SWGFRAME.busy = false; });
+    },
+  },
+
+  // Page side: tell the game thread when the page is hidden or shown.
+  swg_frame_js_visibility__proxy: 'async',
+  swg_frame_js_visibility__sig: 'vp',
+  swg_frame_js_visibility: (word) => {
+    var i = Number(word) / 4;
+    var tell = () => { Atomics.store(HEAP32, i, document.visibilityState === 'hidden' ? 1 : 0); Atomics.notify(HEAP32, i); };
+    document.addEventListener('visibilitychange', tell);
+    tell();
+  },
+
+  swg_frame_js_can_wait__sig: 'i',
+  swg_frame_js_can_wait: () => (!WebAssembly.swgNoJspi && ENVIRONMENT_IS_PTHREAD && typeof requestAnimationFrame == 'function') ? 1 : 0,
+
+  swg_frame_js_yield__deps: ['$SWGFRAME', 'swg_frame_js_can_wait', 'swg_frame_js_visibility'],
+  swg_frame_js_yield__sig: 'i',
+  swg_frame_js_yield__async: true,
+  swg_frame_js_yield: () => {
+    if (!_swg_frame_js_can_wait()) return 0;
+    return SWGFRAME.suspend(() => SWGFRAME.wait());
+  },
+
+  swg_frame_js_nap__deps: ['$SWGFRAME', 'swg_frame_js_can_wait'],
+  swg_frame_js_nap__sig: 'i',
+  swg_frame_js_nap__async: true,
+  swg_frame_js_nap: () => {
+    if (!_swg_frame_js_can_wait() || SWGFRAME.hidden()) return 0;
+    // A clock with 15.6 ms ticks (Windows, no finer one asked for) turns 1 ms into one tick. After two such naps in a
+    // row look through the event loop without a timer instead; try the timer again on every 256th nap.
+    ++SWGFRAME.naps;
+    if (SWGFRAME.late >= 2 && SWGFRAME.naps % 256) return SWGFRAME.suspend(() => SWGFRAME.trip().then(() => 1));
+    var t = performance.now();
+    return SWGFRAME.suspend(() => new Promise((r) => {
+      setTimeout(() => { SWGFRAME.late = performance.now() - t > 8 ? SWGFRAME.late + 1 : 0; r(1); }, 1);
+    }));
+  },
+});

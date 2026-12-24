@@ -180,6 +180,8 @@ namespace
 
 	//----------------------------------------------------------------------
 
+	bool s_automaticReset = false;   // fetchGroundInputMap resets the map, not the player
+
 	std::string s_typeToReset;
 	void onResetConfirmClosed (const CuiMessageBox & box)
 	{
@@ -349,7 +351,10 @@ bool InputScheme::resetFromType (const std::string & type, bool confirmed)
 		CuiPreferences::setTurnStrafesDuringMouseModeToggle ((flags & F_turnStrafes) != 0);
 		CuiPreferences::setCanFireSecondariesFromToolbar ((flags & F_canFireSecondariesFromToolbar) != 0);
 		CuiPreferences::setMouseLeftAndRightDrivesMovementToggle((flags & F_mouseLeftAndRightMoves) != 0);
-		FreeChaseCamera::setCameraMode                 ((flags & F_chaseCam) != 0? FreeChaseCamera::CM_chase : FreeChaseCamera::CM_free);
+
+		// Only a ground map the player picked sets the ground camera; space maps and automatic resets keep the choice.
+		if (sceneType == Game::ST_ground && !s_automaticReset)
+			FreeChaseCamera::setCameraMode                 ((flags & F_chaseCam) != 0? FreeChaseCamera::CM_chase : FreeChaseCamera::CM_free);
 		
 		s_lastInputSchemeTypes[sceneType] = type;
 
@@ -465,7 +470,9 @@ InputMap * InputScheme::fetchGroundInputMap()
 
 		if ( needsReset )
 		{
+			s_automaticReset = true;
 			resetFromType( s_lastInputSchemeTypes[sceneType] , true );
+			s_automaticReset = false;
 			if (!s_groundInputMap->write (0, false))
 			{
 				WARNING (true, ("InputScheme::fetchGroundInputMap() failed to write iff [%s]", data->groundInputMapName.c_str ()));

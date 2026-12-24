@@ -18,10 +18,13 @@
 #include "clientGraphics/StaticShader.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFile/TreeFile.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedObject/AlterResult.h"
 #include "sharedRandom/Random.h"
 #include "sharedUtility/LocalMachineOptionManager.h"
+
+#include "CameraJitter.h"
 
 #include <cmath>
 
@@ -37,6 +40,8 @@ namespace GameCameraNamespace
 	bool          ms_userEnableGlare = true;
 	bool          ms_disableScreenShader;
 	bool          ms_disableCameraJitter;
+	bool          ms_useTraumaShake;   // [NextGen/GameFeel] traumaShake: the HD shake; off is the original's
+	CameraJitter  ms_cameraJitter;     // only the active camera shakes
 	VectorArgb    ms_color (0.f, 0.f, 0.f, 0.f);
 	const float   ms_alpha = 0.75f;
 	bool          ms_disableGlare;
@@ -63,6 +68,8 @@ void GameCamera::install ()
 
 	DebugFlags::registerFlag (ms_disableScreenShader, "ClientObject/GameCamera", "disableScreenShader");
 	DebugFlags::registerFlag (ms_disableCameraJitter, "ClientObject/GameCamera", "disableCameraJitter");
+
+	ms_useTraumaShake = ConfigFile::getKeyBool ("NextGen/GameFeel", "traumaShake", false);
 
 	ExitChain::add (GameCameraNamespace::remove, "GameCameraNamespace::remove");
 }
@@ -154,7 +161,7 @@ void GameCamera::jitter (const Vector& jitterDirection_w, const float jitterTime
 	m_jitterFrequency   = jitterFrequency;
 	m_jitterTimer.setExpireTime (jitterTime);
 #ifdef SWG_NEXTGEN_GAMEFEEL_LINKED
-	if (m_jittering)
+	if (m_jittering && ms_useTraumaShake)
 	{
 		swg::nextgen::wave3::GameFeelNextGenWireBridge::instance().onLegacyJitter(
 			jitterDirection_w.x, jitterDirection_w.y, jitterDirection_w.z,
@@ -185,55 +192,25 @@ float GameCamera::alter (float elapsedTime)
 			swg::nextgen::gamefeel::Vec3(getObjectFrameK_w().x, getObjectFrameK_w().y, getObjectFrameK_w().z));
 		swg::nextgen::gamefeel::CameraShakeOffset const shakeOffset =
 			swg::nextgen::wave3::GameFeelNextGenWireBridge::instance().tickFrame(elapsedTime, basis);
-		m_jittering = !ms_disableCameraJitter &&
-			swg::nextgen::wave3::GameFeelNextGenWireBridge::instance().getShake().isShaking();
-		if (m_jittering)
+		if (ms_useTraumaShake)
+			m_jittering = !ms_disableCameraJitter &&
+				swg::nextgen::wave3::GameFeelNextGenWireBridge::instance().getShake().isShaking();
+		if (ms_useTraumaShake && m_jittering)
 		{
 			yaw_o(shakeOffset.yawRad);
 			pitch_o(shakeOffset.pitchRad);
 			roll_o(shakeOffset.rollRad);
 			move_o(Vector(shakeOffset.translation.x, shakeOffset.translation.y, shakeOffset.translation.z));
 		}
-#else
-		// Single updateZero per frame (fixes legacy double-tick bug) + honor m_jitterDirection_w & m_jitterFrequency.
-		if (m_jittering && m_jitterTimer.updateZero (elapsedTime))
-			m_jittering = false;
-
-		if (m_jittering)
-		{
-			const float remaining = m_jitterTimer.getRemainingRatio ();
-			const float decay     = remaining * remaining;
-			const float angle     = m_jitterAngle * decay;
-
-			Vector dir_w = m_jitterDirection_w;
-			Vector dir_o (0.0f, 0.0f, 1.0f);
-			if (dir_w.normalize ())
-				dir_o = rotate_w2o (dir_w);
-
-			const float elapsedSec = m_jitterTimer.getElapsedRatio () * m_jitterTimer.getExpireTime ();
-			float waveX = 0.0f;
-			float waveY = 0.0f;
-			if (m_jitterFrequency > 0.0f)
-			{
-				const float phase = 2.0f * PI * m_jitterFrequency * elapsedSec;
-				waveX = static_cast<float>(std::sin (phase));
-				waveY = static_cast<float>(std::cos (phase * 1.13f));
-			}
-			else
-			{
-				waveX = Random::randomReal (-1.0f, 1.0f);
-				waveY = Random::randomReal (-1.0f, 1.0f);
-			}
-
-			const float halfAngle = angle * 0.5f;
-			const float dirBiasY  = 0.5f + 0.5f * static_cast<float>(std::fabs (dir_o.x));
-			const float dirBiasP  = 0.5f + 0.5f * static_cast<float>(std::fabs (dir_o.y + dir_o.z * 0.5f));
-
-			yaw_o (waveX * halfAngle * dirBiasY);
-			pitch_o (waveY * halfAngle * dirBiasP);
-			roll_o (waveX * halfAngle * 0.25f * dir_o.x);
-		}
 #endif
+		if (!ms_useTraumaShake && m_jittering)
+		{
+			float yaw   = 0.f;
+			float pitch = 0.f;
+			m_jittering = ms_cameraJitter.alter (m_jitterTimer, m_jitterAngle, elapsedTime, yaw, pitch);
+			yaw_o (yaw);
+			pitch_o (pitch);
+		}
 	}
 
 	//-- flash

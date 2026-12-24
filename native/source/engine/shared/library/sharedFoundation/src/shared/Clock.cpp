@@ -10,6 +10,7 @@
 
 #include "sharedFoundation/FirstSharedFoundation.h"
 #include "sharedFoundation/Clock.h"
+#include "sharedThread/HelperPool.h"
 
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ConfigSharedFoundation.h"
@@ -17,6 +18,8 @@
 #include "sharedDebug/Profiler.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ExitChain.h"
+#include "sharedFoundation/FrameRule.h"
+#include "sharedFoundation/FrameWait.h"
 #include "sharedFoundation/Os.h"
 #include "sharedFoundation/Production.h"
 #include "sharedDebug/RemoteDebug.h"
@@ -25,6 +28,11 @@
 #include "sharedThread/RunThread.h"
 #include "sharedThread/ThreadHandle.h"
 #include <string>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <emscripten/threading.h>
+#endif
 
 #ifdef PLATFORM_WIN32 //@todo code reorg
 #include "sharedFoundation/WindowsWrapper.h"
@@ -77,6 +85,38 @@ namespace ClockNamespace
 	bool ms_longFramesWarningAllowed = true;
 
 	void threadRoutine();
+
+#ifdef __EMSCRIPTEN__
+	// [SharedFoundation] frameWait, default on. Sleep() here ends on a 10 ms grid (Win32Kernel.cpp imitates the
+	// Windows timer), so the old loop turns a limit of 60 into 50. Off = that loop.
+	struct BrowserWait
+	{
+		static int s_word;
+
+		double now() const { return emscripten_get_now(); }
+		void nap(double const milliseconds) const { emscripten_futex_wait(&s_word, 0, milliseconds); }
+		void spin(double const milliseconds) const
+		{
+			EM_ASM({
+				var end = performance.now() + $0;
+				while (performance.now() < end)
+					if (Atomics.pause) Atomics.pause();
+			}, milliseconds);
+		}
+		// Chrome on Windows uses a finer clock while a page has a short timer. It also wakes the waiting game thread,
+		// which helps even where the clock stays coarse. The word itself never changes.
+		void raise() const
+		{
+			MAIN_THREAD_ASYNC_EM_ASM({
+				var at = Number($0) / 4;
+				setInterval(function() { Atomics.notify(HEAP32, at); }, 1);
+				console.log('SWG frame limit: short waits are coarse here, page timer on');
+			}, &s_word);
+		}
+	};
+	int BrowserWait::s_word = 0;
+	FrameWait<BrowserWait> * ms_frameWait = 0;
+#endif
 }
 using namespace ClockNamespace;
 
@@ -117,6 +157,8 @@ void Clock::install(bool newUseSleep, bool useRecalibrationThread)
 	ms_realFrequency = static_cast<real>(frequency);
 	ms_frameFrequency = ms_realFrequency;
 
+	FrameRule::setEnabled(ConfigFile::getKeyBool("SharedFoundation", "frameRules", true));
+
 	if (ConfigSharedFoundation::getFrameRateLimit() != 0.0f)
 		setFrameRateLimit(ConfigSharedFoundation::getFrameRateLimit());
 	setMinFrameRate(ConfigSharedFoundation::getMinFrameRate());
@@ -139,6 +181,23 @@ void Clock::install(bool newUseSleep, bool useRecalibrationThread)
 	}
 	ms_realTimeMilliseconds = static_cast<double>(ms_lastPoll / ms_frameFrequency * 1000.f);
 	ms_applicationStartTime = timeSeconds();
+
+#ifdef __EMSCRIPTEN__
+	if (ms_useSleep && ConfigFile::getKeyBool("SharedFoundation", "frameWait", true))
+	{
+		static FrameWait<BrowserWait> s_frameWait((BrowserWait()));
+		s_frameWait.begin();
+		ms_frameWait = &s_frameWait;
+
+		// The counter's frequency is fixed here. The thread would take its own late wake-up for a faster counter:
+		// with a 15.6 ms clock the game's time would run up to 1.5 % slow.
+		useRecalibrationThread = false;
+#if PRODUCTION == 0
+		ms_useRecalibrationThread = false;
+		ms_lastUseRecalibrationThread = false;
+#endif
+	}
+#endif
 
 	if (useRecalibrationThread)
 	{
@@ -274,6 +333,7 @@ void Clock::update(void)
 
 	ms_lastPoll = newPoll;
 
+	FrameRule::advance(ms_lastFrameTime);
 
 #if PRODUCTION == 0
 	ms_previousNumberOfFilesOpenedTotal = TreeFile::getNumberOfFilesOpenedTotal();
@@ -331,6 +391,7 @@ void ClockNamespace::reportMinimumFrameTime(void)
 
 real Clock::frameTime(void)
 {
+	HelperPool::forbidden("clock: the frame time belongs to the copied input");
 	return ms_lastFrameTime;
 }
 
@@ -408,6 +469,18 @@ void Clock::limitFrameRate(void)
 	{
 		__int64 const frameRateLimitTicks = static_cast<__int64>(ms_frameFrequency / ms_frameRateLimit);
 		__int64 newPoll, delta;
+
+#ifdef __EMSCRIPTEN__
+		if (ms_frameWait)
+		{
+			result = QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER *>(&newPoll));
+			FATAL(!result, ("Clock::limitFrameRate QPC failed"));
+			double const millisecondsPerTick = 1000.0 / static_cast<double>(ms_frameFrequency);
+			double const now = emscripten_get_now();
+			ms_frameWait->hold(now - static_cast<double>(newPoll - ms_lastPoll) * millisecondsPerTick, static_cast<double>(frameRateLimitTicks) * millisecondsPerTick);
+			return;
+		}
+#endif
 
 		for (;;)
 		{

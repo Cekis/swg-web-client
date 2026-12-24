@@ -16,6 +16,7 @@
 #include "sharedFile/Iff.h"
 #include "sharedGame/SharedObjectTemplateClientData.h"
 #include "sharedMath/Vector.h"
+#include "sharedObject/AppearancePreload.h"
 #include "sharedObject/AppearanceTemplate.h"
 #include "sharedObject/AppearanceTemplateList.h"
 #include "sharedObject/ArrangementDescriptor.h"
@@ -56,24 +57,22 @@ private:
 
 private:
 
-	const AppearanceTemplate* m_preloadAppearanceTemplate;
+	AppearancePreload* m_appearancePreload;
 	const PortalPropertyTemplate* m_preloadPortalPropertyTemplate;
 };
 
 // ----------------------------------------------------------------------
 
 SharedObjectTemplate::PreloadManager::PreloadManager (const SharedObjectTemplate* const sharedObjectTemplate) :
-m_preloadAppearanceTemplate (0),
+m_appearancePreload (0),
 m_preloadPortalPropertyTemplate (0)
 {
 	NOT_NULL(sharedObjectTemplate);
 	const std::string& appearanceFileName = sharedObjectTemplate->getAppearanceFilename ();
 	if (!appearanceFileName.empty ())
 	{
-		bool found = false;
-		m_preloadAppearanceTemplate = AppearanceTemplateList::fetch (appearanceFileName.c_str (), found);
-		WARNING(!found, ("SharedObjectTemplate [%s] unable to load appearance [%s]", sharedObjectTemplate->getName(), appearanceFileName.c_str()));
-		m_preloadAppearanceTemplate->preloadAssets ();
+		m_appearancePreload = new AppearancePreload (appearanceFileName.c_str ());
+		WARNING(!m_appearancePreload->isFound (), ("SharedObjectTemplate [%s] unable to load appearance [%s]", sharedObjectTemplate->getName(), appearanceFileName.c_str()));
 	}
 
 	const std::string& portalLayoutFilename = sharedObjectTemplate->getPortalLayoutFilename ();
@@ -91,8 +90,7 @@ m_preloadPortalPropertyTemplate (0)
 
 SharedObjectTemplate::PreloadManager::~PreloadManager ()
 {
-	if (m_preloadAppearanceTemplate)
-		AppearanceTemplateList::release (m_preloadAppearanceTemplate);
+	delete m_appearancePreload;
 
 	if (m_preloadPortalPropertyTemplate)
 		m_preloadPortalPropertyTemplate->release ();

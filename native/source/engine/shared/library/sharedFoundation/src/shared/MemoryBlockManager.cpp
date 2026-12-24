@@ -8,6 +8,7 @@
 
 #include "sharedFoundation/FirstSharedFoundation.h"
 #include "sharedFoundation/MemoryBlockManager.h"
+#include "sharedThread/HelperPool.h"
 
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFoundation/ExitChain.h"
@@ -583,6 +584,7 @@ bool MemoryBlockManager::isFull() const
 
 void *MemoryBlockManager::allocate(bool returnNullOnFailure)
 {
+	HelperPool::forbidden("memory block: allocate");
 	UNREF(returnNullOnFailure);
 
 #ifdef _DEBUG
@@ -613,6 +615,7 @@ void *MemoryBlockManager::allocate(bool returnNullOnFailure)
 
 void MemoryBlockManager::free(void *pointer)
 {
+	HelperPool::forbidden("memory block: free");
 	if (pointer)
 	{
 #ifdef _DEBUG

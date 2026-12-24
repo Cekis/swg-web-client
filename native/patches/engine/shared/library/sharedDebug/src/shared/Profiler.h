@@ -285,5 +285,31 @@ inline void ProfilerAutoBlockCheck::transfer(char const *name)
 #endif
 
 // ======================================================================
+// Browser client: SOE's profiler blocks double as the frame recorder's part timers (?perf=1). Only the blocks
+// named in SwgPerfParts.h do anything; the rest stay compiled out as in the native release client.
+
+#if defined(PLATFORM_WASM) && (PRODUCTION == 1)
+
+	#include "SwgPerfParts.h"
+
+	#undef PROFILER_AUTO_BLOCK_DEFINE
+	#undef PROFILER_NAMED_AUTO_BLOCK_DEFINE
+	#undef PROFILER_NAMED_AUTO_BLOCK_TRANSFER
+	#undef NP_PROFILER_AUTO_BLOCK_DEFINE
+	#undef NP_PROFILER_NAMED_AUTO_BLOCK_DEFINE
+	#undef NP_PROFILER_NAMED_AUTO_BLOCK_TRANSFER
+
+	#define SWGPERF_PASTE(a,b) a##b
+	#define SWGPERF_XPASTE(a,b) SWGPERF_PASTE(a,b)
+	#define PROFILER_AUTO_BLOCK_DEFINE(a)                SwgPerf::Auto<SwgPerf::slot(a)> SWGPERF_XPASTE(swgPerfBlock, __LINE__)
+	#define PROFILER_NAMED_AUTO_BLOCK_DEFINE(a,b)        SwgPerf::Named a(SwgPerf::slot(b))
+	#define PROFILER_NAMED_AUTO_BLOCK_TRANSFER(a,b)      a.transfer(SwgPerf::slot(b))
+	#define NP_PROFILER_AUTO_BLOCK_DEFINE(a)             PROFILER_AUTO_BLOCK_DEFINE(a)
+	#define NP_PROFILER_NAMED_AUTO_BLOCK_DEFINE(a,b)     PROFILER_NAMED_AUTO_BLOCK_DEFINE(a,b)
+	#define NP_PROFILER_NAMED_AUTO_BLOCK_TRANSFER(a,b)   PROFILER_NAMED_AUTO_BLOCK_TRANSFER(a,b)
+
+#endif
+
+// ======================================================================
 
 #endif

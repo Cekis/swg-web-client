@@ -310,6 +310,11 @@ namespace DirectInputNamespace
 }
 using namespace DirectInputNamespace;
 
+#if defined(PLATFORM_WASM)
+// dinput_web.cpp: a browser also numbers axes the stick does not have. 0 until such an axis has moved.
+extern "C" int swg_dinput_web_axis_awake(IDirectInputDevice8A *device, int axis);
+#endif
+
 // ======================================================================
 // construct a DirectInput::Device, allocating space for the buffered
 // event list
@@ -1143,8 +1148,15 @@ bool JoystickDevice::update()
 	// see how many slots we need to fill in
 	int inserts = 0;
 	for (int j = 0; j < cms_numberOfJoystickAxis; ++j)
+	{
+#if defined(PLATFORM_WASM)
+		// never repeat an axis that may not be there: its centre would overrule the slider or key that sets the same value
+		if (axisExists[j] && !swg_dinput_web_axis_awake(m_directInputDevice, j))
+			axisDataPresent[j] = true;
+#endif
 		if (axisExists[j] && !axisDataPresent[j])
 			++inserts;
+	}
 
 	if (inserts && m_eventCount + inserts <= m_maxBufferedEventCount)
 	{
