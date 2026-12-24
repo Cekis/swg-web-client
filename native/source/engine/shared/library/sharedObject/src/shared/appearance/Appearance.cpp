@@ -21,6 +21,7 @@
 #include "sharedMath/AxialBox.h"
 #include "sharedMath/DebugShapeRenderer.h"
 #include "sharedObject/AlterResult.h"
+#include "sharedObject/AppearanceRegister.h"
 #include "sharedObject/AppearanceTemplate.h"
 #include "sharedObject/AppearanceTemplateList.h"
 #include "sharedObject/CellProperty.h"
@@ -88,6 +89,18 @@ Appearance::Appearance(const AppearanceTemplate *newAppearanceTemplate) :
 	m_useRenderEffectsFlag(false),
 	m_shadowBlobAllowed(false)
 {
+	AppearanceRegister::add(this);
+	m_sceneId = SceneChange::born(SceneChange::appearance, this, lookAt);
+}
+
+// ----------------------------------------------------------------------
+
+void Appearance::lookAt(void const *appearance, SceneChange::State &state)
+{
+	SceneChange::Number n;
+	n << static_cast<Appearance const *>(appearance)->m_scale;
+	state.field[SceneChange::size] = n.value;
+	state.field[SceneChange::shown] = static_cast<Appearance const *>(appearance)->m_shadowBlobAllowed;
 }
 
 // ----------------------------------------------------------------------
@@ -99,6 +112,10 @@ Appearance::Appearance(const AppearanceTemplate *newAppearanceTemplate) :
 
 Appearance::~Appearance()
 {
+	SceneChange::gone(m_sceneId);
+
+	AppearanceRegister::remove(this);
+
 	ExtentList::release(m_extent);
 	m_extent = NULL;
 
@@ -589,6 +606,7 @@ void Appearance::setScale(const Vector &scale)
 {
 	Vector const oldValue = m_scale;
 	m_scale = scale;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::size);
 
 	onScaleModified(oldValue, m_scale);
 }
@@ -695,6 +713,7 @@ bool Appearance::getShadowBlobAllowed() const
 void Appearance::setShadowBlobAllowed()
 {
 	m_shadowBlobAllowed = true;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::shown);
 }
 
 // ----------------------------------------------------------------------
@@ -891,6 +910,16 @@ LightningAppearance * Appearance::asLightningAppearance()
 LightningAppearance const * Appearance::asLightningAppearance() const
 {
 	return NULL;
+}
+
+// ======================================================================
+
+void Appearance::takeSettings(Appearance const &other)
+{
+	m_keepAlive = other.m_keepAlive;
+	m_useRenderEffectsFlag = other.m_useRenderEffectsFlag;
+	if (other.m_shadowBlobAllowed)
+		setShadowBlobAllowed();
 }
 
 // ======================================================================

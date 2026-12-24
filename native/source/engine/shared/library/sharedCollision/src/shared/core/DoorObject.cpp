@@ -207,7 +207,7 @@ void DoorObject::createAppearance ( DoorInfo const & info )
 {
 	if (info.m_frameAppearance && info.m_frameAppearance[0])
 	{
-		setAppearance(AppearanceTemplateList::createAppearance(info.m_frameAppearance));
+		setAppearance(AppearanceTemplateList::createWorldAppearance(info.m_frameAppearance));
 	}
 
 	m_drawnDoor[0] = new Object();
@@ -238,14 +238,14 @@ void DoorObject::createAppearance ( DoorInfo const & info )
 	{
 		if (info.m_doorAppearance && info.m_doorAppearance[0])
 		{
-			m_drawnDoor[0]->setAppearance(AppearanceTemplateList::createAppearance(info.m_doorAppearance));
+			m_drawnDoor[0]->setAppearance(AppearanceTemplateList::createWorldAppearance(info.m_doorAppearance));
 		}
 
 		if (info.m_doorAppearance2 && info.m_doorAppearance2[0])
 		{
 			m_drawnDoor[1] = new Object();
 			m_drawnDoor[1]->attachToObject_p(this,true);
-			m_drawnDoor[1]->setAppearance(AppearanceTemplateList::createAppearance(info.m_doorAppearance2));
+			m_drawnDoor[1]->setAppearance(AppearanceTemplateList::createWorldAppearance(info.m_doorAppearance2));
 			if (info.m_doorFlip2)
 				m_drawnDoor[1]->yaw_o(PI);
 		}

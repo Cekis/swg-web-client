@@ -19,12 +19,15 @@
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFile/AsynchronousLoader.h"
 #include "sharedFile/Iff.h"
+#include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedObject/AppearanceTemplateList.h"
 #include "sharedUtility/FileName.h"
 #include "sharedMath/IndexedTriangleList.h"
+
+#include "DetailError.h"
 
 #include "dpvsModel.hpp"
 
@@ -112,8 +115,15 @@ DetailAppearanceTemplate::DetailAppearanceTemplate(const char *newName, Iff *iff
 	m_dpvsTestShape (0),
 	m_dpvsWriteShape (0),
 	m_usePivotPoint(false),
-	m_disableLodCrossFade(false)
+	m_disableLodCrossFade(false),
+	m_fileEdition(FileEdition::getCurrent())
+#ifdef __EMSCRIPTEN__
+	, m_preparing(false)
+#endif
 {
+	std::fill(m_numberMade, m_numberMade + MaximumLevels, 0);
+	m_hasMeasuredDistances = false;
+
 	DEBUG_FATAL(!ms_installed, ("DetailAppearanceTemplate not installed"));
 	NOT_NULL (iff);
 
@@ -147,6 +157,11 @@ DetailAppearanceTemplate::DetailAppearanceTemplate(const char *newName, Iff *iff
 
 DetailAppearanceTemplate::~DetailAppearanceTemplate(void)
 {
+#ifdef __EMSCRIPTEN__
+	if (m_preparing)
+		AsynchronousLoader::remove(prepareCallback, this);
+#endif
+
 	uint i;
 	for (i = 0; i < m_childList->size (); ++i)
 	{
@@ -190,7 +205,12 @@ void DetailAppearanceTemplate::preloadAssets() const
 	AppearanceTemplate::preloadAssets();
 
 	int const numberOfDetailLevels = getDetailLevelCount();
+#ifdef __EMSCRIPTEN__
+	// not loaded at once when there is time for it: prepare() has it loaded, and it stays with this template
+	for (int i = AsynchronousLoader::isPatient() && !prepare() ? 1 : 0; i < numberOfDetailLevels; ++i)
+#else
 	for (int i = 0; i < numberOfDetailLevels; ++i)
+#endif
 	{
 		createAppearanceTemplate(i);
 		getAppearanceTemplate(i)->preloadAssets();
@@ -249,6 +269,8 @@ void DetailAppearanceTemplate::createAppearanceTemplate(int detailLevel) const
 {
 	if (!getAppearanceTemplate (detailLevel))
 	{
+		FileEdition::Scope const editionScope(m_fileEdition);
+
 		bool reenableAsynchronousLoading = false;
 		if (!m_dpvsTestShape && detailLevel == 0 && AsynchronousLoader::isEnabled())
 		{
@@ -266,8 +288,43 @@ void DetailAppearanceTemplate::createAppearanceTemplate(int detailLevel) const
 
 //-------------------------------------------------------------------
 
+#ifdef __EMSCRIPTEN__
+
+bool DetailAppearanceTemplate::prepare() const
+{
+	if (m_dpvsTestShape || !AsynchronousLoader::isInstalled() || !AsynchronousLoader::isEnabled())
+		return true;
+
+	if (!m_preparing)
+	{
+		FileEdition::Scope const editionScope(m_fileEdition);
+		m_preparing = true;
+		AsynchronousLoader::add(getAppearanceTemplateName(0), prepareCallback, const_cast<DetailAppearanceTemplate *>(this));
+	}
+
+	return m_dpvsTestShape != 0;
+}
+
+//-------------------------------------------------------------------
+
+void DetailAppearanceTemplate::prepareCallback(void *data)
+{
+	DetailAppearanceTemplate const *const appearanceTemplate = static_cast<DetailAppearanceTemplate const *>(data);
+	appearanceTemplate->m_preparing = false;
+
+	// the files are in memory now; the first appearance gives the template its size, as it does without this
+	// nobody holds it any more: it is only kept for a while
+	if (!appearanceTemplate->m_dpvsTestShape && appearanceTemplate->getReferenceCount() > 0)
+		delete appearanceTemplate->createAppearance();
+}
+
+//-------------------------------------------------------------------
+
+#endif
+
 Appearance* DetailAppearanceTemplate::createAppearance(int detailLevel) const
 {
+	FileEdition::Scope const editionScope(m_fileEdition);
 	createAppearanceTemplate(detailLevel);
 	return getAppearanceTemplate (detailLevel)->createAppearance ();
 }
@@ -638,6 +695,27 @@ void DetailAppearanceTemplate::load (Iff& iff)
 	// Fixup near/far distances if required.
 	if (requiresNearFarFix)
 		fixNearFarDistance ();
+
+	// the rebuilding below spreads the distances for the fades; the measured ones are limits
+	int const numberOfLevels = static_cast<int>(m_childList->size());
+	m_hasMeasuredDistances = m_fileEdition == FileEdition::Hd && !requiresNearFarFix && numberOfLevels > 1 && numberOfLevels <= MaximumLevels;
+	if (m_hasMeasuredDistances)
+	{
+		float farthest[MaximumLevels];
+		int numbers[MaximumLevels];
+		for (int level = 0; level < numberOfLevels; ++level)
+		{
+			Child const &child = (*m_childList)[static_cast<uint>(level)];
+			m_measuredDistances[level] = child.nearDistance;
+			farthest[level] = child.farDistance;
+			numbers[level] = DetailError::getNumber(child.appearanceTemplateName);
+		}
+		m_hasMeasuredDistances = DetailError::areValid(m_measuredDistances, farthest, numbers, numberOfLevels, getExtent() ? getExtent()->getSphere().getRadius() : 0.f);
+	}
+
+	// a level that is not there would be the default model
+	for (int level = 0; m_hasMeasuredDistances && level < numberOfLevels - 1; ++level)
+		m_hasMeasuredDistances = TreeFile::exists((*m_childList)[static_cast<uint>(level)].appearanceTemplateName);
 
 	// Rebuild near/far distances with better algorithm.
 #if 0

@@ -470,6 +470,33 @@ void CollisionProperty::initFloor ( void )
 
 // ----------------------------------------------------------------------
 
+void CollisionProperty::appearanceReplaced ( void )
+{
+	// these bring their own shape
+	if (dynamic_cast<DoorObject const *>(&getOwner()) || dynamic_cast<BarrierObject const *>(&getOwner()))
+		return;
+
+	bool const inWorld = isInCollisionWorld() && !isMobile();
+	Sphere const before = getBoundingSphere_w();
+
+	delete m_extent_l;
+	m_extent_l = NULL;
+	delete m_extent_p;
+	m_extent_p = NULL;
+	setExtentsDirty(true);
+
+	Sphere const after = getBoundingSphere_w();
+	if (inWorld && !(before == after))
+	{
+		// its place in the database, and whoever stands at it
+		CollisionWorld::appearanceChanged(&getOwner());
+		CollisionWorld::environmentChanged(MultiShape(before));
+		CollisionWorld::environmentChanged(MultiShape(after));
+	}
+}
+
+// ----------------------------------------------------------------------
+
 void CollisionProperty::addToCollisionWorld ( void )
 {
 	modifyFlags(F_inCollisionWorld, true);

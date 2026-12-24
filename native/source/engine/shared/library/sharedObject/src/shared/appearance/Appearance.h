@@ -16,6 +16,7 @@
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/Tag.h"
 #include "../../../../../../engine/shared/library/sharedMath/include/public/sharedMath/Vector.h"
 #include "../../../../../../engine/shared/library/sharedMath/include/public/sharedMath/Transform.h"
+#include "sharedObject/SceneChange.h"
 
 class AppearanceTemplate;
 class AxialBox;
@@ -77,6 +78,9 @@ public:
 	virtual ~Appearance();
 
 	const AppearanceTemplate  *getAppearanceTemplate() const;
+
+	// For a new version of the same appearance in the other edition: takes over what the game has set.
+	void                       takeSettings(Appearance const &other);
 	const char *               getAppearanceTemplateName () const;
 
 	virtual bool                isLoaded() const;
@@ -92,6 +96,8 @@ public:
 	virtual AxialBox const getTangibleExtent() const;
 
 	virtual float               alter(float time);
+
+	SceneChange::Id             getSceneId() const { return m_sceneId; }
 
 	virtual void                setAlpha(bool opaqueEnabled, float opaqueAlpha, bool alphaEnabled, float alphaAlpha);
 
@@ -170,6 +176,7 @@ public:
 protected:
 
 	void extentChanged() const;
+	static void lookAt(void const *appearance, SceneChange::State &state);
 	
 	virtual bool realIsAlive() const;
 	virtual void onScaleModified(Vector const &oldScale, Vector const &newScale);
@@ -190,6 +197,7 @@ private:
 protected:
 
 	const Extent             *m_extent;
+	SceneChange::Id           m_sceneId;
 
 private:
 

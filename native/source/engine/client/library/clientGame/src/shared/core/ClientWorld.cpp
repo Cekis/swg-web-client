@@ -31,6 +31,7 @@
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/InstallTimer.h"
 #include "sharedDebug/Profiler.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/NetworkId.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFoundation/Production.h"
@@ -188,6 +189,14 @@ namespace ClientWorldNamespace
 	SphereTree<Object*, ObjectSphereExtentAccessor> ms_tangibleNotTargetableSphereTree;
 	SphereTree<Object*, ObjectSphereExtentAccessor> ms_tangibleFloraSphereTree;
 
+	bool ms_quickObjectSearch = true;   // integrator J7: ON (PHYSICS 02 sort test passed)
+
+	typedef std::vector<std::pair<float, Object *> > ObjectDistanceList;
+	ObjectDistanceList ms_objectDistanceList;
+
+	void findObjectsOnSegment(SphereTree<Object *, ObjectSphereExtentAccessor> const & sphereTree, uint16 flags, Vector const & start_w, Vector const & end_w, std::vector<Object *> & results);
+	void sortObjectsByDistance(Vector const & position_w, std::vector<Object *> & objects);
+
 	typedef std::vector<std::pair<Object *, Sphere> > ObjectSphereList;
 	ObjectSphereList ms_objectSphereList;
 
@@ -330,6 +339,50 @@ bool ClientWorldNamespace::CollisionObjectSorter::operator()(Object const * cons
 	float const distanceSquaredToObject2 = object2 ? m_position_w.magnitudeBetweenSquared(object2->getPosition_w()) : 0.f;
 
 	return distanceSquaredToObject1 < distanceSquaredToObject2;
+}
+
+namespace
+{
+	bool isCloser(std::pair<float, Object *> const & left, std::pair<float, Object *> const & right)
+	{
+		return left.first < right.first;
+	}
+}
+
+// ----------------------------------------------------------------------
+
+void ClientWorldNamespace::findObjectsOnSegment(SphereTree<Object *, ObjectSphereExtentAccessor> const & sphereTree, uint16 const flags, Vector const & start_w, Vector const & end_w, std::vector<Object *> & results)
+{
+	NoSkeletalAppearanceFilter const noSkeletal;
+	bool const wantSkeletal = (flags & ClientWorld::CF_skeletal) != 0;
+
+	if (ms_quickObjectSearch)
+		sphereTree.findOnSegment(SphereTreeSegment(start_w, end_w), wantSkeletal ? 0 : &noSkeletal, results);
+	else if (wantSkeletal)
+		sphereTree.findOnSegment(start_w, end_w, results);
+	else
+		sphereTree.findOnSegment(start_w, end_w, noSkeletal, results);
+}
+
+// ----------------------------------------------------------------------
+// The order of CollisionObjectSorter, with each distance worked out once.
+
+void ClientWorldNamespace::sortObjectsByDistance(Vector const & position_w, std::vector<Object *> & objects)
+{
+	if (!ms_quickObjectSearch)
+	{
+		std::stable_sort(objects.begin(), objects.end(), CollisionObjectSorter(position_w));
+		return;
+	}
+
+	ms_objectDistanceList.clear();
+	for (size_t i = 0; i < objects.size(); ++i)
+		ms_objectDistanceList.push_back(std::make_pair(objects[i] ? position_w.magnitudeBetweenSquared(objects[i]->getPosition_w()) : 0.f, objects[i]));
+
+	std::stable_sort(ms_objectDistanceList.begin(), ms_objectDistanceList.end(), isCloser);
+
+	for (size_t i = 0; i < objects.size(); ++i)
+		objects[i] = ms_objectDistanceList[i].second;
 }
 
 // ======================================================================
@@ -859,6 +912,8 @@ void ClientWorld::install (ClientWorld::CollisionDetectionFunction newCollisionD
 
 	//-- set the collision function
 	ms_collisionDetectionFunction = newCollisionDetectionFunction;
+	ms_quickObjectSearch = ConfigFile::getKeyBool("ClientGame/ClientWorld", "quickObjectSearch", true);
+	SwgLive::at("quickObjectSearch", ms_quickObjectSearch);
 
 	//-- create the cameraList
 	ms_cameraList = new ObjectList (10);
@@ -1411,28 +1466,19 @@ bool ClientWorld::internalCollideClosestObject(uint16 const flags, int const obj
 	{
 	case WOL_Tangible:
 		{
-			if (flags & CF_skeletal)
-				ms_tangibleSphereTree.findOnSegment(startPosition_w, endPosition_w, objectVector);
-			else
-				ms_tangibleSphereTree.findOnSegment(startPosition_w, endPosition_w, NoSkeletalAppearanceFilter(), objectVector);
+			findObjectsOnSegment(ms_tangibleSphereTree, flags, startPosition_w, endPosition_w, objectVector);
 		}
 		break;
 
 	case WOL_TangibleNotTargetable:
 		{
-			if (flags & CF_skeletal)
-				ms_tangibleNotTargetableSphereTree.findOnSegment(startPosition_w, endPosition_w, objectVector);
-			else
-				ms_tangibleNotTargetableSphereTree.findOnSegment(startPosition_w, endPosition_w, NoSkeletalAppearanceFilter(), objectVector);
+			findObjectsOnSegment(ms_tangibleNotTargetableSphereTree, flags, startPosition_w, endPosition_w, objectVector);
 		}
 		break;
 
 	case WOL_TangibleFlora:
 		{
-			if (flags & CF_skeletal)
-				ms_tangibleFloraSphereTree.findOnSegment(startPosition_w, endPosition_w, objectVector);
-			else
-				ms_tangibleFloraSphereTree.findOnSegment(startPosition_w, endPosition_w, NoSkeletalAppearanceFilter(), objectVector);
+			findObjectsOnSegment(ms_tangibleFloraSphereTree, flags, startPosition_w, endPosition_w, objectVector);
 		}
 		break;
 	}
@@ -1442,7 +1488,7 @@ bool ClientWorld::internalCollideClosestObject(uint16 const flags, int const obj
 	if (!ms_disableCollisionSorting)
 #endif
 	{
-		std::stable_sort(objectVector.begin(), objectVector.end(), CollisionObjectSorter(startPosition_w));
+		sortObjectsByDistance(startPosition_w, objectVector);
 	}
 
 	//-- Iterate through returned objects for collision
@@ -1478,28 +1524,19 @@ bool ClientWorld::internalCollideFindAllObjects(uint16 const flags, int const ob
 	{
 	case WOL_Tangible:
 		{
-			if (flags & CF_skeletal)
-				ms_tangibleSphereTree.findOnSegment(startPosition_w, endPosition_w, objectVector);
-			else
-				ms_tangibleSphereTree.findOnSegment(startPosition_w, endPosition_w, NoSkeletalAppearanceFilter(), objectVector);
+			findObjectsOnSegment(ms_tangibleSphereTree, flags, startPosition_w, endPosition_w, objectVector);
 		}
 		break;
 
 	case WOL_TangibleNotTargetable:
 		{
-			if (flags & CF_skeletal)
-				ms_tangibleNotTargetableSphereTree.findOnSegment(startPosition_w, endPosition_w, objectVector);
-			else
-				ms_tangibleNotTargetableSphereTree.findOnSegment(startPosition_w, endPosition_w, NoSkeletalAppearanceFilter(), objectVector);
+			findObjectsOnSegment(ms_tangibleNotTargetableSphereTree, flags, startPosition_w, endPosition_w, objectVector);
 		}
 		break;
 
 	case WOL_TangibleFlora:
 		{
-			if (flags & CF_skeletal)
-				ms_tangibleFloraSphereTree.findOnSegment(startPosition_w, endPosition_w, objectVector);
-			else
-				ms_tangibleFloraSphereTree.findOnSegment(startPosition_w, endPosition_w, NoSkeletalAppearanceFilter(), objectVector);
+			findObjectsOnSegment(ms_tangibleFloraSphereTree, flags, startPosition_w, endPosition_w, objectVector);
 		}
 		break;
 	}

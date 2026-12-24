@@ -52,6 +52,7 @@ private:
 
 	State m_state;
 	Timer m_stateTimer;
+	bool m_asleep;
 };
 
 //===================================================================

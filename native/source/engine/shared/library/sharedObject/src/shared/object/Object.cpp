@@ -23,6 +23,8 @@
 #endif
 #line 11
 #include "sharedObject/Object.h"
+#include "sharedObject/SceneChange.h"
+#include "sharedThread/HelperPool.h"
 
 #include "sharedCollision/CollisionProperty.h"
 #include "sharedDebug/DebugFlags.h"
@@ -430,6 +432,7 @@ namespace ObjectNamespace
 	PropertySearchStatistics                         ms_propertySearchStatistics;
 	int                                              ms_propertySearchesPerFrame;
 	bool                                             ms_reportPropertySearchStatistics;
+	bool                                             ms_countPropertySearches; // only read by the report above
 
 	Object::InWorldAddDpvsObjectHookFunction         ms_inWorldAddDpvsObjectHookFunction;
 	Object::InWorldRemoveDpvsObjectHookFunction      ms_inWorldRemoveDpvsObjectHookFunction;
@@ -470,6 +473,8 @@ void Object::install(bool objectsAlterChildrenAndContents)
 	NotificationListManager::install();
 	ms_transformMemoryBlockManager = new MemoryBlockManager("Object::ms_transformMemoryBlockManager", true, sizeof(Transform), 0, 0, 0);
 	ms_objectsAlterChildrenAndContents = objectsAlterChildrenAndContents;
+	ms_countPropertySearches = !ConfigFile::getKeyBool("SharedObject", "quickUpdateBookkeeping", true);
+	SwgLive::at("quickUpdateBookkeeping", ms_countPropertySearches, true);
 	ExitChain::add(&ObjectNamespace::remove, "Object::remove");
 	DebugFlags::registerFlag(ms_objectsAlterChildrenAndContents, "SharedObject", "objectsAlterChildrenAndContents");
 	DebugFlags::registerFlag(ms_reportPropertySearchStatistics, "SharedObject", "reportPropertySearchStatistics", reportPropertySearchStatistics);
@@ -703,6 +708,44 @@ void Object::setDisallowObjectDelete(bool const disallowObjectDelete)
 // ======================================================================
 // Construct an object
 
+// What a table of the scene has to know about an object. Nothing here may fill a cache or hold an address.
+
+static void s_place(Object const &object, Transform &result)
+{
+	if (object.getAttachedTo())
+	{
+		Transform parent;
+		s_place(*object.getAttachedTo(), parent);
+		result.multiply(parent, object.getTransform_o2p());
+	}
+	else
+		result = object.getTransform_o2p();
+}
+
+void Object::lookAt(void const *object, SceneChange::State &state)
+{
+	Object const &o = *static_cast<Object const *>(object);
+	state.field[SceneChange::world] = (o.m_inWorld ? 1 : 0) | (o.m_active ? 2 : 0);
+
+	Transform place_w;
+	s_place(o, place_w);
+	SceneChange::Number place, cell, size, shown;
+	place << place_w;
+	state.field[SceneChange::place] = place.value;
+
+	CellProperty const *cellProperty = o.getParentCell();
+	cell << (cellProperty ? cellProperty->getOwner().getSceneId() : SceneChange::Id());
+	state.field[SceneChange::cell] = cell.value;
+
+	size << o.m_scale;
+	state.field[SceneChange::size] = size.value;
+
+	shown << (o.m_appearance ? o.m_appearance->getSceneId() : SceneChange::Id());
+	state.field[SceneChange::shown] = shown.value;
+}
+
+// ----------------------------------------------------------------------
+
 Object::Object():
 	m_propertyList(newPropertyList()),
 	m_inWorld(false),
@@ -742,7 +785,11 @@ Object::Object():
 	m_alternateAppearance(NULL),
 	m_containedBy(NULL)
 {
+#if defined(PLATFORM_WASM)
+	SwgPerf::count(SwgPerf::ObjectsMade, 1);
+#endif
 	m_defaultAppearance = m_appearance;
+	m_sceneId = SceneChange::born(SceneChange::object, this, lookAt);
 }
 
 // ----------------------------------------------------------------------
@@ -786,10 +833,14 @@ Object::Object(const ObjectTemplate *objectTemplate, const NetworkId &networkId)
 	m_alternateAppearance(NULL),
 	m_containedBy(NULL)
 {
+#if defined(PLATFORM_WASM)
+	SwgPerf::count(SwgPerf::ObjectsMade, 1);
+#endif
 	objectTemplate->addReference();
 	NetworkIdManager::addObject(*this);
 
 	m_defaultAppearance = m_appearance;
+	m_sceneId = SceneChange::born(SceneChange::object, this, lookAt);
 }
 
 // ----------------------------------------------------------------------
@@ -833,10 +884,14 @@ Object::Object(const ObjectTemplate *objectTemplate, InitializeFlag):
 	m_alternateAppearance(NULL),
 	m_containedBy(NULL)
 {
+#if defined(PLATFORM_WASM)
+	SwgPerf::count(SwgPerf::ObjectsMade, 1);
+#endif
 	objectTemplate->addReference();
 	NetworkIdManager::addObject(*this);
 
 	m_defaultAppearance = m_appearance;
+	m_sceneId = SceneChange::born(SceneChange::object, this, lookAt);
 }
 
 // ----------------------------------------------------------------------
@@ -846,6 +901,8 @@ Object::Object(const ObjectTemplate *objectTemplate, InitializeFlag):
 
 Object::~Object(void)
 {
+	SceneChange::gone(m_sceneId);
+
 	//-- Store the name of hte most recently deleted object so we can track down live crashes if it fails somewhere in here.
 	IGNORE_RETURN(snprintf(ms_crashReportInfo, sizeof(ms_crashReportInfo) - 1, "~Object: name=[%s] template=[%s]\n", getDebugName(), getObjectTemplateName()));
 	ms_crashReportInfo[sizeof(ms_crashReportInfo) - 1] = '\0';
@@ -1092,6 +1149,7 @@ void Object::addToWorld()
 	setObjectToWorldDirty(true);
 
 	m_inWorld = true;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::world);
 
 	if (m_appearance)
 		m_appearance->addToWorld();
@@ -1163,6 +1221,7 @@ void Object::removeFromWorld()
 	}
 
 	m_inWorld = false;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::world);
 }
 
 // ----------------------------------------------------------------------
@@ -1332,6 +1391,7 @@ void Object::pobFixupComplete()
 void Object::setActive(bool newActive)
 {
 	m_active = newActive;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::world);
 }
 
 // ----------------------------------------------------------------------
@@ -1437,6 +1497,7 @@ const Transform &Object::getTransform_o2w() const
 
 	if (m_attachedToObject)
 	{
+		HelperPool::forbidden("transform of an attached object (it fills caches)");
 #if PROFILE_GETTRANSFORM_O2W == 1
 		++ms_totalAttachedCalls;
 #endif
@@ -1587,8 +1648,7 @@ void Object::setAppearance(Appearance *newAppearance)
 	}
 
 	m_defaultAppearance = m_appearance;
-
-
+	SceneChange::tell(m_sceneId, 1u << SceneChange::shown);
 }
 
 // ----------------------------------------------------------------------
@@ -1600,6 +1660,37 @@ void Object::setAppearance(Appearance *newAppearance)
  *
  * @return The current appearance of this object
  */
+
+void Object::replaceAppearance(Appearance *const newVersion)
+{
+	NOT_NULL(newVersion);
+	NOT_NULL(m_appearance);
+
+	Appearance *const oldVersion = m_appearance;
+	bool const isDefault = oldVersion == m_defaultAppearance;
+	bool const isAlternate = oldVersion == m_alternateAppearance;
+
+	newVersion->setTransform_w(oldVersion->getTransform_w());
+	if (isInWorld())
+		oldVersion->removeFromWorld();
+
+	m_appearance = newVersion;
+	if (isDefault)
+		m_defaultAppearance = newVersion;
+	if (isAlternate)
+		m_alternateAppearance = newVersion;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::shown);
+
+	// the old version may be asked for its owner while it is taken apart
+	newVersion->setOwner(this);
+	newVersion->setScale(m_scale);
+	if (isInWorld())
+		newVersion->addToWorld();
+
+	delete oldVersion;
+}
+
+// ----------------------------------------------------------------------
 
 Appearance *Object::stealAppearance(void)
 {
@@ -1620,6 +1711,7 @@ Appearance *Object::stealAppearance(void)
 		oldAppearance->setOwner(NULL);
 	}
 
+	SceneChange::tell(m_sceneId, 1u << SceneChange::shown);
 	return oldAppearance;
 }
 
@@ -2219,6 +2311,7 @@ void Object::arrangementModified(int oldValue, int newValue, bool isLocal)
 void Object::setScale(const Vector &scale)
 {
 	m_scale = scale;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::size);
 	if (m_appearance)
 		m_appearance->setScale(scale);
 
@@ -2371,8 +2464,11 @@ void Object::addProperty(Property &property, bool allowWhileInWorld)
 
 Property const *Object::getProperty(PropertyId const &id) const
 {
-	++ms_propertySearchStatistics[id];
-	++ms_propertySearchesPerFrame;
+	if (ms_countPropertySearches || ms_reportPropertySearchStatistics)
+	{
+		++ms_propertySearchStatistics[id];
+		++ms_propertySearchesPerFrame;
+	}
 
 	for (PropertyList::const_iterator i = m_propertyList->begin(); i != m_propertyList->end(); ++i)
 		if ((*i)->getPropertyId() == id)
@@ -2385,8 +2481,11 @@ Property const *Object::getProperty(PropertyId const &id) const
 
 Property *Object::getProperty(PropertyId const &id)
 {
-	++ms_propertySearchStatistics[id];
-	++ms_propertySearchesPerFrame;
+	if (ms_countPropertySearches || ms_reportPropertySearchStatistics)
+	{
+		++ms_propertySearchStatistics[id];
+		++ms_propertySearchesPerFrame;
+	}
 
 	for (PropertyList::const_iterator i = m_propertyList->begin(); i != m_propertyList->end(); ++i)
 		if ((*i)->getPropertyId() == id)
@@ -3146,6 +3245,10 @@ void Object::setObjectToWorldDirty(bool const objectToWorldDirty) const
 #endif
 
 	m_objectToWorldDirty = objectToWorldDirty;
+
+	// Every change of place, parent or cell comes through here, and it goes down to all attached objects.
+	if (objectToWorldDirty)
+		SceneChange::tell(m_sceneId, 1u << SceneChange::place | 1u << SceneChange::cell);
 }
 
 // ----------------------------------------------------------------------
@@ -3343,6 +3446,7 @@ void Object::setAlternateAppearance(const char * path)
 		}
 
 		m_appearance = m_alternateAppearance;
+		SceneChange::tell(m_sceneId, 1u << SceneChange::shown);
 	}
 	else
 	{
@@ -3372,6 +3476,7 @@ void Object::useAlternateAppearance()
 	}
 
 	m_appearance = m_alternateAppearance;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::shown);
 
 	DEBUG_REPORT_LOG(false, ("Object [%s] changed to their alternate appearance.\n", getNetworkId().getValueString().c_str()));
 
@@ -3396,6 +3501,7 @@ void Object::useDefaultAppearance()
 	}
 
 	m_appearance = m_defaultAppearance;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::shown);
 
 	DEBUG_REPORT_LOG(false, ("Object [%s] changed to their default appearance.\n", getNetworkId().getValueString().c_str()));
 }

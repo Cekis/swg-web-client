@@ -28,6 +28,8 @@ class DetailAppearance: public Appearance
 {
 public:
 
+	static void shownLevels (void const *appearance, SceneChange::State &state);
+
 	static void  install();
 	static void  setForceLowDetailLevels (bool forceLowDetailLevels);
 	static bool  getForceLowDetailLevels ();
@@ -47,6 +49,13 @@ public:
 
 	static bool  getGlobalCrossFadeEnabled();
 	static void  setGlobalCrossFadeEnabled(bool enabled);
+
+	// Once a frame, before the finished loads are taken: make the levels that objects in view asked for while they were
+	// drawn. True when none is left.
+	static bool  makeWantedLevels(bool sceneLoading);
+
+	// Once a frame: ask the background loader for the finest level of the nearest objects before they come into view.
+	static void  requestFinestAhead(Vector const &viewer_w, bool sceneLoading);
 
 public:
 
@@ -95,6 +104,12 @@ public:
 
 	const Appearance*               getAppearance (int detailLevel) const;
 
+	// Takes the place of another version: shows this detail level at once, without a fade.
+	// The level has to be loaded.
+	bool                            isFading () const;
+	void                            showAtOnce (int detailLevel);
+	void                            takeDetailSettings (DetailAppearance const & other);
+
 #ifdef _DEBUG
 	virtual int  getPolygonCount () const;
 	virtual void debugDump(std::string &result, int indentLevel) const;
@@ -115,7 +130,7 @@ private:
 
 	enum
 	{
-		AppearanceListCapacity = 8
+		AppearanceListCapacity = 8 // DetailAppearanceTemplate::MaximumLevels
 	};
 
 private:
@@ -127,6 +142,10 @@ private:
 
 	
 	int   _chooseDetailLevel() const; // returns LOD index or -1 on error.
+	int   _chooseDetailLevelByDistance() const;
+	int   _getFittingDetailLevel() const;
+	int   _chooseWhileFinestIsMissing() const;
+	int   _chooseDetailLevelByError(Vector const &eye_w, float nearer, float pixelsPerMetre) const;
 
 	void  _alterFadeIn(float deltaTime);
 	void  _alterCrossFade(float deltaTime);
@@ -136,6 +155,11 @@ private:
 	void  _endAppearanceFade(Appearance *appearance, bool enabled);
 	void  _updateLodSettings(int lodIndex);
 	void  _setDpvsWriteShape();
+
+	Appearance const *_askForAppearance(int detailLevel) const;
+
+	void  _addToAhead();
+	void  _removeFromAhead();
 
 	bool  _canCrossFade() const;
 
@@ -176,6 +200,12 @@ private:
 	CustomizationData                   *m_customizationData;
 
 	mutable float                        m_timer;
+
+	mutable bool                         m_seen;             // since it was added to the world
+	mutable bool                         m_switchWithoutFade;
+	mutable unsigned long                m_finestMissingSince; // ms, 0 when it is not missing
+
+	int                                  m_aheadIndex;     // place in the list of objects in the world, -1 when not in it
 };
 
 // ======================================================================

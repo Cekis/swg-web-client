@@ -13,6 +13,7 @@
 #include "sharedObject/AlterResult.h"
 #include "sharedObject/Object.h"
 #include "sharedFoundation/Clock.h"
+#include "sharedFoundation/ConfigFile.h"
 
 // ======================================================================
 
@@ -113,6 +114,11 @@ void Controller::sendHeldMessage( int message )
 //
 void Controller::processHeldMessages( void )
 {
+	//-- nearly every object with a controller comes here every frame with nothing held
+	static bool const &quick = SwgLive::keep("quickUpdateBookkeeping", ConfigFile::getKeyBool("SharedObject", "quickUpdateBookkeeping", true));
+	if (quick && m_heldMessages.empty())
+		return;
+
 	double now = Clock::getCurrentTime();
 	HeldMessageMap::iterator iter;
 	for ( iter = m_heldMessages.begin(); iter != m_heldMessages.end(); )

@@ -20,6 +20,39 @@ static const float leafScaleFactor = 10.0f;
 
 //-----------------------------------------------------------------------
 /**
+	@brief a line segment whose direction and length are worked out once for a whole search
+
+	intersects() does the arithmetic of Sphere::intersectsLineSegment in the same order, so the answer is the same bit for bit.
+*/
+class SphereTreeSegment
+{
+public:
+	SphereTreeSegment(Vector const & begin, Vector const & end) :
+		m_begin(begin),
+		m_delta(end - begin),
+		m_lengthSquared(m_delta.magnitudeSquared()),
+		m_isPoint(m_lengthSquared < Vector::NORMALIZE_THRESHOLD)
+	{
+	}
+
+	bool intersects(Sphere const & sphere) const
+	{
+		if (m_isPoint)
+			return sphere.contains(m_begin);
+
+		float const r = clamp(0.0f, (sphere.getCenter() - m_begin).dot(m_delta) / m_lengthSquared, 1.0f);
+		return sphere.contains(m_begin + m_delta * r);
+	}
+
+private:
+	Vector const m_begin;
+	Vector const m_delta;
+	float  const m_lengthSquared;
+	bool   const m_isPoint;
+};
+
+//-----------------------------------------------------------------------
+/**
 	@brief support class that tracks a vector of pointers
 
 	This is used internally by the SphereTreeNode and
@@ -107,6 +140,7 @@ public:
 	void                        findOnRay        (const Vector & begin, const Vector & dir, std::vector<ObjectType> & results) const;
 	void                        findOnSegment    (const Vector & begin, const Vector & end, std::vector<ObjectType> & results) const;
 	void findOnSegment(Vector const & begin, Vector const & end, SpatialSubdivisionFilter<ObjectType> const & filter, std::vector<ObjectType> & results) const;
+	void                        findOnSegment    (SphereTreeSegment const & segment, SpatialSubdivisionFilter<ObjectType> const * filter, std::vector<ObjectType> & results) const;
 	void                        findAtPoint      (const Vector & point, std::vector<ObjectType> & results) const;
 	void                        findInRange      (const Capsule & capsule, std::vector<ObjectType> & results) const;
 	void                        findInRange      (const Capsule & capsule, SpatialSubdivisionFilter<ObjectType> const & filter, std::vector<ObjectType> & results) const;
@@ -768,6 +802,26 @@ inline void SphereTreeNode<ObjectType, ExtentAccessor>::findOnSegment(Vector con
 				(*s)->findOnSegment(begin, end, results);
 		}
 	}
+}
+
+//-----------------------------------------------------------------------
+
+/**
+	@brief findOnSegment with the segment prepared once. Finds the same objects in the same order; a filter (0 for none)
+	counts at every depth.
+*/
+template<class ObjectType, class ExtentAccessor>
+inline void SphereTreeNode<ObjectType, ExtentAccessor>::findOnSegment(SphereTreeSegment const & segment, SpatialSubdivisionFilter<ObjectType> const * filter, std::vector<ObjectType> & results) const
+{
+	typename std::vector<ObjectType>::const_iterator c;
+	for (c = contents.begin(); c != contents.end(); ++c)
+		if ((!filter || (*filter)(*c)) && segment.intersects(getSphere(*c)))
+			results.push_back(*c);
+
+	typename std::vector<SphereTreeNode *>::const_iterator s;
+	for (s = children.begin(); s != children.end(); ++s)
+		if (segment.intersects((*s)->realSphere))
+			(*s)->findOnSegment(segment, filter, results);
 }
 
 //-----------------------------------------------------------------------

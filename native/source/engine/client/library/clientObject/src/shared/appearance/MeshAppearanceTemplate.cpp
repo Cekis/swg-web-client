@@ -157,7 +157,8 @@ MeshAppearanceTemplate::MeshAppearanceTemplate(const char *fileName, Iff *iff)
 	m_shaderPrimitiveSetTemplate(NULL),
 	m_dpvsTestShape(NULL),
 	m_shadowVolume(NULL),
-	m_uninitializedMeshAppearances(NULL)
+	m_uninitializedMeshAppearances(NULL),
+	m_fileEdition(FileEdition::getCurrent())
 {
 	if (iff)
 		load(*iff);
@@ -205,6 +206,8 @@ Appearance *MeshAppearanceTemplate::createAppearance() const
 {
 	if (!m_shaderPrimitiveSetTemplate && !m_requestedAsynchronousLoad)
 	{
+		FileEdition::Scope const editionScope(m_fileEdition);
+
 		if (AsynchronousLoader::isEnabled())
 		{
 			m_requestedAsynchronousLoad = true;
@@ -213,6 +216,10 @@ Appearance *MeshAppearanceTemplate::createAppearance() const
 		else
 			const_cast<MeshAppearanceTemplate *>(this)->asynchronousLoadCallback();
 	}
+#ifdef __EMSCRIPTEN__
+	else if (!m_shaderPrimitiveSetTemplate && !AsynchronousLoader::isPatient() && AsynchronousLoader::isInstalled())
+		AsynchronousLoader::hurry(asynchronousLoadCallback, const_cast<MeshAppearanceTemplate*>(this));
+#endif
 
 	MeshAppearance *result = new MeshAppearance(this);
 	if (!m_shaderPrimitiveSetTemplate)

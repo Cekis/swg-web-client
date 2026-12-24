@@ -12,7 +12,7 @@
 // ======================================================================
 
 class Appearance;
-class AppearanceTemplate;
+class AppearancePreload;
 class AxialBox;
 class Cell;
 class CellProperty;
@@ -47,7 +47,7 @@ public:
 	static void install();
 	static void remove();
 	static void setHookFunctions(CreateDpvsPortalHookFunction createDpvsPortalHookFunction, DestroyDpvsPortalHookFunction destroyDpvsPortalHookFunction, ClosedStateChangedHookFunction closedStateChangedHookFunction, bool createDoors);
-	static void preloadDoorStyle(const char *doorStyle, stdvector<const AppearanceTemplate*>::fwd& preloadAppearanceTemplateList);
+	static void preloadDoorStyle(const char *doorStyle, stdvector<AppearancePreload*>::fwd& preloads);
 
 public:
 

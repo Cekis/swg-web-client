@@ -103,6 +103,7 @@ public:
 	void                        setObjectFloor  ( bool objectFloor );
 
 	void                        setAppearance   ( Appearance const * appearance );
+	void                        replaceAppearance ( Appearance const * oldVersion, Appearance const * newVersion );
 
 	// ----------
 

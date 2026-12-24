@@ -12,6 +12,7 @@
 
 // ======================================================================
 
+#include "sharedFile/FileEdition.h"
 #include "sharedObject/AppearanceTemplate.h"
 #include "sharedMath/Sphere.h"
 
@@ -116,6 +117,9 @@ private:
 	// shadow volume is shared among all MeshAppearances using this template
 	mutable ShadowVolume       *m_shadowVolume;
 	mutable MeshAppearances    *m_uninitializedMeshAppearances;
+
+	// What this one loads later comes from the files it was read from itself.
+	FileEdition::Type const m_fileEdition;
 };
 
 // ======================================================================

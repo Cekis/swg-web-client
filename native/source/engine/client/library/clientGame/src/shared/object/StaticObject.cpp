@@ -29,7 +29,7 @@ StaticObject::StaticObject(const SharedStaticObjectTemplate* newTemplate) :
 		const std::string &appearanceString = newTemplate->getAppearanceFilename();
 		if (appearanceString.size() != 0)
 		{
-			Appearance *const appearance = AppearanceTemplateList::createAppearance(appearanceString.c_str());
+			Appearance *const appearance = AppearanceTemplateList::createWorldAppearance(appearanceString.c_str());
 			setAppearance(appearance);
 		}
 	}

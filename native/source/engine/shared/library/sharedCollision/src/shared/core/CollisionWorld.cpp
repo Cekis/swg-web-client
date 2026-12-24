@@ -31,6 +31,7 @@
 #include "sharedDebug/PerformanceTimer.h"
 #include "sharedDebug/Profiler.h"
 #include "sharedDebug/Report.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/FloatingPointUnit.h"
 #include "sharedLog/Log.h"
@@ -219,6 +220,26 @@ float aiControllerTotalTime = 0.0f;
 float aiControllerMaxTime = 0.0f;
 
 std::string ms_reportString;
+bool ms_reportEveryFrame = false;
+
+void resetReportCounters()
+{
+	extentUpdateCount = 0;
+
+	behaviorAlterCount = 0;
+	behaviorTotalTime = 0.0f;
+	behaviorMaxTime = 0.0f;
+
+	ringTotalTime = 0.0f;
+
+	canMoveCount = 0;
+	canMoveTime = 0.0f;
+	maxCanMoveTime = 0.0f;
+
+	aiControllerAlterCount = 0;
+	aiControllerTotalTime = 0.0f;
+	aiControllerMaxTime = 0.0f;
+}
 
 // ----------
 
@@ -426,6 +447,11 @@ void CollisionWorld::install ( bool serverSide )
 	CollisionResolve::install();
 	PerformanceTimer::install();
 
+	ms_reportEveryFrame = ConfigFile::getKeyBool("SharedCollision", "reportEveryFrame", false);
+#ifdef _DEBUG
+	ms_reportEveryFrame = true;
+#endif
+
 	ms_serverSide = serverSide;
 
 	if(!serverSide)
@@ -528,9 +554,17 @@ void CollisionWorld::update ( float time )
 	// ----------
 	// Post-update, where test code goes
 
-	updateReportString();
+	bool const logThisFrame = totalCollisionTime >= 0.1f && ConfigSharedCollision::getLogLongFrames();
 
-	if(totalCollisionTime >= 0.1f && ConfigSharedCollision::getLogLongFrames())
+	// The text is only read by the log below and by the report screen of debug builds.
+	if(logThisFrame || ms_reportEveryFrame)
+	{
+		updateReportString();
+	}
+
+	resetReportCounters();
+
+	if(logThisFrame)
 	{
 		// Collision took more than 100 milliseconds - log the report
 
@@ -1021,22 +1055,6 @@ void CollisionWorld::updateReportString ( void )
 
 	sprintf(buffer,"Post-update          : %1.3f msec\n",postUpdateTime * 1000.0f);
 	ms_reportString += buffer;
-
-	extentUpdateCount = 0;
-
-	behaviorAlterCount = 0;
-	behaviorTotalTime = 0.0f;
-	behaviorMaxTime = 0.0f;
-
-	ringTotalTime = 0.0f;
-
-	canMoveCount = 0;
-	canMoveTime = 0.0f;
-	maxCanMoveTime = 0.0f;
-
-	aiControllerAlterCount = 0;
-	aiControllerTotalTime = 0.0f;
-	aiControllerMaxTime = 0.0f;
 }
 
 // ----------------------------------------------------------------------

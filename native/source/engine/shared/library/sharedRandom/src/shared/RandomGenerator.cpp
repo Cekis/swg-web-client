@@ -9,6 +9,7 @@
 
 #include "sharedRandom/FirstSharedRandom.h"
 #include "sharedRandom/RandomGenerator.h"
+#include "sharedThread/HelperPool.h"
 
 #include "sharedRandom/Random.h"
 
@@ -37,6 +38,7 @@ RandomGenerator::RandomGenerator (void)
 
 int32 RandomGenerator::randomNumber (void)
 {
+	HelperPool::forbidden("random numbers");
 // This random algorithm comes from ran1() in Numerical Recipes in C, p. 280
 
 	int32 j;

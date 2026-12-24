@@ -62,6 +62,10 @@ public:
 	virtual ~CollisionProperty();
 	
 	void                    initFloor           ( void );
+
+	// The owner shows another version of the same appearance now: take the collision shape from it,
+	// as if the object had been created with it.
+	void                    appearanceReplaced  ( void );
 	void                    initFromTemplate    ( SharedObjectTemplate const * objTemplate );
 	
 	// ----------

@@ -10,9 +10,13 @@
 #include "sharedObject/FirstSharedObject.h"
 #include "sharedObject/StateDynamics.h"
 
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedObject/AlterResult.h"
+#include "sharedObject/AlterScheduler.h"
 #include "sharedObject/Object.h"
 #include "sharedRandom/Random.h"
+
+#include <algorithm>
 
 //===================================================================
 // PUBLIC StateDynamics
@@ -21,7 +25,8 @@
 StateDynamics::StateDynamics (Object* const owner) :
 	Dynamics (owner),
 	m_state (S_off),
-	m_stateTimer (5.f)
+	m_stateTimer (5.f),
+	m_asleep (false)
 {
 }
 
@@ -33,8 +38,23 @@ StateDynamics::~StateDynamics ()
 
 //-------------------------------------------------------------------
 
-float StateDynamics::alter (const float elapsedTime)
+static bool letOffStateSleep ()
 {
+	static bool const sleep = ConfigFile::getKeyBool ("SharedObject", "offMovementsSleep", false);
+	return sleep;
+}
+
+//-------------------------------------------------------------------
+
+float StateDynamics::alter (float elapsedTime)
+{
+	//-- The time slept through is not part of the movement: the first step is one frame long, as for an object that never slept.
+	if (m_asleep && m_state != S_off)
+	{
+		m_asleep = false;
+		elapsedTime = std::min (elapsedTime, AlterScheduler::getTimeSinceLastFrame ());
+	}
+
 	float const baseAlterResult = Dynamics::alter (elapsedTime);
 	UNREF (baseAlterResult);
 
@@ -48,6 +68,12 @@ float StateDynamics::alter (const float elapsedTime)
 	switch (m_state)
 	{
 	case S_off:
+		//-- Nothing to do until setState(): say so, so that an object with no other reason to update can rest.
+		if (letOffStateSleep ())
+		{
+			m_asleep = true;
+			return AlterResult::cms_keepNoAlter;
+		}
 		break;
 
 	case S_offToOn:
@@ -93,6 +119,9 @@ void StateDynamics::setState (const bool on)
 		m_state = S_onToOff;
 
 	m_stateTimer.reset ();
+
+	if (m_asleep && getOwner () && getOwner ()->isInitialized ())
+		getOwner ()->scheduleForAlter ();
 }
 
 //===================================================================

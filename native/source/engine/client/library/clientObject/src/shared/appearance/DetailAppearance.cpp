@@ -16,6 +16,7 @@
 #include "clientGraphics/ShaderCapability.h"
 #include "clientGraphics/ShaderPrimitiveSorter.h"
 #include "clientGraphics/Texture.h"
+#include "sharedObject/SceneChange.h"
 #include "clientObject/ConfigClientObject.h"
 #include "clientObject/DetailAppearanceTemplate.h"
 #include "sharedCollision/BoxExtent.h"
@@ -24,6 +25,9 @@
 #include "sharedCollision/ExtentList.h"
 #include "sharedDebug/DataLint.h"
 #include "sharedDebug/DebugFlags.h"
+#include "sharedFile/AsynchronousLoader.h"
+#include "sharedFoundation/Clock.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFoundation/VoidBindSecond.h"
@@ -37,6 +41,11 @@
 #include "sharedObject/CellProperty.h"
 #include "sharedUtility/LocalMachineOptionManager.h"
 
+#include "DetailAhead.h"
+#include "DetailChoice.h"
+#include "DetailError.h"
+#include "DetailWanted.h"
+
 #include "dpvsObject.hpp"
 #include "dpvsModel.hpp"
 
@@ -45,6 +54,8 @@
 #include <stdio.h>
 
 // ======================================================================
+
+extern bool akhdReflectingWater;
 
 namespace DetailAppearanceNamespace
 {
@@ -58,6 +69,45 @@ namespace DetailAppearanceNamespace
 	bool  ms_crossFadeEnabled      = false;
 	bool  ms_lockLod               = false;
 	float ms_detailLevelBias       = 1.f;
+
+	// Finest level ahead of time. Without it an object asks for its finest level when it is first in view, and shows the
+	// roughest one until that is read: a turn on the spot in a town shows this for everything that was behind the player.
+	typedef std::vector<DetailAppearance *> DetailAppearances;
+	typedef DetailAhead<DetailAppearance, 16> Ahead;
+	int const         cms_aheadScanFrames = 8;     // between two looks through the list
+	bool              ms_aheadEnabled     = true;
+	float             ms_aheadMetres      = 128.f;
+	int               ms_aheadLoads       = 8;     // on their way at once: what comes into view must not wait behind them
+	DetailAppearances ms_aheadList;                // everything in the world with more than one level
+	DetailAppearances ms_aheadLoading;
+	Ahead             ms_ahead;
+	int               ms_aheadWait        = 0;
+
+	// While the finest level is missing: show the best one that is there, as without forced high detail.
+	bool              ms_bestWhileMissing = true;
+	int               ms_fittingLevelAfterMs = 500;
+
+	// A level that has to be made first is not made while drawing: that can read a file, and the frame waits for it.
+	typedef DetailWanted<DetailAppearance> Wanted;
+	bool              ms_readWhileDrawing = false;
+	double            ms_wantedBudgetMs = 4.0;
+	Wanted            ms_wanted;
+
+	// An object that was behind the player goes to its finest level without the one-second blend from the roughest.
+	bool              ms_unseenWithoutFade = false;
+
+	// With high detail forced: objects with measured levels show the roughest one that is off by less than this many pixels.
+	// All others keep their finest level.
+	float             ms_pixelError = 0.f;         // 0: always the finest
+	float             ms_pixelsPerMetre = 0.f;     // at one metre, in the largest picture of the last frame
+	float             ms_pixelsPerMetreNow = 0.f;  // the same, for the pictures of this frame so far
+
+	struct IsLevelLoaded
+	{
+		Appearance * const *m_list;
+		explicit IsLevelLoaded(Appearance * const *list) : m_list(list) {}
+		bool operator ()(int const level) const { return m_list[level] && m_list[level]->isLoaded(); }
+	};
 }
 using namespace DetailAppearanceNamespace;
 
@@ -83,6 +133,15 @@ void DetailAppearance::install()
 	LocalMachineOptionManager::registerOption (ms_detailLevelBias,       section, "detailLevelBias");
 	LocalMachineOptionManager::registerOption (ms_fadeInEnabled,         section, "fadeInEnabled");
 	LocalMachineOptionManager::registerOption (ms_crossFadeEnabled,      section, "crossFadeEnabled");
+
+	ms_aheadEnabled = ConfigFile::getKeyBool(section, "finestAhead", ms_aheadEnabled);
+	ms_aheadMetres  = ConfigFile::getKeyFloat(section, "finestAheadMetres", ms_aheadMetres);
+	ms_aheadLoads   = ConfigFile::getKeyInt(section, "finestAheadLoads", ms_aheadLoads);
+	ms_bestWhileMissing    = ConfigFile::getKeyBool(section, "bestLevelWhileFinestLoads", ms_bestWhileMissing);
+	ms_fittingLevelAfterMs = ConfigFile::getKeyInt(section, "fittingLevelAfterMs", ms_fittingLevelAfterMs);
+	ms_readWhileDrawing    = ConfigFile::getKeyBool(section, "readLevelsWhileDrawing", ms_readWhileDrawing);
+	ms_unseenWithoutFade   = ConfigFile::getKeyBool(section, "unseenWithoutFade", ms_unseenWithoutFade);
+	ms_pixelError          = DetailError::allowed(ConfigFile::getKeyFloat(section, "detailPixelError", ms_pixelError));
 
 	if (Graphics::getShaderCapability() < ShaderCapability(1, 1))
 	{
@@ -210,6 +269,133 @@ void DetailAppearance::setGlobalCrossFadeEnabled(bool enabled)
 	}
 }
 
+// ----------------------------------------------------------------------
+// Nearest first, for as long as the frame allows, one at least. The load screen waits for the loader, so nothing is held
+// back there.
+
+bool DetailAppearance::makeWantedLevels(bool const sceneLoading)
+{
+	double const start = Clock::getCurrentTime();
+	Wanted::Entry next;
+	while (ms_wanted.takeNearest(next))
+	{
+		IGNORE_RETURN(next.item->_getAppearance(next.level));
+		if (!sceneLoading && (Clock::getCurrentTime() - start) * 1000.0 >= ms_wantedBudgetMs)
+			break;
+	}
+	return ms_wanted.isEmpty();
+}
+
+// ----------------------------------------------------------------------
+// For the choice of a level while drawing: the level, or NULL when it has to be made first. It is then made before the
+// next frame. When another object with the same files has made it, no file is read and there is nothing to wait for.
+
+Appearance const *DetailAppearance::_askForAppearance(int const detailLevel) const
+{
+	if (ms_readWhileDrawing || m_appearanceList[detailLevel] || !AsynchronousLoader::isEnabled() || getDetailAppearanceTemplate()->getNumberMade(detailLevel) > 0)
+		return getAppearance(detailLevel);
+
+	ms_wanted.want(const_cast<DetailAppearance *>(this), detailLevel, getTransform_w().getPosition_p().magnitudeBetweenSquared(ShaderPrimitiveSorter::getCurrentCameraPosition()));
+	return NULL;
+}
+
+// ----------------------------------------------------------------------
+// The object makes its finest level itself, the same way as when it comes into view, so the normal background queue, its
+// order and its cancelling apply. One object per file is enough: the others find the file loaded. Nothing is asked while
+// the scene loads, because the load screen waits for the loader.
+
+void DetailAppearance::requestFinestAhead(Vector const &viewer_w, bool const sceneLoading)
+{
+	// a small picture, such as a portrait, must not make the finest levels of the world come late
+	if (ms_pixelsPerMetreNow > 0.f)
+	{
+		ms_pixelsPerMetre = ms_pixelsPerMetreNow;
+		ms_pixelsPerMetreNow = 0.f;
+	}
+
+	if (!ms_aheadEnabled || !ms_forceHighDetailLevels || ms_forceLowDetailLevels || sceneLoading || ms_aheadList.empty() || !AsynchronousLoader::isEnabled())
+	{
+		ms_ahead.clear(0);
+		return;
+	}
+
+	for (size_t i = ms_aheadLoading.size(); i-- > 0; )
+	{
+		DetailAppearance const * const loading = ms_aheadLoading[i];
+		if (loading->m_appearanceList[loading->m_appearanceListSize - 1]->isLoaded())
+		{
+			ms_aheadLoading[i] = ms_aheadLoading.back();
+			ms_aheadLoading.pop_back();
+		}
+	}
+
+	int const room = ms_aheadLoads - static_cast<int>(ms_aheadLoading.size());
+	if (room <= 0)
+		return;
+
+	if (ms_ahead.isEmpty())
+	{
+		if (--ms_aheadWait > 0)
+			return;
+		ms_aheadWait = cms_aheadScanFrames;
+
+		ms_ahead.clear(room);
+		float const farthest = ms_aheadMetres * ms_aheadMetres;
+		for (DetailAppearances::const_iterator i = ms_aheadList.begin(); i != ms_aheadList.end(); ++i)
+		{
+			DetailAppearance * const waiting = *i;
+			if (waiting->m_userControlled || waiting->m_appearanceList[waiting->m_appearanceListSize - 1] || waiting->getDetailAppearanceTemplate()->getNumberOfFinest() > 0)
+				continue;
+			Object const * const owner = waiting->getOwner();
+			if (!owner)
+				continue;
+			float const distance = owner->getPosition_w().magnitudeBetweenSquared(viewer_w);
+			// a fifth nearer than now, so that the finest is there when it is needed
+			if (distance <= farthest && waiting->_chooseDetailLevelByError(viewer_w, 0.8f, ms_pixelsPerMetre) == waiting->m_appearanceListSize - 1)
+				ms_ahead.offer(waiting, distance);
+		}
+	}
+
+	//-- one a frame: making the level opens a small file on the game thread
+	while (DetailAppearance * const nearest = ms_ahead.takeNearest())
+	{
+		// another object with the same files, or the camera, may have asked in the meantime
+		if (nearest->getDetailAppearanceTemplate()->getNumberOfFinest() > 0)
+			continue;
+		if (!nearest->_getAppearance(nearest->m_appearanceListSize - 1)->isLoaded())
+			ms_aheadLoading.push_back(nearest);
+		break;
+	}
+}
+
+// ----------------------------------------------------------------------
+
+void DetailAppearance::_addToAhead()
+{
+	if (m_aheadIndex >= 0 || m_appearanceListSize < 2)
+		return;
+	m_aheadIndex = static_cast<int>(ms_aheadList.size());
+	ms_aheadList.push_back(this);
+}
+
+// ----------------------------------------------------------------------
+
+void DetailAppearance::_removeFromAhead()
+{
+	if (m_aheadIndex < 0)
+		return;
+	DetailAppearance * const last = ms_aheadList.back();
+	ms_aheadList[static_cast<size_t>(m_aheadIndex)] = last;
+	last->m_aheadIndex = m_aheadIndex;
+	ms_aheadList.pop_back();
+	m_aheadIndex = -1;
+
+	ms_ahead.forget(this);
+	DetailAppearances::iterator const loading = std::find(ms_aheadLoading.begin(), ms_aheadLoading.end(), this);
+	if (loading != ms_aheadLoading.end())
+		ms_aheadLoading.erase(loading);
+}
+
 // ======================================================================
 
 DetailAppearance::DetailAppearance(const DetailAppearanceTemplate *detailAppearanceTemplate)
@@ -225,8 +411,14 @@ DetailAppearance::DetailAppearance(const DetailAppearanceTemplate *detailAppeara
 	m_currentDetailLevel(-1),
 	m_nextDetailLevel(-1),
 	m_customizationData(0),
-	m_timer(0.0f)
+	m_timer(0.0f),
+	m_seen(false),
+	m_switchWithoutFade(false),
+	m_finestMissingSince(0),
+	m_aheadIndex(-1)
 {
+	SceneChange::become(m_sceneId, shownLevels);
+
 	// create the detail level appearances
 	int count = detailAppearanceTemplate->getDetailLevelCount();
 	if (count > AppearanceListCapacity)
@@ -286,6 +478,14 @@ DetailAppearance::DetailAppearance(const DetailAppearanceTemplate *detailAppeara
 
 DetailAppearance::~DetailAppearance()
 {
+	SceneChange::gone(m_sceneId);
+
+	_removeFromAhead();
+	ms_wanted.forget(this);
+	for (int made = 0; made < m_appearanceListSize; ++made)
+		if (m_appearanceList[made])
+			getDetailAppearanceTemplate()->changeNumberMade(made, -1);
+
 	int i;
 	for (i = 0; i < m_appearanceListSize; ++i)
 	{
@@ -338,6 +538,8 @@ Appearance* DetailAppearance::_getAppearance(int detailLevel)
 
 		appearance = getDetailAppearanceTemplate()->createAppearance(detailLevel);
 		NOT_NULL(appearance);
+		SceneChange::tell(m_sceneId, 1u << SceneChange::level);
+		appearanceTemplate->changeNumberMade(detailLevel, 1);
 
 		Object *const owner = getOwner();
 		appearance->setOwner (owner);
@@ -406,13 +608,82 @@ int DetailAppearance::_chooseDetailLevel() const
 	// handle forced high lod
 	if (ms_forceHighDetailLevels)
 	{
-		const Appearance *appearance = getAppearance(numberOfDetailLevels  - 1);
-		if (appearance->isLoaded())
+		int wanted = m_appearanceListSize - 1;
+		if (ms_pixelError > 0.f && at->getMeasuredDistances())
 		{
-			return numberOfDetailLevels - 1;
+			// the picture may be drawn larger than the window
+			Camera const &camera = ShaderPrimitiveSorter::getCurrentCamera();
+			int const height = std::max(camera.getViewportHeight(), Graphics::getCurrentRenderTargetHeight());
+			float const pixelsPerMetre = static_cast<float>(height) * 0.5f / tanf(camera.getVerticalFieldOfView() * 0.5f);
+			ms_pixelsPerMetreNow = std::max(ms_pixelsPerMetreNow, pixelsPerMetre);
+			wanted = _chooseDetailLevelByError(camera.getPosition_w(), 1.0f, pixelsPerMetre);
+			// the mirror picture of water shows the same object, but does not choose for the main picture
+			if (akhdReflectingWater)
+				wanted = std::max(wanted, m_currentDetailLevel);
 		}
-		return -1;
+
+		const Appearance *appearance = _askForAppearance(wanted);
+		if (appearance && appearance->isLoaded())
+		{
+			m_finestMissingSince = 0;
+			return wanted;
+		}
+		return _chooseWhileFinestIsMissing();
 	}
+
+	return _chooseDetailLevelByDistance();
+}
+
+// ----------------------------------------------------------------------
+// Distances count from the centre of the sphere, as in the choice by distance. detailLevelBias does not apply: the
+// distances are limits already. nearer: part of the real distance to go by.
+
+int DetailAppearance::_chooseDetailLevelByError(Vector const &eye_w, float const nearer, float const pixelsPerMetre) const
+{
+	DetailAppearanceTemplate const *const at = getDetailAppearanceTemplate();
+	float const *const measured = at->getMeasuredDistances();
+	if (!measured || ms_pixelError <= 0.f || !(pixelsPerMetre > 0.f))
+		return m_appearanceListSize - 1;
+
+	Vector const &scale = getScale();
+	float const largest = std::max(1.0f, std::max(scale.x, std::max(scale.y, scale.z)));
+	float const stretch = (pixelsPerMetre / DetailError::cms_measuredPixelsPerMetre) * (DetailError::cms_measuredPixels / ms_pixelError);
+	Vector const centre_w = at->getUsePivotPoint() ? getTransform_w().getPosition_p() : getTransform_w().rotateTranslate_l2p(getSphere().getCenter());
+	return DetailError::choose(measured, m_appearanceListSize, m_currentDetailLevel, eye_w.magnitudeBetween(centre_w) * nearer / largest, getSphere().getRadius(), stretch);
+}
+
+// ----------------------------------------------------------------------
+// The first level shown stays the business of _alterShowLodZero, so that the finest one never has to wait for a fade-in.
+
+int DetailAppearance::_chooseWhileFinestIsMissing() const
+{
+	if (!ms_bestWhileMissing || m_currentDetailLevel < 0)
+		return -1;
+
+	unsigned long const now = Clock::getFrameStartTimeMs();
+	if (m_finestMissingSince == 0)
+		m_finestMissingSince = now ? now : 1;
+
+	int const best = DetailChoice::bestLoaded(m_appearanceListSize, m_currentDetailLevel, IsLevelLoaded(m_appearanceList));
+	if (best == 0 && ms_fittingLevelAfterMs >= 0)
+	{
+		unsigned long const missing = now > m_finestMissingSince ? now - m_finestMissingSince : 0;
+		if (missing >= static_cast<unsigned long>(ms_fittingLevelAfterMs))
+		{
+			int const fitting = _getFittingDetailLevel();
+			if (DetailChoice::wantsFittingLevel(best, fitting, m_appearanceListSize, missing, static_cast<unsigned long>(ms_fittingLevelAfterMs)))
+				IGNORE_RETURN(_askForAppearance(fitting));
+		}
+	}
+	return best;
+}
+
+// ----------------------------------------------------------------------
+
+int DetailAppearance::_getFittingDetailLevel() const
+{
+	const DetailAppearanceTemplate *at = getDetailAppearanceTemplate();
+	const int numberOfDetailLevels = at->getDetailLevelCount();
 
 	// get the distance from the camera to the object
 	const Camera *camera = &ShaderPrimitiveSorter::getCurrentCamera();
@@ -480,9 +751,18 @@ int DetailAppearance::_chooseDetailLevel() const
 		}
 	}
 
+	return detailLevel;
+}
+
+// ----------------------------------------------------------------------
+
+int DetailAppearance::_chooseDetailLevelByDistance() const
+{
+	int detailLevel = _getFittingDetailLevel();
+
 	// get the appearance.  if not loaded, this will request it to be loaded
-	const Appearance *appearance = getAppearance(detailLevel);
-	if (!appearance->isLoaded())
+	const Appearance *appearance = _askForAppearance(detailLevel);
+	if (!appearance || !appearance->isLoaded())
 	{
 		appearance = NULL;
 
@@ -533,13 +813,31 @@ DPVS::Object *DetailAppearance::getDpvsObject() const
 
 // ----------------------------------------------------------------------
 
+// What a table of the scene has to know: the level shown and the one being faded to.
+
+void DetailAppearance::shownLevels(void const *appearance, SceneChange::State &state)
+{
+	DetailAppearance const &a = *static_cast<DetailAppearance const *>(static_cast<Appearance const *>(appearance));
+	Appearance::lookAt(appearance, state);
+	auto const idOf = [&a](int const level) { return level >= 0 && a.m_appearanceList[level] ? a.m_appearanceList[level]->getSceneId() : SceneChange::Id(); };
+	SceneChange::Number n;
+	n << a.m_currentDetailLevel << a.m_nextDetailLevel << idOf(a.m_currentDetailLevel) << idOf(a.m_nextDetailLevel);
+	state.field[SceneChange::level] = n.value;
+}
+
+// ----------------------------------------------------------------------
+
 void DetailAppearance::addToWorld()
 {
 	Appearance::addToWorld();
+	_addToAhead();
+	m_seen = false;
+	m_switchWithoutFade = false;
 
 	// re-fade in appearances when they have changed owners.  this is common when we cache old appearances to be used later.
 	m_timer = 0.0f;
 	m_currentDetailLevel = -1;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::level);
 	m_dpvsObject->setWriteModel(NULL);
 
 	for (int i = 0; i < m_appearanceListSize; ++i)
@@ -560,6 +858,8 @@ void DetailAppearance::addToWorld()
 void DetailAppearance::removeFromWorld()
 {
 	Appearance::removeFromWorld();
+	_removeFromAhead();
+	ms_wanted.forget(this);
 
 	for (int i = 0; i < m_appearanceListSize; ++i)
 	{
@@ -575,6 +875,7 @@ void DetailAppearance::removeFromWorld()
 
 	m_timer = 0.0f;
 	m_currentDetailLevel = -1;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::level);
 }
 
 // ----------------------------------------------------------------------
@@ -592,7 +893,9 @@ void DetailAppearance::preRender() const
 		else
 		{
 			// Begin transition to next detail level.
+			SceneChange::tell(m_sceneId, 1u << SceneChange::level);
 			m_timer = 0.0f;
+			m_switchWithoutFade = ms_unseenWithoutFade && !m_seen && m_currentDetailLevel == 0;
 			const Object *owner = getOwner();
 			if (owner)
 			{
@@ -600,6 +903,8 @@ void DetailAppearance::preRender() const
 			}
 		}
 	}
+
+	m_seen = true;
 
 	//--------------------------------------------------
 	// transfer our world transform to our active LOD(s)
@@ -824,7 +1129,7 @@ void DetailAppearance::_alterCrossFade(float deltaTime)
 	Appearance *const nextAppearance = m_appearanceList[m_nextDetailLevel];
 	Appearance *const currentAppearance = m_appearanceList[m_currentDetailLevel];
 
-	const bool canCrossFade = _canCrossFade();
+	const bool canCrossFade = _canCrossFade() && !m_switchWithoutFade;
 
 	if (canCrossFade && m_timer < 0.5f) // cross-fade: first half.
 	{
@@ -858,6 +1163,7 @@ void DetailAppearance::_alterShowLodZero()
 		if (a && a->isLoaded())
 		{
 			m_currentDetailLevel = 0;
+			SceneChange::tell(m_sceneId, 1u << SceneChange::level);
 
 			_endAppearanceFade(a, true);
 			_updateLodSettings(m_currentDetailLevel);
@@ -887,6 +1193,43 @@ void DetailAppearance::_alterFinishFade()
 	m_currentDetailLevel = m_nextDetailLevel;
 	m_nextDetailLevel = -1;
 	m_timer = 0.0f;
+	m_switchWithoutFade = false;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::level);
+}
+
+// ----------------------------------------------------------------------
+
+bool DetailAppearance::isFading() const
+{
+	return m_nextDetailLevel >= 0;
+}
+
+// ----------------------------------------------------------------------
+
+void DetailAppearance::takeDetailSettings(DetailAppearance const &other)
+{
+	m_userControlled = other.m_userControlled;
+	m_crossFadeEnabled = other.m_crossFadeEnabled;
+	if (other.m_setTextureTexture)
+		setTexture(other.m_setTextureTag, *other.m_setTextureTexture);
+}
+
+// ----------------------------------------------------------------------
+
+void DetailAppearance::showAtOnce(int const detailLevel)
+{
+	Appearance *const appearance = _getAppearance(detailLevel);
+
+	m_currentDetailLevel = detailLevel;
+	m_nextDetailLevel = -1;
+	m_timer = 0.0f;
+	m_switchWithoutFade = false;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::level);
+
+	appearance->setTransform_w(getTransform_w());
+	_endAppearanceFade(appearance, true);
+	_updateLodSettings(detailLevel);
+	_setDpvsWriteShape();
 }
 
 // ----------------------------------------------------------------------
@@ -1012,7 +1355,10 @@ int DetailAppearance::getDetailLevelCount() const
 void DetailAppearance::incrementDetailLevel()
 {
 	if (m_userControlled && m_nextDetailLevel == -1 && m_currentDetailLevel+1 < m_appearanceListSize)
+	{
 		m_nextDetailLevel = m_currentDetailLevel + 1;
+		SceneChange::tell(m_sceneId, 1u << SceneChange::level);
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -1020,7 +1366,10 @@ void DetailAppearance::incrementDetailLevel()
 void DetailAppearance::decrementDetailLevel()
 {
 	if (m_userControlled && m_nextDetailLevel == -1 && m_currentDetailLevel > 0)
+	{
 		m_nextDetailLevel = m_currentDetailLevel - 1;
+		SceneChange::tell(m_sceneId, 1u << SceneChange::level);
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -1040,7 +1389,12 @@ bool DetailAppearance::collide(Vector const & start_o, Vector const & end_o, Col
 		return false;
 
 	if (collideParameters.getQuality() == CollideParameters::Q_high)
-		return getAppearance(m_currentDetailLevel)->collide(start_o, end_o, collideParameters, result);
+	{
+		// with levels by pixel error, what the pointer meets stays the finest level, if that is there
+		int const finest = m_appearanceListSize - 1;
+		bool const useFinest = ms_pixelError > 0.f && ms_forceHighDetailLevels && !m_userControlled && getDetailAppearanceTemplate()->getMeasuredDistances() && IsLevelLoaded(m_appearanceList)(finest);
+		return getAppearance(useFinest ? finest : m_currentDetailLevel)->collide(start_o, end_o, collideParameters, result);
+	}
 
 	return false;
 }

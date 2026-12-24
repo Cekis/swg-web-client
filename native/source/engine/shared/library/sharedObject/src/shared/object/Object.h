@@ -46,6 +46,7 @@ namespace DPVS
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/Watcher.h"
 #include "sharedMath/Transform.h"
 #include "sharedMath/Vector.h"
+#include "sharedObject/SceneChange.h"
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/NetworkId.h"
 
 // ======================================================================
@@ -176,6 +177,8 @@ public:
 	real                  getAppearanceSphereRadius() const;
 	void                  setAppearance(Appearance *appearance);
 	void                  setAppearanceByName(char const *path);
+	// The same appearance in the other edition. Keeps the default/alternate choice; deletes the old one.
+	void                  replaceAppearance(Appearance *newVersion);
 	char const *          getAppearanceTemplateName() const;
 
 	Sphere const getCollisionSphereExtent_o() const;
@@ -348,6 +351,10 @@ protected:
 	virtual void  rotationChanged(bool dueToParentChange);
 	virtual void  positionAndRotationChanged(bool dueToParentChange, const Vector &oldPosition);
 
+public:
+
+	SceneChange::Id getSceneId() const { return m_sceneId; }
+
 private:
 
 	enum
@@ -361,6 +368,8 @@ private:
 	Object &operator =(const Object &);
 
 private:
+
+	static void lookAt(void const *object, SceneChange::State &state);
 
 	void  reorthonormalize();
 	void  cellChanged(bool dueToParentChange);
@@ -471,6 +480,7 @@ private:
 
 	Appearance				 *m_defaultAppearance;
 	Appearance				 *m_alternateAppearance;
+	SceneChange::Id           m_sceneId;
 
 protected:
 

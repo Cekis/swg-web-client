@@ -13,6 +13,7 @@
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFile/Iff.h"
+#include "sharedFile/SettingsWriter.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedUtility/ConfigSharedUtility.h"
 #include "UnicodeUtils.h"
@@ -208,6 +209,8 @@ void OptionManager::load (char const * const fileName)
 	if (!ms_optionManagersEnabled)
 		return;
 
+	SettingsWriter::flush ();   // the file may still wait to be written
+
 	if (TreeFile::exists(fileName))
 	{
 		if (Iff::isValid(fileName))
@@ -252,7 +255,7 @@ void OptionManager::save (char const * const fileName)
 
 	Iff iff (1024);
 	save (iff);
-	if (!iff.write (fileName, true))
+	if (!SettingsWriter::write (fileName, iff.getRawData (), iff.getRawDataSize (), false))
 		DEBUG_REPORT_LOG (true, ("OptionManager::save: could not write %s\n", fileName));
 
 	if (ConfigSharedUtility::getLogOptionManager())

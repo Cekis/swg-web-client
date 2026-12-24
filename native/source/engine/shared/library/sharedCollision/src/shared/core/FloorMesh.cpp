@@ -465,6 +465,16 @@ void FloorMesh::clearPortalEdges ( void )
 
 // ----------------------------------------------------------------------
 
+// Several objects can share this mesh, so only the pointer it holds is changed, and the extent stays.
+
+void FloorMesh::replaceAppearance ( Appearance const * oldVersion, Appearance const * newVersion )
+{
+	if(m_appearance == oldVersion)
+		m_appearance = newVersion;
+}
+
+// ----------------------------------------------------------------------
+
 void FloorMesh::setAppearance ( Appearance const * appearance )
 {
 	m_appearance = appearance;

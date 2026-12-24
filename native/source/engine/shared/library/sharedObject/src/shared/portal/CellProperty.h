@@ -33,6 +33,7 @@ namespace DPVS
 };
 
 #include "sharedMath/PackedArgb.h"
+#include "sharedMath/Vector.h"
 #include "sharedObject/Container.h"
 
 // ======================================================================
@@ -64,6 +65,12 @@ public:
 		const PortalProperty *portalProperty;
 		PortalList           *portalList;
 		bool                  attached;
+
+		// ball around all portals of the list, in the space of the building; valid while portalCount matches
+		mutable int           portalCount;
+		mutable Vector        portalCenter;
+		mutable float         portalRadius;
+		mutable float         portalThinness;
 	};
 
 public:

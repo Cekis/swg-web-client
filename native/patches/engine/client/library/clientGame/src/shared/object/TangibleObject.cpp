@@ -601,7 +601,7 @@ void TangibleObject::changeAppearance(const SharedTangibleObjectTemplate & objec
 
 	const std::string &appearanceString = objectTemplate.getAppearanceFilename();
 	if (!appearanceString.empty())
-		appearance = AppearanceTemplateList::createAppearance(appearanceString.c_str());
+		appearance = AppearanceTemplateList::createWorldAppearance(appearanceString.c_str());
 
 	//-- Delete customization data if we already have it.
 	{

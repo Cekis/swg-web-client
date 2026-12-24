@@ -271,6 +271,16 @@ Object const * Floor::getOwner ( void ) const
 
 // ----------
 
+void Floor::replaceAppearance ( Appearance const * oldVersion, Appearance const * newVersion )
+{
+	if(m_appearance == oldVersion)
+		m_appearance = newVersion;
+
+	const_cast<FloorMesh*>(m_mesh)->replaceAppearance(oldVersion, newVersion);
+}
+
+// ----------
+
 Appearance const * Floor::getAppearance ( void ) const
 {
 	if(m_appearance != NULL)

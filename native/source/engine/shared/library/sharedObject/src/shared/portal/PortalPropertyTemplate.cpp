@@ -21,6 +21,7 @@
 #include "sharedCollision/FloorMesh.h"
 #include "sharedCollision/FloorManager.h" // for the path graph factory
 #include "sharedObject/AppearanceTemplate.h"
+#include "sharedObject/AppearancePreload.h"
 #include "sharedObject/AppearanceTemplateList.h"
 #include "sharedObject/ConfigSharedObject.h"
 #include "sharedObject/Object.h"
@@ -226,17 +227,16 @@ private:
 
 private:
 
-	typedef std::vector<const AppearanceTemplate*> PreloadAppearanceTemplateList;
-	PreloadAppearanceTemplateList m_preloadAppearanceTemplateList;
+	std::vector<AppearancePreload*> m_preloads;
 };
 
 // ----------------------------------------------------------------------
 
 PortalPropertyTemplateCellPortal::PreloadManager::PreloadManager (const PortalPropertyTemplateCellPortal* const portalPropertyTemplateCellPortal) :
-	m_preloadAppearanceTemplateList ()
+	m_preloads ()
 {
 	if (portalPropertyTemplateCellPortal->m_doorStyle && portalPropertyTemplateCellPortal->m_doorStyle [0])
-		Portal::preloadDoorStyle (portalPropertyTemplateCellPortal->m_doorStyle, m_preloadAppearanceTemplateList);
+		Portal::preloadDoorStyle (portalPropertyTemplateCellPortal->m_doorStyle, m_preloads);
 }
 
 // ----------------------------------------------------------------------
@@ -244,10 +244,10 @@ PortalPropertyTemplateCellPortal::PreloadManager::PreloadManager (const PortalPr
 PortalPropertyTemplateCellPortal::PreloadManager::~PreloadManager ()
 {
 	uint i;
-	for (i = 0; i < m_preloadAppearanceTemplateList.size (); ++i)
-		AppearanceTemplateList::release (m_preloadAppearanceTemplateList [i]);
+	for (i = 0; i < m_preloads.size (); ++i)
+		delete m_preloads [i];
 
-	m_preloadAppearanceTemplateList.clear ();
+	m_preloads.clear ();
 }
 
 // ======================================================================
@@ -494,19 +494,16 @@ private:
 
 private:
 
-	const AppearanceTemplate* m_preloadAppearanceTemplate;
+	AppearancePreload* m_preload;
 };
 
 // ----------------------------------------------------------------------
 
 PortalPropertyTemplateCell::PreloadManager::PreloadManager (const PortalPropertyTemplateCell* const portalPropertyTemplateCell) :
-	m_preloadAppearanceTemplate (0)
+	m_preload (0)
 {
 	if (portalPropertyTemplateCell->m_appearanceName)
-	{
-		m_preloadAppearanceTemplate = AppearanceTemplateList::fetch (portalPropertyTemplateCell->m_appearanceName);
-		m_preloadAppearanceTemplate->preloadAssets ();
-	}
+		m_preload = new AppearancePreload (portalPropertyTemplateCell->m_appearanceName);
 
 
 	IGNORE_RETURN( portalPropertyTemplateCell->getFloorMesh() );
@@ -516,8 +513,7 @@ PortalPropertyTemplateCell::PreloadManager::PreloadManager (const PortalProperty
 
 PortalPropertyTemplateCell::PreloadManager::~PreloadManager ()
 {
-	if (m_preloadAppearanceTemplate)
-		AppearanceTemplateList::release (m_preloadAppearanceTemplate);
+	delete m_preload;
 }
 
 // ======================================================================

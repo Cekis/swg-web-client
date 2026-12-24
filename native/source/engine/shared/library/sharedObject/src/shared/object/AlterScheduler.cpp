@@ -13,6 +13,7 @@
 #include "sharedDebug/Profiler.h"
 #include "sharedFoundation/CrashReportInformation.h"
 #include "sharedFoundation/ExitChain.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/MemoryBlockManager.h"
 #include "sharedFoundation/MemoryBlockManagerMacros.h"
 #include "sharedObject/AlterResult.h"
@@ -125,12 +126,14 @@ namespace AlterSchedulerNamespace
 	bool                                s_areListsValid;
 
 	ScheduleTime                        s_currentTime;
+	bool                                s_evenWorldClock; // [SharedObject] evenWorldClock, default off
 	float                               s_schedulerElapsedTime;
 	int                                 s_objectsAltered;
 	int                                 s_objectsNotAltered;
 	bool                                s_report;
 	bool                                s_suspendExecution;
 	bool                                s_alwaysAlter;
+	bool                                s_validateObjects = true; // [SharedObject/AlterScheduler] validateObjects, default false
 
 	bool                                s_trackObjectInfo;
 	ObjectInfoMap                       s_objectInfoMap;
@@ -284,7 +287,10 @@ void AlterSchedulerNamespace::reportPrint()
 void AlterSchedulerNamespace::validateObject(Object const *object)
 {
 	FATAL(!object, ("validateObject(): alter scheduler found NULL object."));
-	
+
+	if (!s_validateObjects)
+		return;
+
 	DO_ON_VALIDATE_OBJECTS(bool isInvalid = false);
 
 #if VALIDATE_OBJECTS
@@ -531,7 +537,17 @@ void AlterSchedulerNamespace::incrementSchedulerTimerByElapsedTime(float schedul
 	s_schedulerElapsedTime = schedulerElapsedTime;
 
 	ScheduleTime const previousSchedulerTime = s_currentTime;
-	s_currentTime += static_cast<ScheduleTime>(schedulerElapsedTime * cs_schedulerTicksPerSecond);
+	if (s_evenWorldClock)
+	{
+		// Same rate at every frame rate: 0.96 ticks per millisecond, what the original gives at 60 frames per second.
+		static double s_remainder = 0.0;
+		s_remainder += static_cast<double>(schedulerElapsedTime) * static_cast<double>(cs_schedulerTicksPerSecond) * 0.96;
+		ScheduleTime const wholeTicks = static_cast<ScheduleTime>(s_remainder);
+		s_remainder -= static_cast<double>(wholeTicks);
+		s_currentTime += wholeTicks;
+	}
+	else
+		s_currentTime += static_cast<ScheduleTime>(schedulerElapsedTime * cs_schedulerTicksPerSecond);
 
 	if (previousSchedulerTime == s_currentTime)
 	{
@@ -555,7 +571,12 @@ void AlterScheduler::install()
 	DebugFlags::registerFlag(s_alwaysAlter, "SharedObject/AlterScheduler", "alwaysAlter");
 	DebugFlags::registerFlag(s_trackObjectInfo, "SharedObject/AlterScheduler", "trackObjectInfo");
 		
+	s_validateObjects = ConfigFile::getKeyBool("SharedObject/AlterScheduler", "validateObjects", false);
+	SwgLive::at("validateObjects", s_validateObjects);
+
 	ObjectInfo::install();
+
+	s_evenWorldClock = ConfigFile::getKeyBool("SharedObject", "evenWorldClock", false);
 
 	for (int i = 0; i < AS_MAX_SCHEDULE_PHASE_COUNT; ++i)
 	{
@@ -1204,6 +1225,9 @@ void AlterScheduler::moveObjectsFromAlterNextFrameListToAlterNowList(int schedul
 			object = nextObject;
 		}
 	}
+#if defined(PLATFORM_WASM)
+	if (__builtin_expect(SwgPerf::walk, 0)) SwgPerf::add(SwgPerf::ObjectsAltered, s_objectsAltered);
+#endif
 }
 
 // ----------------------------------------------------------------------
@@ -1236,7 +1260,15 @@ void AlterScheduler::alterSingleObject(Object *object, ConcludeStyle concludeSty
 
 		//-- Perform the alter.
 		DO_ON_OBJECT_ALTER_FLAG_SUPPORTED(object->setIsAltering(true));
+#if defined(PLATFORM_WASM)
+		{
+			SwgPerf::Item item(SwgPerf::ItemRules, object);
+			alterResult = object->alter(elapsedTime);
+			item.inputs([&](SwgPerf::Hash &h) { h << object->getTransform_o2p() << object->getScale() << object->getAppearance() << object->getAttachedTo(); });
+		}
+#else
 		alterResult = object->alter(elapsedTime);
+#endif
 		DO_ON_OBJECT_ALTER_FLAG_SUPPORTED(object->setIsAltering(false));
 
 #if defined(_WIN32) && defined(_DEBUG)

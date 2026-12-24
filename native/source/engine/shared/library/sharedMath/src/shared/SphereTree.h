@@ -194,6 +194,7 @@ public:
 	virtual void                        findOnRay          (const Vector & begin, const Vector & dir, std::vector<ObjectType> & results) const;
 	virtual void                        findOnSegment      (const Vector & begin, const Vector & end, std::vector<ObjectType> & results) const;
 	virtual void findOnSegment(Vector const & begin, Vector const & end, SpatialSubdivisionFilter<ObjectType> const & filter, std::vector<ObjectType> & results) const;
+	void                                findOnSegment      (SphereTreeSegment const & segment, SpatialSubdivisionFilter<ObjectType> const * filter, std::vector<ObjectType> & results) const { root.findOnSegment(segment, filter, results); }
 	virtual void                        findAtPoint        (const Vector & point, std::vector<ObjectType> & results) const;
 	virtual void                        findInRange        (const Capsule & range, std::vector<ObjectType> & results) const;
 	virtual void                        findInRange        (const Capsule & range, const SpatialSubdivisionFilter<ObjectType> &filter, std::vector<ObjectType> & results) const;

@@ -15,6 +15,7 @@
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedCollision/BoxExtent.h"
 #include "sharedCollision/ExtentList.h"
+#include "sharedObject/AppearanceRegister.h"
 #include "sharedObject/AlterResult.h"
 
 #include "dpvsObject.hpp"
@@ -45,6 +46,7 @@ ComponentAppearance::ComponentAppearance(const ComponentAppearanceTemplate* comp
 			RenderWorld::addObjectNotifications(*object);
 			Appearance * const appearance = componentAppearanceTemplate->getAppearanceTemplate(i)->createAppearance();
 			object->setAppearance(appearance);
+			AppearanceRegister::remove(appearance); // changes only with the whole
 
 			m_objectList->addObject(object);
 		} //lint !e429  //-- object has not been freed or returned

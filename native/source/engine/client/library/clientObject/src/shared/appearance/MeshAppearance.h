@@ -54,6 +54,10 @@ public:
 
 	const ShaderPrimitiveSet   *getShaderPrimitiveSet() const;
 
+	// Takes the place of another version: no fade-in.
+	void                        takeSetTexture(MeshAppearance const &other);
+	void                        showAtOnce();
+
 	virtual void                setTexture(Tag tag, const Texture &texture);
 	virtual void renderShadowBlob (const Vector& position_o, float radius) const;
 	virtual void renderReticle (const Vector& position_o, float radius) const;
@@ -71,6 +75,8 @@ private:
 	MeshAppearance(const MeshAppearance &);
 	MeshAppearance &operator =(const MeshAppearance &);
 
+	static void lookAt(void const *appearance, SceneChange::State &state);
+
 	const MeshAppearanceTemplate *getMeshAppearanceTemplate() const;
 	void                          create();
 	virtual DPVS::Object         *getDpvsObject() const;
@@ -79,6 +85,8 @@ protected:
 
 	ShaderPrimitiveSet *m_shaderPrimitiveSet;
 	DPVS::Object       *m_dpvsObject;
+
+	void                applySetTexture();
 
 	bool                m_needsSetTexture;
 	bool                m_obeyOpaqueAlpha;

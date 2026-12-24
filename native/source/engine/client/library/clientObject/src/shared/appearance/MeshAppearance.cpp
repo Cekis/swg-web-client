@@ -17,7 +17,9 @@
 #include "clientGraphics/ShaderPrimitiveSet.h"
 #include "clientGraphics/ShaderPrimitiveSetTemplate.h"
 #include "clientGraphics/ShaderPrimitiveSorter.h"
+#include "clientGraphics/StaticIndexBuffer.h"
 #include "clientGraphics/StaticShader.h"
+#include "clientGraphics/StaticVertexBuffer.h"
 #include "clientGraphics/StaticShaderTemplate.h"
 #include "clientGraphics/Texture.h"
 #include "clientObject/MeshAppearanceTemplate.h"
@@ -25,6 +27,7 @@
 #include "clientObject/ShadowManager.h"
 #include "clientObject/ReticleManager.h"
 #include "sharedCollision/CollideParameters.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedCollision/Extent.h"
 #include "sharedCollision/ExtentList.h"
@@ -96,6 +99,7 @@ MeshAppearance::MeshAppearance(const MeshAppearanceTemplate *meshAppearanceTempl
 	m_lastCouldRenderShadow(false),
 	m_lastCouldRenderReticles(false)
 {
+	SceneChange::become(m_sceneId, lookAt);
 	{
 		DPVS::Model *const testModel = RenderWorld::fetchDefaultModel();
 		m_dpvsObject = RenderWorld::createObject(this, testModel);
@@ -110,6 +114,8 @@ MeshAppearance::MeshAppearance(const MeshAppearanceTemplate *meshAppearanceTempl
 
 MeshAppearance::~MeshAppearance()
 {
+	SceneChange::gone(m_sceneId);
+
 	if (m_customizationData)
 	{
 		m_customizationData->release();
@@ -125,8 +131,7 @@ MeshAppearance::~MeshAppearance()
 	delete m_shaderPrimitiveSet;
 	m_shaderPrimitiveSet = NULL;
 
-	//-- if m_needsSetTexture is true, we were never able to set the texture, so release it
-	if (m_needsSetTexture && m_setTextureTexture)
+	if (m_setTextureTexture)
 	{
 		m_setTextureTexture->release();
 		m_setTextureTexture = 0;
@@ -144,6 +149,31 @@ bool MeshAppearance::isLoaded() const
 
 // ----------------------------------------------------------------------
 
+// What drawing reads here: which shaders it is made of, and how see-through it is. Not the address of a shader: a changed
+// one is often made where the old one was.
+
+void MeshAppearance::lookAt(void const *appearance, SceneChange::State &state)
+{
+	MeshAppearance const &a = *static_cast<MeshAppearance const *>(static_cast<Appearance const *>(appearance));
+	Appearance::lookAt(appearance, state);
+
+	SceneChange::Number shape;
+	int const shaders = a.m_shaderPrimitiveSet ? a.m_shaderPrimitiveSet->getNumberOfShaders() : -1;
+	shape << shaders;
+	for (int i = 0; i < shaders; ++i)
+	{
+		StaticShader const *shader = a.m_shaderPrimitiveSet->getShader(i)->getStaticShader();
+		shape << (shader ? shader->getSceneId() : SceneChange::Id());
+	}
+	state.field[SceneChange::shape] = shape.value;
+
+	SceneChange::Number transparency;
+	transparency << a.m_obeyOpaqueAlpha << a.m_obeyAlphaAlpha << a.m_opaqueAlpha << a.m_alphaAlpha;
+	state.field[SceneChange::transparency] = transparency.value;
+}
+
+// ----------------------------------------------------------------------
+
 void MeshAppearance::create()
 {
 	const MeshAppearanceTemplate *meshAppearanceTemplate = getMeshAppearanceTemplate();
@@ -155,6 +185,7 @@ void MeshAppearance::create()
 		setExtent(ExtentList::fetch(meshAppearanceTemplate->getExtent()));
 
 		m_shaderPrimitiveSet->setCustomizationData(m_customizationData);
+		SceneChange::tell(m_sceneId, 1u << SceneChange::shape);
 	}
 }
 
@@ -168,13 +199,7 @@ float MeshAppearance::alter(float time)
 	{
 		alterResult = m_shaderPrimitiveSet->alter(time);
 
-		if (m_setTextureTexture && m_needsSetTexture)
-		{
-			m_needsSetTexture = false;
-			m_shaderPrimitiveSet->setTexture(m_setTextureTag, *m_setTextureTexture);
-			m_setTextureTexture->release();
-			m_setTextureTexture = 0;
-		}
+		applySetTexture();
 	}
 	else
 	{
@@ -199,6 +224,7 @@ float MeshAppearance::alter(float time)
 				m_opaqueAlpha = 0.0f;
 				m_alphaAlpha = 0.0f;
 			}
+			SceneChange::tell(m_sceneId, 1u << SceneChange::transparency);
 		}
 
 		alterResult = AlterResult::cms_alterNextFrame;
@@ -223,8 +249,21 @@ void MeshAppearance::addToWorld()
 	m_obeyAlphaAlpha = ms_fadeInEnabled;
 	m_opaqueAlpha = 0.0f;
 	m_alphaAlpha = 0.0f;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::transparency);
 
 	Appearance::addToWorld();
+}
+
+// ----------------------------------------------------------------------
+
+void MeshAppearance::showAtOnce()
+{
+	m_obeyOpaqueAlpha = false;
+	m_obeyAlphaAlpha = false;
+	m_opaqueAlpha = 0.0f;
+	m_alphaAlpha = 0.0f;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::transparency);
+	applySetTexture();
 }
 
 // ----------------------------------------------------------------------
@@ -236,6 +275,7 @@ void MeshAppearance::removeFromWorld()
 	m_obeyAlphaAlpha = false;
 	m_opaqueAlpha = 0.0f;
 	m_alphaAlpha = 0.0f;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::transparency);
 }
 
 // ----------------------------------------------------------------------
@@ -246,7 +286,41 @@ void MeshAppearance::setAlpha(bool const opaqueEnabled, float const opaqueAlpha,
 	m_obeyAlphaAlpha = alphaEnabled;
 	m_opaqueAlpha = opaqueAlpha;
 	m_alphaAlpha = alphaAlpha;
+	SceneChange::tell(m_sceneId, 1u << SceneChange::transparency);
 }
+
+// ----------------------------------------------------------------------
+
+#if defined(__EMSCRIPTEN__)
+// Off by default: weapons, tools and other fixed parts carried by a body cast into the sun map with it (webShadowBodies).
+// Collected while drawing, so nothing is cast for a bearer who is hidden, fading or in first person.
+static void addCarriedToSunMap(Object const &owner, Vector const &scale, ShaderPrimitiveSet const &set)
+{
+	static bool const on = ConfigFile::getKeyBool("NextGen/PostProcessing", "webShadowAttached", false);
+	if (!on || !ShadowManager::collectsBodies() || !owner.isChildObject() || !owner.isInWorldCell())
+		return;
+
+	bool carried = false;
+	for (Object const *bearer = owner.getAttachedTo(); bearer && !carried; bearer = bearer->getAttachedTo())
+		carried = bearer->getAppearance() && bearer->getAppearance()->asSkeletalAppearance2();
+	if (!carried)
+		return;
+
+	ShadowManager::Body part;
+	part.objectToWorld = owner.getTransform_o2w();
+	part.scale         = scale;
+	for (int i = 0; i < set.getNumberOfShaders(); ++i)
+	{
+		ShaderTemplate const *const shader = set.getShaderTemplate(i);
+		if (!shader || !shader->castsShadows() || !shader->isOpaqueSolid() || shader->containsPrecalculatedVertexLighting())
+			continue;
+		part.vertices = set.getVertexBuffer(i);
+		part.indices  = set.getIndexBuffer(i);
+		if (part.vertices && part.indices)
+			ShadowManager::addBody(part);
+	}
+}
+#endif
 
 // ----------------------------------------------------------------------
 
@@ -269,6 +343,9 @@ void MeshAppearance::render() const
 				if (owner)
 				{
 					getMeshAppearanceTemplate()->renderVolumetricShadow(this, m_shaderPrimitiveSet->getShader(0)->usesVertexShader());
+#if defined(__EMSCRIPTEN__)
+					addCarriedToSunMap(*owner, getScale(), *m_shaderPrimitiveSet);
+#endif
 				}
 			}
 		}
@@ -328,6 +405,7 @@ void MeshAppearance::setCustomizationData(CustomizationData *customizationData)
 
 	if (m_shaderPrimitiveSet)
 		m_shaderPrimitiveSet->setCustomizationData(customizationData);
+	SceneChange::tell(m_sceneId, 1u << SceneChange::shape);
 }
 
 // ----------------------------------------------------------------------
@@ -383,8 +461,31 @@ void MeshAppearance::setTexture(const Tag tag, const Texture &texture)
 {
 	m_needsSetTexture = true;
 	m_setTextureTag = tag;
+	texture.fetch();
+	if (m_setTextureTexture)
+		m_setTextureTexture->release();
 	m_setTextureTexture = &texture;
-	m_setTextureTexture->fetch();
+}
+
+// ----------------------------------------------------------------------
+// The texture is kept after it was applied: a version in the other edition needs it too.
+
+void MeshAppearance::applySetTexture()
+{
+	if (m_setTextureTexture && m_needsSetTexture && m_shaderPrimitiveSet)
+	{
+		m_needsSetTexture = false;
+		m_shaderPrimitiveSet->setTexture(m_setTextureTag, *m_setTextureTexture);
+		SceneChange::tell(m_sceneId, 1u << SceneChange::shape);
+	}
+}
+
+// ----------------------------------------------------------------------
+
+void MeshAppearance::takeSetTexture(MeshAppearance const &other)
+{
+	if (other.m_setTextureTexture)
+		setTexture(other.m_setTextureTag, *other.m_setTextureTexture);
 }
 
 // ----------------------------------------------------------------------

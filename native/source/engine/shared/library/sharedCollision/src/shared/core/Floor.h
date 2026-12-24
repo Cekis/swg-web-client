@@ -101,6 +101,9 @@ public:
 	
 	bool                isCellFloor         ( void ) const;
 	
+	// The object shows the same appearance in another edition. The floor itself stays as it is.
+	void                replaceAppearance   ( Appearance const * oldVersion, Appearance const * newVersion );
+	
 	virtual bool        getExtentDirty      ( void ) const;
 	virtual void        updateExtent        ( void ) const;
 	

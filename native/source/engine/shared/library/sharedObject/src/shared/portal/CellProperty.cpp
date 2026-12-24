@@ -16,9 +16,12 @@
 #include "sharedCollision/FloorManager.h"
 #include "sharedCollision/BaseExtent.h"
 #include "sharedDebug/DebugFlags.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/Crc.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedMath/DebugShapeRenderer.h"
+#include "sharedMath/IndexedTriangleList.h"
+#include "sharedMath/SegmentReject.h"
 #include "sharedMath/Sphere.h"
 #include "sharedObject/Appearance.h"
 #include "sharedObject/AppearanceTemplateList.h"
@@ -30,6 +33,7 @@
 
 #include <vector>
 #include <algorithm>
+#include <cfloat>
 
 // ======================================================================
 
@@ -70,6 +74,9 @@ namespace CellPropertyNamespace
 	Object                                            *ms_worldCellObject;
 	Notification                                       ms_portalCrossingNotification;
 	bool                                               ms_renderPortals;
+	bool                                               ms_quickDoorwaySearch = true;
+
+	void measurePortals(CellProperty::PortalObjectEntry const &entry);
 	CellProperty::CreateDpvsCellHookFunction           ms_createDpvsCellHookFunction = NULL;
 	CellProperty::DestroyDpvsCellHookFunction          ms_destroyDpvsCellHookFunction = NULL;
 	CellProperty::AddToRenderWorldHookFunction         ms_addToRenderWorldHook = NULL;
@@ -228,6 +235,8 @@ void CellProperty::install()
 	ExitChain::add(&remove, "CellProperty::remove");
 
 	DebugFlags::registerFlag( ms_renderPortals, "SharedObject", "renderPortals" );
+	ms_quickDoorwaySearch = ConfigFile::getKeyBool("SharedObject/CellProperty", "quickDoorwaySearch", true);
+	SwgLive::at("quickDoorwaySearch", ms_quickDoorwaySearch);
 }
 
 // ----------------------------------------------------------------------
@@ -422,6 +431,7 @@ void CellProperty::initialize(const PortalProperty &portalProperty, int cellInde
 	poe.portalProperty = &portalProperty;
 	poe.portalList     = cellTemplate.createPortalList(this, &getOwner());
 	poe.attached       = false;
+	poe.portalCount    = -1;
 	m_portalObjectList->push_back(poe);	
 
 	if (createAppearance)
@@ -430,7 +440,7 @@ void CellProperty::initialize(const PortalProperty &portalProperty, int cellInde
 		m_appearanceObject = new Object;
 		m_appearanceObject->setDebugName("Cell appearance object");
 		m_appearanceObject->attachToObject_p(&getOwner(), true);
-		Appearance * const appearance = AppearanceTemplateList::createAppearance(cellTemplate.getAppearanceName());
+		Appearance * const appearance = AppearanceTemplateList::createWorldAppearance(cellTemplate.getAppearanceName());
 		appearance->setShadowBlobAllowed();
 		m_appearanceObject->setAppearance(appearance);
 
@@ -704,6 +714,47 @@ void CellProperty::releaseWorldCellPropertyEnvironmentTexture()
 }
 
 // ----------------------------------------------------------------------
+// Portal shapes come from the building's file and never change, so one measurement per building is enough.
+
+void CellPropertyNamespace::measurePortals(CellProperty::PortalObjectEntry const &entry)
+{
+	entry.portalCount    = static_cast<int>(entry.portalList->size());
+	entry.portalCenter   = Vector::zero;
+	entry.portalRadius   = 0.0f;
+	entry.portalThinness = 0.0f;
+
+	Vector minimum(FLT_MAX, FLT_MAX, FLT_MAX);
+	Vector maximum(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+
+	for (int pass = 0; pass < 2; ++pass)
+	{
+		for (CellProperty::PortalList::const_iterator j = entry.portalList->begin(); j != entry.portalList->end(); ++j)
+		{
+			IndexedTriangleList const &geometry = (*j)->getGeometry();
+			std::vector<Vector> const &vertices = geometry.getVertices();
+			std::vector<int> const &indices = geometry.getIndices();
+
+			for (size_t k = 0; k < indices.size(); ++k)
+			{
+				Vector const &v = vertices[static_cast<size_t>(indices[k])];
+				if (pass == 0)
+				{
+					minimum = Vector(std::min(minimum.x, v.x), std::min(minimum.y, v.y), std::min(minimum.z, v.z));
+					maximum = Vector(std::max(maximum.x, v.x), std::max(maximum.y, v.y), std::max(maximum.z, v.z));
+					if (k % 3 == 2)
+						entry.portalThinness = std::max(entry.portalThinness, SegmentReject::getThinness(vertices[static_cast<size_t>(indices[k - 2])], vertices[static_cast<size_t>(indices[k - 1])], v));
+				}
+				else
+					entry.portalRadius = std::max(entry.portalRadius, entry.portalCenter.magnitudeBetween(v));
+			}
+		}
+
+		if (pass == 0 && minimum.x <= maximum.x)
+			entry.portalCenter = (minimum + maximum) * 0.5f;
+	}
+}
+
+// ----------------------------------------------------------------------
 /**
  * Check line segment for portal crossing.
  *
@@ -725,11 +776,28 @@ CellProperty *CellProperty::getDestinationCell(const Vector &startPosition, cons
 	}
 #endif
 
+	const Vector startPosition_w(getOwner().rotateTranslate_o2w(startPosition));
+	const Vector endPosition_w(getOwner().rotateTranslate_o2w(endPosition));
+
 	const PortalObjectList::const_iterator iEnd = m_portalObjectList->end();
 	for (PortalObjectList::const_iterator i = m_portalObjectList->begin(); i != iEnd; ++i)
 	{
 		const Object     &portalObject = i->portalProperty->getOwner();
 		const PortalList &portalList   = *i->portalList;
+
+		//-- Bring the line into the space of the building once, and leave a building whose portals it cannot reach
+		Vector begin(startPosition);
+		Vector end(endPosition);
+		if (i->attached && ms_quickDoorwaySearch)
+		{
+			if (i->portalCount != static_cast<int>(portalList.size()))
+				measurePortals(*i);
+
+			begin = portalObject.rotateTranslate_w2o(startPosition_w);
+			end   = portalObject.rotateTranslate_w2o(endPosition_w);
+			if (SegmentReject(begin, end).missesSphere(i->portalCenter, i->portalRadius, i->portalThinness))
+				continue;
+		}
 
 		const PortalList::const_iterator jEnd = portalList.end();
 		for (PortalList::const_iterator j = portalList.begin(); j != jEnd; ++j)
@@ -742,7 +810,7 @@ CellProperty *CellProperty::getDestinationCell(const Vector &startPosition, cons
 			float t = FLT_MAX;
 			bool penetrated = true;
 
-			if (i->attached)
+			if (i->attached && !ms_quickDoorwaySearch)
 			{
 				const Vector b = portalObject.rotateTranslate_w2o(getOwner().rotateTranslate_o2w(startPosition));
 				const Vector e = portalObject.rotateTranslate_w2o(getOwner().rotateTranslate_o2w(endPosition));
@@ -750,7 +818,7 @@ CellProperty *CellProperty::getDestinationCell(const Vector &startPosition, cons
 			}
 			else
 			{
-				penetrated = portal->testPenetration(startPosition, endPosition, t);
+				penetrated = portal->testPenetration(begin, end, t);
 			}
 
 			if (penetrated && t <= closestPortalT)
@@ -892,6 +960,7 @@ void CellProperty::attach(const PortalProperty &portalProperty, PortalList *port
 	poe.portalProperty = &portalProperty;
 	poe.portalList     = portalList;
 	poe.attached       = true;
+	poe.portalCount    = -1;
 	m_portalObjectList->push_back(poe);
 }
 

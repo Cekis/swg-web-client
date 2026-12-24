@@ -22,6 +22,7 @@
 #include "sharedMath/Sphere.h"
 #include "sharedObject/Appearance.h"
 #include "sharedObject/AppearanceTemplate.h"
+#include "sharedObject/AppearancePreload.h"
 #include "sharedObject/AppearanceTemplateList.h"
 #include "sharedObject/CellProperty.h"
 #include "sharedObject/ConfigSharedObject.h"
@@ -80,7 +81,7 @@ void Portal::setHookFunctions(CreateDpvsPortalHookFunction createDpvsPortalHookF
 
 // ----------------------------------------------------------------------
 
-void Portal::preloadDoorStyle(const char* const doorStyle, std::vector<const AppearanceTemplate*>& preloadAppearanceTemplateList)
+void Portal::preloadDoorStyle(const char* const doorStyle, std::vector<AppearancePreload*>& preloads)
 {
 	int row = ms_doorStyleTable->searchColumnString (0, doorStyle);
 	if (row == -1)
@@ -92,9 +93,7 @@ void Portal::preloadDoorStyle(const char* const doorStyle, std::vector<const App
 		const std::string& appearanceTemplateName = ms_doorStyleTable->getStringValue (i,row);
 		if (!appearanceTemplateName.empty ())
 		{
-			const AppearanceTemplate* const appearanceTemplate = AppearanceTemplateList::fetch (appearanceTemplateName.c_str ());
-			appearanceTemplate->preloadAssets ();
-			preloadAppearanceTemplateList.push_back (appearanceTemplate);
+			preloads.push_back (new AppearancePreload (appearanceTemplateName.c_str ()));
 		}
 	}
 }
