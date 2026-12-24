@@ -28,7 +28,8 @@ struct Gl08TextureData::Later {
  unsigned window=0;signed char needs=0,before=0;bool sure=false,sureBefore=false; // for the count of levels: this second and the one before
  bool done=false,listed=false,held=false,given=false,drawn=false,people=false,whole=false; // whole: needed with all levels; people: a character wears it, so it is never reduced
 };
-namespace Web { namespace Demand {
+namespace Web { namespace Room{static void asked(bool);}
+namespace Demand {
 typedef Gl08TextureData::Later Later;
 static bool on=false,ready=false;
 static int smallest=64,sliceBytes=1<<20,frameBytes=3<<20,nearBytes=6<<20,loadBytes=48<<20;
@@ -120,6 +121,7 @@ static void noRoom(){
  proven=made;refused(onCard()*.95); // counted without what was refused
 }
 static void askedElsewhere(bool const full){
+ Room::asked(full);
  if(asking){answer=!full;if(!full)proven=made;return;}
  if(full)noRoom();else proven=made;
 }
@@ -197,7 +199,7 @@ static void settle(Tex&t){
  if(!finish(t,nullptr,true)||l->cut){fail("texture","its file can't be read again");return;}
  Tex*full=l->full;t.id=full->id;t.card=full->card;full->id=0;full->card=0; // the count moves along
  for(int i=0;i<6;i++){memcpy(t.first[i],full->first[i],4);t.representative[i]=full->representative[i];}
- leave(t);t.later=nullptr;forgetBlank(t);unlist(t,*l);delete full;delete l->tiny;swg_texture_source_delete(l->source);delete l;
+ t.order=l->order;leave(t);t.later=nullptr;forgetBlank(t);unlist(t,*l);delete full;delete l->tiny;swg_texture_source_delete(l->source);delete l;
 }
 static void waitFor(Tex&t){Later&l=*t.later;if(l.given){if(frame-l.again<600)return;l.given=false;l.tries=0;}if(!l.listed){l.listed=true;l.since=emscripten_get_now();wishes.push_back(&t);}}
 static bool skinned(){
@@ -319,10 +321,10 @@ static void want(Tex&t){
  waitFor(t);
 }
 // For programs that ask for a picture's size: always with all levels from now on.
-static void needWhole(Tex&t){if(t.later)t.later->whole=true;}
+static void needWhole(Tex&t){t.whole=true;if(t.later)t.later->whole=true;}
 // Call before the picture is bound, with the unit it goes to already active.
 static inline void use(Tex&t){
- if(!t.later)return;
+ if(!t.later){t.seen=Room::frame;if(t.cut&&(now&255)>0)Room::need(t);return;}
  Later&l=*t.later;
  if(!(frame&7)||(bySize&&!l.done&&l.window!=(frame>>6)+2))note(t);
  if(!l.full&&l.tinyMade>proven&&!l.blank&&pressed){l.blank=true;blanks.push_back(&t);t.id=colourFor(l);} // loaded just now and the card nearly full: its colour until it is confirmed
@@ -334,8 +336,8 @@ static inline void use(Tex&t){
  if((now&255)>0&&l.fullMade>proven)finish(t,nullptr,true); // drawn into a composed picture, which stays: only what the card has confirmed
  l.seen=frame;
 }
-static int orderOf(Tex const&t){return int(t.later?t.later->order:t.id);} // the same before and after
-static int changesOf(Tex const&t){return t.later?int(t.later->changes<<8):0;}
+static int orderOf(Tex const&t){return int(t.later?t.later->order:t.order);} // the same before and after
+static int changesOf(Tex const&t){return t.later?int(t.later->changes<<8):t.changes<<8;}
 static bool complete(Tex const&t){return !t.later||(t.later->done&&!t.later->cut);}
 static bool before(Tex const*a,Tex const*b){ // what was in the last picture, then the nearest
  Later const&x=*a->later,&y=*b->later;

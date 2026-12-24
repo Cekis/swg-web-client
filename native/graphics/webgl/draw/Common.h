@@ -64,6 +64,7 @@ namespace Web {
  }
  // Call sites inside a picture: a question only in strict mode.
  bool glCheck(char const *op){return !g.strictGL||glCheckAlways(op);}
+ bool cardFull=false,cardNew=false; // Room.inc: storage was refused once; new storage since the last answer. Then ask more often
  void (*cardAsked)(bool full)=nullptr; // Demand.inc wants to know when storage was refused, and until when all was well
  // The question on behalf of all calls so far.
  void glCheckFrame(char const *op){
@@ -89,10 +90,25 @@ namespace Web {
  void glCheckShown(bool idle){
   static bool was=g.lazyGL;if(was!=g.lazyGL){was=g.lazyGL;g.strictGL=!was;g.strictClean=0;}   // changed by a test
   ++g.sinceCheck;
-  if(g.strictGL||(idle&&g.sinceCheck>=120)||g.sinceCheck>=1200)glCheckFrame("present");
+  if(g.strictGL||(idle&&g.sinceCheck>=(cardFull?10:cardNew?60:120))||g.sinceCheck>=(cardNew?300:1200))glCheckFrame("present");
  }
  // Before calls judged by glCheckAlways: an older error must not fail this allocation.
  void glDrain(char const *op){glCheckFrame(op);}
+ // Memory for whoever locked something that can't be locked: nobody asks, they write. What stands in it is forgotten.
+ void *nowhere(size_t bytes){
+  static unsigned char*spare=nullptr;static size_t size=0;
+  if(bytes>size){free(spare);size=bytes;spare=(unsigned char*)malloc(size);if(!spare){std::fprintf(stderr,"SWG WebGL: no memory for a lock of %zu bytes\n",bytes);abort();}}
+  memset(spare,0,bytes);return spare;
+ }
+ // Nothing of the program stands in the first 1024 bytes, but a browser lets a null pointer write there. Once a picture: one line if it happened.
+ void guardLow(){
+  static unsigned long long first[128];static int state=0;if(state==2)return;
+  static unsigned long long const volatile*volatile at=nullptr;unsigned long long const volatile*const low=at;
+  if(!state){for(int i=0;i<128;i++)first[i]=low[i];state=1;return;}
+  unsigned long long changed=0;for(int i=0;i<128;i++)changed|=low[i]^first[i];
+  if(!changed)return;
+  state=2;std::fprintf(stderr,"SWG LOW MEMORY WRITTEN: something wrote to address 0, the program's data may be damaged. It begins with %016llx %016llx %016llx %016llx\n",low[0],low[1],low[2],low[3]);
+ }
  bool inRange(int x,int len,int max){return x>=0&&len>0&&len<=max&&x<=max-len;}
  void toggle(GLenum key,bool enabled){if(enabled)glEnable(key);else glDisable(key);}
  bool setupShader(bool transformed,int uvMap[8],bool points);

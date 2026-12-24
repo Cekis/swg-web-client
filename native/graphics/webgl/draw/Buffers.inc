@@ -16,6 +16,8 @@ struct SpareNames {
 };
 static SpareNames s_spareNames;
 struct Bend;static void dropBend(Bend*);
+static std::vector<Buffer*> youngBuffers; // unchanging ones since the card last said that all was well (Room.inc)
+namespace Room{static void forget(Buffer*);}
 // Off: every dynamic buffer has storage of its own again, and SpareNames above reuses the names. With the ring on nothing
 // takes spare names, so none are kept. The names of the ring itself belong to vertexStream and indexStream: they never
 // become a Buffer's id, so they cannot get into the spare list or be deleted by a Buffer.
@@ -71,9 +73,12 @@ struct Buffer {
  // The sorter can destroy a stack vertex buffer between SetStreamSource
  // and DrawIndexedPrimitive. Like D3D, each bound stream owns a reference.
  int references=1;
+ int young=-1;bool empty=false; // Room.inc. young: its place in youngBuffers
  void release(){if(--references==0)delete this;}
  ~Buffer(){
   forgetChanges();
+  if(young>=0){youngBuffers.back()->young=young;youngBuffers[young]=youngBuffers.back();youngBuffers.pop_back();}
+  if(empty)Room::forget(this);
   if(bend)dropBend(bend);
   if(id&&g.handle&&!g.lost){
    if(target==GL_ARRAY_BUFFER&&!dynamic)Layouts::bufferGone(id);
@@ -86,11 +91,11 @@ struct Buffer {
   free(bytes);
  }
  void* lock(int n,bool ro){
-  if(locked||!sz||n<1||n>(128*1024*1024)/sz){fail("buffer lock","invalid length or nested lock");return nullptr;}
-  if(ro&&(!ready||n>count)){fail("buffer lock","read before upload");return nullptr;}
+  if(locked||!sz||n<1||n>(128*1024*1024)/sz){fail("buffer lock","invalid length or nested lock");return n<1?nullptr:nowhere(size_t(n)*(sz?sz:128));}
+  if(ro&&(!ready||n>count)){fail("buffer lock","read before upload");return nowhere(size_t(n)*sz);}
   if(n>capacity){
    auto *p=(unsigned char*)realloc(bytes,size_t(n)*sz);
-   if(!p){fail("buffer lock","out of memory");return nullptr;}
+   if(!p){fail("buffer lock","out of memory");return nowhere(size_t(n)*sz);}
    bytes=p;capacity=n;
   }
   locked=n;readOnly=ro;return bytes;
@@ -113,6 +118,7 @@ struct Buffer {
   if(target==GL_ELEMENT_ARRAY_BUFFER)glBindVertexArray(g.vao); // the binding belongs to the bound vertex array
   glBindBuffer(target,id);
   glBufferData(target,n*sz,bytes,dynamic?GL_STREAM_DRAW:GL_STATIC_DRAW);
+  if(!dynamic&&young<0){cardNew=true;young=int(youngBuffers.size());youngBuffers.push_back(this);}
  }
  Stream&shared()const{return target==GL_ARRAY_BUFFER?vertexStream:indexStream;}
  // Not for character parts: their vertex array holds one name and offset 0 for life.
@@ -247,6 +253,7 @@ class Direct3d9 {
 public:
  // Loads a texture file once more and throws the object away; its data goes where Gl08TextureData::copy says.
  static void readAgain(char const*name){TemporaryCrcString const crc(name,true);delete new Texture(crc);}
+ static void readAgain(char const*name,void(*take)(void*,Texture&),void*to){TemporaryCrcString const crc(name,true);Texture*const t=new Texture(crc);take(to,*t);delete t;}
  static Web::Buffer *vertex(HardwareVertexBuffer const&v){
   using namespace Web;
   return v.getType()==HardwareVertexBuffer::T_static?

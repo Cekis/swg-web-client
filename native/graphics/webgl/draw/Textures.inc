@@ -35,6 +35,12 @@ static Next next;
 static void forget(Gl08TextureData&),settle(Gl08TextureData&);
 static bool readSmall(Gl08TextureData&,TextureGraphicsData::LockData&),readDone(Gl08TextureData&,TextureGraphicsData::LockData&);
 static TextureGraphicsData*make(Texture const&,TextureFormat const*,int);
+}
+namespace Room { // Room.inc: what happens when the card has no room
+static unsigned frame=1;static bool careful=false;static int taken=0;static bool proved();
+static void leave(Gl08TextureData&),need(Gl08TextureData&),retry(Gl08TextureData&),colour(Gl08TextureData&,TextureFormat,unsigned char const*);
+static void keep(Gl08TextureData&,int,void const*,size_t);
+static TextureGraphicsData*create(Texture const&,TextureFormat const*,int,GLenum);
 }}
 class Gl08TextureData final:public TextureGraphicsData {
 public:
@@ -51,14 +57,17 @@ public:
  static inline Copy*copy=nullptr;Copy*into=nullptr;
  struct Later;Later*later=nullptr;static inline Later*making=nullptr; // Demand.inc: large levels come when it is drawn
  LockData*active=nullptr;unsigned long long card=0;
+ // Room.inc. cut: its storage starts at this level (levels and more: one colour). borrowed: the id is shared. missing: refused, no storage.
+ int cut=0,changes=0,filed=-1,young=-1;unsigned order=0,seen=0,tried=0;bool room=false,borrowed=false,missing=false,suspect=false,whole=false;unsigned char tries=0;
+ Web::Bytes small; // its levels of 64 texels and less as the card takes them (2 to 21 KB), so that it can be made small without its file
  short closeup=-2; // R5-CLOSEUP: row of the material table, -1 none, -2 not looked up
  Web::Bytes staging;size_t stagingBytes=0;   // staging may be larger than the lock
  // The native representative-color query locks the last mip as ARGB.
  // WebGL cannot attach a BC surface to a framebuffer, so cache exactly
  // the single affected pixel, not a duplicate texture allocation.
  unsigned char first[6][4]={};bool representative[6]={};
- Gl08TextureData(int width,int height,int depth,int mips,GLenum type_,bool rt,TextureFormat const*formats,int n)
- :w(width),h(height),d(depth),levels(mips),render(rt),type(type_),internal(GL_RGBA8),format(TF_Count){
+ Gl08TextureData(int width,int height,int depth,int mips,GLenum type_,bool rt,TextureFormat const*formats,int n,int cut_=0,bool room_=false)
+ :w(width),h(height),d(depth),levels(mips),render(rt),type(type_),internal(GL_RGBA8),format(TF_Count),cut(cut_),room(room_){
   using namespace Web;
   if(!g.handle||g.lost||w<=0||h<=0||d<=0||w>16384||h>16384||d>2048||!formats||n<1||
      (type==GL_TEXTURE_CUBE_MAP&&w!=h)||(type!=GL_TEXTURE_3D&&d!=1)){
@@ -85,6 +94,14 @@ public:
    return;
   }
   if(making){later=making;making=nullptr;valid=true;return;}
+  storage(room&&Room::careful);
+ }
+ // ask: is it really there? Without it only strict mode asks.
+ void storage(bool ask){
+  using namespace Web;ask=ask||g.strictGL;
+  if(ask)glDrain("texture (earlier)"); // an older error must not cost this picture its storage
+  int const w=mipDim(this->w,cut),h=mipDim(this->h,cut),d=type==GL_TEXTURE_3D?mipDim(this->d,cut):1,levels=this->levels-cut;
+  if(id)glDeleteTextures(1,&id);
   glGenTextures(1,&id);
   glBindTexture(type,id);
   if(type==GL_TEXTURE_3D)glTexStorage3D(type,levels,internal,w,h,d);
@@ -92,7 +109,7 @@ public:
   glTexParameteri(type,GL_TEXTURE_MIN_FILTER,levels==1?GL_LINEAR:GL_LINEAR_MIPMAP_LINEAR);
   glTexParameteri(type,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
   glTexParameteri(type,GL_TEXTURE_MAX_LEVEL,levels-1);
-  valid=glCheck("allocate texture");
+  valid=!ask||(room?Room::proved():glCheckAlways("allocate texture"));missing=!valid;
   if(valid){card=textureBytes(type,internal,format,compressed,w,h,d,levels);cardBytes.now+=card;cardBytes.count++;if(cardBytes.now>cardBytes.peak)cardBytes.peak=cardBytes.now;}
  }
  ~Gl08TextureData()override{
@@ -100,22 +117,25 @@ public:
   if(card){cardBytes.now-=card;cardBytes.count--;}
   if(wanted)keptReleased(*this);
   if(later)Demand::forget(*this);
+  if(filed>=0||young>=0||suspect)Room::leave(*this);
   for(auto &entry:g.globals)if(entry.tex==this)entry={};
   if(g.target==this)detachTarget();
   if(!g.handle||g.lost)return;
-  if(id)glDeleteTextures(1,&id);
+  if(id&&!borrowed)glDeleteTextures(1,&id);
   if(fbo)glDeleteFramebuffers(1,&fbo);
   if(depthBuffer)glDeleteRenderbuffers(1,&depthBuffer);
  }
  GLenum face(CubeFace cf)const{return type==GL_TEXTURE_CUBE_MAP?GL_TEXTURE_CUBE_MAP_POSITIVE_X+int(cf):type;}
  TextureFormat getNativeFormat()const override{return format;}
  void lock(LockData&l)override;
+ bool nowhere=false;void lockNowhere(LockData&l);
  void unlock(LockData&l)override;
  void copyFrom(int,TextureGraphicsData const&,int,int,int,int,int,int,int,int)override;
  static TextureGraphicsData *create(Texture const&t,TextureFormat const*formats,int n){
   if(Web::Demand::next.source)return Web::Demand::make(t,formats,n);
-  return new Gl08TextureData(t.getWidth(),t.getHeight(),t.getDepth(),t.getMipmapLevelCount(),
-    t.isCubeMap()?GL_TEXTURE_CUBE_MAP:t.isVolumeMap()?GL_TEXTURE_3D:GL_TEXTURE_2D,t.isRenderTarget(),formats,n);
+  GLenum const type=t.isCubeMap()?GL_TEXTURE_CUBE_MAP:t.isVolumeMap()?GL_TEXTURE_3D:GL_TEXTURE_2D;
+  if(!copy&&Web::g.handle&&!Web::g.lost)return Web::Room::create(t,formats,n,type);
+  return new Gl08TextureData(t.getWidth(),t.getHeight(),t.getDepth(),t.getMipmapLevelCount(),type,t.isRenderTarget(),formats,n);
  }
 };
 namespace Web {
@@ -125,14 +145,30 @@ Tex *texture(Texture const&v){return const_cast<Tex*>(static_cast<Tex const*>(v.
 bool canRead(Tex const&t){return t.type!=GL_TEXTURE_3D&&!t.compressed&&!high(t.format);}
 bool accessFace(Tex const&t,GLenum face,int level,GLenum target,GLuint &fb){
  glGenFramebuffers(1,&fb);glBindFramebuffer(target,fb);
- glFramebufferTexture2D(target,GL_COLOR_ATTACHMENT0,face,t.id,level);
+ glFramebufferTexture2D(target,GL_COLOR_ATTACHMENT0,face,t.id,level-t.cut);
  if(!g.strictGL&&t.internal==GL_RGBA8)return true;   // always complete
  return glCheckFramebufferStatus(target)==GL_FRAMEBUFFER_COMPLETE;
 }
 }
+// The card refused the storage, or the lock can't be done. Whoever asked writes the picture all the same (Texture::loadSurface), and without
+// memory it went to address 0, which a browser lets it write: it destroyed the program's own data. So it gets memory; unlock forgets it.
+void Gl08TextureData::lockNowhere(LockData&l){
+ using namespace Web;
+ if(l.m_format==TF_Native)l.m_format=format;
+ auto f=l.m_format;int const width=l.m_width,height=l.m_height,depth=l.m_depth;
+ if(width<=0||height<=0||depth<=0)return; // nothing to write
+ int const rowBytes=unit(f)?pitch(f,width):width*16,slice=rowBytes*(unit(f)?rows(f,height):height);size_t const all=size_t(slice)*depth;
+ l.m_pitch=rowBytes;l.m_slicePitch=slice;
+ if(active){l.m_pixelData=Web::nowhere(all);return;} // a lock within a lock: the outer one goes on
+ stagingBytes=all;Scratch::take(0,staging,stagingBytes);memset(&staging[0],0,stagingBytes);
+ l.m_pixelData=&staging[0];active=&l;nowhere=true;
+}
 void Gl08TextureData::lock(LockData&l){
  using namespace Web;
- if(later){if(Demand::readSmall(*this,l))return;Demand::settle(*this);if(later)return;}
+ if(later){if(Demand::readSmall(*this,l))return;Demand::settle(*this);if(later){lockNowhere(l);return;}}
+ if(missing)Room::retry(*this);
+ if(cut&&filed>=0&&writes>=levels*(type==GL_TEXTURE_CUBE_MAP?6:1)&&(!l.m_readOnly||l.m_level<cut))Room::need(*this); // read, or changed by something else than its file
+ if(cut&&unsigned(l.m_level)<unsigned(cut)){lockNowhere(l);return;}
  int m=l.m_level,x=l.m_x,y=l.m_y,z=l.m_z,width=l.m_width,height=l.m_height,depth=l.m_depth;
  if(l.m_format==TF_Native)l.m_format=format;
  auto f=l.m_format;
@@ -140,7 +176,7 @@ void Gl08TextureData::lock(LockData&l){
    !inRange(y,height,mipDim(h,m))||!inRange(z,depth,mipDim(d,m))||!unit(f)||
    (type==GL_TEXTURE_CUBE_MAP&&unsigned(l.m_cubeFace)>=6)||g.target==this||
    size_t(pitch(f,width))*rows(f,height)>size_t(256*1024*1024/depth)){
-  fail("texture lock","invalid lock or allocation failed");return;
+  fail("texture lock","invalid lock or allocation failed");lockNowhere(l);return;
  }
  int rowBytes=pitch(f,width),slice=rowBytes*rows(f,height);
  stagingBytes=size_t(slice)*depth;Scratch::take(0,staging,stagingBytes);
@@ -167,6 +203,9 @@ void Gl08TextureData::unlock(LockData&l){
  using namespace Web;
  if(later&&Demand::readDone(*this,l))return;
  if(active!=&l){fail("texture unlock","unpaired lock");return;}
+ if(nowhere){
+  if(cut&&!l.m_readOnly&&l.m_level<cut){++writes;if(l.m_level==levels-1&&l.m_width==1&&l.m_height==1)Room::colour(*this,l.m_format,&staging[0]);}
+  nowhere=false;l.m_pitch=l.m_slicePitch=0;l.m_pixelData=nullptr;active=nullptr;Scratch::give(0,staging);return;}
  if(!l.m_readOnly){
   const int x=l.m_x,y=l.m_y,z=l.m_z,m=l.m_level,width=l.m_width,height=l.m_height,depth=l.m_depth;
   GLenum target=face(l.m_cubeFace);TextureFormat f=l.m_format;
@@ -175,7 +214,8 @@ void Gl08TextureData::unlock(LockData&l){
   if(array)glBindTexture(GL_TEXTURE_2D_ARRAY,KeptGround::arrays[into->place.array].id);else glBindTexture(type,id);
   if(compressed&&f==format&&!(x&3)&&!(y&3)){
    if(array)glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY,m,x,y,into->place.layer,width,height,1,internal,GLsizei(stagingBytes),data);
-   else glCompressedTexSubImage2D(target,m,x,y,width,height,internal,GLsizei(stagingBytes),data);
+   else glCompressedTexSubImage2D(target,m-cut,x,y,width,height,internal,GLsizei(stagingBytes),data);
+   if(!array&&filed>=0&&width==mipDim(w,m)&&height==mipDim(h,m))Room::keep(*this,m,data,stagingBytes);
    if(!glCheck("texture upload"))valid=false;
    if(m==levels-1&&x==0&&y==0){
     int slot=type==GL_TEXTURE_CUBE_MAP?int(l.m_cubeFace):0;
@@ -203,8 +243,9 @@ void Gl08TextureData::unlock(LockData&l){
    if(ok&&!pixels)ok=fail("texture upload","converted bytes exceed bound");
    if(ok){
     if(array)glTexSubImage3D(GL_TEXTURE_2D_ARRAY,m,x,y,into->place.layer,width,height,1,GL_RGBA,component,pixels);
-    else if(type==GL_TEXTURE_3D)glTexSubImage3D(target,m,x,y,z,width,height,depth,GL_RGBA,component,pixels);
-    else glTexSubImage2D(target,m,x,y,width,height,GL_RGBA,component,pixels);
+    else if(type==GL_TEXTURE_3D)glTexSubImage3D(target,m-cut,x,y,z,width,height,depth,GL_RGBA,component,pixels);
+    else glTexSubImage2D(target,m-cut,x,y,width,height,GL_RGBA,component,pixels);
+    if(!array&&filed>=0&&component==GL_UNSIGNED_BYTE&&width==mipDim(w,m)&&height==mipDim(h,m))Room::keep(*this,m,pixels,4*texels);
     if(!glCheck("texture upload"))valid=false;
    }
   }else fail("texture upload","incompatible BC source");
@@ -218,6 +259,8 @@ void Gl08TextureData::copyFrom(int m,TextureGraphicsData const&rhs,int sx,int sy
  if(later)Demand::settle(*this);
  if(r.later)Demand::settle(const_cast<Tex&>(r));
  if(later||r.later)return;
+ if(missing)Room::retry(*this);if(cut)Room::need(*this);if(r.cut)Room::need(const_cast<Tex&>(r));
+ if(m<cut||m<r.cut)return;
  if(&r==this||type!=GL_TEXTURE_2D||r.type!=GL_TEXTURE_2D||r.compressed||compressed||!r.valid||!valid||
    m<0||m>=r.levels||m>=levels||!inRange(sx,sw,mipDim(r.w,m))||!inRange(sy,sh,mipDim(r.h,m))||
    !inRange(dx,dw_,mipDim(w,m))||!inRange(dy,dh_,mipDim(h,m))){

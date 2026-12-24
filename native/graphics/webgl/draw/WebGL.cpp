@@ -23,6 +23,7 @@ static_assert(sizeof(void*)==8, "64-bit client required");
 #undef glTexSubImage2D
 #undef glTexSubImage3D
 #include "Demand.inc"
+#include "Room.inc"
 #ifdef SWG_CONTACT
 #include "Contact.inc"
 #endif

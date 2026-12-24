@@ -59,7 +59,7 @@ void prepareApi(Gl_api&a){
  a.update=[](float t){g.elapsed=t;g.time+=t;g.vs[48][0]=g.time;};
  a.beginScene=begin;a.endScene=end;
  a.lockBackBuffer=lockBack;a.unlockBackBuffer=unlockBack;
- a.present=[]{bool const shown=present();Ahead::step();Demand::step();return shown;}; // R5-MATS-10: links for later, after this frame is handed over
+ a.present=[]{bool const shown=present();Ahead::step();Demand::step();Room::step();return shown;}; // R5-MATS-10: links for later, after this frame is handed over
  a.presentToWindow=[](HWND,int,int){return fail("presentToWindow","one canvas only");};
  a.setRenderTarget=[](Texture*t,CubeFace f,int m){bindTarget(t?texture(*t):nullptr,f,m);};
  a.copyRenderTargetToNonRenderTargetTexture=copyFromTarget;

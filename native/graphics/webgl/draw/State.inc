@@ -173,6 +173,7 @@ void detachTarget(){
 void bindTarget(Tex *t,CubeFace face,int level){
  if(t&&t->later){Demand::settle(*t);if(t->later)return;}
  if(!t){detachTarget();return;}
+ if(t->missing)Room::retry(*t);if(t->cut){Room::need(*t);if(t->cut)return;}
  if(!t->valid||t->active||t->compressed||t->type==GL_TEXTURE_3D||level<0||level>=t->levels||
    (t->type==GL_TEXTURE_CUBE_MAP&&unsigned(face)>=6)){fail("bind target","invalid target");return;}
  int w=mipDim(t->w,level),h=mipDim(t->h,level);
@@ -399,6 +400,7 @@ bool present(){
 #endif
 #ifdef SWG_TRANSFER_PRESENT
  Gamma::restore();   // R2-GFX-06: the transferred frame is corrected, the kept backbuffer is not
+ guardLow();
  if(SwgScreen::direct)glCheckShown(gate.settle());else gate.clear();
  PerfBlock::direct(SwgScreen::direct);
 #endif
