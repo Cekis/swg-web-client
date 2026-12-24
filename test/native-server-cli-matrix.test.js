@@ -4,16 +4,14 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { Agent, createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { gateway } from '../server.js';
+import { bareGateway } from './bare-gateway.mjs';
 
-// Resolve symlinks so server.js's `import.meta.url === pathToFileURL(process.argv[1]).href`
-// guard matches even when executed from a symlinked temp harness.
-const SERVER_PATH = realpathSync(fileURLToPath(new URL('../server.js', import.meta.url)));
+const SERVER_PATH = bareGateway();
 const DEFAULT_WEB_PORT = 8787;
 const READY_LINE = 'Press Ctrl+C to stop.';
 const START_TIMEOUT_MS = 8000;

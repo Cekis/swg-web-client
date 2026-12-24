@@ -7,11 +7,11 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { gateway } from '../server.js';
+import { bareGateway } from './bare-gateway.mjs';
 import { createNativeApp } from '../lib/native-app.js';
 
-const SERVER_PATH = fileURLToPath(new URL('../server.js', import.meta.url));
+const SERVER_PATH = bareGateway();
 const sha256 = data => createHash('sha256').update(data).digest('hex');
 
 function makeTempDir(t, prefix = 'swg-startup-flags-') {

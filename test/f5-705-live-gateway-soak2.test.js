@@ -22,11 +22,11 @@ import { Agent, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { gateway } from '../server.js';
+import { bareGateway } from './bare-gateway.mjs';
 import { MAX_RANGE } from '../lib/native-app.js';
 
-const SERVER_CLI = fileURLToPath(new URL('../server.js', import.meta.url));
+const SERVER_CLI = bareGateway();
 const DEFAULT_TARGET = { host: '127.0.0.1', port: 41002 };
 const ARCHIVE_HDR = { 'X-SWG-Archive': 'range-v1' };
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
