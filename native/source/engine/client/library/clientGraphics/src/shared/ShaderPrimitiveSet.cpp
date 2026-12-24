@@ -18,6 +18,7 @@
 #include "clientGraphics/StaticIndexBuffer.h"
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedDebug/Profiler.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedMath/Transform.h"
@@ -33,6 +34,109 @@
 // ======================================================================
 
 Tag const TAG_DOT3 = TAG(D,O,T,3);
+Tag const TAG_NRML = TAG(N,R,M,L);
+Tag const TAG_CNRM = TAG(C,N,R,M);
+Tag const TAG_MAIN = TAG(M,A,I,N);
+
+// ----------------------------------------------------------------------
+// The surface over which a texture coordinate set, read as relief directions, follows the picture (within 45 degrees),
+// for that set and for another, from up to 512 triangles all over the mesh. False if the picture has no direction there.
+
+static bool measureReliefSets(StaticVertexBuffer const &vb, StaticIndexBuffer const &ib, int const pictureSet, int const (&sets)[2], float (&fitting)[2])
+{
+	int const triangles = ib.getNumberOfIndices() / 3;
+	int const step = 1 + triangles / 512;
+	float measured = 0.f;
+	fitting[0] = fitting[1] = 0.f;
+
+	vb.lockReadOnly();
+	ib.lockReadOnly();
+	VertexBufferReadIterator const first = vb.beginReadOnly();
+	Index const *const indices = ib.beginReadOnly();
+	for (int t = 0; t < triangles; t += step)
+	{
+		Vector position[3];
+		float u[3], v[3];
+		for (int k = 0; k < 3; ++k)
+		{
+			VertexBufferReadIterator const corner = first + indices[3 * t + k];
+			position[k] = corner.getPosition();
+			corner.getTextureCoordinates(pictureSet, u[k], v[k]);
+		}
+
+		Vector const a = position[1] - position[0];
+		Vector const b = position[2] - position[0];
+		float const across = (u[1] - u[0]) * (v[2] - v[0]) - (v[1] - v[0]) * (u[2] - u[0]);
+		float const surface = a.cross(b).magnitude();
+		Vector along = a * (v[2] - v[0]) - b * (v[1] - v[0]);
+		if (across == 0.f || !(surface > 0.f) || !along.normalize())
+			continue;
+		if (across < 0.f)
+			along = -along;
+
+		measured += surface;
+		for (int s = 0; s < 2; ++s)
+		{
+			Vector read;
+			for (int k = 0; k < 3; ++k)
+			{
+				VertexBufferReadIterator const corner = first + indices[3 * t + k];
+				float x = 0.f, y = 0.f, z = 0.f, w = 0.f;
+				switch (vb.getTextureCoordinateSetDimension(sets[s]))
+				{
+				case 1: corner.getTextureCoordinates(sets[s], x); break;
+				case 2: corner.getTextureCoordinates(sets[s], x, y); break;
+				case 3: corner.getTextureCoordinates(sets[s], x, y, z); break;
+				default: corner.getTextureCoordinates(sets[s], x, y, z, w); break;
+				}
+				read += Vector(x, y, z);
+			}
+			if (read.normalize() && read.dot(along) > 0.707f)
+				fitting[s] += surface;
+		}
+	}
+	ib.unlock();
+	vb.unlock();
+	return measured > 0.f;
+}
+
+// ----------------------------------------------------------------------
+// The texture coordinate set that really holds a mesh's relief directions, or -1 to leave the shader as it is: when it
+// points at them already, or when the mesh has none, or more than one set that could be meant, or when they follow the
+// picture worse than what is read today (some far levels). Off by default (HD only).
+
+static int misplacedReliefSet(StaticShader const &shader, StaticVertexBuffer const *vb, StaticIndexBuffer const *ib)
+{
+	static bool const on = ConfigFile::getKeyBool("NextGen/Materials", "reliefFromMeshLayout", false);
+	uint8 present = 0;
+	if (!on || !vb || !shader.getTextureCoordinateSet(TAG_DOT3, present))
+		return -1;
+
+	int const sets = vb->getNumberOfTextureCoordinateSets();
+	if (present < sets && vb->getTextureCoordinateSetDimension(present) >= 3)
+		return -1;
+
+	int found = -1;
+	for (int i = 0; i < sets; ++i)
+		if (vb->getTextureCoordinateSetDimension(i) == 4)
+		{
+			if (found >= 0)
+				return -1;
+			found = i;
+		}
+
+	if (found >= 0 && present < sets && ib)
+	{
+		uint8 picture = 0;
+		if (!shader.getTextureCoordinateSet(TAG_NRML, picture) && !shader.getTextureCoordinateSet(TAG_CNRM, picture))
+			IGNORE_RETURN(shader.getTextureCoordinateSet(TAG_MAIN, picture));
+		int const candidates[2] = { present, found };
+		float fitting[2];
+		if (picture < sets && vb->getTextureCoordinateSetDimension(picture) == 2 && measureReliefSets(*vb, *ib, picture, candidates, fitting) && fitting[1] < fitting[0])
+			return -1;
+	}
+	return found;
+}
 
 // ======================================================================
 
@@ -173,6 +277,29 @@ ShaderPrimitiveSet::LocalShaderPrimitive::LocalShaderPrimitive(const Appearance 
 		m_modifiableShader = modifiableShader;
 		m_constShader->release();
 		m_constShader = m_modifiableShader;
+	}
+
+	// a customizable shader is our own copy already; one that switches between several has no static shader
+	StaticShader const *const drawnShader = m_constShader->getStaticShader();
+	int const reliefSet = drawnShader ? misplacedReliefSet(*drawnShader, m_template.getVertexBuffer(), m_template.getIndexBuffer()) : -1;
+	if (reliefSet >= 0)
+	{
+		if (!m_modifiableShader && drawnShader == m_constShader)
+		{
+			// one repaired copy for every placed piece of this mesh, so that they can still be drawn together
+			Shader const *const shared = m_template.fetchReliefShader(*drawnShader, TAG_DOT3, static_cast<uint8>(reliefSet));
+			m_constShader->release();
+			m_constShader = shared;
+		}
+		else
+		{
+			if (!m_modifiableShader)
+			{
+				m_modifiableShader = m_constShader->convertToModifiableShader();
+				m_constShader = m_modifiableShader;
+			}
+			m_modifiableShader->getStaticShader()->setTextureCoordinateSet(TAG_DOT3, static_cast<uint8>(reliefSet));
+		}
 	}
 
 	m_radius = shaderPrimitiveTemplate.getApproximateRadius();

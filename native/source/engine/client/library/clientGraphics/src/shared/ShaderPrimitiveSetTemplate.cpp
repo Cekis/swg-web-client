@@ -21,6 +21,7 @@
 #include "clientGraphics/ShaderTemplate.h"
 #include "clientGraphics/ShaderTemplateList.h"
 #include "clientGraphics/StaticIndexBuffer.h"
+#include "clientGraphics/StaticShader.h"
 #include "clientGraphics/StaticShaderTemplate.h"
 #include "clientGraphics/SwitchShaderTemplate.h"
 #include "clientGraphics/SystemIndexBuffer.h"
@@ -787,6 +788,7 @@ ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::LocalShaderPrimitiveTe
 	m_owner(owner),
 #endif
 	m_shaderTemplate(&shaderTemplate),
+	m_reliefShader(NULL),
 	m_vertexBuffer(NULL),
 	m_indexBuffer(NULL),
 	m_sortedIndices(NULL),
@@ -804,6 +806,8 @@ ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::LocalShaderPrimitiveTe
 ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::~LocalShaderPrimitiveTemplate()
 {
 	//lint -esym(1740, LocalShaderPrimitiveTemplate::m_shaderTemplate) // not freed or zero'ed // it's okay, it's reference counted
+	if (m_reliefShader)
+		m_reliefShader->release();
 	NOT_NULL(m_shaderTemplate);
 	m_shaderTemplate->release();
 
@@ -1302,6 +1306,19 @@ Shader *ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::fetchModifiabl
 {
 	NOT_NULL(m_shaderTemplate);
 	return m_shaderTemplate->fetchModifiableShader();
+}
+
+// ----------------------------------------------------------------------
+
+const Shader *ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate::fetchReliefShader(const StaticShader &original, Tag const tag, uint8 const textureCoordinateSet) const
+{
+	if (!m_reliefShader)
+	{
+		m_reliefShader = original.fetchModifiable();
+		m_reliefShader->setTextureCoordinateSet(tag, textureCoordinateSet);
+	}
+	m_reliefShader->fetch();
+	return m_reliefShader;
 }
 
 // ----------------------------------------------------------------------

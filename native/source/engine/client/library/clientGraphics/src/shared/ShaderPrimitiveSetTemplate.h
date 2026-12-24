@@ -13,6 +13,7 @@
 
 #include "sharedCollision/BoxExtent.h"
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/StlForwardDeclaration.h"
+#include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/Tag.h"
 #include "sharedMath/Vector.h"
 
 class  Appearance;
@@ -26,6 +27,7 @@ class  ShaderPrimitiveSet;
 struct ShaderPrimitiveSortKey;
 class  ShaderTemplate;
 class  StaticIndexBuffer;
+class  StaticShader;
 class  StaticVertexBuffer;
 class  SystemIndexBuffer;
 class  SystemVertexBuffer;
@@ -58,6 +60,7 @@ public:
 
 		const Shader *fetchShader() const;
 		Shader       *fetchModifiableShader() const;
+		const Shader *fetchReliefShader(const StaticShader &original, Tag tag, uint8 textureCoordinateSet) const; // one repaired copy for the mesh
 		int           getVertexBufferSortKey() const;
 
 		const ShaderTemplate *getShaderTemplate() const;
@@ -229,6 +232,7 @@ public:
 #endif
 
 		const ShaderTemplate            *m_shaderTemplate;
+		mutable StaticShader            *m_reliefShader; // NULL unless asked for
 		StaticVertexBuffer              *m_vertexBuffer;
 		StaticIndexBuffer               *m_indexBuffer;
 		SortedIndexBufferList           *m_sortedIndices;
