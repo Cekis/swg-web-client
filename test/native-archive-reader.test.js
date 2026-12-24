@@ -22,10 +22,12 @@ function readerScript() {
 
 const slots = 6, slotWords = 10, control = 1024, heapStart = 65536, total = 9999999;
 
-function start(fetch, origin = 'http://127.0.0.1:1') {
+function start(fetch, origin = 'http://127.0.0.1:1', quietMs = 10000) {
   const wasmMemory = new WebAssembly.Memory({ initial: 32, maximum: 32, shared: true });
   const words = new Int32Array(wasmMemory.buffer);
-  new Function('ctl', 'slots', 'wasmMemory', 'self', 'fetch', 'UTF8ToString', readerScript())(BigInt(control), slots, wasmMemory, { location: { origin } }, fetch, () => 'abc');
+  words[control / 4 + 1] = quietMs;
+  const timer = (work, ms) => setInterval(work, ms).unref();   // the reader's clock runs for good; the test must end
+  new Function('ctl', 'slots', 'wasmMemory', 'self', 'fetch', 'UTF8ToString', 'setInterval', readerScript())(BigInt(control), slots, wasmMemory, { location: { origin } }, fetch, () => 'abc', timer);
   const ask = async (k, offset, length, dest) => {
     const s = control / 4 + 2 + k * slotWords;
     words[s + 1] = offset; words[s + 2] = length; words[s + 3] = total;
@@ -40,7 +42,7 @@ function start(fetch, origin = 'http://127.0.0.1:1') {
     Atomics.store(words, s, 0); Atomics.notify(words, s);
     return words[s + 4];
   };
-  return { ask, bytes: new Uint8Array(wasmMemory.buffer), status: () => Atomics.load(words, control / 4) };
+  return { ask, quiet: k => words[control / 4 + 2 + k * slotWords + 5], bytes: new Uint8Array(wasmMemory.buffer), status: () => Atomics.load(words, control / 4) };
 }
 
 const value = at => at * 7 + 3 & 255;
@@ -89,6 +91,33 @@ test('a wrong answer is never taken for a right one, and the next request works 
     change = {};
     assert.equal(await r.ask(0, 50, 3000, heapStart), 3000);
   }
+});
+
+// An answer whose body sends nothing and ends only when it is broken off.
+const silent = (url, options) => ({ ...answer(url, options), body: new ReadableStream({ type: 'bytes', start(c) { options.signal.addEventListener('abort', () => c.error(options.signal.reason)); } }) });
+
+test('an answer that stays silent is broken off and asked for once more, a slow one is not', async () => {
+  let asked = 0, silences = 1;
+  const r = start(async (url, options) => ++asked <= silences ? silent(url, options) : answer(url, options), undefined, 200);
+  assert.equal(await r.ask(0, 50, 3000, heapStart), 3000);
+  assert.deepEqual([asked, r.quiet(0)], [2, 1]);
+  asked = 0; silences = 2;
+  assert.notEqual(await r.ask(0, 50, 3000, heapStart), 3000);   // twice: the game asks the other way
+  assert.deepEqual([asked, r.quiet(0)], [2, 2]);
+
+  let requests = 0;
+  const slow = start(async (url, options) => {
+    ++requests;
+    let at = 0;
+    const body = new ReadableStream({ type: 'bytes', async pull(c) {
+      if (at === 8) { c.close(); c.byobRequest?.respond(0); return; }
+      await new Promise(done => setTimeout(done, 60));
+      c.enqueue(Uint8Array.of(value(50 + at++)));
+    } });
+    return { ...answer(url, options), body };
+  }, undefined, 200);
+  assert.equal(await slow.ask(0, 50, 8, heapStart), 8);   // 480 ms in all, never 200 without a byte
+  assert.deepEqual([requests, slow.quiet(0)], [1, 0]);
 });
 
 test('elsewhere than on the local page the reader says no, and the game reads as before', () => {
