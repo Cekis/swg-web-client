@@ -12,6 +12,7 @@
 
 //===================================================================
 
+#include "sharedFile/FileEdition.h"
 #include "clientTerrain/ClientRadialFloraManager.h"
 #include "clientTerrain/ClientProceduralTerrainAppearance.h"
 
@@ -38,6 +39,9 @@ public:
 
 	virtual void alter (float elapsedTime);
 	virtual void draw () const;
+
+	// New plants of one more kind in this edition. False: every kind has it.
+	bool changeEditionNext (FileEdition::Type edition);
 	virtual bool collide (const Vector& start_w, const Vector& end_w, CollisionInfo& result) const;
 	virtual bool approximateCollide (const Vector& start_w, const Vector& end_w, CollisionInfo& result) const;
 
@@ -64,7 +68,35 @@ private:
 
 private:
 
+	// One entry per radial node slot, in the same order. A resting plant's alter() is known to change nothing, so it is
+	// skipped until something wakes it (see StaticRadialNode::wake).
+	struct PlantRest
+	{
+		enum State { S_awake, S_resting, S_empty };
+
+		State state;
+		float x, y, z;    // world sphere around the collision box of the level at rest
+		float radius;     // 0: not known, always run the exact test
+
+		// The model at rest, for comparison only. HD sharpening exchanges an
+		// object's model without telling the plant, which wakes it.
+		Appearance const * appearance;
+
+		PlantRest () : state (S_awake), x (0.f), y (0.f), z (0.f), radius (0.f), appearance (0) {}
+
+		bool isResting (Appearance const * const now) const { return state == S_resting && appearance == now; }
+	};
+
+	mutable std::vector<PlantRest> m_plantRest;
+
 	mutable FloraNodeList  m_floraNodeList;
+
+	// Models of the planet's plant kinds, asked for on arrival, one per frame.
+	struct AheadKind;
+	std::vector<AheadKind*> m_aheadKinds;
+	int                     m_aheadFamily;
+	int                     m_aheadChild;
+	void                    loadNextKindAhead ();
 	FindFloraFunction      m_findFloraFunction;
 
 #ifdef _DEBUG

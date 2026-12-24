@@ -12,6 +12,7 @@
 
 //===================================================================
 
+#include "sharedFile/FileEdition.h"
 #include "clientTerrain/ClientProceduralTerrainAppearance.h"
 #include "clientTerrain/ClientRadialFloraManager.h"
 #include "sharedMath/PackedRgb.h"
@@ -38,6 +39,9 @@ public:
 
 	virtual void alter(float elapsedTime);
 	virtual void draw () const;
+
+	// New plants of one more kind in this edition. False: every kind has it.
+	bool changeEditionNext (FileEdition::Type edition);
 
 private:
 
@@ -97,6 +101,19 @@ private:
 	FloraBucketList            m_floraBucketList;
 	FindFloraFunction          m_findFloraFunction;
 	const bool                 m_applyColor;
+
+	// Materials of the planet's grass kinds, fetched on arrival, one per frame.
+	struct AheadShader
+	{
+		const Shader*     shader;
+		char const *      name;     // of the terrain's radial group
+		FileEdition::Type edition;
+		AheadShader (const Shader* s, char const * n, FileEdition::Type e) : shader (s), name (n), edition (e) {}
+	};
+	std::vector<AheadShader>   m_aheadShaders;
+	int                        m_aheadFamily;
+	int                        m_aheadChild;
+	void                       fetchNextKindAhead();
 
 private:
 

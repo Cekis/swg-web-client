@@ -10,6 +10,8 @@
 #include "clientTerrain/FirstClientTerrain.h"
 #include "clientTerrain/ClientRadialFloraManager.h"
 
+#include "ShownGround.h"
+
 #include "sharedCollision/BoxExtent.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFoundation/ExitChain.h"
@@ -177,8 +179,24 @@ using namespace ClientRadialFloraManagerNamespace;
 
 //-------------------------------------------------------------------
 
+namespace
+{
+	bool s_followShownGround = true;
+
+	// Valid inside one update () only. Plants are updated by one thread.
+	ShownGround s_shownGround;
+}
+
+bool ClientRadialFloraManager::followsShownGround ()
+{
+	return s_followShownGround;
+}
+
+//-------------------------------------------------------------------
+
 void ClientRadialFloraManager::install ()
 {
+	s_followShownGround = ConfigFile::getKeyBool ("ClientTerrain", "plantsLocal", true);
 	ClearFloraEntry::install ();
 	DebugFlags::registerFlag (ms_renderClearFloraEntryMap, "ClientTerrain", "renderClearFloraEntryMap");
 	DebugFlags::registerFlag (ms_debugReport, "ClientTerrain", "reportClientRadialFloraManager", debugReport);
@@ -243,6 +261,20 @@ void ClientRadialFloraManager::removeClearFloraObject (const Object* const objec
 	}
 
 	clearFloraEntries_w.clear(); // safety fallback to avoid crashes. This *shouldn't* be needed.
+}
+
+//-------------------------------------------------------------------
+
+bool ClientRadialFloraManager::getClearFloraArea (const Object* const object, Rectangle2d& area)
+{
+	ClearFloraEntryMap::iterator const iter = ms_clearFloraEntryMap.find (object);
+	if (iter == ms_clearFloraEntryMap.end ())
+		return false;
+
+	ClearFloraEntry const & entry = *iter->second;
+	area = Rectangle2d (entry.m_center_w.x - entry.m_radius, entry.m_center_w.z - entry.m_radius,
+		entry.m_center_w.x + entry.m_radius, entry.m_center_w.z + entry.m_radius);
+	return true;
 }
 
 //===================================================================
@@ -606,6 +638,21 @@ void ClientRadialFloraManager::markRegionDirty (const Rectangle2d& rectangle)
 
 //-------------------------------------------------------------------
 
+void ClientRadialFloraManager::markGroundShown (const std::vector<Rectangle2d>& areas)
+{
+	// Nobody reads the list while the plants are not drawn. Do not let it grow.
+	if (m_shownList.size () + areas.size () > 65536)
+	{
+		m_shownList.clear ();
+		markRegionDirty (Rectangle2d (-8192.f, -8192.f, 8192.f, 8192.f));
+		return;
+	}
+
+	m_shownList.insert (m_shownList.end (), areas.begin (), areas.end ());
+}
+
+//-------------------------------------------------------------------
+
 void ClientRadialFloraManager::markExtentDirty (const BoxExtent* const extent)
 {
 	NOT_NULL (extent);
@@ -623,6 +670,7 @@ void ClientRadialFloraManager::markExtentDirty (const BoxExtent* const extent)
 void ClientRadialFloraManager::maximumDistanceChanged ()
 {
 	m_regionList.clear ();
+	m_shownList.clear ();
 
 	RadialNodeList::iterator rni;
 	for (rni=m_radialNodeList.begin();rni!=m_radialNodeList.end();++rni)
@@ -801,6 +849,7 @@ ClientRadialFloraManager::RadialNode* ClientRadialFloraManager::createRadialNode
 void ClientRadialFloraManager::clearRegionList () const
 {
 	m_regionList.clear ();
+	m_shownList.clear ();
 }
 
 //-------------------------------------------------------------------
@@ -811,7 +860,7 @@ bool ClientRadialFloraManager::isWithinDirtyRegion (float x, float y) const
 		if ((*iterator).isWithin (x, y))
 			return true;
 
-	return false;
+	return s_shownGround.isMarked (x, y);
 }
 
 //-------------------------------------------------------------------
@@ -949,7 +998,19 @@ void ClientRadialFloraManager::update (const Vector& origin) const
 	bool const anchored = m_marshUnderstory || m_stablePlacement;
     float const limit = m_marshUnderstory ? std::min(m_maximumDistance,
 		std::max(0.f, ClientProceduralTerrainAppearance::getStaticNonCollidableFloraDistance())) : m_maximumDistance;
-	if (newOrigin == m_oldOrigin && m_regionList.empty () && (!anchored || limit == m_marshLastLimit))
+
+	// Changed ground outside the circle concerns no plant here.
+	s_shownGround.end ();
+	if (!m_shownList.empty ())
+	{
+		s_shownGround.begin (newOrigin.x, newOrigin.z, m_maximumDistance);
+		for (RegionList::const_iterator area = m_shownList.begin (); area != m_shownList.end (); ++area)
+			s_shownGround.add (area->x0, area->y0, area->x1, area->y1);
+		m_shownList.clear ();
+	}
+	bool const groundChanged = !m_regionList.empty () || s_shownGround.any ();
+
+	if (newOrigin == m_oldOrigin && !groundChanged && (!anchored || limit == m_marshLastLimit))
 	{
 		return;
 	}
@@ -1001,7 +1062,7 @@ void ClientRadialFloraManager::update (const Vector& origin) const
 		//-- see if we need to replace a RadialNode
 		// The small decorative ring must also reassess clear zones while
 		// stationary, including terrain edits and newly placed buildings.
-		bool const resample = anchored && !m_regionList.empty() &&
+		bool const resample = anchored && groundChanged &&
 			isWithinDirtyRegion(ri->position_x,ri->position_z);
 		if (outsideCircle || !ri->floraAllowed || resample)
 		{
@@ -1068,6 +1129,15 @@ void ClientRadialFloraManager::update (const Vector& origin) const
 		if (!anchored)
 			_verifyRadialNodeReference(*ri);
 	#endif
+
+		//-- a building may have come to stand here after the plant
+		if (ri->hasFlora && !anchored && !needsHeightSet && s_shownGround.isMarked (ri->position_x, ri->position_z) &&
+			shouldClearFlora (ri->position_x, ri->position_z, mapHalfWidthInMeters))
+		{
+			radialNode->setHasFlora (false);
+			radialNode->setFloraAllowed (false);
+			ri->hasFlora = ri->floraAllowed = false;
+		}
 
 		//-- make sure the ground hasn't changed from under the object
 		if (ri->hasFlora)

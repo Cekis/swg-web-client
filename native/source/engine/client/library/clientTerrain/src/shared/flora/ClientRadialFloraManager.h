@@ -40,6 +40,12 @@ public:
 	typedef stdvector<std::pair<Vector, float> >::fwd ClearFloraEntryList;
 	static void addClearFloraObject (const Object* object, const ClearFloraEntryList& clearFloraEntryList);
 	static void removeClearFloraObject (const Object* object);
+	static bool getClearFloraArea (const Object* object, Rectangle2d& area);
+
+	// Plants follow the ground that is drawn: only areas whose drawn tile
+	// changed are looked at again. Off: every finished tile marks one box
+	// around all tiles of that frame, as the original does.
+	static bool followsShownGround ();
 
 public:
 
@@ -51,6 +57,7 @@ public:
 
 	void markExtentDirty (const BoxExtent* boxExtent);
 	void markRegionDirty (const Rectangle2d& rectangle);
+	void markGroundShown (const std::vector<Rectangle2d>& areas);
 
 	bool isEnabled () const;
 	void enableMarshUnderstory () { m_marshUnderstory = true; }
@@ -178,6 +185,7 @@ protected:
 	uint32                                   m_seed;
 
 	mutable RegionList                       m_regionList;
+	mutable RegionList                       m_shownList;
 	mutable RadialNodeList                   m_radialNodeList;
 	
 	mutable Vector                           m_oldOrigin;
