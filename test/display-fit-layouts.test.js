@@ -9,6 +9,7 @@ const piece = re => { const m = re.exec(src); assert.ok(m, String(re)); return m
 const fn = name => piece(new RegExp('^function ' + name + '\\([\\s\\S]*?^\\}$', 'm'));
 const { carryLayouts, layoutParse } = new Function([
   piece(/^const LAYOUT_RE = .*$/m), piece(/^const LAYOUT_NEAR = .*$/m), piece(/^const OPTIONS_WINDOW = .*$/m),
+  piece(/^const LAYOUT_BARS = .*$/m), piece(/^const layoutPut = .*$/m), fn('layoutPlace'), fn('layoutBars'), fn('layoutUnsaved'),
   piece(/^const sameBytes = .*$/m), 'const safeErrorText = e => String(e?.message ?? e);',
   fn('layoutReso'), fn('layoutParse'), fn('uiFactor'), fn('layoutUnits'), fn('layoutCarry'), fn('layoutNear'), fn('carryLayouts'),
   'return { carryLayouts, layoutParse };'].join('\n'))();
@@ -25,7 +26,8 @@ function layout(width, height, windows, type = 'UIST', version = '0006') {
     const inner = [chunk('NAME', Buffer.from(w.name + '\0', 'latin1'))];
     if (w.size) inner.push(chunk('SIZE', ints(...w.size)));
     if (w.at) inner.push(chunk('LOCA', ints(...w.at)));
-    inner.push(form('INTS', chunk('DATA', Buffer.concat([Buffer.from('opened\0', 'latin1'), ints(1)]))));
+    const int = (key, v) => chunk('DATA', Buffer.concat([Buffer.from(key + '\0', 'latin1'), ints(v)]));
+    inner.push(form('INTS', Buffer.concat([int('opened', 1), ...Object.entries(w.ints ?? {}).map(([key, v]) => int(key, v))])));
     parts.push(form('OWNE', Buffer.concat(inner)));
   }
   return new Uint8Array(form(type, form(version, Buffer.concat(parts))));
@@ -161,4 +163,53 @@ test('layouts: a copy that cannot be confirmed leaves the live file untouched', 
   fs.writeFile = (p, d) => write.call(fs, p, p.endsWith('.fit') ? d.slice(0, 10) : d);   // a copy that comes back short
   carryLayouts(fs, { width: 3840, height: 2160 }, installed);
   assert.deepEqual(fs.map.get(FILE), original);
+});
+
+// The toolbar and the pet bar save their place as plain numbers, which the engine applies at any picture size.
+const BAR_KEYS = ['toolbarLocationX', 'toolbarLocationY', 'petBarLocationX', 'petBarLocationY'];
+const bars = (...at) => [{ name: 'SwgCuiToolbar', ints: { numPanes: 6, ...Object.fromEntries(BAR_KEYS.map((k, i) => [k, at[i]])), defaultActionSlot: 3 } }];
+const places = bytes => BAR_KEYS.map(k => { const b = Buffer.from(bytes); return b.readInt32LE(b.indexOf(k + '\0', 0, 'latin1') + k.length + 1); });
+const CLASSIC = { width: 1920, height: 1080 }, HD = { width: 2788, height: 1746 };   // HD: factor 1.616, 1725x1080 units
+const toClassic = (fs, w = 1920, h = 1080) => carryLayouts(fs, { width: w, height: h }, installed, undefined, [w, h]);
+const edge = [1350, 994, 1338, 967];                                                // where the game puts them at 1920x1080
+
+test('bars: Classic at 1920x1080, then HD at 2788x1746: both keep their distance to the right edge, and back', () => {
+  const fs = memFs({ [FILE]: layout(1920, 1080, bars(...edge)) });
+  carryLayouts(fs, HD, installed);
+  assert.deepEqual(places(fs.map.get(FILE)), [1155, 994, 1143, 967]);
+  fs.map.set(FILE, layout(2788, 1746, bars(1155, 994, 1143, 967)));                  // the game saves in HD
+  toClassic(fs);
+  assert.deepEqual(places(fs.map.get(FILE)), edge);
+});
+
+test('bars: HD, then Classic in a small picture: both are on the screen, and HD gets its places back', () => {
+  const saved = layout(2788, 1746, [...bars(1155, 994, 1143, 967), ...windows]), fs = memFs({ [FILE]: saved });
+  for (let i = 0; i < 3; i++) {                                                     // three starts that never enter the world
+    toClassic(fs, 1024, 768);
+    assert.deepEqual(places(fs.map.get(FILE)), [454, 682, 442, 655]);               // the places of the original at 1024x768
+  }
+  const now = read(fs.map.get(FILE)), before = read(saved);
+  assert.deepEqual([now.reso, now.windows.slice(1)], [before.reso, before.windows.slice(1)], 'the engine puts the other windows back itself');
+  carryLayouts(fs, HD, installed);
+  assert.deepEqual(fs.map.get(FILE), saved, 'the game never saved: nothing is lost');
+});
+
+test('bars: after a saved game in Classic the older copy is not used again', () => {
+  const fs = memFs({ [FILE]: layout(2788, 1746, bars(1155, 994, 1143, 967)) });
+  toClassic(fs);
+  fs.map.set(FILE, layout(1920, 1080, bars(20, 500, 1338, 967)));                    // moved to the left by the player
+  carryLayouts(fs, HD, installed);
+  assert.deepEqual(places(fs.map.get(FILE)), [20, 500, 1143, 967]);
+});
+
+test('bars: the same picture again: a good place stays and nothing is written; a bar outside comes back', () => {
+  for (const [w, h, at] of [[2788, 1746, [1155, 994, 1143, 967]], [2788, 1746, [0, 0, 700, 1025]]]) {
+    const fs = memFs({ [FILE]: layout(w, h, bars(...at)) });
+    assert.deepEqual(carryLayouts(fs, HD, installed), []); assert.deepEqual(fs.writes, []);
+  }
+  const small = memFs({ [FILE]: layout(1920, 1080, bars(...edge)) });
+  assert.deepEqual(toClassic(small), []); assert.deepEqual(small.writes, []);
+  const broken = memFs({ [FILE]: layout(2788, 1746, bars(...edge)) });              // saved by a version without this repair
+  carryLayouts(broken, HD, installed);
+  assert.deepEqual(places(broken.map.get(FILE)), [1156, 994, 1338, 967]);
 });

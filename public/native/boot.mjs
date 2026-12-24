@@ -1016,6 +1016,11 @@ function layoutReso(bytes) {
 //    interface units (the factor follows the height), each axis anchored to the nearer edge or the centre, and
 //    every window is kept on the screen.
 // A file that cannot be read as a layout is left exactly as it is.
+// The toolbar and the pet bar save their place as plain numbers (SwgCuiToolbar::saveSettings), which the engine applies at any
+// picture size without a look at the edges. So they are brought along like a window, also before a start in Classic, where
+// the engine puts the other windows back itself. The file from before that is kept as .before-classic.bak: if the game never
+// saved, the next start begins from it again. Sizes from ui_ground_hud_toolbar_skinned.inc.
+const LAYOUT_BARS = { toolbarLocation: [569, 84], petBarLocation: [358, 55] }, LAYOUT_BEFORE = '.before-classic.bak';
 const LAYOUT_NEAR = 0.15, LAYOUT_KEEP_RE = /\.(\d{3,5})x(\d{3,5})\.fit$/;
 function layoutParse(bytes) {
   const be = o => ((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0;
@@ -1030,16 +1035,23 @@ function layoutParse(bytes) {
     const len = be(at + 4), next = at + 8 + len;
     if (next > end) return null;
     if (tag(at) === 'FORM' && len >= 4 && tag(at + 8) === 'OWNE') {
-      const w = { size: null, loca: null };
+      const w = { size: null, loca: null, bars: [] };
       for (let c = at + 12; c < next;) {
         if (c + 8 > next) return null;
         const n = be(c + 4);
         if (c + 8 + n > next) return null;
         if (tag(c) === 'SIZE' && n === 8) w.size = c + 8;
         if (tag(c) === 'LOCA' && n === 8) w.loca = c + 8;
+        if (tag(c) === 'FORM' && n >= 4 && tag(c + 8) === 'INTS')
+          for (let d = c + 12, stop = c + 8 + n; d + 8 <= stop; d += 8 + be(d + 4)) {   // DATA: name, 0, int32
+            const m = be(d + 4), at = d + 4 + m;
+            if (tag(d) !== 'DATA' || m < 6 || m > 32 || at + 4 > stop || bytes[at - 1] !== 0) continue;
+            const key = String.fromCharCode(...bytes.subarray(d + 8, at - 1)), size = LAYOUT_BARS[key.slice(0, -1)], axis = 'XY'.indexOf(key.slice(-1));
+            if (size && axis >= 0) w.bars.push({ at, axis, size: size[axis] });
+          }
         c += 8 + n;
       }
-      if (w.size !== null || w.loca !== null) windows.push(w);
+      if (w.size !== null || w.loca !== null || w.bars.length) windows.push(w);
     }
     at = next;
   }
@@ -1051,22 +1063,44 @@ function layoutUnits(width, height, installed) {
   const fs = Math.fround(f), v = n => (fs === 1 ? n : Math.max(1, Math.trunc(Math.fround(Math.fround(Math.fround(n) / fs) + 0.5))));
   return [v(width), v(height)];
 }
+const layoutPut = (out, o, v) => { out[o] = v & 255; out[o + 1] = (v >>> 8) & 255; out[o + 2] = (v >>> 16) & 255; out[o + 3] = (v >>> 24) & 255; };
+// A place in a screen of `to` units for one of `from` units: the nearer edge or the centre stays; trunc keeps a move and its
+// reverse exact. The whole window is kept on the screen.
+function layoutPlace(pos, size, from, to) {
+  const d = to - from, mid = pos + size / 2;
+  const moved = mid < from / 3 ? pos : mid > (2 * from) / 3 ? pos + d : pos + Math.trunc(d / 2);
+  return Math.max(0, Math.min(moved, to - Math.min(size, to)));
+}
+// The toolbar and the pet bar alone. Without `from` they are only kept on the screen. The same bytes if nothing moves.
+function layoutBars(bytes, to, from = to) {
+  const parsed = layoutParse(bytes);
+  let out = bytes;
+  for (const w of parsed?.windows ?? []) for (const b of w.bars) {
+    const pos = parsed.le(b.at), next = layoutPlace(pos, b.size, from[b.axis], to[b.axis]);
+    if (next === pos) continue;
+    if (out === bytes) out = bytes.slice();
+    layoutPut(out, b.at, next);
+  }
+  return out;
+}
+// True if `now` is `before` with other places for the bars and nothing else: the game has not saved since.
+function layoutUnsaved(now, before) {
+  const bars = new Set((layoutParse(before)?.windows ?? []).flatMap(w => w.bars.flatMap(b => [b.at, b.at + 1, b.at + 2, b.at + 3])));
+  return bars.size > 0 && now.length === before.length && now.every((x, i) => x === before[i] || bars.has(i));
+}
 function layoutCarry(bytes, target, installed) {
   const parsed = layoutParse(bytes);
   if (!parsed) return null;
-  const out = bytes.slice();
-  const put = (o, v) => { out[o] = v & 255; out[o + 1] = (v >>> 8) & 255; out[o + 2] = (v >>> 16) & 255; out[o + 3] = (v >>> 24) & 255; };
   const from = layoutUnits(parsed.reso.width, parsed.reso.height, installed), to = layoutUnits(target.width, target.height, installed);
+  const bars = layoutBars(bytes, to, from), out = bars === bytes ? bytes.slice() : bars;
+  const put = (o, v) => layoutPut(out, o, v);
   for (const w of parsed.windows) {
     for (let axis = 0; axis < 2; axis++) {
       const size = w.size === null ? 0 : parsed.le(w.size + 4 * axis);
       const kept = Math.max(0, Math.min(size, to[axis]));
       if (w.size !== null) put(w.size + 4 * axis, kept);
       if (w.loca === null) continue;
-      const pos = parsed.le(w.loca + 4 * axis), d = to[axis] - from[axis], mid = pos + size / 2;
-      // nearer edge or the centre; trunc keeps a move and its reverse exact
-      const moved = mid < from[axis] / 3 ? pos : mid > (2 * from[axis]) / 3 ? pos + d : pos + Math.trunc(d / 2);
-      put(w.loca + 4 * axis, Math.max(0, Math.min(moved, to[axis] - kept)));
+      put(w.loca + 4 * axis, layoutPlace(parsed.le(w.loca + 4 * axis), size, from[axis], to[axis]));
     }
   }
   put(32, target.width); put(36, target.height);
@@ -1081,8 +1115,9 @@ function layoutNear(sizes, target) {
   return best;
 }
 const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-function carryLayouts(FS, target, installed, root = '/swg/profiles') {
-  const changed = [];
+// `classic`: the interface size [width, height] of a start in Classic; then only the two bars are brought along.
+function carryLayouts(FS, target, installed, root = '/swg/profiles', classic = null) {
+  const changed = [], units = classic ?? layoutUnits(target.width, target.height, installed);
   const walk = (dir, depth) => {
     let names;
     try { names = FS.readdir(dir); } catch { return; }
@@ -1098,16 +1133,37 @@ function carryLayouts(FS, target, installed, root = '/swg/profiles') {
       try { live = FS.readFile(path); } catch { continue; }
       const reso = layoutParse(live)?.reso;
       if (!reso) continue;                                   // not a layout we can read: leave it alone
+      const write = (p, data) => {
+        FS.writeFile(p, data);
+        if (!sameBytes(FS.readFile(p), data)) throw Error('layout copy not confirmed');
+      };
+      const same = reso.width === target.width && reso.height === target.height;
+      try {
+        const found = live;
+        if (set.has(name + LAYOUT_BEFORE)) {
+          const before = FS.readFile(path + LAYOUT_BEFORE);
+          if (layoutUnsaved(live, before)) live = before;
+        }
+        // Same size: only a bar outside the screen moves. Another size in HD: layoutCarry below does the bars too.
+        const next = same ? layoutBars(live, units) : classic ? layoutBars(live, units, layoutUnits(reso.width, reso.height, installed)) : live;
+        if (next !== live && classic && !same) write(path + LAYOUT_BEFORE, live);
+        if (!sameBytes(next, found)) {
+          if (!set.has(name + LAYOUT_BACKUP)) { write(path + LAYOUT_BACKUP, found); set.add(name + LAYOUT_BACKUP); }
+          write(path, next);
+          changed.push(path);
+        }
+        live = next;
+      } catch (error) {
+        console.warn('native client: toolbar place skipped:', safeErrorText(error));
+        continue;
+      }
+      if (classic) continue;
       const kept = names.flatMap(n => {
         const m = n.startsWith(name + '.') && LAYOUT_KEEP_RE.exec(n.slice(name.length));
         return m && n === name + '.' + m[1] + 'x' + m[2] + '.fit' ? [{ width: Number(m[1]), height: Number(m[2]), name: n }] : [];
       });
       const liveGroup = layoutNear(kept, reso);
-      if (reso.width === target.width && reso.height === target.height && !liveGroup) continue;  // nothing to do
-      const write = (p, data) => {
-        FS.writeFile(p, data);
-        if (!sameBytes(FS.readFile(p), data)) throw Error('layout copy not confirmed');
-      };
+      if (same && !liveGroup) continue;                      // nothing more to do
       try {
         if (!set.has(name + LAYOUT_BACKUP)) write(path + LAYOUT_BACKUP, live);
         // keep the live layout as its group's copy, at the group's own size, so every size of a group is carried from
@@ -1117,11 +1173,11 @@ function carryLayouts(FS, target, installed, root = '/swg/profiles') {
         if (!own) continue;
         write(dir + '/' + group.name, own);
         if (!liveGroup) kept.push(group);
-        if (reso.width === target.width && reso.height === target.height) continue;
+        if (same) continue;
         const source = layoutNear(kept, target);
         const from = source ? FS.readFile(dir + '/' + source.name) : live;
         const fromReso = layoutParse(from)?.reso;
-        const next = fromReso && fromReso.width === target.width && fromReso.height === target.height ? from : layoutCarry(from, target, installed);
+        const next = fromReso && fromReso.width === target.width && fromReso.height === target.height ? layoutBars(from, units) : layoutCarry(from, target, installed);
         if (!next) continue;
         write(path, next);
         changed.push(path);
@@ -2176,7 +2232,12 @@ export async function boot(doc = document) {
       fit = fitDisplay(fit, installed, null);
       const ref = displayReference(installed);
       carryLayouts(FS, fit ?? { width: ref.width, height: ref.height }, ref);
-    } else fit = null;
+    } else {
+      fit = null;
+      const size = installedDisplay(['options.cfg', 'user.cfg'].map(n => inputs[n])), k = size.uiScale || 1;
+      if (size.width && size.height)
+        carryLayouts(FS, size, displayReference({}), undefined, [Math.round(size.width / k), Math.round(size.height / k)]);
+    }
     if (fit) {
       inputs[DISPLAY_CFG] = displayFitCfg(fit);
       FS.writeFile('/swg/' + DISPLAY_CFG, inputs[DISPLAY_CFG]);
