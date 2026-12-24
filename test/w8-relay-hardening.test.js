@@ -635,7 +635,7 @@ test('W8 fix 7: bindLockedUdp() catches sync throws in probe.close/onErr and kee
   }
 });
 
-test('Commit 15f: udp.on("error") keeps session/peer on EMSGSIZE/ENOBUFS, evicts only primary on EHOSTUNREACH, and closes on EIO', async () => {
+test('Commit 15f: udp.on("error") keeps session/peer on EMSGSIZE/ENOBUFS/EHOSTUNREACH and closes on EIO', async () => {
   const created = [];
   let primarySock = null;
   let secondarySock = null;
@@ -678,25 +678,27 @@ test('Commit 15f: udp.on("error") keeps session/peer on EMSGSIZE/ENOBUFS, evicts
     assert.equal(primarySock.connectCalls.length, 1, 'EMSGSIZE/ENOBUFS must not evict or reconnect primary peer');
     assert.equal(created.length, 3);
 
-    // EHOSTUNREACH evicts only the primary peer without killing session or secondary peers.
-    primarySock.emit('error', Object.assign(new Error('EHOSTUNREACH'), { code: 'EHOSTUNREACH' }));
+    // NET-10: neither loses its port over "host unreachable"; the native client goes on from the same port too.
+    for (const code of ['EHOSTUNREACH', 'ENETUNREACH']) {
+      primarySock.emit('error', Object.assign(new Error(code), { code }));
+      secondarySock.emit('error', Object.assign(new Error(code), { code }));
+    }
     assert.equal(relay.stats().activeSessions, 1, 'EHOSTUNREACH must not kill session');
     assert.equal(primarySock.closed, false);
-    assert.equal(primarySock.disconnectCount, 1, 'EHOSTUNREACH must disconnect evicted primary peer');
-    assert.equal(secondarySock.closed, false, 'EHOSTUNREACH must not evict secondary peer');
-
-    // Evicted primary peer inbound is dropped, while secondary peer inbound still forwards.
-    const droppedBefore = relay.stats().droppedPackets;
-    primarySock.emit('message', Buffer.from('p1-late'), { address: '127.0.0.1', port: p1Port });
-    assert.equal(relay.stats().droppedPackets, droppedBefore + 1);
+    assert.equal(primarySock.disconnectCount, 0, 'the primary peer keeps its port');
+    assert.equal(secondarySock.closed, false, 'the second peer keeps its socket and port');
+    primarySock.emit('message', Buffer.from('p1-reply'), { address: '127.0.0.1', port: p1Port });
     secondarySock.emit('message', Buffer.from('s1-reply'), { address: '127.0.0.1', port: s1Port });
-    assert.equal(relay.stats().packetsOut, 1);
+    assert.equal(relay.stats().packetsOut, 2, 'both servers are still heard');
+    socket.emit('data', makeClientFrame(Buffer.concat([addrHeader('127.0.0.1', s1Port), Buffer.from('s1-again')])));
+    await waitFor(() => secondarySock.sent.length === 2);
+    assert.equal(created.length, 3, 'no new socket, so no new port');
 
-    // Primary slot is released so a new peer reuses primarySock without allocating a new socket.
-    socket.emit('data', makeClientFrame(Buffer.concat([addrHeader('127.0.0.1', 41011), Buffer.from('p2-reclaim')])));
-    await waitFor(() => primarySock.sent.length === 3);
-    assert.equal(created.length, 3);
-    assert.equal(primarySock.connectCalls.length, 2);
+    // Windows names a closed port ECONNRESET: the page is told, as recvfrom tells the native client, and the port stays.
+    const written = () => Buffer.concat(socket.written ?? []).toString('latin1');
+    secondarySock.emit('error', Object.assign(new Error('ECONNRESET'), { code: 'ECONNRESET' }));
+    assert.match(written(), new RegExp(`SWG-ICMP/1 unreach 127\\.0\\.0\\.1 ${s1Port}`));
+    assert.equal(secondarySock.closed, false);
 
     // Fatal EIO closes the session and all sockets.
     primarySock.emit('error', Object.assign(new Error('EIO'), { code: 'EIO' }));

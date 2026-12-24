@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { createSocket } from 'node:dgram';
+import { Socket, createSocket } from 'node:dgram';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
@@ -262,4 +262,28 @@ test('what still waited in the relay when the link broke is handed on after the 
   const nums = back.got.map(s => parseInt(s, 10));
   assert.ok(nums.length > 1800, `handed on ${nums.length}`);
   assert.deepEqual(nums, nums.map((_, i) => n - nums.length + i));
+});
+
+test('a server port that closes while the page is away: the page hears it after the return, and its port stays', async t => {
+  const linked = new Map(), connect = Socket.prototype.connect;
+  Socket.prototype.connect = function (port, ...rest) { linked.set(port, this); return connect.call(this, port, ...rest); };
+  t.after(() => { Socket.prototype.connect = connect; });
+  const { srv, hello, open } = await setup(t);
+  const second = await gameServer(t), third = await gameServer(t), id = newId();
+  const page = await open(id);
+  await hello(page);
+  const b = await hello(page, second), c = await hello(page, third);
+  page.crash();
+  await sleep(50);
+  // Windows names it ECONNRESET, Linux ECONNREFUSED.
+  linked.get(second.port).emit('error', Object.assign(new Error('closed'), { code: 'ECONNRESET' }));
+  linked.get(third.port).emit('error', Object.assign(new Error('closed'), { code: 'ECONNREFUSED' }));
+  linked.get(third.port).emit('error', Object.assign(new Error('passes'), { code: 'EHOSTUNREACH' }));
+  const back = await open(id);
+  await waitFor(() => back.got.length === 2);
+  assert.deepEqual([...back.got].sort(), [second, third].map(s => `SWG-ICMP/1 unreach 127.0.0.1 ${s.port}`).sort());
+  // The same after the return: nobody loses a port.
+  linked.get(second.port).emit('error', Object.assign(new Error('passes'), { code: 'EHOSTUNREACH' }));
+  assert.equal(await hello(back, second, 'x'), b);
+  assert.equal(await hello(back, third, 'x'), c);
 });
