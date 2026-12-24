@@ -121,6 +121,15 @@ namespace ShadowVolumeNamespace
 		return on;
 	}
 
+	// On by default: an edge joins two faces only when they run along it in opposite directions. The original joined
+	// any two, so where three or more faces meet (or one is turned over) both could face the light and the edge stayed
+	// open: a needle of wrong shadow, up to 256 m long.
+	bool closedOutlines ()
+	{
+		static bool const on = ConfigFile::getKeyBool ("ClientObject", "closedOutlines", true);
+		return on;
+	}
+
 	// The quads of one batch are counted with 16 bit indices, three vertices each.
 	int batchLimit ()
 	{
@@ -168,11 +177,12 @@ namespace ShadowVolumeNamespace
 	// Position in the edge list where addEdge has to start: at the open edge with these ends, or at the end of the list.
 	int findOpenEdge (EdgeMap & open, int const v0, int const v1, int const numberOfEdges)
 	{
+		bool const closed = closedOutlines ();
 		std::pair<int, int> const key (std::min (v0, v1), std::max (v0, v1));
-		EdgeMap::iterator const i = open.find (key);
-		if (i == open.end ())
+		EdgeMap::iterator const i = open.lower_bound (closed ? std::make_pair (v1, v0) : key);
+		if (i == open.end () || i->first != (closed ? std::make_pair (v1, v0) : key))
 		{
-			open.insert (std::make_pair (key, numberOfEdges));
+			open.insert (std::make_pair (closed ? std::make_pair (v0, v1) : key, numberOfEdges));
 			return numberOfEdges;
 		}
 		int const edge = i->second;
@@ -1156,7 +1166,7 @@ void ShadowVolume::addEdge (ShadowVolume::Edge* const edgeList, int& numberOfEdg
 		if (edgeList [i].numberOfFaces >= 2)
 			continue;
 
-		if (edgeList [i].v0 == v0 && edgeList [i].v1 == v1)
+		if (edgeList [i].v0 == v0 && edgeList [i].v1 == v1 && !closedOutlines ())
 			break;
 
 		if (edgeList [i].v0 == v1 && edgeList [i].v1 == v0)
@@ -1883,8 +1893,11 @@ void ShadowVolume::extrudeShadowVolume (const Vector& directionToLight_o) const
 						//-- which face was culled?
 						const int unculledFace = shadowPrimitive.compactFaceDotTestArray [edge.face [0]] ? edge.face [0] : edge.face [1];
 
+						if (closedOutlines ())
+							invert = unculledFace == edge.face [1]; // the second face runs from v1 to v0
+
 						int k;
-						for (k = 0; k < 3; ++k)
+						for (k = 0; k < 3 && !closedOutlines (); ++k)
 						{
 							int start    = k;
 							int backward = (k + 2) % 3;
