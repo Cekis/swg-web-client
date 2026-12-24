@@ -125,9 +125,9 @@ SWG_WASM64=1 third_party/build-ffmpeg8.sh     # FFmpeg 8 for wasm64 -> third_par
 SWG_WASM64=1 SWG_SRC_TREE=$PWD/.src-trees/wasm64-<stamp> ./build-all.sh
                                               # every archive from that one tree and one flags file; publishes
                                               # build/sets64/<stamp> only if all of it built and the gates passed
-SWG_SRC_TREE=$PWD/.src-trees/wasm64-<stamp> graphics/webgl/build.sh graphics/webgl <out>
-                                              # the WebGL renderer and shader translator archives
-SWG_SRC_TREE=$PWD/.src-trees/wasm64-<stamp> ./build-visibility.sh <graphics set>/visibility/libswgvisibility.a
+SWG_WASM64=1 SWG_SRC_TREE=$PWD/.src-trees/wasm64-<stamp> ./build-graphics-set.sh <graphics set>
+                                              # clientGraphics, clientTerrain, sharedTerrain, clientTextureRenderer,
+                                              # clientParticle, the visibility library and the WebGL renderer
 SWG_WASM64=1 TERRAIN_SET=<graphics set> app/build-app.sh
                                               # link SwgClient (.mjs + .wasm) from build/current64 and the graphics set
 ```
@@ -140,11 +140,11 @@ match the tree. `build-movie-wasm64.sh` (run by `build-all.sh`) builds the movie
 Each of these stops with one sentence that names what is missing and why:
 
 - `build-all.sh` stops before compiling if a library it builds needs a withheld source file: the files that carry
-  undecided QA controls or trace switches (`HELD.md`), in `clientGame`, `clientUserInterface` and `swgClientUserInterface`.
-- `graphics/webgl/build.sh` stops because six of the files it includes are withheld: they are derived from the original
+  undecided QA controls (`HELD.md`), in `clientGame` and `swgClientUserInterface`.
+- `build-graphics-set.sh` stops for the same reason in `clientGraphics` and `clientTerrain`.
+- `graphics/webgl/build.sh` stops because three of the files it includes are withheld: they are derived from the original
   game's data or from compiled remaster shaders (`graphics/webgl/README.md`).
-- `app/build-app.sh` stops without `TERRAIN_SET` or `GRAPHICS_STUB`: the graphics and terrain set (`clientGraphics`,
-  `clientTerrain`, `sharedTerrain`, `clientTextureRenderer`, `clientParticle`) is not built by a published script yet.
+- `app/build-app.sh` stops without `TERRAIN_SET` (the folder `build-graphics-set.sh` made) or `GRAPHICS_STUB`.
 
 Outside the lab, `run-row-checks.sh` and the parity ratchet say they are skipped: they compare against the native
 reference build, which is not published. In the lab they run and block as before.
