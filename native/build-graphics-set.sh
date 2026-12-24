@@ -20,10 +20,10 @@ if [ -f "$here/HELD.md" ]; then
 fi
 set +u; source "${EMSDK:-$HOME/emsdk}/emsdk_env.sh" >/dev/null 2>&1; source "$SWG_SRC_TREE/FLAGS.sh"; set -u
 set +o pipefail   # lib_files lists folders a library may not have; the count of files and objects below finds what is missing
-# Three differences from the other libraries, as in the released client: assertions stay as the headers set them (no -DNDEBUG),
-# and flags.sh's two safety settings for old code (-fno-strict-aliasing, -ffp-contract=off) go back to the compiler's defaults.
-# SWG_GRAPHICS_SAFE=1 keeps flags.sh's two settings (default 0: as in the released client).
-if [ "${SWG_GRAPHICS_SAFE:-0}" = 1 ]; then plain=""; else plain="-fstrict-aliasing -ffp-contract=on"; fi
+# One difference from the other libraries, as in the released client: assertions stay as the headers set them (no -DNDEBUG).
+# flags.sh's two safety settings for old code (-fno-strict-aliasing, -ffp-contract=off) hold here too; SWG_GRAPHICS_SAFE=0 is the
+# old way, with the compiler's defaults.
+if [ "${SWG_GRAPHICS_SAFE:-1}" = 1 ]; then plain=""; else plain="-fstrict-aliasing -ffp-contract=on"; fi
 export CXXFLAGS="$CXXFLAGS $plain $* -O2" EMCC_CORES=1 OUT
 rm -f "$OUT/MANIFEST.sha256"
 for l in $LIBS; do

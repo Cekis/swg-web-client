@@ -806,6 +806,8 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 
 The sound repairs are not published yet: every file under `clientAudio` stays at its earlier published version, and its new files are not added. The two CombatEffectsManager files, which call new functions of the sound repairs, stay at their earlier version for the same reason. Held files from the list above that changed in the current build are named here too; they stay held.
 
+`GroundScene.cpp` carries the calls for some published changes. Without it these have no effect: the chat line open at its key press (`CuiMessageQueueManager::openChatForTyping`), the player and the target first among bodies without their own hard shadow (`ShadowVolume::setFirstBodies`), and the report of the loading screen. The repairs for a full graphics card, for vanishing rooms and for the hidden window do not need it.
+
 | Path | State |
 |---|---|
 | `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |
