@@ -16,6 +16,7 @@ Source of truth: [server.js](../server.js), [native-app.js](../lib/native-app.js
 | Artwork feed | `SWG_NATIVE_ARTWORK_URL` (requires native app, HD Memory64 launch, matching `X-SWG-Boot`) | Local staged updates only; `X-SWG-Artwork` / `X-SWG-Artwork-Count` headers emitted when `feed \|\| update.count` |
 | Perf frame log (`POST /native/perf`) | `SWG_NATIVE_PERF_DIR` (default `runtime/perf/` when native app is active) | `404` JSON `{ "error": "missing" }` when `perfDir` is unset |
 | Stable archive IDs | `SWG_NATIVE_ID_KEY` (default `runtime/native-archive-id.key`, created mode `0600`) | Falls back to per-process `randomBytes(16)` IDs |
+| Change between Classic and HD while playing | On, when the HD files are complete | `SWG_EDITION_BUTTON=0` turns it off |
 
 The gateway binds to `127.0.0.1:<port>` (`SWG_WEB_PORT` or `package.json` `config.webPort`). `SWG_NATIVE_PRESENT` selects `draw` (default) or `canvas`; any other value throws at startup.
 

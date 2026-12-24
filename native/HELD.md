@@ -808,6 +808,8 @@ The sound repairs are not published yet: every file under `clientAudio` stays at
 
 `GroundScene.cpp` carries the calls for some published changes. Without it these have no effect: the chat line open at its key press (`CuiMessageQueueManager::openChatForTyping`), the player and the target first among bodies without their own hard shadow (`ShadowVolume::setFirstBodies`), and the report of the loading screen. The repairs for a full graphics card, for vanishing rooms and for the hidden window do not need it.
 
+The change between Classic and HD while playing, the pause of a hidden window and the shadow map made on the graphics card also have parts in held files: `Game.cpp`, `GroundScene.cpp`, `Graphics.cpp`, `SwgCuiOptGraphics.cpp`, `ClientProceduralTerrainAppearance.cpp`, `GroundEnvironment.cpp` and `ClientDynamicRadialFloraManager.cpp`.
+
 | Path | State |
 |---|---|
 | `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |
