@@ -2,7 +2,7 @@
 // side (gateway restart, proxy hiccup). One WebSocket = one relay UDP port; an echo peer at 127.0.0.1:9000
 // answers every datagram with "re:" + payload. Control frames (destination 0.0.0.0:0) are recorded, not routed.
 var relay = {
-  next: 51001, connections: 0, live: new Set(), control: [], refuse: 0,
+  next: 51001, connections: 0, live: new Set(), control: [], refuse: 0, liveHello: 0,
   kill() { for (const s of Array.from(this.live)) s.serverClose(); },
   // NET-05: the relay reports an ICMP port unreachable for ip:port to every live WebSocket (control frame)
   unreach(text) {
@@ -15,7 +15,9 @@ var relay = {
     if (d.length < 6) return;
     const port = (d[4] << 8) | d[5];
     if (d[0] === 0 && d[1] === 0 && d[2] === 0 && d[3] === 0 && port === 0) {
-      this.control.push(new TextDecoder().decode(d.subarray(6)));
+      const text = new TextDecoder().decode(d.subarray(6));
+      if (text === 'SWG-LIVE/1') { this.liveHello++; return; }   // R2-NET-LIVE: sent on every open, counted apart
+      this.control.push(text);
       return;
     }
     if (port !== 9000) return;
