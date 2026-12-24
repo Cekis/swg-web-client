@@ -12,6 +12,10 @@
 #include "clientGraphics/ShaderTemplateList.h"
 #include "sharedFile/Iff.h"
 #include "sharedFoundation/TemporaryCrcString.h"
+#include <cctype>
+#include <cmath>
+#include <cstring>
+#include <map>
 #include <string>
 
 // ============================================================================
@@ -224,6 +228,89 @@ void ParticleTexture::load(Iff &iff)
 	DEBUG_WARNING(m_framesPerColumn <= 0, ("ParticleTexture::load_0000() - m_framesPerColumn(%f) <= 0", m_framesPerColumn));
 	DEBUG_WARNING((m_framesPerSecond < 0.0f) && (m_framesPerSecond != -1.0f), ("ParticleTexture::load_0000() - (m_framesPerSecond(%f) < 0) && (m_framesPerSecond != -1)", m_framesPerSecond));
 }
+
+//-----------------------------------------------------------------------------
+int ParticleTexture::getCourse() const
+{
+	if ((m_frameStart < 0) || (m_frameEnd <= m_frameStart) || (m_frameEnd >= m_frameCount) || (m_framesPerSecond == 0.0f))
+		return 0;
+
+	struct Sheet
+	{
+		char const *path;
+		int         count;
+		int         course;
+	};
+
+	static Sheet const s_sheets[] =
+	{
+		#include "ParticleSheetCourse.inc"
+	};
+
+	typedef std::map<uint32, int> Courses;
+	static Courses s_courses; // by path as written; at most as many as there are sheet materials
+
+	uint32 const key = m_shaderPath.getCrc() + static_cast<uint32>(m_frameCount);
+	Courses::const_iterator const known = s_courses.find(key);
+
+	if (known != s_courses.end())
+		return known->second;
+
+	std::string path;
+
+	for (char const *from = m_shaderPath.getString(); *from; ++from)
+	{
+		char const letter = (*from == '\\') ? '/' : static_cast<char>(tolower(static_cast<unsigned char>(*from)));
+
+		if ((letter != '/') || path.empty() || (path[path.size() - 1] != '/'))
+			path += letter;
+	}
+
+	int course = 0;
+
+	for (unsigned int i = 0; i < sizeof(s_sheets) / sizeof(s_sheets[0]); ++i)
+		if ((s_sheets[i].count == m_frameCount) && (path == s_sheets[i].path))
+			course = s_sheets[i].course;
+
+	s_courses[key] = course;
+
+	return course;
+}
+
+//-----------------------------------------------------------------------------
+// R5-EFFECTS-15 begin
+bool ParticleTexture::getNeighbourFrames(int const course, float const particleAgePercent, float const age, int &first, int &second, float &share) const
+{
+	int const usedFrames = (m_frameEnd + 1) - m_frameStart;
+	bool const once = (m_framesPerSecond == -1);
+	float const position = once ? (usedFrames * particleAgePercent) : (age * m_framesPerSecond);
+
+	if ((course == 0) || (usedFrames < 2) || !(position >= 0.0f))
+		return false;
+
+	// A picture is alone in the middle of its time and passes over to the next one until the middle of that one's time
+
+	float const middle = position - 0.5f;
+	int const step = static_cast<int>(floorf(middle));
+
+	if ((step < 0) || (once && (step >= usedFrames - 1)))
+		return false;
+
+	int const from = m_frameStart + step % usedFrames;
+	int const to = m_frameStart + (step + 1) % usedFrames;
+
+	// Last to first only for the full sheet: this is the one pair that was measured
+
+	if ((((course >> from) & 1) == 0) || ((to < from) && (usedFrames != m_frameCount)))
+		return false;
+
+	first = from;
+	second = to;
+	share = middle - static_cast<float>(step);
+
+	return true;
+}
+// R5-EFFECTS-15 end
 
 //-----------------------------------------------------------------------------
 void ParticleTexture::setShaderPath(char const *path)

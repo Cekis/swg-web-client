@@ -402,7 +402,17 @@ int elements(GLenum mode,int primitives){
   default:return 0;
  }
 }
+// Rises with everything that may have changed the depth, so that a copy of it can be used again (Contact.inc).
+static unsigned long long depthChanges=1;
+static void depthMayChange(){
+#if SWG_GL_STATE
+ auto const&mask=GlState::s.depthMask;
+ if(mask.known&&!mask.v&&!GlState::waiting)return;
+#endif
+ ++depthChanges;
+}
 void record(GLenum mode,int n,int copies=1){
+ depthMayChange();
  ++g.draws;++PerfBlock::draws;
  if(mode==GL_TRIANGLES)g.triangles+=n/3*copies;
  else if(mode==GL_TRIANGLE_STRIP||mode==GL_TRIANGLE_FAN)g.triangles+=n-2;

@@ -17,13 +17,103 @@
 #include "clientGraphics/ShaderPrimitiveSorter.h"
 #include "clientGraphics/StaticVertexBuffer.h"
 #include "clientTerrain/PlanetAppearanceTemplate.h"
+#include "sharedFile/FileEdition.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedObject/AlterResult.h"
+#include "sharedObject/AppearanceTemplateList.h"
 
 #include "dpvsObject.hpp"
 
 #include <vector>
 #include <algorithm>
+
+// ======================================================================
+
+namespace PlanetAppearanceNamespace
+{
+	// [ClientTerrain] roundPlanets, default off, HD files only. The value holds for the life of one planet.
+
+	bool isRound(AppearanceTemplate const * const appearanceTemplate)
+	{
+		static bool const s_enabled = ConfigFile::getKeyBool("ClientTerrain", "roundPlanets", false);
+		FileEdition::Type edition = FileEdition::Original;
+
+		return s_enabled && AppearanceTemplateList::getEdition(appearanceTemplate, edition) && (edition == FileEdition::Hd);
+	}
+
+	// R5-EFFECTS-11 begin
+	// The whole planet as one strip. Every angle of the original stays an angle of the finer sphere, and the same formulas give
+	// position, normal and picture place, so nothing moves on the surface; only the outline between those angles gets rounder.
+	// Original: 'lines' rings over half a turn and 'lines' pieces round. Here: at least 128 pieces round, and rings as tall as wide.
+
+	int getMultiple(int const lines, int const least)
+	{
+		return (lines >= least) ? 1 : (least + lines - 1) / lines;
+	}
+
+	int getRoundVertexCount(int const lines)
+	{
+		int const rings = lines * getMultiple(lines, 64);
+		int const pieces = lines * getMultiple(lines, 128);
+
+		return rings * ((pieces + 1) * 2 + 2) - 2;
+	}
+
+	template <class Iterator>
+	void writeRound(Iterator v, int const lines, float const radius, float const uScaleMAIN, float const vScaleMAIN, float const uScaleDETA, float const vScaleDETA, bool const hasSecondUvSet)
+	{
+		int const rings = lines * getMultiple(lines, 64);
+		int const pieces = lines * getMultiple(lines, 128);
+
+		for (int r = 0; r < rings; ++r)
+		{
+			// The lower half is the upper half turned about, as in the original; there the picture starts half a turn later
+
+			bool const lower = (r >= rings / 2);
+			float const sign = lower ? -1.f : 1.f;
+			float const uOffset = lower ? -0.5f : 0.f;
+			int const line = lower ? rings - r : r;
+
+			float angle[2];
+			angle[0] = static_cast<float>(line) * (PI / static_cast<float>(rings));
+			angle[1] = static_cast<float>(lower ? line - 1 : line + 1) * (PI / static_cast<float>(rings));
+
+			for (int j = 0; j <= pieces; ++j)
+			{
+				float const horzAngleRad = static_cast<float>(j) * (PI_TIMES_2 / static_cast<float>(pieces));
+				float const u = 1.f - horzAngleRad / PI_TIMES_2 + uOffset;
+
+				for (int k = 0; k < 2; ++k)
+				{
+					float const x = sign * sin(angle[k]) * sin(horzAngleRad);
+					float const y = sign * cos(angle[k]);
+					float const z = sign * sin(angle[k]) * cos(horzAngleRad);
+					float const t = lower ? 1.f - angle[k] / PI : angle[k] / PI;
+
+					// The first corner of a later ring and the last of an earlier one are written twice: two empty triangles join the rings
+
+					int const copies = ((j == 0) && (k == 0) && (r > 0)) || ((j == pieces) && (k == 1) && (r < rings - 1)) ? 2 : 1;
+
+					for (int copy = 0; copy < copies; ++copy)
+					{
+						v.setPosition(x * radius, y * radius, z * radius);
+						v.setNormal(x, y, z);
+						v.setTextureCoordinates(0, u * uScaleMAIN, t * vScaleMAIN);
+
+						if (hasSecondUvSet)
+							v.setTextureCoordinates(1, u * uScaleDETA, t * vScaleDETA);
+
+						++v;
+					}
+				}
+			}
+		}
+	}
+	// R5-EFFECTS-11 end
+}
+
+using namespace PlanetAppearanceNamespace;
 
 // ======================================================================
 
@@ -293,7 +383,7 @@ PlanetAppearance::PlanetAppearance(PlanetAppearanceTemplate const * const planet
 			m_cloudLocalShaderPrimitiveList = new LocalShaderPrimitiveList;
 		}
 
-		size_t const numberOfLatitudeLines = static_cast<size_t>(planetAppearanceTemplate->getNumberOfLatitudeLines());
+		size_t const numberOfLatitudeLines = m_surfaceVertexBufferList->size();
 		for (size_t i = 0; i < numberOfLatitudeLines; ++i)
 		{
 			m_surfaceLocalShaderPrimitiveList->push_back(new LocalShaderPrimitive(*this, m_surfaceTransform, *m_surfaceShader, *(*m_surfaceVertexBufferList)[i]));
@@ -424,14 +514,35 @@ void PlanetAppearance::createVertexBuffers (float const radius, float const uSca
 	int numberOfLatitideLines = m_planetAppearanceTemplate->getNumberOfLatitudeLines();
 	int numberOfLongitudeLines = m_planetAppearanceTemplate->getNumberOfLatitudeLines();
 
-	int i;
-	for (i = 0; i < numberOfLatitideLines; ++i)
-		vertexBufferList->push_back(0);
-
 	const float vertDeltaRad = PI         / static_cast<float> (numberOfLatitideLines);
 	const float horzDeltaRad = PI_TIMES_2 / static_cast<float> (numberOfLongitudeLines);
 
 	bool const hasSecondUvSet = uScaleDETA > 0.f && vScaleDETA > 0.f;
+
+	if (isRound(m_planetAppearanceTemplate))
+	{
+		VertexBufferFormat format;
+		format.setPosition ();
+		format.setNormal ();
+		format.setNumberOfTextureCoordinateSets (hasSecondUvSet ? 2 : 1);
+		format.setTextureCoordinateSetDimension (0, 2);
+
+		if (hasSecondUvSet)
+			format.setTextureCoordinateSetDimension (1, 2);
+
+		StaticVertexBuffer * const vertexBuffer = new StaticVertexBuffer(format, getRoundVertexCount(numberOfLatitideLines));
+
+		vertexBuffer->lock();
+		writeRound(vertexBuffer->begin(), numberOfLatitideLines, radius, uScaleMAIN, vScaleMAIN, uScaleDETA, vScaleDETA, hasSecondUvSet);
+		vertexBuffer->unlock();
+
+		vertexBufferList->push_back(vertexBuffer);
+		return;
+	}
+
+	int i;
+	for (i = 0; i < numberOfLatitideLines; ++i)
+		vertexBufferList->push_back(0);
 
 	int r;
 	for (r = 0; r < numberOfLatitideLines / 2; ++r)

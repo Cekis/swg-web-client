@@ -28,6 +28,7 @@ struct Program {
  int vsCount,psCount;
  Program *next;
  unsigned mode,role;
+ GLint soft;float softHeld[4]; // R5-EFFECTS-15: -1 in every program but the second form of the particles
  GLint closeup;float closeupHeld[4]; // R5-CLOSEUP: -1 in programs without the layer
  int refs; // R5-MATS-10: passes that use it, plus one while the ahead list keeps it. 0 is one user, as before.
  // PERF-04: the uniform values this program already holds (GL keeps them per program).
@@ -62,7 +63,7 @@ Program *find(GLuint id){
 char error[1024]={};
 int width=0,height=0;
 unsigned samplerCubes=0,samplerVolumes=0;
-float point=-1.f,target=1,opacity=1,fog[4]={},closeupNow[4]={};
+float point=-1.f,target=1,opacity=1,fog[4]={},closeupNow[4]={},softNow[4]={};
 int alpha=0,ref=0;
 bool fail(const char *fmt,...){
  va_list args;va_start(args,fmt);vsnprintf(error,sizeof error,fmt,args);va_end(args);
@@ -92,6 +93,7 @@ Program*makeProgram(GLuint id,unsigned mode,unsigned role,unsigned samplers){
  r->vsCount=r->v<0?0:active(id,"vc",68);r->psCount=r->p<0?0:active(id,"pc",32);
  r->raster=glGetUniformLocation(id,"uRaster");r->fog=glGetUniformLocation(id,"uFog");r->alpha=glGetUniformLocation(id,"uAlpha");r->opacity=glGetUniformLocation(id,"uOpacity");
  r->closeup=samplers>>13&1?glGetUniformLocation(id,"uClose"):-1;
+ r->soft=samplers>>14&1?glGetUniformLocation(id,"uSoft"):-1;
  for(int i=0;i<16;i++){char name[8];snprintf(name,sizeof(name),"s%d",i);r->sampler[i]=samplers>>i&1?glGetUniformLocation(id,name):-1;}
  return r;
 }
@@ -101,6 +103,7 @@ static void freeProgram(Program*,bool);
 #include "LinkAhead.inc"
 #include "rooms.inc"
 #include "Bend.inc"
+#include "particles.inc"
 extern "C" const char* swg_program_error(){return error;}
 extern "C" void swg_material_maps(unsigned on,unsigned share){NativeMaterial::materialMaps=on;NativeMaterial::materialShare=share>100?100:share;}
 extern "C" void swg_program_viewport(int w,int h){width=w;height=h;}
@@ -124,7 +127,7 @@ static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char*
  ,int cloud=0
 ){
  error[0]=0;
- Ahead::Key key={v,nv,p,np,samplerCubes,samplerVolumes,mode,enhanced,nullptr,cloud,{},!enhanced&&!cloud&&Rooms::pair(vn,pn)};
+ Ahead::Key key={v,nv,p,np,samplerCubes,samplerVolumes,mode,enhanced,nullptr,cloud,{},!enhanced&&!cloud&&Rooms::pair(vn,pn),Particles::asked};
 #ifdef SWG_NATIVE_TERRAIN
  key.terrain=terrain;
 #endif
@@ -160,6 +163,7 @@ static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char*
    fail("terrain signature unavailable");return 0;
  }
 #endif
+ if(key.form&&!Particles::apply(vs,ps,key.form)){fail("no second form: %s",pn?pn:"?");return 0;}
  if(enhanced&&!NativeMaterial::convert(ps,*enhanced,mode)){fail("material signature unavailable");return 0;}
  for(int i=0;i<16;i++){
   if(ps.samplers[i]&&(((ps.volumes>>i&1)&&ps.samplers[i]!=4)||((ps.cubes>>i&1)&&ps.samplers[i]!=3))){
@@ -282,6 +286,7 @@ extern "C" bool swg_program_bind(GLuint id,const float *v,int vc,const float *p,
  if(all||memcmp(tests,r->alphaHeld,sizeof tests)){memcpy(r->alphaHeld,tests,sizeof tests);glUniform2i(r->alpha,alpha,ref);}
  if(all||memcmp(&opacity,&r->opacityHeld,sizeof opacity)){r->opacityHeld=opacity;glUniform1f(r->opacity,opacity);}
  if(r->closeup>=0&&(all||memcmp(closeupNow,r->closeupHeld,sizeof closeupNow))){memcpy(r->closeupHeld,closeupNow,sizeof closeupNow);glUniform4fv(r->closeup,1,closeupNow);}
+ if(r->soft>=0&&(all||memcmp(softNow,r->softHeld,sizeof softNow))){memcpy(r->softHeld,softNow,sizeof softNow);glUniform4fv(r->soft,1,softNow);}
  if(all)for(int i=0;i<16;i++)if(r->sampler[i]>=0)glUniform1i(r->sampler[i],i);
 #ifdef SWG_GL_STATE_VERIFY
  static unsigned long binds=0,checks=0,bad=0;
@@ -335,6 +340,7 @@ extern "C" GLuint swg_program_link(const char* vn,const void* v,size_t nv,const 
 }
 extern "C" void swg_material_closeup(bool on){NativeMaterial::closeup=on;}
 extern "C" void swg_program_closeup(float const*v){memcpy(closeupNow,v,sizeof closeupNow);}
+extern "C" void swg_program_soft(float const*v){memcpy(softNow,v,sizeof softNow);}
 extern "C" void swg_material_named_relief(bool on){NativeMaterial::namedRelief=on;}
 extern "C" void swg_material_families_rest(bool on){NativeMaterial::restFamilies=on;}
 extern "C" void swg_material_families(bool on){NativeMaterial::moreFamilies=on;}
@@ -361,6 +367,17 @@ extern "C" GLuint swg_material_link(const char* vn,const void* v,size_t nv,const
   }while(true);
  }
  return swg_program_link(vn,v,nv,pn,p,np);
+}
+
+// The second form of a particle program (particles.inc). 0 where the pair has none; also where the HD materials have a program of
+// their own for this picture, which the first form then keeps.
+extern "C" GLuint swg_particle_link(const char* vn,const void* v,size_t nv,const char* pn,const void* p,size_t np,unsigned mode,int kind){
+ const NativeMaterial::Case* mismatch=nullptr;
+ if(mode&&NativeMaterial::select(pn,p,np,mode,mismatch))return 0;
+ Particles::asked=kind;
+ GLuint const id=swgLinkInternal(vn,v,nv,pn,p,np,nullptr,0,false);
+ Particles::asked=Particles::None;
+ return id;
 }
 
 extern "C" unsigned swg_leaf_role(GLuint id){

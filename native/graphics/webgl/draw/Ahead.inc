@@ -64,6 +64,11 @@ void created(Pass const*p){
  if(p->m_pixelShader->m_textureSamplers)for(auto const*s:*p->m_pixelShader->m_textureSamplers)
   if(s&&unsigned(s->m_textureIndex)<16&&s->m_textureTag==TAG(E,N,V,M))cubes|=1u<<s->m_textureIndex;
  startLinks(*p->m_vertexShader,*p->m_pixelShader->m_program,cubes);
+ // Without the second form of the particles the first one would draw until the link is done; twice more the work above.
+ if(ParticleForm::wanted&&ParticleForm::kindOf(*p)&&ParticleForm::ofParticles(*p)){
+  auto const*vs=static_cast<VS const*>(p->m_vertexShader->m_graphicsData);auto const*ps=static_cast<PS const*>(p->m_pixelShader->m_program->m_graphicsData);
+  if(vs&&ps&&vs->decoded&&ps->decoded){swg_ahead_begin();ParticleForm::link(*p,*vs,*ps,true);ParticleForm::link(*p,*vs,*ps,false);swg_ahead_end();}
+ }
 }
 static void startItem(Item const&q){
  if(!TreeFile::exists(q.v)||!TreeFile::exists(q.f))return;

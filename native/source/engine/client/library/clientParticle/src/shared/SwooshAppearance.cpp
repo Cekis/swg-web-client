@@ -564,7 +564,13 @@ void SwooshAppearance::renderGeometry() const
 	// Make sure we have sampled some points
 
 	int const splineSubQuads = m_swooshAppearanceTemplate->getSplineSubQuads();
-	int const lockedVertexCount = (static_cast<int>(m_currentValidSamplePositionCount) - 1) * 4 * splineSubQuads;
+
+	// [ClientParticle] finerTrails, default off, HD files only. Every piece is cut into finer ones along the same curve, so that at least
+	// eight lie between two sampled points. Picture place, picture change and length are still worked out on the original pieces.
+
+	static bool const & finerTrails = SwgLive::keep("finerTrails", ConfigFile::getKeyBool("ClientParticle", "finerTrails", false));
+	int const finerPieces = (finerTrails && (splineSubQuads > 0) && (splineSubQuads < 8) && (m_swooshAppearanceTemplate->getFileEdition() == FileEdition::Hd)) ? (8 + splineSubQuads - 1) / splineSubQuads : 1;
+	int const lockedVertexCount = (static_cast<int>(m_currentValidSamplePositionCount) - 1) * 4 * splineSubQuads * finerPieces;
 
 	if (   (m_currentValidSamplePositionCount > 1)
 	    && (lockedVertexCount > 0))
@@ -795,6 +801,51 @@ void SwooshAppearance::renderGeometry() const
 					}
 				}
 
+				Vector const lastA(a);
+				Vector const lastB(b);
+				PackedArgb const lastColor(colorAB);
+				float const firstV = floatingAv;
+				float const lastV = floatingBv;
+
+				for (int finer = 1; finer <= finerPieces; ++finer)
+				{
+				if (finerPieces > 1)
+				{
+					if (finer > 1)
+					{
+						c = b;
+						d = a;
+						colorCD = colorAB;
+						floatingAv = floatingBv;
+					}
+
+					if (finer == finerPieces)
+					{
+						a = lastA;
+						b = lastB;
+						colorAB = lastColor;
+						floatingBv = lastV;
+					}
+					else
+					{
+						float const part = static_cast<float>(finer) / static_cast<float>(finerPieces);
+						float const finerT = (static_cast<float>(j - 1) + part) / static_cast<float>(splineSubQuads);
+						float const finerPercent = vertexPercent - (vertexPercentDelta * finerT);
+						float const alpha = getAlpha(initialAlpha, finerPercent, fadeAlpha);
+
+						if (m_swooshAppearanceTemplate->isMultiplyColorByAlpha())
+							colorAB.setArgb(VectorArgb(alpha, red * alpha, green * alpha, blue * alpha));
+						else
+							colorAB.setArgb(VectorArgb(alpha, red, green, blue));
+
+						CatmullRomSpline::getCatmullRomSplinePoint3d(controlPointTopA, controlPointTopB, controlPointTopC, controlPointTopD, finerT, b);
+						CatmullRomSpline::getCatmullRomSplinePoint3d(controlPointBottomA, controlPointBottomB, controlPointBottomC, controlPointBottomD, finerT, a);
+						getTaperGeometry(finerPercent, taperGeometry, a, b, b);
+
+						floatingBv = firstV + (lastV - firstV) * part;
+					}
+				}
+
 				vbwIter.setPosition(a);
 				vbwIter.setColor0(colorAB);
 				vbwIter.setTextureCoordinates(0, cu, floatingBv + m_shaderScrollPosition);
@@ -818,6 +869,7 @@ void SwooshAppearance::renderGeometry() const
 				vbwIter.setTextureCoordinates(0, du, floatingAv + m_shaderScrollPosition);
 				++vbwIter;
 				++usedVertexCount;
+				}
 
 				// Move the texture along
 

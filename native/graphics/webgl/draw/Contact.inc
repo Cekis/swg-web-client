@@ -28,7 +28,7 @@ static Policy control;
 struct Objects {
  GLuint plane=0,copy=0,tile=0,program=0,solidTex=0;
  GLint params=-1,depthUnit=-1,tileUnit=-1,solidUnit=-1,doneUnit=-1,behindAt=-1;
- int w=0,h=0,solidW=0,solidH=0;unsigned tileWidth=Policy::Size;
+ int w=0,h=0,solidW=0,solidH=0;unsigned long long copied=0;unsigned tileWidth=Policy::Size;
  bool proven=false,consumed=false,solid=false;
 };
 static Objects obj;
@@ -99,10 +99,13 @@ static void bindPoint(GLuint id){
  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
 }
 // Mutates texture binding only on the current unit, never engine sampler state.
+static bool reuse=false; // R5-EFFECTS-15, with mixedSoftParticles: a copy nothing has drawn depth over since is still right
 static bool copyPrimary(){
+ GlState::first();
  GLuint const world=Primary::id();   // 0: the canvas; else the multisampled surface
  if(!primary()||GLuint(state(GL_READ_FRAMEBUFFER_BINDING))!=world||GLuint(state(GL_DRAW_FRAMEBUFFER_BINDING))!=world)return false;
  if(obj.copy && (obj.w!=g.width || obj.h!=g.height))return false;
+ if(reuse&&obj.copy&&obj.proven&&obj.copied==depthChanges)return true;
  if(!obj.copy){
   if(!world&&(state(GL_DEPTH_BITS)!=24||state(GL_STENCIL_BITS)!=8||state(GL_SAMPLES)!=0))return false;
   GLint old=state(GL_TEXTURE_BINDING_2D);
@@ -129,7 +132,7 @@ static bool copyPrimary(){
  glBlitFramebuffer(0,0,obj.w,obj.h,0,0,obj.w,obj.h,GL_DEPTH_BUFFER_BIT,GL_NEAREST);
  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,world);
  if(scissor)glEnable(GL_SCISSOR_TEST);
- obj.proven=glCheck("contact depth copy");
+ obj.proven=glCheck("contact depth copy");obj.copied=depthChanges;
  return obj.proven;
 }
 static bool readable(){

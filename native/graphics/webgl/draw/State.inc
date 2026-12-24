@@ -135,6 +135,7 @@ void sceneViewport(int x,int y,int w,int h,real nearZ,real farZ){
  g.viewportW=w;g.viewportH=h;
  vec(g.vs[9],2.f/w,-2.f/h,-1.f-2.f*x/w,1.f+2.f*y/h);
 }
+namespace ParticleForm {static void begin();static void configure();}
 void clip(bool enable,int x,int y,int w,int h){
  if(enable&&(w<0||h<0)){fail("scissor","negative size");return;}
  if(enable)glScissor(x,g.target?y:g.h-y-h,w,h);
@@ -156,6 +157,7 @@ void clear(bool c,uint32 color,bool depth,real z,bool st,uint32 stencil){
  if(g.scissor)glGetIntegerv(GL_SCISSOR_BOX,before);
  glEnable(GL_SCISSOR_TEST);glScissor(rect[0],rect[1],rect[2],rect[3]);
  glClear((c?GL_COLOR_BUFFER_BIT:0)|(depth?GL_DEPTH_BUFFER_BIT:0)|(st?GL_STENCIL_BUFFER_BIT:0));
+ if(depth)++depthChanges;
  if(g.scissor)glScissor(before[0],before[1],before[2],before[3]);else glDisable(GL_SCISSOR_TEST);
 }
 void resetViewport(int w,int h){
@@ -334,6 +336,7 @@ bool install(Gl_install*p){
 #ifdef SWG_CONTACT
  Contact::configure();
 #endif
+ ParticleForm::configure();
 #ifdef SWG_NATIVE_MATERIALS
  swg_material_calm(ConfigFile::getKeyBool("NextGen/Materials","calmHighlights",false)); // R5-FILAMENT-06
  swg_material_never_darker(ConfigFile::getKeyBool("NextGen/Materials","neverDarker",false)); // R5-SHADERS-11, off: not looked at in the game
@@ -365,6 +368,7 @@ void begin(){
 #ifdef SWG_CONTACT
  Contact::begin();
 #endif
+ ParticleForm::begin();
 }
 void end(){
  if(!g.scene){fail("end scene","no scene active");return;}

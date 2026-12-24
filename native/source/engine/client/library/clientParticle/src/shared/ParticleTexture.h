@@ -36,6 +36,11 @@ public:
 	void               getFrameUVs(int const frame, float &au, float &av, float &bu, float &bv, float &cu, float &cv, float &du, float &dv) const;
 	bool               isTextureVisible() const;
 
+	// Pictures of a sheet that show one course (ParticleSheetCourse.inc). getCourse: bit i, picture i runs over into the next one.
+	// getNeighbourFrames: the two pictures around this moment and the share of the second; false: the original's one picture.
+	int                getCourse() const;
+	bool               getNeighbourFrames(int course, float particleAgePercent, float age, int &first, int &second, float &share) const;
+
 	void               setStartFrame(int const startFrame);
 	void               setEndFrame(int const endFrame);
 	void               setFrameCount(int const frameCount);

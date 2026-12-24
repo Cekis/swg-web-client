@@ -76,7 +76,7 @@ public:
 private:
 
 	class LocalShaderPrimitive;
-	void writeParticlesQuad(ParticleDescriptionQuad const *particleDescriptionQuad, VertexBufferWriteIterator &vbwIter) const;
+	void writeParticlesQuad(ParticleDescriptionQuad const *particleDescriptionQuad, VertexBufferWriteIterator &vbwIter, int secondForm, bool secondSet, int & usedForm) const;
 	friend LocalShaderPrimitive;
 
 	typedef stdvector<Particle *>::fwd                   Particles;

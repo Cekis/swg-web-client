@@ -135,6 +135,7 @@ struct PS final:ShaderImplementationPassPixelShaderProgramGraphicsData {
  }
 };
 struct Pair { Pass const*p=nullptr;unsigned long long reads=1;/* 1: not asked, Demand.inc */GLuint id=0;bool attempted=false;int ground=-1; // lit ground program, 0 no, -1 not asked
+ GLuint form[2]={};bool formAsked[2]={}; // the second form of a particle program, ParticleForm.inc
  bool cloud=false;unsigned cubes=0,volumes=0;
 #ifdef SWG_NATIVE_MATERIALS
  unsigned leafRole=0;
@@ -172,6 +173,7 @@ struct Shader final:StaticShaderGraphicsData {
  ~Shader()override{if(g.shader==this)g.shader=nullptr;}
 };
 }
+#include "ParticleForm.inc"
 namespace Web { namespace Ahead { void created(Web::Pass const*); } }
 class Direct3d9_ShaderImplementationData final:public ShaderImplementationGraphicsData {
 public:
@@ -184,6 +186,7 @@ public:
  }
  ~Direct3d9_ShaderImplementationData()override{
   for(auto &a:passes)if(a.id&&Web::g.handle&&!Web::g.lost)swg_program_release(a.id);
+  for(auto &a:passes)for(GLuint id:a.form)if(id&&Web::g.handle&&!Web::g.lost)swg_program_release(id);
 #ifdef SWG_NATIVE_COMPANIONS
   if(Web::g.handle&&!Web::g.lost)for(auto&a:passes)for(GLuint id:a.extras)if(id)swg_program_release(id);
 #endif
@@ -1037,6 +1040,14 @@ bool setupShader(bool transformed,int uvMap[8],bool points){
 #else
  GLuint program=pair->id;
 #endif
+ if(ParticleForm::asked&&!points&&!transformed&&!cubes&&!volumes&&program==pair->id){
+  bool const alone=ParticleForm::asked==2;
+  if(!pair->formAsked[alone]){pair->formAsked[alone]=true;pair->form[alone]=ParticleForm::link(p,*vs,*ps,alone);}
+  if(pair->form[alone]){
+   if(!ParticleForm::bind(p))return false;
+   program=pair->form[alone];uvMap[1]=1; // the second set of the particle's corners
+  }
+ }
  if(Instances::issue){
   GLuint const variant=ClipCloud::enabled||points||transformed||pair->leafRole||program!=pair->id?0:swg_program_instanced(program);
   Instances::ready=variant!=0;if(variant)program=variant;
