@@ -863,6 +863,13 @@ void CuiCachedAvatarManager::saveCharacterList  ()
 		str += buf;
 	}
 
+	// This runs with every save of the player, about once a minute, and the list hardly ever changes: equal bytes are not written again.
+	static std::string s_writtenName;
+	static std::string s_writtenText;
+	if (!s_writtenName.empty () && filename == s_writtenName && str == s_writtenText)
+		return;
+	s_writtenName.clear ();
+
 	AbstractFile * const af = StdioFileFactory ().createFile (filename.c_str (), "wb");
 	if (!af)
 		WARNING (true, ("CuiCachedAvatarManager::saveCharacterList () failed: StdioFileFactory ().createFile (%s) failed", filename.c_str ()));
@@ -874,7 +881,11 @@ void CuiCachedAvatarManager::saveCharacterList  ()
 		}
 		else
 		{
-			af->write (str.size (), str.c_str ());
+			if (af->write (str.size (), str.c_str ()) == static_cast<int>(str.size ()))
+			{
+				s_writtenName = filename;
+				s_writtenText = str;
+			}
 		}
 
 		delete af;
