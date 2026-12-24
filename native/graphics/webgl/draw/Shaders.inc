@@ -243,19 +243,21 @@ bool passState(StaticShader const&s,Pass const&p){
   if(unsigned(p.m_alphaBlendSource)>10||unsigned(p.m_alphaBlendDestination)>9||unsigned(p.m_alphaBlendOperation)>4)return fail("pass","invalid blend");
   glBlendFunc(blend[p.m_alphaBlendSource],blend[p.m_alphaBlendDestination]);glBlendEquation(op[p.m_alphaBlendOperation]);
  }
- toggle(GL_STENCIL_TEST,p.m_stencilEnable);
+ toggle(GL_STENCIL_TEST,p.m_stencilEnable||BodyMark::writes(p.m_stencilEnable,p.m_zEnable&&p.m_zWrite));
  if(p.m_stencilEnable){
-  uint32 ref=0;if(p.m_stencilReferenceValueTag)s.getStencilReferenceValue(p.m_stencilReferenceValueTag,ref);
+  GLuint write=p.m_stencilWriteMask;uint32 ref=0;if(p.m_stencilReferenceValueTag)s.getStencilReferenceValue(p.m_stencilReferenceValueTag,ref);
   auto side=[&](GLenum face,int fn,int f,int z,int a){
    if(unsigned(fn)>7||unsigned(f)>7||unsigned(z)>7||unsigned(a)>7)return false;
-   glStencilFuncSeparate(face,comp[fn],ref,p.m_stencilMask);
+   GLenum compare=comp[fn];GLuint r=ref,mask=p.m_stencilMask;BodyMark::own(compare,r,mask,write);
+   glStencilFuncSeparate(face,compare,GLint(r),mask);
    glStencilOpSeparate(face,st[f],st[z],st[a]);return true;
   };
-  glStencilMask(p.m_stencilWriteMask);
   if(!side(p.m_stencilTwoSidedMode?GL_BACK:GL_FRONT_AND_BACK,p.m_stencilCompareFunction,p.m_stencilFailOperation,p.m_stencilZFailOperation,p.m_stencilPassOperation)||
     (p.m_stencilTwoSidedMode&&!side(GL_FRONT,p.m_stencilCounterClockwiseCompareFunction,p.m_stencilCounterClockwiseFailOperation,p.m_stencilCounterClockwiseZFailOperation,p.m_stencilCounterClockwisePassOperation)))
     return fail("pass","invalid stencil");
+  glStencilMask(write);
  }
+ BodyMark::pass(p.m_stencilEnable,p.m_zEnable&&p.m_zWrite);
  return true;
 }
 struct SampleCache {GLuint slot;unsigned state;};

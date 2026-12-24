@@ -11,6 +11,7 @@
 // So every place of the program chooses only among the few classes that place really has: colour 3, relief 3, masks 1, gloss 2.
 // s is sent as alpha where the picture has no alpha, otherwise as a second colour output (dual source).
 #pragma once
+#include "BodyMark.inc"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -144,7 +145,7 @@ inline void flush(GLuint vertexArray){
  if(draws.empty())return;
  int const n=int(draws.size());Program const&p=programs[around.alpha?1:0];
  glUseProgram(p.id);glUniform4fv(p.raster,1,around.raster);glUniform4fv(p.camera,4,around.camera);
- glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LEQUAL);glDisable(GL_STENCIL_TEST);
+ glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LEQUAL);Web::BodyMark::ground();
  glColorMask(1,1,1,around.writeAlpha);if(around.dither)glEnable(GL_DITHER);else glDisable(GL_DITHER);
  glEnable(GL_BLEND);glBlendEquation(GL_FUNC_ADD);
  glBlendFunc(GL_ONE,around.alpha?0x88FB/*ONE_MINUS_SRC1_ALPHA*/:GL_ONE_MINUS_SRC_ALPHA);

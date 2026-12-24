@@ -93,6 +93,7 @@
 #ifdef __EMSCRIPTEN__
 // the renderer's Demand.inc: pictures of characters are complete from the start
 extern "C" void swg_texture_demand_now(int change) __attribute__((weak));
+extern "C" void swg_body_mark(int what, int number) __attribute__((weak)); // the renderer's BodyMark.inc
 namespace
 {
 	struct CompletePictures
@@ -801,7 +802,14 @@ void SoftwareBlendSkeletalShaderPrimitive::sendSkinnedData() const
 void SoftwareBlendSkeletalShaderPrimitive::draw() const
 {
 	NP_PROFILER_AUTO_BLOCK_DEFINE("SoftwareBlendSkeletalShaderPrimitive::draw");
+
+	//-- the points of this body are numbered while they are drawn (bodiesFreeOfOwnShadow)
+	int const mark = ShadowManager::getSkeletalShadowsVolumetric() && ShadowManager::getEnabled() && ShadowManager::getAllowed() && hasOrdinaryLook() ? ShadowVolume::fetchBodyMark(m_appearance, this) : 0;
+	if (mark)
+		swg_body_mark(2, mark);
 	std::for_each(m_renderCommands->begin(), m_renderCommands->end(), VoidMemberFunction(&RenderCommand::render));
+	if (mark)
+		swg_body_mark(2, 0);
 }
 
 // ----------------------------------------------------------------------

@@ -1,8 +1,10 @@
 // Matches Direct3d9_VertexBufferDescriptorMap order. All streams use byte
 // offsets. Index objects must never be bound as ARRAY_BUFFER in WebGL2.
+#include <algorithm>
 #include "sharedFoundation/ConfigFile.h"
 #include "Stream.inc"
 #include "VertexLayouts.h"
+#include "BodyMark.inc"
 namespace Web {
 // R5-EFFECTS-08: GL names of deleted streaming vertex buffers, for the next one. Every emitter, trail and small panel owns such
 // a buffer for its short life; its first unlock replaces the whole content (glBufferData), so nothing of the old one is seen.
@@ -48,6 +50,7 @@ struct Buffer {
  bool own=false;GLuint layout=0,layoutKey=0,layoutIndices=0;int layoutChanges=0;
  Bend*bend=nullptr; // character parts, see Bend.inc
  int waiting=0; // changes in s_changes for this buffer
+ GLuint sideLayout=0; // BodyShade.inc: position and normal only, for a character part without an array of its own
  Buffer(VertexBufferFormat const &v,bool dyn,int n):count(n),target(GL_ARRAY_BUFFER),dynamic(dyn){
   auto add=[this](int8 &slot,int k){slot=int8(sz);sz+=4*k;};
   if(v.hasPosition())add(d.offsetPosition,3);
@@ -79,6 +82,7 @@ struct Buffer {
    if(!(!streamRing()&&dynamic&&target==GL_ARRAY_BUFFER&&small&&s_spareNames.give(id)))glDeleteBuffers(1,&id);
   }
   if(layout&&g.handle&&!g.lost)glDeleteVertexArrays(1,&layout);
+  if(sideLayout&&g.handle&&!g.lost)glDeleteVertexArrays(1,&sideLayout);
   free(bytes);
  }
  void* lock(int n,bool ro){
@@ -178,7 +182,10 @@ void bindBuffer(Buffer*&slot,Buffer*next){
  slot=next;
 }
 namespace Instances { void forgetBuffer(); }
+void setCull(GlCullMode mode);
+#include "BodyShade.inc"
 void clearBuffers(){
+ BodyShade::forget();
  Instances::forgetBuffer();
  for(auto &slot:g.streams)bindBuffer(slot,nullptr);
  bindBuffer(g.indices,nullptr);
@@ -430,6 +437,24 @@ static int (*issue)(GLenum mode,int n,void const*at)=nullptr; // draws the bound
 static bool ready=false; // setupShader() bound the instanced variant of the program
 static int drawn=0;      // copies drawn by the last indexed()
 }
+namespace BodyShade {
+// After the draw of a body's part that wrote its number. part: the stream whose own vertex array is bound, or null.
+static void keep(Buffer*part,Buffer const&indices,GLenum mode,int n,size_t at){
+ Buffer*b=part;
+ if(!b)for(auto*s:g.streams)if(s&&s->d.offsetPosition>=0)b=s;
+ if(!b||b->d.offsetNormal<0||b->d.offsetOoz>=0||!b->name())return;
+ for(size_t i=parts.size();i-->0&&parts.size()-i<=8;)if(parts[i].b==b&&parts[i].at==at&&parts[i].n==n)return; // a later pass of the same part
+ GLuint vao=part?part->layout:b->sideLayout;
+ if(!part){
+  if(!vao){glGenVertexArrays(1,&b->sideLayout);vao=b->sideLayout;}
+  glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,b->name());glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,indices.name());
+  int const from[2]={b->d.offsetPosition,b->d.offsetNormal};
+  for(int i=0;i<2;i++){glEnableVertexAttribArray(i);glVertexAttribPointer(i,3,GL_FLOAT,GL_FALSE,b->sz,reinterpret_cast<void const*>(size_t(b->offset()+from[i])));}
+ }
+ ++b->references;
+ Part const p={bodyOf(g.vs),g.cull,b,vao,mode,GLsizei(n),at};parts.push_back(p);
+}
+}
 // No early exit, so the compiler can vectorise it.
 void indexRange(Index const*p,int n,Index&lowest,Index&highest){
  Index a=65535,b=0;
@@ -481,6 +506,7 @@ void indexed(GLenum mode,int base=0,int low=0,int span=-1,int first=0,int p=-1){
     return;
    }
    glDrawElements(mode,n,GL_UNSIGNED_SHORT,at);
+   if(BodyMark::numbered)BodyShade::keep(part,*i,mode,n,size_t(at));
  }
  record(mode,n);
 }
@@ -503,4 +529,12 @@ void quad(){
 // the same render pass if it can be avoided: the driver must then split the pass to order the copy.
 extern "C" bool swgWebUpdateVertices(StaticVertexBuffer const&vb,int firstVertex,int count,void const*data){
  return Direct3d9::vertex(vb)->update(firstVertex,count,data);
+}
+// After all volumes, before the darkening of the frame. dark: the share of light that this darkening takes away.
+extern "C" void swg_body_shade(float dark){
+ using namespace Web;
+ if(g.lost||!g.handle||BodyShade::parts.empty()||!g.viewportW||!g.viewportH)return;
+ Buffer::sendChanges();keptGoAll();GlState::beforeDraw();
+ float const raster[3]={1.f/g.viewportW,-1.f/g.viewportH,g.target?-1.f:1.f};
+ BodyShade::draw(dark,raster);BodyShade::clear();
 }

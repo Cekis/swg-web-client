@@ -39,8 +39,10 @@
 
 #include <vector>
 #include <algorithm>
+#include <cfloat>
 #include <map>
 
+#include "sharedFoundation/Clock.h"
 #include "sharedFoundation/ConfigFile.h"
 
 //===================================================================
@@ -50,6 +52,11 @@
 //===================================================================
 // anonymous
 //===================================================================
+
+//-- the renderer's BodyMark.inc and BodyShade.inc
+extern "C" void swg_body_mark (int what, int number) __attribute__((weak));
+extern "C" void swg_body_side (float x, float y, float z) __attribute__((weak));
+extern "C" void swg_body_shade (float dark) __attribute__((weak));
 
 namespace ShadowVolumeNamespace
 {
@@ -111,6 +118,214 @@ namespace ShadowVolumeNamespace
 	ShadowEdgePrimitiveList ms_shadowEdgePrimitiveList;
 
 	uint ms_numberOfShadowEdgePrimitives;
+
+	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+	// Off by default: a body is not darkened by the volume of its own outline, where the edge follows whole triangles (the
+	// original does it). Its side turned away from the sun gets the same darkness with a soft passage instead. Shadows on
+	// the ground and from everything else stay. Needs a renderer that can tell bodies apart.
+	struct MarkedBody
+	{
+		Appearance const * body;
+		int                mark;    // 1..7, 0: as in the original
+		unsigned int       drawn;   // the last frame it was drawn in
+		unsigned int       since;   // the frame it came into the picture
+		float              pixels;  // across its sphere on the screen
+		bool               away;    // seen from its dark side, where both kinds of shadow look alike
+		bool               outside; // lit by the sun; else from above, as its volume
+		bool               relit;   // has gone into a house or come out in this frame
+		float              share;   // of its parts that have the number: less than 1 while it changes in steps
+		int                fading;  // 1: gets it in steps, -1: loses it
+		int                parts;   // that threw a shadow in the last frame
+		int                counted; // in this frame
+	};
+
+	typedef std::vector<MarkedBody> MarkedBodies;
+	MarkedBodies ms_markedBodies;
+	bool         ms_marking;     // a body has been numbered in this frame
+	unsigned int ms_markFrame;
+	Appearance const * ms_ownBody;    // only compared, never followed
+	Appearance const * ms_targetBody;
+	bool         ms_allMayChange;
+	Vector       ms_lastLook;
+	float        ms_lastDark;
+	int const cms_marks       = 7;         // three bits of the stencil buffer. Number 1 is kept for the player's own body
+	unsigned int const cms_markHold = 120; // frames a body is remembered without being drawn
+	float const cms_markSmaller = 40.f;    // pixels across its sphere: below it a body is drawn as in the original ...
+	float const cms_markLarger  = 56.f;    // ... until it is larger than this
+	float const cms_markFixed   = 150.f;   // from here on a body in the picture keeps the kind of shadow it has
+	float const cms_markTurn    = 1.05f;   // radians a second: while the view turns faster than this all may change
+	float const cms_markFaint   = 0.15f;   // shadows of a frame fainter than this (rooms) hide a change
+	float const cms_markJump    = 0.05f;   // and so does a frame in which their darkness changes by this
+	float const cms_markFade    = 0.25f;   // seconds for a change in steps
+	int const   cms_markParts   = 4;       // a body of fewer parts has no steps
+	float const cms_markAway    = 0.87f;   // within 30 degrees of looking towards a sun that is not high: 2 or 3 of 100 points differ then
+	float const cms_markAwaySun = 0.6f;
+	float const cms_markClearly = 1.25f;   // so much larger than the holder of a number a body must be to take it over
+
+	bool isUnseen (MarkedBody const & marked)
+	{
+		return ms_markFrame - marked.drawn > 1;
+	}
+
+	//-- its kind of shadow may change at once: small, only just come into the picture, seen from its dark side, its light
+	//   changed anyway, or the whole picture changes
+	bool mayChange (MarkedBody const & marked)
+	{
+		return ms_allMayChange || marked.pixels < cms_markFixed || isUnseen (marked) || marked.away || marked.relit || marked.drawn == marked.since;
+	}
+
+	float rankOf (MarkedBody const & marked)
+	{
+		return isUnseen (marked) ? 0.f : marked.body == ms_targetBody ? FLT_MAX : marked.pixels;
+	}
+
+	void setNumber (MarkedBody & marked, int const mark, float const share)
+	{
+		marked.mark   = mark;
+		marked.share  = share;
+		marked.fading = mark && share < 1.f ? 1 : 0;
+	}
+
+	//-- gives the body a number that is free, or that of the lowest body that may lose it
+	bool takeNumber (MarkedBody & marked, bool const onlyUnseen)
+	{
+		bool const own = marked.body == ms_ownBody;
+		MarkedBody * holders [cms_marks + 1] = { 0 };
+		for (MarkedBodies::iterator i = ms_markedBodies.begin (); i != ms_markedBodies.end (); ++i)
+			holders [i->mark] = &*i;
+
+		int best = 0;
+		for (int mark = own ? 1 : 2; mark <= (own ? 1 : cms_marks); ++mark)
+		{
+			MarkedBody const * const holder = holders [mark];
+			if (!holder)
+			{
+				setNumber (marked, mark, 1.f);
+				return true;
+			}
+			if ((onlyUnseen ? isUnseen (*holder) : mayChange (*holder)) && (!best || rankOf (*holder) < rankOf (*holders [best])))
+				best = mark;
+		}
+
+		if (!best || (!own && rankOf (marked) <= cms_markClearly * rankOf (*holders [best])))
+			return false;
+
+		setNumber (*holders [best], 0, 1.f);
+		setNumber (marked, best, 1.f);
+		return true;
+	}
+
+	//-- Off by default: not only the target but every body that is clearly larger may change in steps in the middle of the picture.
+	bool stepsForAll ()
+	{
+		static bool const on = ConfigFile::getKeyBool ("ClientObject", "bodiesFreeInSteps", false);
+		return on;
+	}
+
+	//-- A large target in the middle of the picture: the lowest body hands its number over part by part, then the target
+	//   takes it part by part. No part is drawn more often for it.
+	void changeInSteps (bool const start)
+	{
+		MarkedBody * wanted = 0;
+		MarkedBody * lowest = 0;
+		bool leaving = false;
+		bool used [cms_marks + 1] = { false };
+		for (MarkedBodies::iterator i = ms_markedBodies.begin (); i != ms_markedBodies.end (); ++i)
+		{
+			used [i->mark] = true;
+			leaving = leaving || i->fading < 0;
+			bool const target = i->body == ms_targetBody;
+			if (target && i->fading < 0)
+				i->fading = 1;
+
+			if (i->body == ms_ownBody || i->parts < cms_markParts)
+				continue;
+
+			if (i->mark > 1)
+			{
+				if (!target && (!lowest || rankOf (*i) < rankOf (*lowest)))
+					lowest = &*i;
+			}
+			else if ((target || stepsForAll ()) && !isUnseen (*i) && i->pixels >= cms_markLarger && (!wanted || rankOf (*i) > rankOf (*wanted)))
+				wanted = &*i;
+		}
+
+		if (!wanted)
+			return;
+
+		for (int mark = 2; mark <= cms_marks; ++mark)
+			if (!used [mark])
+			{
+				setNumber (*wanted, mark, mayChange (*wanted) ? 1.f : 0.f);
+				return;
+			}
+
+		if (start && lowest && !leaving && rankOf (*wanted) > cms_markClearly * rankOf (*lowest))
+			lowest->fading = -1;
+	}
+
+	//-- after a frame: the largest bodies get the numbers
+	void chooseBodies (Vector const & look, float const dark, float const seconds)
+	{
+		//-- the view turns fast, or the shadows of the frame are hardly seen or change by themselves
+		ms_allMayChange = look.dot (ms_lastLook) < cos (cms_markTurn * std::min (seconds, 0.1f)) || dark < cms_markFaint || fabs (dark - ms_lastDark) > cms_markJump;
+		ms_lastLook     = look;
+		ms_lastDark     = dark;
+
+		for (MarkedBodies::iterator i = ms_markedBodies.begin (); i != ms_markedBodies.end (); ++i)
+		{
+			i->parts = i->counted;
+			i->share += static_cast<float> (i->fading) * seconds / cms_markFade;
+			if (i->pixels < cms_markSmaller || (i->fading < 0 && i->share <= 0.f))
+				setNumber (*i, 0, 1.f);
+			else if (i->share >= 1.f)
+			{
+				i->share  = 1.f;
+				i->fading = 0;
+			}
+		}
+
+		changeInSteps (false);
+
+		for (int changes = 0; changes < cms_marks; ++changes)
+		{
+			MarkedBody * next = 0;
+			for (MarkedBodies::iterator i = ms_markedBodies.begin (); i != ms_markedBodies.end (); ++i)
+				if (!i->mark && i->drawn == ms_markFrame && i->body != ms_ownBody && i->pixels >= cms_markLarger && mayChange (*i) && (!next || rankOf (*i) > rankOf (*next)))
+					next = &*i;
+
+			if (!next || !takeNumber (*next, false))
+				break;
+		}
+
+		changeInSteps (true);
+		ms_allMayChange = false;
+	}
+
+	//-- the volumes of numbered bodies, drawn together: at most seven changes of the number in a frame
+	struct BodyVolume
+	{
+		ShadowVolume const * volume;
+		Object const *       object;
+		Appearance const *   appearance;
+		bool                 isInWorldCell;
+	};
+
+	std::vector<BodyVolume> ms_bodyVolumes [cms_marks + 1];
+
+	Vector const ms_skewedUnitY (0.05f, 0.95f, 0.05f); // the light of rooms
+
+	bool isForgotten (MarkedBody const & marked)
+	{
+		return ms_markFrame - marked.drawn > cms_markHold;
+	}
+
+	bool freeOfOwnShadow ()
+	{
+		static bool const on = swg_body_mark && swg_body_side && swg_body_shade && ConfigFile::getKeyBool ("ClientObject", "bodiesFreeOfOwnShadow", false);
+		return on;
+	}
 
 	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -486,6 +701,50 @@ void ProxyLocalShaderPrimitive::prepareToDraw () const
 
 void ProxyLocalShaderPrimitive::draw () const
 {
+}
+
+//===================================================================
+// ShadowVolume::BodyVolumesTogether
+//===================================================================
+
+class ShadowVolume::BodyVolumesTogether : public ShaderPrimitive
+{
+public:
+
+	virtual const Vector        getPosition_w () const          { return Vector::zero; }
+	virtual float               getDepthSquaredSortKey () const { return 0.f; }
+	virtual int                 getVertexBufferSortKey () const { return 0; }
+	virtual const StaticShader& prepareToView () const          { return ms_shadowVolumeTwoSidedShader->prepareToView (); }
+	virtual void                prepareToDraw () const          {}
+	virtual void                draw () const;
+};
+
+//-------------------------------------------------------------------
+
+void ShadowVolume::BodyVolumesTogether::draw () const
+{
+	GlCullMode const cullMode = Graphics::getCullMode ();
+	Graphics::setCullMode (GCM_none);
+
+	for (int mark = 1; mark <= cms_marks; ++mark)
+	{
+		std::vector<BodyVolume> & volumes = ms_bodyVolumes [mark];
+		if (!volumes.empty ())
+			swg_body_mark (3, mark);
+
+		for (size_t i = 0; i < volumes.size (); ++i)
+		{
+			BodyVolume const & v = volumes [i];
+			Graphics::setObjectToWorldTransformAndScale (v.appearance->getTransform_w (), Vector::xyz111);
+			v.volume->extrudeShadowVolume (v.object->getTransform_o2c ().rotate_p2l (v.isInWorldCell ? ms_directionToLight : ms_skewedUnitY));
+			v.volume->renderShadowVolumeEdges ();
+			v.volume->renderShadowVolumeCaps (CM_front);
+		}
+		volumes.clear ();
+	}
+
+	swg_body_mark (3, 0);
+	Graphics::setCullMode (cullMode);
 }
 
 //===================================================================
@@ -1069,6 +1328,8 @@ void ShadowVolume::setShadowColor (const VectorArgb& shadowColor)
 
 void ShadowVolume::renderShadowAlpha (const Camera* camera)
 {
+	float dark = 0.f;
+
 	clearProxyLocalShaderPrimitiveList ();
 
 	if (ms_enabled && ms_renderShadowsThisFrame && ms_shadowVolumeScreenAlphaShader)
@@ -1126,10 +1387,115 @@ void ShadowVolume::renderShadowAlpha (const Camera* camera)
 
 		vertexBuffer.unlock ();
 
+		//-- the dark side of the numbered bodies, as dark as the shadows
+		if (ms_marking)
+			swg_body_shade (color.a);
+		dark = color.a;
+
 		Graphics::setStaticShader (ms_shadowVolumeScreenAlphaShader->prepareToView());
 		Graphics::setVertexBuffer (vertexBuffer);
 		Graphics::drawTriangleFan ();
 	}
+
+	if (ms_marking)
+	{
+		swg_body_mark (0, 0);
+		ms_marking = false;
+		chooseBodies (camera->getObjectFrameK_w (), dark, Clock::frameTime ());
+		++ms_markFrame;
+		ms_markedBodies.erase (std::remove_if (ms_markedBodies.begin (), ms_markedBodies.end (), isForgotten), ms_markedBodies.end ());
+	}
+}
+
+//-------------------------------------------------------------------
+// Every numbered body has a number of its own. Who has one is decided after each frame, for the largest bodies on the
+// screen; a body that comes into the picture takes one at once if one is to be had, so that it need not change later.
+
+int ShadowVolume::numberBody (const Appearance& body, float const pixels, bool const away, bool const outside)
+{
+	if (!ms_marking)
+	{
+		ms_marking = true;
+		swg_body_mark (1, 0);
+	}
+
+	MarkedBody * marked = 0;
+	for (MarkedBodies::iterator i = ms_markedBodies.begin (); i != ms_markedBodies.end () && !marked; ++i)
+		if (i->body == &body)
+			marked = &*i;
+
+	bool appeared = !marked;
+	if (appeared)
+	{
+		MarkedBody const fresh = { &body, 0, ms_markFrame, ms_markFrame, 0.f, false, outside, false, 1.f, 0, 0, 0 };
+		ms_markedBodies.push_back (fresh);
+		marked = &ms_markedBodies.back ();
+	}
+	else if (isUnseen (*marked))
+		appeared = true;
+
+	if (appeared || marked->drawn != ms_markFrame)
+	{
+		marked->counted = 0;
+		marked->relit   = marked->outside != outside;
+	}
+	++marked->counted;
+	marked->pixels  = pixels;
+	marked->away    = away;
+	marked->drawn   = ms_markFrame;
+	marked->outside = outside;
+	if (appeared)
+	{
+		marked->since = ms_markFrame;
+		if (!marked->mark && pixels >= cms_markLarger)
+			IGNORE_RETURN (takeNumber (*marked, true));
+	}
+	else if (!marked->mark && &body == ms_ownBody && pixels >= cms_markLarger && mayChange (*marked))
+		IGNORE_RETURN (takeNumber (*marked, true));
+
+	return marked->mark;
+}
+
+//-------------------------------------------------------------------
+// The player's own body always has a number; the target comes before all others when one is given out.
+
+void ShadowVolume::setFirstBodies (const Appearance* own, const Appearance* target)
+{
+	ms_ownBody    = own;
+	ms_targetBody = target;
+}
+
+//-------------------------------------------------------------------
+// For the ordinary draw of a body's part. A part that throws no shadow itself may come before the first one that does:
+// then what was found in the last frame counts.
+
+int ShadowVolume::fetchBodyMark (const Appearance& body, void const * const part)
+{
+	if (!ms_enabled || !ms_renderShadowsThisFrame || ms_markedBodies.empty () || ms_viewer || !ms_allowShadowSubmissions)
+		return 0;
+
+	for (MarkedBodies::const_iterator i = ms_markedBodies.begin (); i != ms_markedBodies.end (); ++i)
+		if (i->body == &body)
+		{
+			if (!i->mark || ms_markFrame - i->drawn > 1)
+				return 0;
+
+			//-- while the body changes in steps: every part at its own time
+			if (i->share < 1.f && static_cast<float> ((static_cast<unsigned int> (reinterpret_cast<size_t> (part) >> 4) * 2654435761u) >> 16) >= i->share * 65536.f)
+				return 0;
+
+			if (!ms_marking)
+			{
+				ms_marking = true;
+				swg_body_mark (1, 0);
+			}
+
+			Vector const & sun = i->outside ? ms_directionToLight : ms_skewedUnitY;
+			swg_body_side (sun.x, sun.y, sun.z);
+			return i->mark;
+		}
+
+	return 0;
 }
 
 //-------------------------------------------------------------------
@@ -1145,6 +1511,9 @@ void ShadowVolume::setAllowShadowSubmissions (bool const allowShadowSubmissions)
 
 void ShadowVolume::clearProxyLocalShaderPrimitiveList ()
 {
+	for (int mark = 0; mark <= cms_marks; ++mark)
+		ms_bodyVolumes [mark].clear ();
+
 	NOT_NULL (ms_proxyLocalShaderPrimitiveList);
 	std::for_each (ms_proxyLocalShaderPrimitiveList->begin (), ms_proxyLocalShaderPrimitiveList->end (), PointerDeleter ());
 	ms_proxyLocalShaderPrimitiveList->clear ();
@@ -1718,6 +2087,30 @@ void ShadowVolume::render(Object const * const object, const Appearance *const a
 #ifdef _DEBUG
 	ms_renderedShadowVolumeList.push_back (const_cast<ShadowVolume *> (this));
 #endif
+
+	//-- a numbered body of the world: its volume is drawn with those of the others
+	if (!ms_viewer && m_primitiveType == PT_animating && ms_supportsTwoSidedStencil && freeOfOwnShadow ())
+	{
+		float const distance = std::max (0.01f, camera.getPosition_w ().magnitudeBetween (appearance->getTransform_w ().getPosition_p ()));
+		float const pixels   = appearance->getSphere ().getRadius () * static_cast<float> (camera.getViewportHeight ()) / (distance * tan (camera.getVerticalFieldOfView () * 0.5f));
+		Vector const look    = appearance->getTransform_w ().getPosition_p () - camera.getPosition_w ();
+		Vector const & sun   = ms_directionToLight;
+		bool const away      = isInWorldCell && sun.y < cms_markAwaySun && look.x * sun.x + look.z * sun.z > cms_markAway * sqrt ((look.x * look.x + look.z * look.z) * (sun.x * sun.x + sun.z * sun.z));
+		int const mark       = numberBody (*appearance, pixels, away, isInWorldCell);
+		if (mark)
+		{
+			static BodyVolumesTogether const together;
+			bool first = true;
+			for (int i = 1; i <= cms_marks; ++i)
+				first = first && ms_bodyVolumes [i].empty ();
+			if (first)
+				ShaderPrimitiveSorter::add (together);
+
+			BodyVolume const v = { this, object, appearance, isInWorldCell };
+			ms_bodyVolumes [mark].push_back (v);
+			return;
+		}
+	}
 
 	if (ms_supportsTwoSidedStencil)
 	{

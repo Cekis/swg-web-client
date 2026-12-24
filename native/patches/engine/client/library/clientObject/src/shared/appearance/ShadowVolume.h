@@ -78,7 +78,13 @@ public:
 
 	static void setAllowShadowSubmissions (bool allowShadowSubmissions);
 
+	//-- the number (1..7) under which this body is drawn in this frame, so that its own volume does not darken it. 0: none
+	static int           fetchBodyMark (const Appearance& body, void const * part);
+	static void          setFirstBodies (const Appearance* own, const Appearance* target);
+
 private:
+
+	static int           numberBody (const Appearance& body, float pixels, bool away, bool outside);
 
 	//- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -131,6 +137,9 @@ private:
 	struct ShadowPrimitive;
 
 	friend class ProxyLocalShaderPrimitive;
+
+	class BodyVolumesTogether;
+	friend class BodyVolumesTogether;
 
 	class LocalShaderPrimitiveRenderEdgesOneSided;
 	friend class LocalShaderPrimitiveRenderEdgesOneSided;
