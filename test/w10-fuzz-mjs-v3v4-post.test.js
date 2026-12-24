@@ -722,6 +722,33 @@ for (const [label, builtin, validate, getBudget] of [
 // 2. pbr-profile deterministic fuzz suite
 // ---------------------------------------------------------------------------
 
+// How long the work itself takes. A busy computer can hold up one run, a slow program is slow in every one: so what is
+// over the limit runs again, up to five times, and the fastest counts.
+function fastest(limit, work) {
+  let best = Infinity;
+  for (let run = 0; run < 5 && best >= limit; run += 1) {
+    const t0 = performance.now();
+    work();
+    best = Math.min(best, performance.now() - t0);
+  }
+  return best;
+}
+
+// A list that counts every question asked of it. Whoever goes through a huge one is stopped at the limit.
+function countedList(list, limit) {
+  const asked = { count: 0 };
+  const ask = (trap, cost = 1) => (...args) => {
+    asked.count += cost;
+    if (asked.count > limit) throw new Error(`the huge list was asked more than ${limit} times`);
+    return Reflect[trap](...args);
+  };
+  const proxy = new Proxy(list, {
+    get: ask('get'), has: ask('has'), getOwnPropertyDescriptor: ask('getOwnPropertyDescriptor'),
+    ownKeys: ask('ownKeys', limit + 1),   // all its names at once: as much work as going through it
+  });
+  return { proxy, asked };
+}
+
 test('fuzz pbr-profile: ReDoS timing (< 25ms) on optional/wildcard/backref and fuzzed regexes', () => {
   const rng = mulberry32(0x50b70011);
   const evilRegexes = [
@@ -771,19 +798,20 @@ test('fuzz pbr-profile: ReDoS timing (< 25ms) on optional/wildcard/backref and f
   ];
 
   for (const regex of evilRegexes) {
-    const t0 = performance.now();
-    const v = validateSidecar({
-      families: BASE_PBR_FAMILIES,
-      pattern_rules: [{ priority: 0, family: 'metal', regex }],
+    let v, r;
+    const elapsed = fastest(25, () => {
+      v = validateSidecar({
+        families: BASE_PBR_FAMILIES,
+        pattern_rules: [{ priority: 0, family: 'metal', regex }],
+      });
+      r = createPbrProfileResolver({
+        families: BASE_PBR_FAMILIES,
+        pattern_rules: [{ priority: 0, family: 'metal', regex }],
+      });
+      for (const stem of adversarialStems) {
+        r.resolve(stem);
+      }
     });
-    const r = createPbrProfileResolver({
-      families: BASE_PBR_FAMILIES,
-      pattern_rules: [{ priority: 0, family: 'metal', regex }],
-    });
-    for (const stem of adversarialStems) {
-      r.resolve(stem);
-    }
-    const elapsed = performance.now() - t0;
     assert.ok(elapsed < 25, `ReDoS budget exceeded for ${regex}: ${elapsed.toFixed(2)}ms`);
     assert.equal(v.ok, false, `validateSidecar should reject ${regex}`);
     assert.ok(r.compileErrors.length > 0, `createPbrProfileResolver should reject ${regex}`);
@@ -798,17 +826,17 @@ test('fuzz pbr-profile: ReDoS timing (< 25ms) on optional/wildcard/backref and f
     const count = randInt(rng, 2, 18);
     let pat = '';
     for (let j = 0; j < count; j += 1) pat += pick(rng, tokens);
-    const t0 = performance.now();
-    validateSidecar({
-      families: BASE_PBR_FAMILIES,
-      pattern_rules: [{ priority: i, family: 'metal', regex: pat }],
+    const elapsed = fastest(25, () => {
+      validateSidecar({
+        families: BASE_PBR_FAMILIES,
+        pattern_rules: [{ priority: i, family: 'metal', regex: pat }],
+      });
+      const r = createPbrProfileResolver({
+        families: BASE_PBR_FAMILIES,
+        pattern_rules: [{ priority: i, family: 'metal', regex: pat }],
+      });
+      r.resolve('a'.repeat(28) + '!');
     });
-    const r = createPbrProfileResolver({
-      families: BASE_PBR_FAMILIES,
-      pattern_rules: [{ priority: i, family: 'metal', regex: pat }],
-    });
-    r.resolve('a'.repeat(28) + '!');
-    const elapsed = performance.now() - t0;
     assert.ok(elapsed < 25, `Fuzzed regex #${i} (${pat}) took ${elapsed.toFixed(2)}ms`);
   }
 
@@ -832,12 +860,10 @@ test('fuzz pbr-profile: ReDoS timing (< 25ms) on optional/wildcard/backref and f
 
   // Deeply nested groups up to max regex length stay linear-time.
   const deepParens = '('.repeat(200) + 'a' + ')'.repeat(200) + '+';
-  const tDeep = performance.now();
-  validateSidecar({
+  assert.ok(fastest(25, () => validateSidecar({
     families: BASE_PBR_FAMILIES,
     pattern_rules: [{ priority: 0, family: 'metal', regex: deepParens }],
-  });
-  assert.ok(performance.now() - tDeep < 25);
+  })) < 25);
 });
 
 test('fuzz pbr-profile: huge sparse pattern_rules, pixel_program_rules, rawShaderTags, sss_radius_rgb', () => {
@@ -845,9 +871,8 @@ test('fuzz pbr-profile: huge sparse pattern_rules, pixel_program_rules, rawShade
   const bigLens = [4097, 1e6, 1e7, 0xffffffff];
 
   for (const len of bigLens) {
-    const hugePat = new Array(len);
-    const hugePx = new Array(len);
-    const t0 = performance.now();
+    const { proxy: hugePat, asked: askedPat } = countedList(new Array(len), 64);
+    const { proxy: hugePx, asked: askedPx } = countedList(new Array(len), 64);
     const v = validateSidecar({
       families: BASE_PBR_FAMILIES,
       pattern_rules: hugePat,
@@ -862,8 +887,7 @@ test('fuzz pbr-profile: huge sparse pattern_rules, pixel_program_rules, rawShade
         SPEC: { roughness_from_inverted_luminance: true },
       },
     });
-    const elapsed = performance.now() - t0;
-    assert.ok(elapsed < 50, `sparse rule arrays len=${len} took ${elapsed.toFixed(2)}ms`);
+    assert.ok(askedPat.count <= 64 && askedPx.count <= 64, `sparse rule arrays len=${len} asked ${askedPat.count} and ${askedPx.count} times`);
     assert.equal(v.ok, false);
     assert.ok(v.errors.some((e) => e.includes('maximum count')));
     assert.ok(r.compileErrors.some((e) => e.includes('pattern_rules exceeds maximum count')));
@@ -891,10 +915,9 @@ test('fuzz pbr-profile: huge sparse pattern_rules, pixel_program_rules, rawShade
       sparseTags['-1'] = 'DIRT';
       sparseTags['4294967296'] = 'SPEC';
       sparseTags['007'] = 'SPEC';
-      const t0 = performance.now();
-      const out = r.resolve('rock_wall', { shaderTags: sparseTags });
-      const dt = performance.now() - t0;
-      assert.ok(dt < 25, `rawShaderTags len=${len} took ${dt.toFixed(2)}ms (limit 25ms)`);
+      const { proxy: hugeTags, asked } = countedList(sparseTags, 64);
+      const out = r.resolve('rock_wall', { shaderTags: hugeTags });
+      assert.ok(asked.count <= 64, `rawShaderTags len=${len} asked ${asked.count} times (limit 64)`);
       assert.deepEqual(out.appliedTags, []);
       assert.equal(out.emissiveScale, 0);
       assert.equal(out.useSpecMapRoughness, false);

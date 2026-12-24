@@ -101,6 +101,9 @@ for (const [name, quietMs] of [['moving (sends at once after the return)', 0], [
     const timer = setInterval(() => srv.tell(to, 'n' + n++), 20);
     t.after(() => clearInterval(timer));
     await sleep(300);
+    // What the relay has handed to the link and the page has not read is gone with the link, and the relay cannot
+    // know it. So the link is cut when the page has read everything.
+    await waitFor(() => all.length === n);
     page.crash();
     await sleep(100);
     page = await open(id);
@@ -108,6 +111,7 @@ for (const [name, quietMs] of [['moving (sends at once after the return)', 0], [
     page.send(srv.port, 'again');
     await sleep(300);
     clearInterval(timer);
+    await waitFor(() => all.length + page.got.length >= n).catch(() => {});   // what is missing is named below
     await sleep(50);
     assert.deepEqual(srv.ports(), [to], 'the server sees one port only');
     assert.deepEqual([...all, ...page.got], Array.from({ length: n }, (_, i) => 'n' + i));
