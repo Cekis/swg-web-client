@@ -87,6 +87,8 @@ static void configure(){
   control.rayScale=percent("sceneSunShadowPercent",0,65);
   control.tileScale=percent("sceneCasterShadowPercent",0,60);
   SwgLive::at("sceneCasterShadowPercent",control.tileScale); // 0..0.6; at 0 no map is made
+  SwgLive::at("sceneContactPercent",control.intensity); // 0..1.5; at 0 the program skips the corner shading
+  SwgLive::at("sceneSunShadowPercent",control.rayScale); // 0..0.65; at 0 it skips the short sun ray
  }
 }
 static GLint state(GLenum key){GLint v=0;glGetIntegerv(key,&v);return v;}
