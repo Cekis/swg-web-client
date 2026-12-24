@@ -29,12 +29,33 @@
 
 // A Map keeps the order in which its entries were put in: the first one has waited longest.
 // It counts as there once its last byte is.
-EM_JS(int, swg_parked_put, (double id, void const *from, double at, double bytes, double all, double most), {
-	var s = globalThis.swgParked || (globalThis.swgParked = { map: new Map(), bytes: 0, next: null });
+// A buffer that is only let go stays until the browser clears up, seconds later: after entering 2.4 GB did. So away() gives
+// its memory back at once, or, behind the loading picture (keep), to the next picture of the same size. Those spare buffers
+// count within the limit.
+EM_JS(int, swg_parked_put, (double id, void const *from, double at, double bytes, double all, double most, int keep), {
+	var s = globalThis.swgParked;
+	if (!s) s = globalThis.swgParked = {
+		map: new Map(), bytes: 0, next: null, spare: [], spareBytes: 0, keep: 0, peak: 0, dropped: 0,
+		free: function(old) { if (old.buffer.transfer) old.buffer.transfer(0); },
+		away: function(old) { if (this.keep) { this.spare.push(old); this.spareBytes += old.length; } else this.free(old); },
+		fit: function(most) { // the oldest pictures go first
+			for (var e of this.map) {
+				if (this.bytes <= most) break;
+				this.map.delete(e[0]); this.bytes -= e[1].length; this.dropped += e[1].length; this.away(e[1]);
+			}
+		},
+		trim: function(most) { while (this.spare.length && this.bytes + this.spareBytes > most) { var old = this.spare.shift(); this.spareBytes -= old.length; this.free(old); } }
+	};
+	s.keep = keep;
 	if (!at) {
+		if (s.next) { s.away(s.next); s.next = null; } // its picture went before all of it was here
 		if (all > most) return 0;
-		for (var e of s.map) { if (s.bytes + all <= most) break; s.bytes -= e[1].length; s.map.delete(e[0]); }
-		try { s.next = new Uint8Array(all); } catch (e) { s.next = null; }
+		s.fit(most - all);
+		for (var i = s.spare.length - 1; i >= 0 && !s.next; --i)
+			if (s.spare[i].length === all) { s.next = s.spare[i]; s.spare.splice(i, 1); s.spareBytes -= all; }
+		s.trim(most - all);
+		if (!s.next) try { s.next = new Uint8Array(all); } catch (e) { s.next = null; }
+		s.peak = Math.max(s.peak, s.bytes + s.spareBytes + all);
 	}
 	if (!s.next) return 0;
 	s.next.set(HEAPU8.subarray(Number(from), Number(from) + bytes), at);
@@ -47,11 +68,15 @@ EM_JS(void, swg_parked_get, (double id, double at, int bytes, void *to), {
 });
 EM_JS(void, swg_parked_drop, (double id), {
 	var s = globalThis.swgParked, old = s && s.map.get(id);
-	if (old) { s.bytes -= old.length; s.map.delete(id); }
+	if (old) { s.map.delete(id); s.bytes -= old.length; s.away(old); }
 });
-EM_JS(void, swg_parked_limit, (double most), {
+EM_JS(void, swg_parked_limit, (double most, int keep), {
 	var s = globalThis.swgParked;
-	if (s) for (var e of s.map) { if (s.bytes <= most) break; s.bytes -= e[1].length; s.map.delete(e[0]); }
+	if (s) { s.keep = keep; s.fit(most); s.trim(keep ? most : 0); }
+});
+EM_JS(double, swg_parked_count, (int what), {
+	var s = globalThis.swgParked;
+	return !s ? 0 : what === 2 ? s.peak : what === 3 ? s.dropped : s.spareBytes;
 });
 EM_JS(double, swg_parked_bytes, (), { return globalThis.swgParked ? globalThis.swgParked.bytes : 0; });
 EM_JS(double, swg_parked_computer_gib, (), {
@@ -83,6 +108,18 @@ namespace TextureSourceNamespace
 	double ms_lastId;
 	double ms_most;      // bytes that may wait now
 	int    ms_readAgain; // for measuring
+	double ms_bytesAgain;
+
+	// What swg_texture_source_count answers. The buffers and their store belong to the game's thread, the page asks from its own,
+	// so the numbers are kept here, in the memory all threads share.
+	long long ms_shown[6];
+
+	void show()
+	{
+		double const now[6] = { swg_parked_bytes() + ms_heapBytes, static_cast<double>(ms_readAgain), swg_parked_count(2), swg_parked_count(3), swg_parked_count(4), ms_bytesAgain };
+		for (int i = 0; i < 6; ++i)
+			__atomic_store_n(&ms_shown[i], static_cast<long long>(now[i]), __ATOMIC_RELAXED);
+	}
 
 	double most(bool const entering)
 	{
@@ -93,7 +130,7 @@ namespace TextureSourceNamespace
 		if (enter > 0.0)
 			return enter;
 		double const gib = swg_parked_computer_gib();
-		return (gib >= 16.0 ? 3072.0 : gib >= 8.0 ? 1536.0 : 512.0) * 1048576.0;
+		return (gib >= 8.0 ? 1024.0 : 512.0) * 1048576.0;
 	}
 
 	void take(Source &source, byte * const file)
@@ -103,6 +140,7 @@ namespace TextureSourceNamespace
 		source.moved = 0.0;
 		ms_heapBytes += source.length;
 		ms_inHeap.push_back(&source);
+		show();
 	}
 
 	void freeFile(Source &source)
@@ -118,6 +156,7 @@ namespace TextureSourceNamespace
 		if (source.file)
 			freeFile(source);
 		swg_parked_drop(source.id);
+		show();
 	}
 
 	bool isThere(Source const &source)
@@ -141,6 +180,8 @@ namespace TextureSourceNamespace
 		}
 		delete file;
 		++ms_readAgain;
+		ms_bytesAgain += source.length;
+		show();
 		return good;
 	}
 
@@ -223,9 +264,11 @@ extern "C" void swg_texture_source_frame(int const entering, int const busy)
 {
 	++ms_frame;
 	double const now = most(entering != 0);
-	if (now < ms_most)
-		swg_parked_limit(now);
+	static int was = -1;
+	if (now != ms_most || entering != was)
+		swg_parked_limit(now, entering);
 	ms_most = now;
+	was = entering;
 
 	// Behind the loading picture up to 64 MB wait in the heap, and what is more moves at once. In the game a picture moves that
 	// wasn't drawn for ten frames, 1 MB per frame, and none while pictures go to the card, unless too many wait.
@@ -235,13 +278,14 @@ extern "C" void swg_texture_source_frame(int const entering, int const busy)
 		Source &source = *ms_inHeap.front();
 		double const rest = source.length - source.moved;
 		double const bytes = rest < left ? rest : left;
-		bool const kept = swg_parked_put(source.id, source.file + source.start + static_cast<size_t>(source.moved), source.moved, bytes, source.length, ms_most) != 0;
+		bool const kept = swg_parked_put(source.id, source.file + source.start + static_cast<size_t>(source.moved), source.moved, bytes, source.length, ms_most, entering) != 0;
 		source.moved += bytes;
 		left -= bytes;
 		if (kept && source.moved < source.length)
 			break;
 		freeFile(source);
 	}
+	show();
 }
 
 // What this frame has left for work that may wait, after what the loader and the exchange took of it.
@@ -252,7 +296,8 @@ extern "C" double swg_texture_source_time(double const spentMs)
 	return FrameBudget::getLeft();
 }
 
-// For measuring. 0: bytes that wait, in and outside the heap, 1: files read a second time
+// For measuring. 0: bytes that wait, in and outside the heap, 1: files read a second time, 2: most bytes outside the heap at one
+// time, 3: bytes let go unused because too many waited, 4: spare buffers, bytes, 5: bytes read a second time. Any thread may ask.
 extern "C" char const *swg_texture_source_name(void * const data)
 {
 	return static_cast<Source const *>(data)->name.c_str();
@@ -260,7 +305,7 @@ extern "C" char const *swg_texture_source_name(void * const data)
 
 extern "C" EMSCRIPTEN_KEEPALIVE double swg_texture_source_count(int const what)
 {
-	return what ? ms_readAgain : swg_parked_bytes() + ms_heapBytes;
+	return what < 0 || what > 5 ? 0.0 : static_cast<double>(__atomic_load_n(&ms_shown[what], __ATOMIC_RELAXED));
 }
 
 #endif
