@@ -40,6 +40,7 @@ public:
 #if defined(PLATFORM_WASM)
 	void          waitForPacking () const; // the chunk is in the world
 	void          packStatic () const;     // ClientTerrainStaticBatches only
+	void          learnStatic (void* record, int index) const; // after render (): into the chunk's ClientTerrainStaticBatches::Record
 #endif
 	void          chooseIndexBuffer(unsigned newHasLargerNeighborFlags, int numberOfTilesPerChunk);
 

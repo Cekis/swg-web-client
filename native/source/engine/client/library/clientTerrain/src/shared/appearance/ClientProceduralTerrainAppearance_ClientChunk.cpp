@@ -19,6 +19,11 @@
 #include "clientTerrain/ClientProceduralTerrainAppearance_Cache.h"
 #include "clientTerrain/ClientProceduralTerrainAppearance_ShaderCache.h"
 #include "clientTerrain/ClientProceduralTerrainAppearance_ShaderData.h"
+#if defined(PLATFORM_WASM)
+#include "clientGraphics/Camera.h"
+#include "clientGraphics/ShaderCapability.h"
+#include "clientTerrain/ClientTerrainStaticBatches.h"
+#endif
 #include "clientTerrain/ConfigClientTerrain.h"
 #include "sharedCollision/BoxExtent.h"
 #include "sharedCollision/CollisionInfo.h"
@@ -212,6 +217,9 @@ ClientProceduralTerrainAppearance::ClientChunk::ClientChunk (ProceduralTerrainAp
 	m_inWorld(false),
 	m_dpvsObject (0),
 	m_lotShader (0)
+#if defined(PLATFORM_WASM)
+	, m_staticRecord (0)
+#endif
 {
 }
 
@@ -219,6 +227,11 @@ ClientProceduralTerrainAppearance::ClientChunk::ClientChunk (ProceduralTerrainAp
 
 ClientProceduralTerrainAppearance::ClientChunk::~ClientChunk ()
 {
+#if defined(PLATFORM_WASM)
+	ClientTerrainStaticBatches::deleteRecord (static_cast<ClientTerrainStaticBatches::Record*> (m_staticRecord));
+	m_staticRecord = 0;
+#endif
+
 	{
 		ShaderSetList::iterator ssi;
 		for (ssi=m_shaderSetList.begin();ssi!=m_shaderSetList.end();++ssi)
@@ -377,6 +390,9 @@ struct PrioritizedFamily
 void ClientProceduralTerrainAppearance::ClientChunk::useShaderCache (const ShaderCache& newShaderCache, std::map<const Shader*, const Shader*> const & pairs)
 {
 	shaderCache = &newShaderCache;
+#if defined(PLATFORM_WASM)
+	ClientTerrainStaticBatches::forget (static_cast<ClientTerrainStaticBatches::Record*> (m_staticRecord));
+#endif
 
 	for (uint i = 0; i < m_shaderSetList.size(); ++i)
 	{
@@ -649,6 +665,9 @@ void ClientProceduralTerrainAppearance::ClientChunk::createTileShader (ShaderDat
 void ClientProceduralTerrainAppearance::ClientChunk::resetIndices(unsigned newHasLargerNeighborFlags)
 {
 	hasLargerNeighborFlags = static_cast<uint8>(newHasLargerNeighborFlags);
+#if defined(PLATFORM_WASM)
+	ClientTerrainStaticBatches::forget (static_cast<ClientTerrainStaticBatches::Record*> (m_staticRecord));
+#endif
 
 	int const numberOfTilesPerChunk = m_proceduralTerrainAppearance.getNumberOfTilesPerChunk();
 
@@ -972,8 +991,29 @@ void ClientProceduralTerrainAppearance::ClientChunk::render () const
 	//-- render shader fan sets
 	const uint n = m_shaderSetList.size();
 	uint i;
+#if defined(PLATFORM_WASM)
+	// Nearly every chunk is drawn as the last time. ShaderSet::render () is for the others and says what may be remembered.
+	if (n && !m_lotShader && ClientTerrainStaticBatches::enabled () && !ShaderPrimitiveSorter::getUseClipRectangle ())
+	{
+		if (!m_staticRecord)
+			m_staticRecord = ClientTerrainStaticBatches::makeRecord (static_cast<int> (n));
+		ClientTerrainStaticBatches::Record& record = *static_cast<ClientTerrainStaticBatches::Record*> (m_staticRecord);
+		bool const dot3Terrain = Graphics::getShaderCapability () >= ShaderCapability(1,1) && ClientProceduralTerrainAppearance::getDot3Terrain();
+		const Shader* const cloudShader = dot3Terrain ? ms_cloudShader : 0;
+		for (i = 0; (i = static_cast<uint> (ClientTerrainStaticBatches::queueKnown (record, static_cast<int> (i), cloudShader, *camera))) < n; ++i)
+		{
+			shaderSetList[i]->render (camera, 0, ms_cloudShader);
+			shaderSetList[i]->learnStatic (&record, static_cast<int> (i));
+		}
+	}
+	else
+#endif
 	for (i = 0; i < n; ++i)
 	{
+#if defined(PLATFORM_WASM)
+		if (!i)
+			ClientTerrainStaticBatches::forget (static_cast<ClientTerrainStaticBatches::Record*> (m_staticRecord));
+#endif
 		shaderSetList[i]->render (camera, m_lotShader, ms_cloudShader);
 	}
 

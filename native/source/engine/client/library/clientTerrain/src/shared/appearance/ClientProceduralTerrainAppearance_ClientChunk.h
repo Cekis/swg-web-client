@@ -72,6 +72,9 @@ private:
 	bool                       m_inWorld;
 	DPVS::Object*              m_dpvsObject;
 	mutable const Shader*      m_lotShader;
+#if defined(PLATFORM_WASM)
+	mutable void*              m_staticRecord; // ClientTerrainStaticBatches::Record, from the first time it is drawn
+#endif
 
 private:
 	

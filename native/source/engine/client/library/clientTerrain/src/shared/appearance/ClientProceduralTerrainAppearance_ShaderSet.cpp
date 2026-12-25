@@ -577,6 +577,13 @@ void ClientProceduralTerrainAppearance::ShaderSet::packStatic () const
 
 //-------------------------------------------------------------------
 
+void ClientProceduralTerrainAppearance::ShaderSet::learnStatic (void* const record, int const index) const
+{
+	ClientTerrainStaticBatches::learn(*static_cast<ClientTerrainStaticBatches::Record *>(record), index, static_cast<ClientTerrainStaticBatches::Blocks *>(m_staticBlocks), m_shader, m_staticTiles, m_stitch, m_staticSphere);
+}
+
+//-------------------------------------------------------------------
+
 bool ClientProceduralTerrainAppearance::ShaderSet::renderStatic (const Camera* const camera, const Shader* const lotShader, const Shader* const cloudShader) const
 {
 	if (!listStaticTiles())

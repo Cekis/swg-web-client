@@ -22,6 +22,9 @@
 #include "sharedMath/Vector.h"
 #include "sharedTerrain/TerrainObject.h"
 
+#include "clientGraphics/Camera.h"
+#include "sharedMath/Sphere.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -143,6 +146,7 @@ namespace ClientTerrainStaticBatchesNamespace
 	typedef std::vector<Page *> Pages;
 
 	bool s_enabled;
+	unsigned s_refusals = 1; // uploads that were refused, plus 1
 	bool s_trace;
 	UV s_rotated[4][cs_tileVertices];
 	bool s_pageOrder;
@@ -378,6 +382,7 @@ namespace ClientTerrainStaticBatchesNamespace
 				p.blocks[i]->version = 0;
 				p.blocks[i]->indices.clear();
 				s_readAgain = true;
+				++s_refusals;
 			}
 		p.blocks.clear();
 		p.data.clear();
@@ -824,6 +829,31 @@ namespace
 
 // ----------------------------------------------------------------------
 
+namespace
+{
+	// One more block of this group in this pass. Returns the group's place in s_groups.
+	int showGroup(Group &group)
+	{
+		if (group.round != s_round)
+		{
+			group.round = s_round;
+			group.place = static_cast<int>(s_groups->size());
+			s_groups->push_back(Shown(&group));
+		}
+		++(*s_groups)[group.place].blocks;
+		return group.place;
+	}
+
+	void count(int const tiles)
+	{
+		++s_counters[C_drawnSets];
+		++s_counts.sets;
+		s_counts.tiles += tiles;
+	}
+}
+
+// ----------------------------------------------------------------------
+
 bool ClientTerrainStaticBatches::queue(Blocks *&blocks, Shader const *const shader, Tiles const &tiles, unsigned const stitch, bool const show)
 {
 	if (tiles.empty())
@@ -896,19 +926,132 @@ bool ClientTerrainStaticBatches::queue(Blocks *&blocks, Shader const *const shad
 		return true;
 	block->seen = s_round;
 
-	Group *const group = block->group;
-	if (group->round != s_round)
-	{
-		group->round = s_round;
-		group->place = static_cast<int>(s_groups->size());
-		s_groups->push_back(Shown(group));
-	}
-	++(*s_groups)[group->place].blocks;
-	s_queued->push_back(Piece(block, group->place));
-	++s_counters[C_drawnSets];
-	++s_counts.sets;
-	s_counts.tiles += block->tiles;
+	s_queued->push_back(Piece(block, showGroup(*block->group)));
+	count(block->tiles);
 	return true;
+}
+
+// ----------------------------------------------------------------------
+
+class ClientTerrainStaticBatches::Record
+{
+public:
+	struct Known
+	{
+		Piece piece;
+		Group *group;
+		int tiles;
+	};
+	struct Set
+	{
+		Vector center;
+		float radius;
+		unsigned seen;  // s_round when it was last queued; while a set is known, this holds and not Block::seen
+		int known;      // how many of 'known' hold: the ground and, with clouds, their shadows; -1: ask the set
+		Known piece[2];
+	};
+
+	int sets;
+	unsigned refusals;
+	Shader const *cloud;
+	bool empty;         // nothing is known
+	Set *set() { return reinterpret_cast<Set *>(this + 1); }
+};
+
+// ----------------------------------------------------------------------
+
+ClientTerrainStaticBatches::Record *ClientTerrainStaticBatches::makeRecord(int const sets)
+{
+	Record *const record = static_cast<Record *>(operator new(sizeof(Record) + sizeof(Record::Set) * sets));
+	record->sets = sets;
+	record->refusals = s_refusals;
+	record->cloud = 0;
+	record->empty = true;
+	for (int i = 0; i < sets; ++i)
+		record->set()[i].known = -1;
+	return record;
+}
+
+// ----------------------------------------------------------------------
+
+void ClientTerrainStaticBatches::deleteRecord(Record *const record)
+{
+	operator delete(record);
+}
+
+// ----------------------------------------------------------------------
+
+void ClientTerrainStaticBatches::forget(Record *const record)
+{
+	if (!record || record->empty)
+		return;
+	record->empty = true;
+	for (int i = 0; i < record->sets; ++i)
+	{
+		Record::Set &set = record->set()[i];
+		// Drawn again in the same pass by queue(): it has to know. Blocks go only between two passes.
+		if (set.known > 0 && set.seen == s_round)
+			for (int k = 0; k < set.known; ++k)
+				const_cast<Block *>(set.piece[k].piece.block)->seen = s_round;
+		set.known = -1;
+	}
+}
+
+// ----------------------------------------------------------------------
+
+void ClientTerrainStaticBatches::learn(Record &record, int const index, Blocks *const blocks, Shader const *const shader, Tiles const &tiles, unsigned const stitch, Sphere const &sphere)
+{
+	if (!blocks || tiles.empty() || record.refusals != s_refusals || record.cloud == shader)
+		return;
+	Record::Set &set = record.set()[index];
+	Shader const *const shaders[2] = { shader, record.cloud };
+	int const pieces = record.cloud ? 2 : 1;
+	for (int k = 0; k < pieces; ++k)
+	{
+		Block *const block = blocks->find(shaders[k]);
+		if (!block || !block->version || block->stitch != stitch || (block->seen == s_round) != (blocks->find(shader)->seen == s_round))
+			return;
+		set.piece[k].piece = Piece(block, 0);
+		set.piece[k].group = block->group;
+		set.piece[k].tiles = block->tiles;
+	}
+	set.center = sphere.getCenter();
+	set.radius = sphere.getRadius();
+	set.seen = blocks->find(shader)->seen;
+	set.known = pieces;
+	record.empty = false;
+}
+
+// ----------------------------------------------------------------------
+
+int ClientTerrainStaticBatches::queueKnown(Record &record, int index, Shader const *const cloud, Camera const &camera)
+{
+	if (record.cloud != cloud || record.refusals != s_refusals)
+	{
+		forget(&record);
+		record.cloud = cloud;
+		record.refusals = s_refusals;
+	}
+	for (; index < record.sets; ++index)
+	{
+		Record::Set &set = record.set()[index];
+		if (set.known < 0)
+			break;
+		if (!camera.testVisibility_w(Sphere(set.center, set.radius)))
+			continue;
+		ClientTerrainSorter::noteLights();
+		if (set.seen == s_round)
+			continue;
+		set.seen = s_round;
+		for (int k = 0; k < set.known; ++k)
+		{
+			Record::Known &known = set.piece[k];
+			known.piece.place = showGroup(*known.group);
+			s_queued->push_back(known.piece);
+			count(known.tiles);
+		}
+	}
+	return index;
 }
 
 // ----------------------------------------------------------------------
