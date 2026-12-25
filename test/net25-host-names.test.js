@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { get } from 'node:http';
 import { gateway } from '../server.js';
 import { destination, resolveDestination } from '../lib/destination.js';
 import { validHost, validHostName } from '../public/endpoint.js';
@@ -24,13 +26,15 @@ test('NET-25: destination accepts a name; resolveDestination turns it into one a
   assert.deepEqual(calls, [['login.example.org', { family: 4, all: true }]]);
   // Numeric hosts are not looked up.
   assert.deepEqual(await resolveDestination({ host: '203.0.113.9', port: 1 }, () => assert.fail('no lookup')), { host: '203.0.113.9', port: 1 });
-  // No acceptable answer, a failed lookup or a slow one all end as invalidServer.
+  // An answer without an acceptable address is invalidServer.
+  await assert.rejects(resolveDestination({ host: 'login.example.org', port: 1 },
+    async () => [{ address: '224.0.0.1' }, { address: '169.254.1.1' }, { address: '203.0.113.255' }], 50), { code: 'invalidServer' });
+  // No answer: the name is unknown, has no address, or nothing came in time.
   for (const bad of [
-    async () => [{ address: '224.0.0.1' }, { address: '169.254.1.1' }, { address: '203.0.113.255' }],
     async () => { throw Object.assign(Error('ENOTFOUND'), { code: 'ENOTFOUND' }); },
     async () => [],
     () => new Promise(() => {}),
-  ]) await assert.rejects(resolveDestination({ host: 'login.example.org', port: 1 }, bad, 50), { code: 'invalidServer' });
+  ]) await assert.rejects(resolveDestination({ host: 'login.example.org', port: 1 }, bad, 50), { code: 'nameNotFound' });
   await assert.rejects(resolveDestination({ host: 'not a name', port: 1 }, async () => []), { code: 'invalidServer' });
 });
 
@@ -94,4 +98,28 @@ test('NET-25: resolveDestination enforces own host, timeoutMs bounds, IPv4 pre-c
     { code: 'invalidServer' },
   );
   assert.deepEqual(seen, ['169.254.1.1']);
+});
+
+test('a server name that does not exist is told as that, by both ways to ask for a server', async t => {
+  const server = gateway({ host: '', port: '' }, undefined, {
+    resolveHost: async () => { throw Object.assign(Error('ENOTFOUND'), { code: 'ENOTFOUND' }); },
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const post = async (path, body) => {
+    const r = await fetch(origin + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify(body) });
+    return [r.status, (await r.json()).error];
+  };
+  const [res] = await once(get(origin + '/', { headers: { 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Site': 'none' } }), 'response');
+  const page = Buffer.concat(await res.toArray()).toString();
+  const token = /<meta name="swg-select-token" content="([0-9a-f]{48})">/.exec(page)[1];
+  const target = { host: 'no-such-name.example.org', port: 44453 };
+  assert.deepEqual(await post('/api/check', { target }), [400, 'nameNotFound']);
+  assert.deepEqual(await post('/api/select-server', { token, target }), [400, 'nameNotFound']);
+  // The page has its own words for it in both places, and they do not ask for what was typed already.
+  const said = [...readFileSync(new URL('../public/client.js', import.meta.url), 'utf8').matchAll(/^  nameNotFound: '(.*)',$/gm)].map(m => m[1]);
+  assert.equal(said.length, 2);
+  for (const words of said) { assert.match(words, /name was not found/); assert.doesNotMatch(words, /host name/); }
 });

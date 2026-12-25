@@ -428,7 +428,7 @@ function streamWorld(res, ticket, target, release, assets) {
 }
 
 const ERROR_STATUS = new Map([
-  ['gameFiles', 409], ['noScene', 400], ['invalid', 400], ['invalidServer', 400],
+  ['gameFiles', 409], ['noScene', 400], ['invalid', 400], ['invalidServer', 400], ['nameNotFound', 400],
   ['invalidMessage', 400], ['recipient', 400], ['letter', 400], ['notReady', 409],
   ['target', 409], ['invalidResponse', 400], ['range', 409], ['expired', 409],
   ['cooldown', 409], ['direction', 400], ['clock', 409], ['noFloor', 409],
@@ -791,11 +791,12 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
             if (!verdict.ok && verdict.reason !== 'invalid' && !blockedVerdict) blockedVerdict = verdict;
             return verdict.ok;
           }, validServerName);
-        } catch {
+        } catch (error) {
           if (controller.signal.aborted || res.destroyed) return;
           if (blockedVerdict) {
             return json(403, { error: 'blockedAddress', reason: blockedVerdict.reason, message: blockedVerdict.message, nextToken: nextToken() });
           }
+          if (error?.code === 'nameNotFound') return json(400, { error: 'nameNotFound', message: 'This server name was not found.', nextToken: nextToken() });
           return json(400, { error: 'invalidServer', message: 'Could not resolve that server address to an IPv4 address.', nextToken: nextToken() });
         } finally {
           pending = undefined;

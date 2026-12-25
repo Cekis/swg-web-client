@@ -45,6 +45,7 @@ Enter the server's address and login port. The address can be a number, a host n
 
 ## Troubleshooting
 
+- **Server name not found** — Check the spelling and your network connection, or enter the server's IPv4 address.
 - **No reply** — Check the values with the operator, confirm the login service is running and try **Check connection** again.
 - **Login responds but world entry fails** — Check galaxy status and ask the operator to confirm that both services are reachable on the same host. A successful login check does not test world entry.
 - **Session interrupted** — Confirm that your character has logged out before trying again. Closing the tab during play can interrupt logout.
