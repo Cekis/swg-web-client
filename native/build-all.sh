@@ -22,6 +22,7 @@ export SWG_SRC_TREE=$tree; fail=0
 source ./flags.sh
 ONLY=""; [ -n "$W" ] && ONLY=${SWG_ONLY_LIBS:-}
 want() { [ -z "$ONLY" ] || [[ " $ONLY " == *" $1 "* ]]; }
+[ -z "$ONLY" ] || [ -s build/current$W/MANIFEST.sha256 ] || { echo "build-all: stopped: SWG_ONLY_LIBS needs an earlier complete set (build/current$W); run once without it" >&2; exit 1; }
 # Withheld sources (published copy only): HELD.md, written by the sync, lists files kept out of the public repository.
 # If a library this script compiles would need one of them, stop now with the reason instead of deep inside a compile.
 # The lab has no HELD.md, so this never runs there.
