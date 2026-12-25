@@ -63,6 +63,7 @@ public:
  int cut=0,changes=0,filed=-1,young=-1;unsigned order=0,seen=0,tried=0;bool room=false,borrowed=false,missing=false,suspect=false,whole=false;unsigned char tries=0;
  Web::Bytes small; // its levels of 64 texels and less as the card takes them (2 to 21 KB), so that it can be made small without its file
  signed char pattern=-1; // R5-PAVING: 1 = ground picture with a man-made pattern (GroundPatterns.inc), -1 not looked up
+ short finish=-2; // MaterialTable.h: row by name, -1 none, -2 not looked up
  short closeup=-2; // R5-CLOSEUP: row of the material table, -1 none, -2 not looked up
  Web::Bytes staging;size_t stagingBytes=0;   // staging may be larger than the lock
  // The native representative-color query locks the last mip as ARGB.

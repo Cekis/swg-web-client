@@ -112,7 +112,7 @@ struct PS final:ShaderImplementationPassPixelShaderProgramGraphicsData {
   // Same creation-time gates as Direct3d9_PixelShaderProgramData::selectSurface.
   // The WebGL2 highp route supports all three profiles, including ps_2_b.
   const char *section="NextGen/Materials";
-  const unsigned materialMaps=(ConfigFile::getKeyBool(section,"materialMaps",false)?1u:0u)|(ConfigFile::getKeyBool(section,"eyeMaps",false)?2u:0u);
+  const unsigned materialMaps=(ConfigFile::getKeyBool(section,"materialMaps",false)||ConfigFile::getKeyBool(section,"materialTable",false)?1u:0u)|(ConfigFile::getKeyBool(section,"eyeMaps",false)?2u:0u);
   const int materialShare=ConfigFile::getKeyInt(section,"materialMapPercent",50);
   swg_material_maps(materialMaps,materialShare<0?0:unsigned(materialShare));
   if(ConfigFile::getKeyBool(section,"remasterBump",false)){
@@ -319,11 +319,38 @@ static bool bindNullStage(int slot,int dimension,bool mismatch=false) {
 #ifdef SWG_NATIVE_WORLD_AF
 #include "world44.inc"
 #endif
+#include "MaterialTable.h"
+// materialTable: a picture without a map of its own gets the roughness and metal of its family, by its name. The shader
+// reads a map of one value; two texels wide, because one texel means that there is none.
+static bool bindFamilyFinish(Tex&main,char const*name){
+ if(main.finish==-2)main.finish=short(MaterialTable::find(name));
+ if(main.finish<0)return false;
+ static GLuint made[sizeof MaterialTable::rows/sizeof MaterialTable::rows[0]]={},slot=0;
+ GLuint&id=made[main.finish];
+ glActiveTexture(GL_TEXTURE15);
+ if(!id){
+  glGenTextures(1,&id);
+  if(!id)return false;
+  MaterialTable::Row const&r=MaterialTable::rows[main.finish];
+  unsigned char t[16];for(int i=0;i<4;++i){t[i*4]=t[i*4+2]=0;t[i*4+1]=(unsigned char)(r.metal*255+.5f);t[i*4+3]=(unsigned char)(r.roughness*255+.5f);}
+  glBindTexture(GL_TEXTURE_2D,id);
+  glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,2,2,0,GL_RGBA,GL_UNSIGNED_BYTE,t);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
+  if(!glCheckAlways("material table")){glDeleteTextures(1,&id);id=0;return false;}
+ }else glBindTexture(GL_TEXTURE_2D,id);
+ if(!slot){
+  glGenSamplers(1,&slot);
+  glSamplerParameteri(slot,GL_TEXTURE_MAG_FILTER,GL_NEAREST);glSamplerParameteri(slot,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+ }
+ glBindSampler(15,slot);
+ return true;
+}
 // The HD material map of the MAIN texture on unit 15. A character part can carry another MAIN texture than its
 // template, so the names must still belong together. Without a map the unit gets the one-texel stage.
 static bool bindMaterialMap(StaticShader const&s){
  SWG_KEPT(bool, on, ConfigFile::getKeyBool("NextGen/Materials","materialMaps",false)||ConfigFile::getKeyBool("NextGen/Materials","eyeMaps",false));
- if(!on)return true;
+ SWG_KEPT(bool, table, ConfigFile::getKeyBool("NextGen/Materials","materialTable",false));
+ if(!on&&!table)return true;
  StaticShaderTemplate::TextureData map={},main={};
  if(s.getTextureData(TAG(R,M,A,P),map)&&map.texture&&s.getTextureData(TAG(M,A,I,N),main)&&main.texture){
   char const*a=main.texture->getName(),*b=map.texture->getName();
@@ -343,6 +370,8 @@ static bool bindMaterialMap(StaticShader const&s){
    }
   }
  }
+ if(table&&s.getTextureData(TAG(M,A,I,N),main)&&main.texture)
+  if(Tex*m=texture(*main.texture))if(bindFamilyFinish(*m,main.texture->getName()))return true;
  return bindNullStage(15,2);
 }
 // Relief the HD pack holds for the MAIN texture without a shader file naming it: unit 12, same rules as the material map.
