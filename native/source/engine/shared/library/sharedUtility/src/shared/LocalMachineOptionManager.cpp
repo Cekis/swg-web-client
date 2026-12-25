@@ -22,6 +22,7 @@
 namespace LocalMachineOptionManagerNamespace
 {
 	char const * const cms_fileName = "local_machine_options.iff";
+	char const * const cms_secondFileName = "local_machine_options.other.iff";   // OPTIONS_OTHER of the page
 
 	bool               ms_installed;
 	OptionManager *    ms_optionManager;
@@ -150,7 +151,7 @@ void LocalMachineOptionManager::save ()
 void LocalMachineOptionManager::rememberChoices ()
 {
 	DEBUG_FATAL (!ms_installed, ("LocalMachineOptionManager::rememberChoices: not installed"));
-	ms_optionManager->rememberChoices ();
+	ms_optionManager->rememberChoices (cms_secondFileName);
 }
 
 // ----------------------------------------------------------------------

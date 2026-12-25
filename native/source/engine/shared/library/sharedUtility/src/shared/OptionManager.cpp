@@ -40,6 +40,61 @@ namespace OptionManagerNamespace
 	bool ms_optionManagersEnabled = true;
 	bool ms_searchingAgain = false;   // after a switch of the edition
 
+	// The choices that each edition has for itself: OPTIONS_OWN of the page (boot.mjs), the same names.
+	struct Name { char const * section; char const * name; };
+	Name const cs_own [] =
+	{
+		{"SharedUtility/WorldSnapshot", "detailLevelBias"},
+		{"ClientObject", "forceLowDetailLevels"},
+		{"ClientObject", "forceHighDetailLevels"},
+		{"ClientObject", "detailLevelBias"},
+		{"ClientObject", "crossFadeEnabled"},
+		{"ClientObject", "fadeInEnabled"},
+		{"ClientObject", "renderShadows"},
+		{"ClientObject", "meshShadows"},
+		{"ClientObject", "skeletalShadows"},
+		{"ClientObject", "shadowDetailLevel"},
+		{"ClientObject", "volumetricShadowDistanceLevel"},
+		{"ClientSkeletalAnimation", "lodBias"},
+		{"ClientTerrain", "staticNonCollidableFloraEnabled"},
+		{"ClientTerrain", "staticNonCollidableFloraDistance"},
+		{"ClientTerrain", "dynamicNearFloraEnabled"},
+		{"ClientTerrain", "dynamicNearFloraDistance"},
+		{"ClientTerrain", "dynamicFarFloraEnabled"},
+		{"ClientTerrain", "specularTerrainEnabled"},
+		{"ClientTerrain", "deferredSpecularTerrainEnabled"},
+		{"RemasterFlora", "staticNonCollidableFloraDistance"},
+		{"RemasterFlora", "dynamicNearFloraDistance"},
+		{"ClientProceduralTerrainAppearance_LevelOfDetail", "threshold"},
+		{"ClientProceduralTerrainAppearance_LevelOfDetail", "forceHighThreshold"},
+		{"ClientProceduralTerrainAppearance_LevelOfDetail", "useHeightBias"},
+		{"ClientGraphics/Antialias", "enable"},
+		{"ClientGraphics/PostProcessingEffectsManager", "enable"},
+		{"ClientGame/Bloom", "enable"},
+		{"ClientGraphics", "brightness"},
+		{"ClientGraphics", "contrast"},
+		{"ClientGraphics", "gamma"},
+		{"Game", "groundBrightness"},
+		{"Game", "groundContrast"},
+		{"Game", "groundGamma"},
+		{"ClientGame", "cameraFarPlane"}
+	};
+
+	char const * const cs_note = "PageOptions";   // the page's notes in the second file: live 1 HD, 0 Classic: whose choices the first file has
+
+	bool isOnlyInHd (char const * const section)
+	{
+		return !strcmp (section, "RemasterFlora");
+	}
+
+	bool isOwn (char const * const section, char const * const name)
+	{
+		for (unsigned int i = 0; i < sizeof (cs_own) / sizeof (cs_own [0]); ++i)
+			if (!strcmp (cs_own [i].section, section) && !strcmp (cs_own [i].name, name))
+				return true;
+		return false;
+	}
+
 	// Does a line in a settings file (remaster_gfx.cfg and the others) name this option?
 	// Asked before the option is looked up the first time, because looking up an option
 	// that no file names adds a line for it (ConfigFile::getKeyFloat, overrideLazyAdds).
@@ -204,6 +259,8 @@ void OptionManager::setOptionManagersEnabled(bool enabled)
 OptionManager::OptionManager () :
 	m_registeredOptionList (new OptionList),
 	m_savedOptionList (new OptionList),
+	m_second (0),
+	m_secondFileName (0),
 	m_stringList (new StringList),
 	m_boolList (new BoolList),
 	m_floatList (new FloatList),
@@ -219,6 +276,7 @@ OptionManager::~OptionManager ()
 {
 	clearSavedLists ();
 
+	delete m_second;   // the two hold values of each other
 	delete m_registeredOptionList;
 	delete m_savedOptionList;
 	delete m_stringList;
@@ -284,6 +342,8 @@ void OptionManager::save (char const * const fileName)
 	save (iff);
 	if (!SettingsWriter::write (fileName, iff.getRawData (), iff.getRawDataSize (), false))
 		DEBUG_REPORT_LOG (true, ("OptionManager::save: could not write %s\n", fileName));
+	if (m_second)
+		saveSecond ();
 
 	if (ConfigSharedUtility::getLogOptionManager())
 	{
@@ -675,7 +735,7 @@ void OptionManager::readAgain ()
 	{
 		// The editions may keep one option in different variables. The variable of the other edition can have a second
 		// use in this one, so it is left alone, and what is in it is neither remembered nor saved.
-		iter->m_rests = false;
+		iter->m_rests = isOnlyInHd (iter->m_section) && ConfigFileEdition::isOriginal ();
 		OptionList::const_iterator other = m_registeredOptionList->begin ();
 		for (; !iter->m_readAgain && !iter->m_rests && other != m_registeredOptionList->end (); ++other)
 			iter->m_rests = other->m_readAgain && other->m_void != iter->m_void && !strcmp (other->m_section, iter->m_section) && !strcmp (other->m_name, iter->m_name);
@@ -688,7 +748,7 @@ void OptionManager::readAgain ()
 
 //-------------------------------------------------------------------
 
-void OptionManager::rememberChoices ()
+void OptionManager::rememberChoices (char const * const secondFileName)
 {
 	OptionList::iterator iter = m_registeredOptionList->begin ();
 	for (; iter != m_registeredOptionList->end (); ++iter)
@@ -698,7 +758,8 @@ void OptionManager::rememberChoices ()
 			continue;
 
 		Option * const saved = findSaved (option);
-		if (!isChosen (option))
+		// The value that this edition's settings files ship is left out, as in save ().
+		if (!isChosen (option) || (getNumber (option) == option.m_shipped && namedInSettingsFile (option.m_section, option.m_name)))
 		{
 			if (saved)
 				m_savedOptionList->erase (m_savedOptionList->begin () + (saved - &m_savedOptionList->front ()));
@@ -732,6 +793,7 @@ void OptionManager::rememberChoices ()
 		if (!saved)
 			m_savedOptionList->push_back (copy);
 	}
+	exchangeOwn (secondFileName);
 
 	// backwards: of a variable with two names the first registration saw the value in the code
 	OptionList::reverse_iterator back = m_registeredOptionList->rbegin ();
@@ -746,6 +808,76 @@ void OptionManager::rememberChoices ()
 		default: break;
 		}
 	}
+}
+
+//-------------------------------------------------------------------
+// What the edition of now has for itself goes to the second list, what waited there comes here.
+
+void OptionManager::exchangeOwn (char const * const secondFileName)
+{
+	Option live (Option::T_int);
+	live.m_section = cs_note;
+	live.m_name    = "live";
+	if (!m_second)
+	{
+		m_second = new OptionManager;
+		m_secondFileName = secondFileName;
+		m_second->load (secondFileName);
+		Option const * const note = m_second->findSaved (live);
+		if (note && *note->m_int != (ConfigFileEdition::isOriginal () ? 0 : 1))   // it waits for this edition, not for the other
+			m_second->m_savedOptionList->clear ();
+	}
+
+	OptionList here, there;
+	OptionList * const lists [2] = {m_savedOptionList, m_second->m_savedOptionList};
+	for (int i = 0; i < 2; ++i)
+		for (OptionList::const_iterator iter = lists [i]->begin (); iter != lists [i]->end (); ++iter)
+			if (isOwn (iter->m_section, iter->m_name))
+				(i ? here : there).push_back (*iter);
+			else if (!i)
+				here.push_back (*iter);
+			else if (!strcmp (iter->m_section, cs_note) && strcmp (iter->m_name, "live"))
+				there.push_back (*iter);   // the page's other notes
+	m_savedOptionList->swap (here);
+	m_second->m_savedOptionList->swap (there);
+}
+
+//-------------------------------------------------------------------
+
+void OptionManager::saveSecond () const
+{
+	int const live = ConfigFileEdition::isOriginal () ? 0 : 1;
+	Iff iff (1024);
+	iff.insertForm (TAG_OPTN);
+	iff.insertForm (TAG_0003);
+
+		iff.insertChunk (TAG_INT);
+			iff.insertChunkData (live);
+			iff.insertChunkString (cs_note);
+			iff.insertChunkString ("live");
+			iff.insertChunkData (static_cast<int> (0));
+		iff.exitChunk (TAG_INT);
+
+		for (OptionList::const_iterator iter = m_second->m_savedOptionList->begin (); iter != m_second->m_savedOptionList->end (); ++iter)
+		{
+			Tag const tag = iter->getType () == Option::T_bool ? TAG_BOOL : iter->getType () == Option::T_float ? TAG_FLT : TAG_INT;
+			iff.insertChunk (tag);
+				if (tag == TAG_BOOL)
+					iff.insertChunkData (static_cast<int8> (*iter->m_bool ? 1 : 0));
+				else if (tag == TAG_FLT)
+					iff.insertChunkData (*iter->m_float);
+				else
+					iff.insertChunkData (*iter->m_int);
+				iff.insertChunkString (iter->m_section);
+				iff.insertChunkString (iter->m_name);
+				iff.insertChunkData (iter->m_version);
+			iff.exitChunk (tag);
+		}
+
+	iff.exitForm (TAG_0003);
+	iff.exitForm (TAG_OPTN);
+	if (!SettingsWriter::write (m_secondFileName, iff.getRawData (), iff.getRawDataSize (), false))
+		DEBUG_REPORT_LOG (true, ("OptionManager::saveSecond: could not write %s\n", m_secondFileName));
 }
 
 //-------------------------------------------------------------------

@@ -39,7 +39,9 @@ public:
 	// Both editions in one run (ConfigFileEdition.h). Before the switch: remembers what the player chose himself, as
 	// saving and loading the file would, and gives every option the value it has in the code. After the switch: finds
 	// all of them as a start in the new edition does, first those that a ConfigFileEdition::read function registers.
-	void rememberChoices ();
+	// Each edition has its own choices about the picture. Those of the other one wait in the second file, where the
+	// page keeps them between two starts; from the first switch on, saving writes both files.
+	void rememberChoices (char const * secondFileName);
 	void readAgain ();
 
 private:
@@ -126,6 +128,8 @@ private:
 	void        found (Option const & option, double shipped);
 	bool        isChosen (Option const & option) const;
 	Option *    findSaved (Option const & option);
+	void        exchangeOwn (char const * secondFileName);
+	void        saveSecond () const;
 	void        copyOptionListIntersection (const OptionList & src, OptionList & dst);
 	void        clearSavedLists ();
 
@@ -133,6 +137,8 @@ private:
 
 	OptionList * const m_registeredOptionList;
 	OptionList * const m_savedOptionList;
+	OptionManager *    m_second;            // the choices of the other edition; 0 until the first switch
+	char const *       m_secondFileName;
 
 	typedef stdvector<char*>::fwd StringList;
 	StringList * const m_stringList;
