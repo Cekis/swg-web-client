@@ -808,7 +808,7 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 
 Not named one by one: four files of the excluded `external/3rd/library/dpvs` that were changed for this port, and some test programs, test data and results that belong to `tools/hd-parity/rows`.
 
-## Changed in the current build, not published yet (40)
+## Changed in the current build, not published yet (42)
 
 The sound repairs are not published yet: every file under `clientAudio` stays at its earlier published version, and its new files are not added. The two CombatEffectsManager files, which call new functions of the sound repairs, stay at their earlier version for the same reason. Held files from the list above that changed in the current build are named here too; they stay held.
 
@@ -828,6 +828,8 @@ The change of the ground a part at a time has its main part in `ClientProcedural
 
 The options of the ground and the camera are made known before the first save by two calls: `LevelOfDetail::install` in `ClientProceduralTerrainAppearance.cpp` and `FreeChaseCamera::install` in `GroundScene.cpp`. The two functions are published. Without the calls these options are known only when the first ground and the first camera are made, as before.
 
+The echo of the room (`[ClientAudio] roomEcho`, off) is part of the held sound: `Audio.cpp`, `GameAudio.cpp`, the new file `RoomEcho.h`, the call in `GameMusicManager.cpp` and one line of the build, which gives `AudioCatalogData.cpp` to clientAudio. None of it is published yet.
+
 | Path | State |
 |---|---|
 | `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |
@@ -846,6 +848,7 @@ The options of the ground and the camera are made known before the first save by
 | `source/engine/client/library/clientAudio/src/win32/KeptSounds.inl` | sound repairs: new file, not added |
 | `source/engine/client/library/clientAudio/src/win32/LongSounds.h` | sound repairs: new file, not added |
 | `source/engine/client/library/clientAudio/src/win32/LongSounds.inl` | sound repairs: new file, not added |
+| `source/engine/client/library/clientAudio/src/win32/RoomEcho.h` | sound repairs: new file, not added |
 | `source/engine/client/library/clientAudio/src/win32/SampleCacheEntry.cpp` | sound repairs: earlier version published |
 | `source/engine/client/library/clientAudio/src/win32/SampleCacheEntry.h` | sound repairs: earlier version published |
 | `source/engine/client/library/clientAudio/src/win32/ShortSounds.h` | sound repairs: new file, not added |
@@ -858,6 +861,7 @@ The options of the ground and the camera are made known before the first save by
 | `source/engine/client/library/clientAudio/src/win32/SoundTemplateList.h` | sound repairs: earlier version published |
 | `source/engine/client/library/clientGame/src/shared/combat/CombatEffectsManager.cpp` | needs the sound repairs: earlier version published |
 | `source/engine/client/library/clientGame/src/shared/combat/CombatEffectsManager.h` | needs the sound repairs: earlier version published |
+| `source/engine/client/library/clientGame/src/shared/scene/GameMusicManager.cpp` | needs the sound repairs: earlier version published |
 | `patches/engine/client/library/clientGame/src/shared/core/Game.cpp` | held (undecided QA control); changed in the current build |
 | `platform/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp` | held (undecided QA control); changed in the current build |
 | `platform/engine/client/library/clientGraphics/src/win32/Graphics.cpp` | held (undecided QA control); changed in the current build |
