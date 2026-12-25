@@ -102,6 +102,7 @@ private:
 		bool   m_chosen;
 		double m_start;      // the value in the code, before the option was registered the first time
 		bool   m_readAgain;
+		bool   m_rests;      // the edition of now keeps the option of this name in another variable
 	};
 
 	typedef stdvector<Option>::fwd OptionList;

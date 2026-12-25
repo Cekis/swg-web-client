@@ -38,6 +38,7 @@ namespace OptionManagerNamespace
 	const Tag TAG_UNIS = TAG (U,N,I,S);
 
 	bool ms_optionManagersEnabled = true;
+	bool ms_searchingAgain = false;   // after a switch of the edition
 
 	// Does a line in a settings file (remaster_gfx.cfg and the others) name this option?
 	// Asked before the option is looked up the first time, because looking up an option
@@ -101,7 +102,8 @@ OptionManager::Option::Option (Option::Type const type) :
 	m_found (0.0),
 	m_chosen (false),
 	m_start (0.0),
-	m_readAgain (false)
+	m_readAgain (false),
+	m_rests (false)
 {
 }
 
@@ -123,7 +125,8 @@ OptionManager::Option::Option (Option const & rhs) :
 	m_found (rhs.m_found),
 	m_chosen (rhs.m_chosen),
 	m_start (rhs.m_start),
-	m_readAgain (rhs.m_readAgain)
+	m_readAgain (rhs.m_readAgain),
+	m_rests (rhs.m_rests)
 {
 }
 
@@ -141,6 +144,7 @@ OptionManager::Option & OptionManager::Option::operator= (Option const & rhs)
 	m_chosen   = rhs.m_chosen;
 	m_start    = rhs.m_start;
 	m_readAgain = rhs.m_readAgain;
+	m_rests    = rhs.m_rests;
 
 	return *this;
 }
@@ -427,6 +431,10 @@ bool OptionManager::findBool (char const * const section, char const * const nam
 	if (saved && shipped)
 		return value;
 
+	// The first search wrote its result into the settings, as a line that no file has. It is not the value of now.
+	if (ms_searchingAgain && !shipped)
+		return value;
+
 	if (section && name && ConfigFile::isInstalled ())
 		return ConfigFile::getKeyBool (section, name, value, true);
 
@@ -457,6 +465,10 @@ float OptionManager::findFloat (char const * const section, char const * const n
 	if (saved && shipped)
 		return value;
 
+	// The first search wrote its result into the settings, as a line that no file has. It is not the value of now.
+	if (ms_searchingAgain && !shipped)
+		return value;
+
 	if (section && name && ConfigFile::isInstalled ())
 		return ConfigFile::getKeyFloat (section, name, value, true);
 
@@ -485,6 +497,10 @@ int OptionManager::findInt (char const * const section, char const * const name,
 
 	// The settings file is only the default: what the player saved wins over it.
 	if (saved && shipped)
+		return value;
+
+	// The first search wrote its result into the settings, as a line that no file has. It is not the value of now.
+	if (ms_searchingAgain && !shipped)
 		return value;
 
 	if (section && name && ConfigFile::isInstalled ())
@@ -652,11 +668,22 @@ void OptionManager::findAgain (Option & option)
 
 void OptionManager::readAgain ()
 {
+	ms_searchingAgain = true;
 	ConfigFileEdition::readAgain ();
 	OptionList::iterator iter = m_registeredOptionList->begin ();
 	for (; iter != m_registeredOptionList->end (); ++iter)
-		if (!iter->m_readAgain)
+	{
+		// The editions may keep one option in different variables. The variable of the other edition can have a second
+		// use in this one, so it is left alone, and what is in it is neither remembered nor saved.
+		iter->m_rests = false;
+		OptionList::const_iterator other = m_registeredOptionList->begin ();
+		for (; !iter->m_readAgain && !iter->m_rests && other != m_registeredOptionList->end (); ++other)
+			iter->m_rests = other->m_readAgain && other->m_void != iter->m_void && !strcmp (other->m_section, iter->m_section) && !strcmp (other->m_name, iter->m_name);
+
+		if (!iter->m_readAgain && !iter->m_rests)
 			findAgain (*iter);
+	}
+	ms_searchingAgain = false;
 }
 
 //-------------------------------------------------------------------
@@ -667,7 +694,7 @@ void OptionManager::rememberChoices ()
 	for (; iter != m_registeredOptionList->end (); ++iter)
 	{
 		Option const & option = *iter;
-		if (option.getType () > Option::T_int)
+		if (option.getType () > Option::T_int || option.m_rests)
 			continue;
 
 		Option * const saved = findSaved (option);
@@ -777,6 +804,8 @@ void OptionManager::save (Iff & iff)
 			for (; iter != m_registeredOptionList->end (); ++iter)
 			{
 				const Option& option = *iter;
+				if (option.m_rests)
+					continue;
 
 				// Both editions: what is not a choice of the player in one must not become a saved one in the other.
 				if (ConfigFileEdition::hasBoth () && option.getType () <= Option::T_int && !isChosen (option) && namedForHd (option.m_section, option.m_name))
