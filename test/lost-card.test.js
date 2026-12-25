@@ -30,7 +30,7 @@ function element(id) {
     classList: { toggle(n, f) { f ? classes.add(n) : classes.delete(n); }, contains: n => classes.has(n) },
     setAttribute(k, v) { this.attributes[k] = v; }, focus() { element.focused = id; }, append(...c) { this.children.push(...c); },
     addEventListener(t, f) { on.set(t, [...on.get(t) ?? [], f]); }, removeEventListener(t, f) { on.set(t, (on.get(t) ?? []).filter(x => x !== f)); },
-    fire(t) { for (const f of on.get(t) ?? []) f(new Event(t)); }, heard: t => (on.get(t) ?? []).length };
+    fire(t, detail) { for (const f of on.get(t) ?? []) f(detail ? new CustomEvent(t, { detail }) : new Event(t)); }, heard: t => (on.get(t) ?? []).length };
 }
 async function start(t, { edition = 'historical', hash = '', store = new Map(), signIn = null, choice } = {}) {
   state.ended = 0; state.args = null; state.options = null;
@@ -152,4 +152,43 @@ test('after the client has ended by itself a lost card says nothing', async t =>
   const text = g.els.status.textContent, offered = g.buttons.length;   // the ways on after an exit
   g.els.canvas.fire('webglcontextlost');
   assert.equal(g.els.status.textContent, text); assert.equal(g.buttons.length, offered);
+});
+
+test('the client waits for the card: a message, and it goes when the card is back', async t => {
+  const g = await start(t), { status, canvas } = g.els;
+  const before = [status.hidden, status.textContent];
+  canvas.fire('webglcontextlost', { wait: true });
+  assert.match(status.textContent, /waits for it/);
+  assert.equal(status.hidden, false);
+  assert.equal(state.ended, 0, 'the game keeps running');
+  assert.equal(g.buttons.length, 0);
+  canvas.fire('webglcontextrestored');
+  assert.deepEqual([status.hidden, status.textContent], before);
+  // Another message that came meanwhile stays.
+  canvas.fire('webglcontextlost', { wait: true });
+  status.textContent = 'something else';
+  canvas.fire('webglcontextrestored');
+  assert.equal(status.textContent, 'something else');
+  // lost again soon after: the client says so and the page ends the game with the advice
+  canvas.fire('webglcontextlost', { again: true });
+  assert.equal(state.ended, 1);
+  assert.match(status.textContent, /again within a few minutes/);
+  assert.equal(g.buttons[0].textContent, 'Go to the start page');
+});
+
+test('the client gives up waiting, or cannot say so any more: the game is ended with the restart button', async t => {
+  const g = await start(t), { status, canvas } = g.els;
+  canvas.fire('webglcontextlost', { wait: true });
+  canvas.fire('webglcontextlost', { wait: false });
+  assert.equal(state.ended, 1);
+  assert.match(status.textContent, /the game had to stop/);
+  assert.equal(g.buttons[0].textContent, 'Restart the game');
+  canvas.fire('webglcontextrestored');
+  assert.match(status.textContent, /the game had to stop/, 'too late');
+  const h = await start(t, { store: new Map() });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  h.els.canvas.fire('webglcontextlost', { wait: true });
+  t.mock.timers.tick(59000); assert.equal(state.ended, 0);
+  t.mock.timers.tick(2000); assert.equal(state.ended, 1);
+  assert.equal(h.buttons[0].textContent, 'Restart the game');
 });

@@ -2389,11 +2389,31 @@ export async function boot(doc = document) {
     say('The native client stopped: ' + stopReason(what, fatal) + (gameFiles.stop ? ' ' + gameFiles.stop : ''), 'error');
     if (isCurrent()) { clientEnded = true; offerWayOn(doc, status); }
   };
-  let cardLost = false;
-  const stopForLostCard = mod => {
+  let cardLost = false, cardWait = null;
+  // LOST-CARD-02: with [ClientGraphics] restoreCard (off by default) the client stands still until the browser gives the card back.
+  // It gives up by itself after 20 s; the page's own clock is for a client that cannot say so any more.
+  const waitForCard = mod => {
+    if (cardLost || cardWait || crashed || runtimeEnded || !isCurrent()) return;
+    noteCardLost();
+    cardWait = { hidden: status.hidden, text: status.textContent, timer: setTimeout(() => stopForLostCard(mod, false), 60000) };
+    cardWait.timer.unref?.();
+    stopHaptics();
+    say('The browser lost the graphics card. The game waits for it and then goes on; this can take a few seconds.');
+    cardWait.said = status.textContent;
+  };
+  const cardIsBack = () => {
+    if (!cardWait) return;
+    clearTimeout(cardWait.timer);
+    if (isCurrent() && status.textContent === cardWait.said) { status.textContent = cardWait.text; status.hidden = cardWait.hidden; }
+    cardWait = null;
+  };
+  // clientSays: whether the client itself knows that this is the second loss within a few minutes.
+  const stopForLostCard = (mod, clientSays) => {
     if (cardLost || crashed || runtimeEnded || !isCurrent()) return;
+    if (cardWait) clearTimeout(cardWait.timer);
     cardLost = crashed = true;
-    const again = noteCardLost();
+    const again = clientSays ?? (cardWait ? false : noteCardLost());
+    cardWait = null;
     perf?.stop();
     unwatchCrash();
     unwatchFullscreen();
@@ -2694,8 +2714,8 @@ export async function boot(doc = document) {
       try {
         detachContext = watchContextLoss(
           [input, draw],
-          () => stopForLostCard(Module),
-          () => {},
+          event => event?.detail?.wait ? waitForCard(Module) : stopForLostCard(Module, event?.detail?.again || undefined),
+          cardIsBack,
         );
       } catch (error) {
         try { detachRuntime(); } catch {}
