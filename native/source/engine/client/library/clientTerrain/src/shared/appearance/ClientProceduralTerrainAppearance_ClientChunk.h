@@ -115,6 +115,7 @@ public:
 	bool                  isObjectInWorld();
 
 	void                  setLotShader (const Shader* lotShader);
+	bool                  usesShaderCache (const ShaderCache& other) const { return shaderCache == &other; }
 	void                  useShaderCache (const ShaderCache& newShaderCache, std::map<const Shader*, const Shader*> const & pairs);
 
 	void getPolygonSoup (const Rectangle2d& extent2d, IndexedTriangleList& indexedTriangleList) const;

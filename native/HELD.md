@@ -824,6 +824,8 @@ The time of the sun's shadow map (`webShadowClock`) and the rest of far things i
 
 The rules of the ground thread have their other part in `ClientProceduralTerrainAppearance.cpp`: the thread loads rules of its own there, and the changes that buildings make are copied and handed over. The header, the calls and the generator are published. Without that file the thread still reads the rules of the game's own thread.
 
+The change of the ground a part at a time has its main part in `ClientProceduralTerrainAppearance.cpp` (`exchangeChunks`, `finishEditionExchange` and the second value of `changeEditionNext`). The header and the calls in `EditionSwap.cpp` are published. It belongs to the change while playing, which is off by default.
+
 | Path | State |
 |---|---|
 | `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |

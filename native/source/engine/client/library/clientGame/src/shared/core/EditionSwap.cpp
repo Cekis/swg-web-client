@@ -745,6 +745,9 @@ namespace EditionSwapNamespace
 
 		void beginLooking ()
 		{
+			// given up in the middle: what is drawn next must not be half and half
+			if (ClientProceduralTerrainAppearance * const ground = getGround ())
+				ground->finishEditionExchange (ms_edition);
 			ms_queue->setMaximumWaiting (cs_maximumWaiting);
 			Game::garbageCollect (true);
 			GroundScene::lookRound ();
@@ -791,7 +794,7 @@ namespace EditionSwapNamespace
 					ground->plantAgain ();
 					m_plantsAsked = true;
 				}
-				while (now () < end && ground->changeEditionNext (ms_edition))
+				while (now () < end && ground->changeEditionNext (ms_edition, EditionSwap::isDrawingStopped ()))
 					++m_steps;
 				if (now () >= end || !ground->hasEdition (ms_edition))
 					return true;
