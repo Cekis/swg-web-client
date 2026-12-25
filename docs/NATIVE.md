@@ -174,7 +174,7 @@ The profile is synced out on exit and on `pagehide`.
 
 - Every request still passes the gateway's checks first: peer 127.0.0.1 and `Host` exactly `127.0.0.1:<port>`.
   The handler repeats them. It also requires the local address to be 127.0.0.1, any `Origin` to be
-  `http://127.0.0.1:<port>`, and `Sec-Fetch-Site` to be `same-origin` (or `none` only for the page navigation).
+  `http://127.0.0.1:<port>`, and `Sec-Fetch-Site` to be `same-origin` (or `none` for the page itself, or any value when a tab opens the page).
   It accepts GET only except `POST /native/perf` (`application/json`, strict field allow-list). Duplicate `Host`, `X-SWG-Boot`, `X-SWG-Archive`, or `Range` headers return 400.
 - `/native` responses carry COOP `same-origin`, COEP `require-corp`, CORP `same-origin`, `nosniff`, `no-referrer`,
   `private, no-store` and the CSP `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self';

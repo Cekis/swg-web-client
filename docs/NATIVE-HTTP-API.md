@@ -24,7 +24,7 @@ Every `/native` and `/native/*` request passes the gateway check first, then the
 
 1. **Loopback, duplicate `Host` & `Host`:** `req.socket.remoteAddress === '127.0.0.1'` (and `req.socket.localAddress === '127.0.0.1'` inside `nativeRoute`), at most one raw `Host` header field per RFC 9110 §7.2 (`hasDuplicateHost(req)` scans `req.rawHeaders` case-insensitively and rejects duplicates with `400 { "error": "invalid" }`), and exact `Host === 127.0.0.1:<port>`.
 2. **Origin:** if present, `Origin === http://127.0.0.1:<port>`.
-3. **Fetch Metadata:** if present, `Sec-Fetch-Site === 'same-origin'`, except `GET /native/` which also permits `Sec-Fetch-Site: none`.
+3. **Fetch Metadata:** if present, `Sec-Fetch-Site === 'same-origin'`, except `GET /native/` which also permits `Sec-Fetch-Site: none`, and any value for a visit in a tab (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`, no `Origin`): Reload on the browser's error page and links on other sites.
 4. **Method:** `GET` only on all routes except `POST /native/perf`. Other methods return `405 { "error": "method" }` with `Allow: GET` (or `Allow: POST` on `/native/perf`).
 
 Failure of loopback, exact `Host`, `Origin`, or `Sec-Fetch-Site` checks returns `403 { "error": "origin" }`; duplicate `Host` returns `400 { "error": "invalid" }`; uncaught errors in [server.js](../server.js) (such as `500 { "error": "internal" }`) also attach `nativeHeaders(port)` for `/native` and `/native/*` when `!res.destroyed`.
