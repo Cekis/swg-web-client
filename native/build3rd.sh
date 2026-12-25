@@ -12,10 +12,10 @@ zlib)
   for f in $files; do emcc $CFLAGS -O2 -DNDEBUG -D_LIB -I$d -c $d/$f -o $out/${f%.c}.o; done
   emar rcs $SWG_BLD/lib/zlib.a $out/*.o; SWG_RECORD_FLAGS="$CFLAGS -O2 -DNDEBUG -D_LIB" bash $M/record-src.sh zlib.a $(for f in $files; do echo $d/$f; done); echo "zlib.a objects=$(ls $out/*.o | wc -l)";;
 pcre)
-  # PCRE 4.1 (third_party/pcre-4.1, tarball sha256 9ac01a6c...). Configuration as the native x64 HD build, which
+  # PCRE 4.1 (third_party/pcre-4.1, tarball sha256 9ac01a6c...). Configuration as the native x64 build, which
   # links compile/deps/parsers-v120/x64/Release/pcre.lib from tools/build-client-deps/build-parsers.py (sha in the
   # reference support.sha): cl /DPCRE_STATIC /DSUPPORT_UTF8 /DHAVE_CONFIG_H /DPOSIX_MALLOC_THRESHOLD=10 /O2 /DNDEBUG.
-  # So UTF-8 support is ON (the old 32-bit prebuilt pcre/4.1/win32/lib/libpcre.a had it off; x64 HD does not use it).
+  # So UTF-8 support is ON (the old 32-bit prebuilt pcre/4.1/win32/lib/libpcre.a had it off; x64 does not use it).
   # PCRE_STATIC only picks dllimport under _WIN32 and HAVE_CONFIG_H is unused (internal.h includes config.h).
   # Objects pcre/study/get/maketables/pcreposix, defaults LINK_SIZE 2, MATCH_LIMIT 10000000
   # (immediate 0x989680 in the native pcre.o), POSIX_MALLOC_THRESHOLD 10 (native pcre_config returns 2/10/0x989680, regexec compares nmatch with 10), NEWLINE '\n'.

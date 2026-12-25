@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# inflate_fast_test.sh: the tree's inffast.c against stock zlib 1.2.3 (native HD cut).
+# inflate_fast_test.sh: the tree's inffast.c against stock zlib 1.2.3 (native).
 # Same return code, bytes consumed, bytes produced, adler and output bytes for intact, bit-damaged and cut-off streams,
 # decoded in one go and in random pieces. Every input and output piece is its own exact-size heap block.
 #   wasm64 node: 3 seeds, results compared (the code the browser runs)
@@ -10,7 +10,8 @@ set -u
 export SWG_WASM64=1
 M=${SWG_PORT_ROOT}
 T=$(readlink -f ${SWG_SRC_TREE:-$M/src}); R=external/3rd/library/zlib-1.2.3
-NEW=${INFFAST:-$T/$R/inffast.c}; Z=${ZLIB_STOCK:-$M/.src-trees/hd-cut-f53d6ec7/src/$R}
+NEW=${INFFAST:-$T/$R/inffast.c}; Z=${ZLIB_STOCK:-}
+[ -f "$Z/inffast.c" ] || { echo "inflate_fast_test: set ZLIB_STOCK to a folder with the unchanged zlib 1.2.3" >&2; exit 2; }
 SRC=$(dirname "$(readlink -f "$0")")/inflate_fast_test.c
 n=inflate_fast_test; OUT=${OUT:-$M/logs/wasm64-tests}; mkdir -p $OUT; LOG=$OUT/$n.out; ROUNDS=${ROUNDS:-12000}
 O=$(mktemp -d "${TMPDIR:-/tmp}/$n.XXXX"); trap 'rm -rf "$O"' EXIT

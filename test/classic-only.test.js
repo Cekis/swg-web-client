@@ -124,11 +124,9 @@ const OLD_NAME = /swg-v1-/, OLD_ROW = /\bhd\b.*rows? of|role [!=]== 'hd'|\['stoc
 const ALLOWED = {
   '.gitignore': [/^hd-library\.json/, /^\.swg-hd-/],               // files an earlier version left are never committed
   'THIRD-PARTY-NOTICES.txt': [/VideoNextGen/],                      // names of engine folders and classes
-  'docs/ARCHITECTURE-64BIT.md': [/`(?:nextgen|remaster_gfx)\.cfg`/, /`NextGen`, `Remaster`/, /`nextgen\/` \(/, /AudioNextGenFallback/, OLD_NAME, OLD_ROW],
-  'docs/NATIVE-HTTP-API.md': [OLD_NAME, OLD_ROW, /`remaster_gfx\.cfg` \(/],
-  'docs/NATIVE.md': [/`remaster_gfx\.cfg` when/, /keeps the `hd` name that earlier versions gave it/],
-  'docs/SECURITY-ISOLATION.md': [/`remaster_gfx\.cfg` are never served/, /`\[NextGen\*\]`/, /^- Remaster keys/, /`hd-library\.json`/, OLD_ROW],
-  'docs/TESTING-AND-BENCH.md': [/no `@nextgen\.cfg`/],
+  'docs/ARCHITECTURE-64BIT.md': [/`nextgen\/` \(/, /AudioNextGenFallback/],
+  'docs/NATIVE-HTTP-API.md': [OLD_NAME, /\["stock","source","hd"\]/, /`remaster_gfx\.cfg` \(/],
+  'docs/SECURITY-ISOLATION.md': [/^\| `role` \| Strictly one of/],
   'lib/assets.js': [/^const replacementArchive = /],                 // such archives are not the original artwork
   'lib/game-files.js': [/\['historical','hd'\]\.includes\(data\.edition\)/],   // a saved choice does not make the settings file invalid
   'lib/native-app.js': [SHADERS, PLAYER, OLD_NAME, OLD_ROW, /startsWith\('akilleez_hd_'\)/],
@@ -146,8 +144,8 @@ const ALLOWED = {
   'tools/generate-native-pins.mjs': [/^const EXTRA_ARCHIVE = /, OLD_ROW],     // such archives are left out of the list
   'tools/native-render-graph-summary.mjs': [/optional_?V2_?NextGen/i], 'tools/native-repo-summary.mjs': [/nextgen_?fallback/i],
 };
-// native/ holds the engine's source, which is shared, and docs/design-decisions explains it. Tests name what they refuse.
-const LEFT_OUT = new Set(['.git', 'node_modules', 'native', 'native-app', 'runtime', 'test', 'docs/design-decisions', '.local', 'game-folders.json']);
+// native/ holds the engine's source, which is shared; its own guides and scripts are read below. Tests name what they refuse.
+const LEFT_OUT = new Set(['.git', 'node_modules', 'native', 'native-app', 'runtime', 'test', '.local', 'game-folders.json']);
 function published(dir, prefix = '') {
   return readdirSync(dir, { withFileTypes: true }).flatMap(e => LEFT_OUT.has(prefix + e.name) ? [] : e.isDirectory() ? published(join(dir, e.name), prefix + e.name + '/')
     : e.isFile() ? [prefix + e.name] : []);
@@ -161,6 +159,14 @@ test('no page, route, tool or guide offers another version, its files or its add
     if (/\.(?:png|jpg|ico|bin|recipe|wasm)$/.test(file)) continue;
     readFileSync(join(ROOT, file), 'utf8').split('\n').forEach((line, i) => {
       if (WORDS.test(line) && !ALLOWED[file]?.some(re => re.test(line))) found.push(`${file}:${i + 1}: ${line.trim().slice(0, 120)}`);
+    });
+  }
+  // The engine's guides, scripts and tools: its folder named nextgen stays, and one sentence says what the engine is shared with.
+  for (const f of ['README.md', 'HELD.md', ...readdirSync(join(ROOT, 'native')).filter(f => f.endsWith('.sh')), ...published(join(ROOT, 'native/tools'), 'tools/')]) {
+    if (/hd-parity/.test(f)) found.push('native/' + f);
+    readFileSync(join(ROOT, 'native', f), 'utf8').split('\n').forEach((line, i) => {
+      if (/\bHD\b|remaster|hd-parity|akilleez[_-]hd/i.test(line) && !/The engine source is shared with an HD version of the game/.test(line) && !(f === 'HELD.md' && line.startsWith('| `source/')))
+        found.push(`native/${f}:${i + 1}: ${line.trim().slice(0, 120)}`);
     });
   }
   assert.deepEqual(found, []);

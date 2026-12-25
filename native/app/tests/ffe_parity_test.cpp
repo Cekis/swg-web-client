@@ -6,7 +6,7 @@
 // named file). Every .ffe the client ships lives inside a TRE/TOC (35 members in patch_11_00/11_02/12_00.tre, listed by sku0_client.toc;
 // no loose forcefeedback/ folder), and for an archive member TreeFile::getPathName returns the pseudo path
 // "<archive>[<member>]" (TreeFile_SearchNode.cpp:455-474, 813-838). That path is not a file, so EnumEffectsInFile
-// enumerates nothing, no effect is created and every template is empty: native x64 HD never plays force feedback
+// enumerates nothing, no effect is created and every template is empty: native x64 never plays force feedback
 // with the shipped data, with or without a force-feedback joystick. This test runs the same TreeFile code on a real
 // archive and checks each link of that chain in the port.
 #include "sharedFoundation/FirstSharedFoundation.h"

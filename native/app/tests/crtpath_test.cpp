@@ -71,7 +71,7 @@ int main()
 	CHECK(mkdir("dirA\\sub", 0777) == 0 && exists("dirA/sub"));
 	CHECK(rmdir("dirA\\sub") == 0 && !exists("dirA/sub"));
 
-	// freopen and fopen_s (HD Remaster logs open with fopen_s)
+	// freopen and fopen_s (some logs open with fopen_s)
 	FILE *f = 0;
 	CHECK(fopen_s(&f, "dirA\\s.log", "w") == 0 && f && fclose(f) == 0 && exists("dirA/s.log"));
 	f = fopen("dirA/s.log", "r");

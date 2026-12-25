@@ -1,4 +1,4 @@
-// r3_sync_test (R3-engine row worker): the native win32 sharedSynchronization, PerThreadData, ArchiveMutex and
+// r3_sync_test: the native win32 sharedSynchronization, PerThreadData, ArchiveMutex and
 // RegexServices TUs (compiled unchanged over the Win32 emulation by platform forwarders) behave as on Windows.
 //  1. Mutex / RecursiveMutex / ArchiveMutex: CRITICAL_SECTION semantics: owner re-enters; another thread blocks.
 //  2. Semaphore: Win32 semaphore: count bounded by the maximum; a release that would exceed it fails as a whole

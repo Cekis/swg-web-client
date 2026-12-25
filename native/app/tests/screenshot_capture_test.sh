@@ -5,7 +5,7 @@
 #  A. static (2): Api.inc routes screenShot to Capture::screenShot (no "host capture required" stub) and WebGL.cpp
 #     includes Capture.inc.
 #  B. runtime: draw/Capture.inc built -DSWG_CAPTURE_STANDALONE for wasm64 with the graphics build's tree flags
-#     (STLport), run in node (NODERAWFS); capture_check.py compares TGA bytes with native x64 HD WriteTga.cpp, BMP
+#     (STLport), run in node (NODERAWFS); capture_check.py compares TGA bytes with native x64 WriteTga.cpp, BMP
 #     pixels with the source, JPEG quant tables/sampling/fidelity with libjpeg, and native's error semantics.
 # The readback glue (lockBack on the preserved backbuffer) needs a WebGL context and is not covered here.
 # Output: $OUT/screenshot_capture_test.out ("screenshot_capture_test: N checks, F failures"). Exit 0 = pass.
@@ -17,7 +17,7 @@ LOG=$OUT/screenshot_capture_test.out
 export SWG_SRC_TREE=$M/.src-trees/wasm64-20261221-132927 SWG_WASM64=1 LC_ALL=C   # the graphics archives' build tree
 source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1
 source $SWG_SRC_TREE/FLAGS.sh
-NW=$M/.src-trees/hd-cut-f53d6ec7/src/engine/client/application/Direct3d9/src/shared/WriteTga.cpp
+NW=${SWG_UPSTREAM_SRC:-$M/source}/engine/client/application/Direct3d9/src/shared/WriteTga.cpp
 n=0; f=0
 {
   echo "# tree=$(basename ${SWG_SRC_TREE_STAMP:-$SWG_SRC_TREE}) set=${LIBDIR:-graphics} draw=$G"

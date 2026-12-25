@@ -402,7 +402,7 @@ int main()
 		CHECK(CryptoPP::byteReverse(static_cast<CryptoPP::word32>(0x11223344u)) == 0x44332211u);
 	}
 
-	// 16. a DLL or file the native HD install does not ship (the TCG client: libEverQuestTCG Manager::init/preloadFile)
+	// 16. a DLL or file the native install does not ship (the TCG client: libEverQuestTCG Manager::init/preloadFile)
 	{
 		CHECK(LoadLibraryExA("C:\\SWG\\SWGTCG.dll", 0, LOAD_WITH_ALTERED_SEARCH_PATH) == 0 && GetLastError() == ERROR_MOD_NOT_FOUND);
 		CHECK(LoadLibraryA("NPClient64.dll") == 0 && GetLastError() == ERROR_MOD_NOT_FOUND);

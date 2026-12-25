@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-170 decisions. Still makes sense: 91 yes, 48 partly, 26 no, 5 unknown.
+168 decisions. Still makes sense: 90 yes, 47 partly, 26 no, 5 unknown.
 
 **Systems:** [Terrain detail levels](#terrain-detail-levels) · [Terrain chunks and tiles](#terrain-chunks-and-tiles) · [Terrain drawing and caches](#terrain-drawing-and-caches) · [Terrain generation](#terrain-generation) · [Flora](#flora) · [Visibility](#visibility) · [Draw sorting and batching](#draw-sorting-and-batching) · [Mesh detail levels](#mesh-detail-levels) · [Shadows and lights](#shadows-and-lights) · [Portals and interiors](#portals-and-interiors) · [Skinned characters](#skinned-characters) · [Water](#water) · [Sky and environment](#sky-and-environment) · [Space scenes](#space-scenes) · [World loading distances](#world-loading-distances) · [Component objects](#component-objects)
 
@@ -23,20 +23,20 @@
 - **Must stay the same:** the whole behaviour
 - **Owner or related work:** PERF-TERRAIN
 - **Where:** ClientProceduralTerrainAppearance\_LevelOfDetail.cpp:280-327
-- **Recommendation:** Keep. The HD values (near radius 22, threshold 8) are the look.
+- **Recommendation:** Keep. The near radius and the threshold are the look.
 
 ### <a name="geo-02"></a>GEO-02: Near radius of full detail
 
 **Still makes sense: yes** · Art
 
-- **What it does:** Inside the near radius the distance counts as 0, so the ground stays at the finest level. The installed HD copy and the browser use 22 (default 4.5). The test setup uses 60: the slider stops at 30, but a file value is not limited.
-- **Why:** Original default 4.5 follows the memory table of the next entry. HD raised it for the look.
+- **What it does:** Inside the near radius the distance counts as 0, so the ground stays at the finest level. The default is 4.5. The slider stops at 30, but a file value is not limited.
+- **Why:** The default follows the memory table of the next entry.
 - **Basis for the reason:** counted
 - **Does the reason still hold:** yes
 - **If it changed, a player would notice:** The line where ground texture blocks and shapes change would move closer.
 - **Must stay the same:** the whole behaviour
 - **Where:** LevelOfDetail.cpp:280-298; ConfigClientTerrain.cpp:270
-- **Recommendation:** Keep 22 and 8 exactly.
+- **Recommendation:** Keep.
 
 ### <a name="geo-03"></a>GEO-03: Slider limits chosen by memory size
 
@@ -71,7 +71,7 @@
 
 **Still makes sense: unknown** · Unknown
 
-- **What it does:** Code can add up to 50 to the distance on steep terrain (factor 8). Default and HD: off.
+- **What it does:** Code can add up to 50 to the distance on steep terrain (factor 8). Off by default.
 - **Why:** The comment says the bias should be set per map or region and not be arbitrary. Why it was switched off is not recorded.
 - **Basis for the reason:** stated
 - **Does the reason still hold:** not shown
@@ -84,7 +84,7 @@
 
 **Still makes sense: yes** · Art
 
-- **What it does:** Build radius = max(5,793 m, the smaller of the far clip and farTerrainRadius, itself capped at 8,192). HD gets 8,192 m.
+- **What it does:** Build radius = max(5,793 m, the smaller of the far clip and farTerrainRadius, itself capped at 8,192).
 - **Why:** 5,793 is 4096 x root 2, the diagonal of the old 4,096 m far clip. 8,192 is half of a 16,384 m planet.
 - **Basis for the reason:** counted
 - **Does the reason still hold:** yes
@@ -152,7 +152,7 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** partly: Fine for short queues.
 - **Native x64 today:** Fine for short queues.
-- **Browser today:** The HD radius makes the first queue long. Its length has not been counted.
+- **Browser today:** A long view distance makes the first queue long. Its length has not been counted.
 - **If it changed, a player would notice:** Nothing.
 - **Modern way:** A hash set keyed by chunk position and size, same priorities.
 - **Must stay the same:** Priority order: frame number plus closeness, doubled in view (374-379).
@@ -326,23 +326,20 @@
 
 **Still makes sense: no** · Limit
 
-- **What it does:** Originally each blended lower layer and every chunk 64 m or wider used the first texture variant. HD keeps the authored variants (keepMaterialVariants 1).
+- **What it does:** Each blended lower layer and every chunk 64 m or wider uses the first texture variant. The setting keepMaterialVariants keeps the authored variants.
 - **Why:** The comment says stock optimises lower blend layers to child zero.
 - **Basis for the reason:** stated
-- **Does the reason still hold:** no: Lifted in HD.
-- **Native x64 today:** Lifted in HD.
-- **Browser today:** Lifted too, as the setting ships.
-- **If it changed, a player would notice:** More repeated ground pictures if undone.
+- **Does the reason still hold:** no
+- **If it changed, a player would notice:** Less repeated ground pictures.
 - **Must stay the same:** the whole behaviour
-- **Owner or related work:** done in HD
 - **Where:** ClientChunk.cpp:446, 605-607, 716-717
-- **Recommendation:** Keep the HD choice.
+- **Recommendation:** Keep as it is; the setting exists.
 
 ### <a name="geo-23"></a>GEO-23: Ground texture repeats once or twice
 
 **Still makes sense: yes** · Art
 
-- **What it does:** materialRepeat allows 1 or 2 only. HD uses 2 for finer ground texture.
+- **What it does:** materialRepeat allows 1 or 2 only. 2 gives finer ground texture.
 - **Why:** The comment says the repeat must be a whole number so neighbouring tiles agree at the seam.
 - **Basis for the reason:** stated
 - **Does the reason still hold:** yes
@@ -386,7 +383,7 @@
 
 **Still makes sense: unknown** · Unknown
 
-- **What it does:** Code exists to let hills block what is behind them (a box or the real mesh), but useOcclusion is false by default and not set in HD.
+- **What it does:** Code exists to let hills block what is behind them (a box or the real mesh), but useOcclusion is false by default.
 - **Why:** No reason is recorded for switching it off. Possible causes are its cost or objects wrongly hidden; nothing in the code decides it.
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** not shown: Hills never save draws.
@@ -414,7 +411,7 @@
 - **If it changed, a player would notice:** Plants would float or sink.
 - **Must stay the same:** the whole behaviour
 - **Where:** ClientChunk.cpp:1002
-- **Recommendation:** Keep. With HD's near radius the grass circle lies within fine ground; not checked at 288 m on steep land.
+- **Recommendation:** Keep.
 
 ## Terrain drawing and caches
 
@@ -801,21 +798,6 @@
 
 ## Flora
 
-### <a name="geo-47"></a>GEO-47: Grass at 288 m
-
-**Still makes sense: yes** · Art
-
-- **What it does:** Near grass is drawn to 288 m (planet files say 24 to 30 m). This value is accepted and active.
-- **Why:** HD look choice. The cfg comment warns "eats a lot of cpu above 96".
-- **Basis for the reason:** stated
-- **Original limit:** At 1 m spacing: 30 m is 2,827 spots, 288 m is 260,576 (pi x radius squared).
-- **Does the reason still hold:** yes
-- **If it changed, a player would notice:** Grass edge moves.
-- **Must stay the same:** the whole behaviour
-- **Owner or related work:** PERF-CPU
-- **Where:** ConfigClientTerrain dynamicNearFloraDistance
-- **Recommendation:** Keep 288. Make the work cheaper, not smaller.
-
 ### <a name="geo-48"></a>GEO-48: Plants live on a jittered grid that slides with the player
 
 **Still makes sense: partly** · Limit · [Question 9](README.md#decisions-for-akilleez)
@@ -839,7 +821,7 @@
 - **What it does:** Each move scans all spots of the ring to find the ones that left the circle.
 - **Why:** Fine for the original 2,827 spots; simplest code.
 - **Basis for the reason:** counted
-- **Original limit:** 2,827 spots at 30 m, 260,576 at the HD 288 m: 92 times more.
+- **Original limit:** 2,827 spots at 30 m; at 288 m it would be 260,576: 92 times more.
 - **Does the reason still hold:** no: Same waste.
 - **Native x64 today:** Same waste.
 - **Browser today:** Same, and more costly per step.
@@ -1006,8 +988,8 @@
 - **Why:** The comment gives the buffer arithmetic: 36 bytes x 4 corners x 1,500 = 216,000 bytes, inside a 256 KB buffer.
 - **Basis for the reason:** stated
 - **Original limit:** 256 KB dynamic buffer; 16-bit indices allow 16,384 cards.
-- **Does the reason still hold:** no: Today's buffer is 32 MB (nextgen.cfg).
-- **Native x64 today:** Today's buffer is 32 MB (nextgen.cfg).
+- **Does the reason still hold:** no: Today's buffers are larger.
+- **Native x64 today:** Today's buffers are larger.
 - **Browser today:** Same setting. The Rori census shows 79 flora draws for 45,000 triangles.
 - **If it changed, a player would notice:** nothing
 - **Must stay the same:** the whole behaviour
@@ -1128,17 +1110,17 @@
 
 **Still makes sense: yes** · Limit
 
-- **What it does:** The original dropped objects smaller than 8 pixels. HD sets the limit to 2, but the code disables the limit completely each frame, so small objects are never dropped.
+- **What it does:** The original dropped objects smaller than 8 pixels. The code disables the limit completely each frame, so small objects are never dropped.
 - **Why:** Reason for the switch not written. Its effect is no popping of small far objects.
 - **Basis for the reason:** counted
 - **Original limit:** 8 pixels at 2003 resolutions.
-- **Does the reason still hold:** yes: The two HD keys have no effect.
-- **Native x64 today:** The two HD keys have no effect.
+- **Does the reason still hold:** yes: The setting has no effect.
+- **Native x64 today:** The setting has no effect.
 - **Browser today:** Same.
 - **If it changed, a player would notice:** Turning the limit on would make small objects vanish.
 - **Must stay the same:** the whole behaviour
 - **Where:** RenderWorld.cpp:87, 1075-1081
-- **Recommendation:** Keep off. The HD keys are dead: note it, do not "fix" it.
+- **Recommendation:** Keep off. The setting is dead: note it, do not "fix" it.
 
 ### <a name="geo-68"></a>GEO-68: Hidden-object test off in space
 
@@ -1324,8 +1306,8 @@
 
 **Still makes sense: no** · Limit
 
-- **What it does:** Each piece of each object is its own draw. The code to draw equal pieces in one call exists but is off (enableHardwareInstancing is false in every copy; the test setup's nextgen.cfg says true, but the drawing code reads the key from section ClientGraphics, which no file sets), and the browser renderer has no function for it.
-- **Why:** Graphics cards of 2003 had no instancing in this API level; the HD project added it and left it off.
+- **What it does:** Each piece of each object is its own draw. The code to draw equal pieces in one call exists but is off (enableHardwareInstancing is false), and the browser renderer has no function for it.
+- **Why:** Graphics cards of 2003 had no instancing in this API level; it was added later and left off.
 - **Basis for the reason:** counted
 - **Original limit:** The Rori frame has 1,411 draws for placed trees and plants; one leaf shader alone has 345.
 - **Does the reason still hold:** no: Can be turned on where the renderer supports it.
@@ -1338,7 +1320,7 @@
 - **Effort:** M
 - **Risk:** Per-object lights and colours must travel with each copy.
 - **Owner or related work:** PERF-CPU, GFX-028
-- **Where:** ShaderPrimitiveSorter.cpp:985-1077; nextgen.cfg; GFX-028
+- **Where:** ShaderPrimitiveSorter.cpp:985-1077; GFX-028
 - **Recommendation:** Modernise: add the browser function and enable it for solid, non-fading, equal pieces.
 
 ### <a name="geo-81"></a>GEO-81: At most 32 lights per room
@@ -1366,7 +1348,7 @@
 - **What it does:** Heat shimmer is only drawn within 100 m and when larger than 200 pixels in area; each one copies its part of the picture.
 - **Why:** Each effect needs a copy of the screen area.
 - **Basis for the reason:** inferred
-- **Original limit:** 200 pixels is much smaller on a 4K screen than at 1024 x 768 (about 10 times less of the picture), so HD shows more small shimmer.
+- **Original limit:** 200 pixels is much smaller on a 4K screen than at 1024 x 768 (about 10 times less of the picture), so more small shimmer is shown.
 - **Does the reason still hold:** yes
 - **If it changed, a player would notice:** More or fewer shimmering spots.
 - **Must stay the same:** the whole behaviour
@@ -1483,7 +1465,7 @@
 - **What it does:** Meshes over 64 triangles are split into eight corners plus a middle group, each with a box. Smaller ones are searched whole. A group that is touched is searched triangle by triangle.
 - **Why:** Fewer triangles per test with little memory. The number 64 has no stated reason.
 - **Basis for the reason:** inferred
-- **Original limit:** One split only; made for original meshes, while HD meshes have more triangles.
+- **Original limit:** One split only; made for the original meshes.
 - **Does the reason still hold:** partly: A tree of boxes is the present method.
 - **Native x64 today:** A tree of boxes is the present method.
 - **Browser today:** Same code on the main thread.
@@ -1546,7 +1528,7 @@
 - **Does the reason still hold:** no: 32-bit indices are standard now.
 - **Native x64 today:** 32-bit indices are standard now.
 - **Browser today:** WebGL2 supports 32-bit indices.
-- **If it changed, a player would notice:** Denser HD models may have lost shadows the original model had. Adding them is visible.
+- **If it changed, a player would notice:** Denser models may have lost shadows the original model had. Adding them is visible.
 - **Must stay the same:** the whole behaviour
 - **Gain:** not known
 - **Effort:** M
@@ -1557,17 +1539,15 @@
 
 **Still makes sense: partly** · Art
 
-- **What it does:** Full shadows can reach 128 to 512 m and simple ones 32 to 256 m. The installed HD file and the browser set both to the maximum, 512 and 256 m. The test setup has volume shadows off: none without a preset, simple shadows with one.
-- **Why:** The original default is the lowest step. HD raised it for the look.
+- **What it does:** Full shadows can reach 128 to 512 m and simple ones 32 to 256 m, by a setting.
+- **Why:** The original default is the lowest step.
 - **Basis for the reason:** counted
-- **Does the reason still hold:** partly: Installed HD and test setup show different shadow types. A comment in LocalMachineOptionManager.cpp says presets never restore volume shadows.
-- **Native x64 today:** Installed HD and test setup show different shadow types. A comment in LocalMachineOptionManager.cpp says presets never restore volume shadows.
-- **Browser today:** Runs the installed HD choice: volume shadows for objects and characters at full distance.
+- **Does the reason still hold:** partly: A comment in LocalMachineOptionManager.cpp says presets never restore volume shadows.
 - **If it changed, a player would notice:** Hard-edged volume shadows or simple ground shadows: a clear difference.
 - **Must stay the same:** the whole behaviour
 - **Gain:** not known
 - **Where:** clientObject ShadowManager.cpp:36-39, 126-137, 304-323; EFFECTIVE-SETTINGS.tsv
-- **Recommendation:** Ask Akilleez which native version is the reference. My first version wrongly said 128 and 32 m.
+- **Recommendation:** Keep.
 
 ### <a name="geo-94"></a>GEO-94: Small and foggy shadows skipped
 
@@ -1835,30 +1815,28 @@
 
 ## Skinned characters
 
-### <a name="geo-98"></a>GEO-98: Crowd limiter, switched off by the shipped settings
+### <a name="geo-98"></a>GEO-98: Crowd limiter
 
 **Still makes sense: no** · Experience
 
-- **What it does:** The original ranks characters by distance: the 2 nearest get full detail, the next 5 level 1, the next 10 level 2, all others level 3. From the 5th on, one bone per point; from the 10th on, movement updates every second frame. The player is exempt. The user.cfg file turns the limiter off, but a saved option under another name (section ClientGame/ClientSkeletalAnimation, isEnabled) beats it.
+- **What it does:** The original ranks characters by distance: the 2 nearest get full detail, the next 5 level 1, the next 10 level 2, all others level 3. From the 5th on, one bone per point; from the 10th on, movement updates every second frame. The player is exempt. A settings file can turn the limiter off, but a saved option under another name (section ClientGame/ClientSkeletalAnimation, isEnabled) beats it.
 - **Why:** Processor time for crowds: the code counts characters, not triangles.
 - **Basis for the reason:** counted
 - **Original limit:** 2 + 5 + 10 characters.
-- **Does the reason still hold:** no: Off in the installed HD copy. On in the test setup with its present saved options, because every quality preset turns it on; off there without them (recorded option logs show both).
-- **Native x64 today:** Off in the installed HD copy. On in the test setup with its present saved options, because every quality preset turns it on; off there without them (recorded option logs show both).
-- **Browser today:** Off with a fresh start; choosing a quality preset would turn it on. Towns and crowds have never been profiled in the browser, and with it off a crowd costs full price.
+- **Does the reason still hold:** no: today's processors can bend more characters.
+- **Native x64 today:** On by default; every quality preset turns it on too.
+- **Browser today:** Same. Towns and crowds have never been profiled in the browser; with it off a crowd costs full price.
 - **If it changed, a player would notice:** With it on, characters beyond the second look simpler and move less smoothly.
 - **Must stay the same:** the whole behaviour
-- **Risk:** The config census says user.cfg is never loaded. Reading ConfigFile.cpp:370-391 shows that it is, through the include line in client.cfg. The census note rests on a comment that only concerns nextgen.cfg. One log of the live value settles it.
-- **Owner or related work:** logs/hd-parity/config (needs correcting)
-- **Where:** clientSkeletalAnimation CharacterLodManager.cpp; ConfigClientSkeletalAnimation.cpp:131; user.cfg:21 (lodManagerEnable=0); client.cfg includes user.cfg; clientGame Game.cpp:588-598
-- **Recommendation:** Keep off. Make crowds cheap another way (next entries).
+- **Where:** clientSkeletalAnimation CharacterLodManager.cpp; ConfigClientSkeletalAnimation.cpp:131; clientGame Game.cpp:588-598
+- **Recommendation:** Keep the option. Make crowds cheap another way (next entries).
 
 ### <a name="geo-99"></a>GEO-99: Character detail chosen by size on screen
 
 **Still makes sense: yes** · Art
 
-- **What it does:** Four levels, switching at 4/20, 2/20 and 1/20 of the screen, with 15 percent overlap. HD doubles the measured size (lodBias 2.0), so levels change at half those sizes.
-- **Why:** Triangle and skinning budget; HD raised it for the look.
+- **What it does:** Four levels, switching at 4/20, 2/20 and 1/20 of the screen, with 15 percent overlap. The setting lodBias moves these steps.
+- **Why:** Triangle and skinning budget.
 - **Basis for the reason:** counted
 - **Does the reason still hold:** yes: Finest mesh is not forced for characters, unlike buildings.
 - **Native x64 today:** Finest mesh is not forced for characters, unlike buildings.
@@ -1872,7 +1850,7 @@
 
 **Still makes sense: no** · Limit · [Question 8](README.md#decisions-for-akilleez)
 
-- **What it does:** A character smaller than 1 percent of the screen's shorter side is not drawn. The HD doubling does not apply here.
+- **What it does:** A character smaller than 1 percent of the screen's shorter side is not drawn. The setting lodBias does not apply here.
 - **Why:** Saved skinning for a few pixels: 1 percent of 768 is 8 pixels.
 - **Basis for the reason:** inferred
 - **Original limit:** 8 pixels at 768 lines; 22 pixels at 2160 lines.
@@ -1889,7 +1867,7 @@
 
 **Still makes sense: partly** · Limit · [Question 8](README.md#decisions-for-akilleez)
 
-- **What it does:** Below one quarter of the screen height a character is bent with one bone per point, unless its file demands soft bending. Below 1/200 it is not bent any more. HD does not raise these.
+- **What it does:** Below one quarter of the screen height a character is bent with one bone per point, unless its file demands soft bending. Below 1/200 it is not bent any more.
 - **Why:** One bone per point is much cheaper on the processor.
 - **Basis for the reason:** inferred
 - **Original limit:** 25 percent of the screen.
@@ -1991,7 +1969,7 @@
 
 **Still makes sense: no** · Limit
 
-- **What it does:** Code to draw far characters as plain coloured groups exists but is disabled by default. Every quality preset turns it on, so the test setup with its saved preset uses it.
+- **What it does:** Code to draw far characters as plain coloured groups exists but is disabled by default. Every quality preset turns it on.
 - **Why:** It saved draws in crowds but removes textures. Groups stop at 32,768 indices. Why it was turned off is not recorded.
 - **Basis for the reason:** counted
 - **Does the reason still hold:** no
@@ -2222,7 +2200,7 @@
 - **Does the reason still hold:** no
 - **If it changed, a player would notice:** nothing
 - **Must stay the same:** the whole behaviour
-- **Owner or related work:** HDNG-50 (river reflections), PERF-06 (scene copy 0.04 ms)
+- **Owner or related work:** PERF-06 (scene copy 0.04 ms)
 - **Where:** GroundEnvironment.cpp:124, 1807, 1905
 - **Recommendation:** Keep as is. Dead code, no gain in touching it.
 
@@ -2275,13 +2253,13 @@
 - **Why:** Fog hid the end of the drawn world on short view distances.
 - **Basis for the reason:** inferred
 - **Original limit:** 2,048 m was the longest setting considered.
-- **Does the reason still hold:** partly: At 8,192 m the value is fixed at the 2,048 m end; HD then multiplies outdoor fog by its own percentage (distanceFogPercent 9).
-- **Native x64 today:** At 8,192 m the value is fixed at the 2,048 m end; HD then multiplies outdoor fog by its own percentage (distanceFogPercent 9).
+- **Does the reason still hold:** partly: At 8,192 m the value is fixed at the 2,048 m end.
+- **Native x64 today:** At 8,192 m the value is fixed at the 2,048 m end.
 - **Browser today:** Same.
 - **If it changed, a player would notice:** Clearer or hazier distance.
 - **Must stay the same:** the whole behaviour
 - **Where:** GroundEnvironment.cpp:1169-1177
-- **Recommendation:** Keep the HD values. Which haze is right is a look question already settled in HD.
+- **Recommendation:** Keep. Which haze is right is a look question.
 
 ### <a name="geo-129"></a>GEO-129: Clouds are one 10 by 10 sheet
 
@@ -2339,7 +2317,7 @@
 **Still makes sense: partly** · Limit
 
 - **What it does:** Glow is hidden when a ray from the camera to the sun, as long as the far distance, hits something solid. It fades at 2 per second.
-- **Why:** Reading the picture back was too slow; one ray per glow is simple. The ray length grew with the HD far distance to 8,192 m.
+- **Why:** Reading the picture back was too slow; one ray per glow is simple. The ray length grew with the far distance.
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** partly: Cost of a long ray is not measured.
 - **Native x64 today:** Cost of a long ray is not measured.
@@ -2361,7 +2339,6 @@
 - **Does the reason still hold:** yes
 - **If it changed, a player would notice:** Rain inside houses or missing outdoors.
 - **Must stay the same:** the whole behaviour
-- **Owner or related work:** R2-HDNG-05 (browser guard for wind and rain)
 - **Where:** GroundEnvironment.cpp:1765-1795; EnvironmentBlock.cpp:136-166
 - **Recommendation:** Keep.
 
@@ -2597,23 +2574,6 @@
 - **Recommendation:** Keep. Count draws per ship when space is profiled.
 
 ## World loading distances
-
-### <a name="geo-140"></a>GEO-140: Every placed object loads at 512 m or more
-
-**Still makes sense: partly** · Art · [Question 7](README.md#decisions-for-akilleez)
-
-- **What it does:** The world file gives each object a loading radius. HD sets detailLevelBias=1, which raises every radius below 512 m to 512 m. Larger ones keep their own.
-- **Why:** The radius saved memory and draws by size of object. The HD value is a look choice.
-- **Basis for the reason:** counted
-- **Original limit:** 512 m is a fixed number in the code.
-- **Does the reason still hold:** partly: The test setup's file leaves this key out and its value is 0, so there small objects keep their shorter original radius. In the installed copy ground is drawn to 8,192 m, but trees and houses with a radius of 512 m or less stop at 512 m.
-- **Native x64 today:** The test setup's file leaves this key out and its value is 0, so there small objects keep their shorter original radius. In the installed copy ground is drawn to 8,192 m, but trees and houses with a radius of 512 m or less stop at 512 m.
-- **Browser today:** Same. This is the main reason for 1,411 tree and plant draws in the Rori frame.
-- **If it changed, a player would notice:** Trees and small houses fade in at 512 m while the ground goes on for kilometres.
-- **Must stay the same:** the whole behaviour
-- **Owner or related work:** PERF-CPU (instancing), PERF-STREAM-01
-- **Where:** sharedUtility WorldSnapshotReaderWriter.cpp:300-309, 59
-- **Recommendation:** Keep 512 now. Longer distance is Akilleez's choice and needs instancing first: the area at 1,024 m is four times larger.
 
 ### <a name="geo-141"></a>GEO-141: Loaded list compared every 4 metres
 

@@ -57,14 +57,12 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 | `graphics/webgl/translator/Assembly.inc` | generated table; not cleared for publishing |
 | `graphics/webgl/translator/Layouts.inc` | generated table; not cleared for publishing |
 | `graphics/webgl/draw/GradeCatalog.inc` | table of the original game's file names and sizes; only a test build includes it |
-| `graphics/webgl/draw/GradeShader.inc` | translated from the remaster's compiled color grading programs; the owner decides |
-| `graphics/webgl/draw/Published.frag` | translated from the remaster's compiled color grading programs; the owner decides |
-| `graphics/webgl/draw/Reference.frag` | remaster shader program; held until its release review is done |
-| `graphics/webgl/draw/Fullscreen.vert` | remaster shader program; held until its release review is done |
+| `graphics/webgl/draw/GradeShader.inc` | translated from compiled color grading programs; the owner decides |
+| `graphics/webgl/draw/Published.frag` | translated from compiled color grading programs; the owner decides |
+| `graphics/webgl/draw/Reference.frag` | shader program; held until its release review is done |
+| `graphics/webgl/draw/Fullscreen.vert` | shader program; held until its release review is done |
 | `graphics/webgl/THIRD-PARTY-NOTICES.md` | notices file; held with the programs it describes until their release review is done |
 | `source/engine/shared/application/AddressToLine/Dbghelp.h` | Microsoft SDK header (Debugging Tools for Windows); SDK files are not published |
-| `tools/hd-parity/rows/STRIP-shared/check_strip.py` | internal check script |
-| `tools/hd-parity/rows/STRIP-shared/run-check.sh` | internal check script |
 | `app/tests/skin_abyssin_m_body_l0.bin` | asset/data/binary type .bin |
 | `app/tests/skin_hum_f_body_l0.bin` | asset/data/binary type .bin |
 | `app/tests/skin_hum_m_body_l0.bin` | asset/data/binary type .bin |
@@ -800,13 +798,8 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 | `source/nextgen/NextGenConfig/presets/nextgen_gl07_ultra.cfg` | asset/data/binary type .cfg |
 | `source/nextgen/NextGenConfig/presets/nextgen_gl08_rtx4080.cfg` | asset/data/binary type .cfg |
 | `source/nextgen/NextGenConfig/presets/nextgen_stock_safe.cfg` | asset/data/binary type .cfg |
-| `tools/hd-parity/config/census.py` | undecided QA control |
-| `tools/hd-parity/rows/CX-assist/check_cx.py` | undecided QA control |
-| `tools/hd-parity/rows/MT-assist/check_mt.py` | undecided QA control |
-| `tools/hd-parity/rows/UNOWNED2/check_u2.py` | undecided QA control |
-| `tools/hd-parity/rows/UNOWNED2/run-check.sh` | undecided QA control |
 
-Not named one by one: four files of the excluded `external/3rd/library/dpvs` that were changed for this port, and some test programs, test data and results that belong to `tools/hd-parity/rows`.
+Not named one by one: four files of the excluded `external/3rd/library/dpvs` that were changed for this port.
 
 ## Changed in the current build, not published yet (42)
 
@@ -814,7 +807,7 @@ The sound repairs are not published yet: every file under `clientAudio` stays at
 
 `GroundScene.cpp` carries the calls for some published changes. Without it these have no effect: the chat line open at its key press (`CuiMessageQueueManager::openChatForTyping`), the player and the target first among bodies without their own hard shadow (`ShadowVolume::setFirstBodies`), and the report of the loading screen. The repairs for a full graphics card, for vanishing rooms and for the hidden window do not need it.
 
-The change between Classic and HD while playing, the pause of a hidden window and the shadow map made on the graphics card also have parts in held files: `Game.cpp`, `GroundScene.cpp`, `Graphics.cpp`, `SwgCuiOptGraphics.cpp`, `ClientProceduralTerrainAppearance.cpp`, `GroundEnvironment.cpp` and `ClientDynamicRadialFloraManager.cpp`. The change while playing is off by default (`SWG_EDITION_BUTTON=1` turns it on, a test setting). Known fault: it can hang on a planet change.
+The change between two sets of graphics settings while playing, the pause of a hidden window and the shadow map made on the graphics card also have parts in held files: `Game.cpp`, `GroundScene.cpp`, `Graphics.cpp`, `SwgCuiOptGraphics.cpp`, `ClientProceduralTerrainAppearance.cpp`, `GroundEnvironment.cpp` and `ClientDynamicRadialFloraManager.cpp`. The change while playing is off by default (`SWG_EDITION_BUTTON=1` turns it on, a test setting). Known fault: it can hang on a planet change.
 
 The lock of the list of all shaders also has parts in two of them: `ClientProceduralTerrainAppearance.cpp` (`updateAllShaders`, which passes the call to its shader cache) and `Graphics.cpp` (the list of the textures set for all shaders, with a lock of its own).
 

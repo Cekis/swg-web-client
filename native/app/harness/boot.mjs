@@ -2,7 +2,7 @@
 // Lays out the game directory as the native launcher sees it (/swg = game/client-x64,
 // the loose cfgs only; TRE archives are not mounted at this stage), mounts the per-account
 // profile (/profile, IDBFS: registry hive), makes /swg the current directory and runs
-// the launcher's command line: SwgClient_r.exe -- @custom.cfg @remaster_gfx.cfg
+// the launcher's command line: SwgClient_r.exe --
 import SwgClient from '/SwgClient.mjs';
 import {bindArchives, hasArchiveExports} from '/native-boot.mjs';
 

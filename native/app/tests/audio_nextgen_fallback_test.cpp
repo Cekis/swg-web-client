@@ -1,4 +1,4 @@
-// audio_nextgen_fallback_test (audio): the wasm64 Audio::install AudioNextGen opt-in behaves as native HD does
+// audio_nextgen_fallback_test (audio): the wasm64 Audio::install AudioNextGen opt-in behaves as native does
 // when OpenAL Soft / Steam Audio are absent (the shipped x64 install carries neither). Covers the keys
 // audioBackend, convolutionReverb, doppler, enableWaterAmbience, hrtf, enableSteamAudio, openAlDllPath,
 // steamAudioDllPath. Also checks the header against the native reader itself (upstream Audio.cpp, read-only):

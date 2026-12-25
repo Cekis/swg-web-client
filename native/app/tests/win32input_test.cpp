@@ -4,7 +4,7 @@
 // thread, main() is the window thread. Exit 0 = pass. Native references are
 // in the comments (upstream file:line or the Windows behaviour checked).
 //
-// Proof rows (master/logs/hd-parity/proof.tsv): test:win32input_test covers
+// test:win32input_test covers
 // the clipboard round trip as ui UIClipboard.cpp drives it, UIMessage's
 // GetAsyncKeyState / SM_SWAPBUTTON inputs, and IME composition plus
 // candidate selection as IMEManager.cpp drives it.

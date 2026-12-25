@@ -58,7 +58,7 @@ loopback services. Key suites added for the 64-bit native route, flywheel toolin
 - `test/native-archive-ranges.test.js` — `X-SWG-Archive: range-v1`, 206/416/409/404 handling, and 512 KiB ceiling.
 - `test/native-audioworklet-headers.test.js` — COOP/COEP/CORP isolation headers for AudioWorklet support.
 - `test/native-own-assets.test.js` — `OWN` map entries in `lib/native-app.js` backed by regular files in `public/native/`.
-- `test/native-config-matrix.test.js` — which settings files and arguments a start uses (no `@nextgen.cfg`).
+- `test/native-config-matrix.test.js` — which settings files and arguments a start uses.
 - `test/native-v29-boundary.test.js`, `test/native-v29-preview-cfg.test.js` — v2.9 boundary and preview config checks.
 - `test/native-launch.test.js`, `test/native-status.test.js`, `test/native-snapshot.test.js` — launch contract, read-only status snapshot, and boot pinning.
 - `test/native-boot-errors.test.js`, `test/native-boot-race.test.js`, `test/native-boot-telemetry.test.js` — boot failure paths, race guards, and telemetry allow-listing.

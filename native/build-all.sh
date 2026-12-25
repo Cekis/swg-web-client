@@ -78,45 +78,12 @@ if [ -n "$W" ] && [ "${SWG_FORMAT_GATE:-1}" != 0 ]; then
   if [ $REPUB = 1 ] && [ -f "$SWG_BLD/lib/.format-pass" ] && [ "$(cat $SWG_BLD/lib/.format-pass)" = "$tree" ]; then gate="format gate: passed (this tree, earlier run)"
   else ./check-format64.sh "$tree" || { echo "format gate failed; not publishing"; exit 1; }; gate="format gate: passed"; echo "$tree" > $SWG_BLD/lib/.format-pass; fi
 fi
-# P17 parity ratchet (wasm64 only): census the frozen tree once the build and format gate have passed. Recorded in
-# BUILDINFO; with SWG_PARITY_GATE=1 (the default) any result but "ok" blocks publishing (exit 2 = a census generator is
-# missing or failed). Outside the lab the native comparison (logs/hd-parity/pair.py and the native reference build it
-# reads) is not published: there a missing census is reported as skipped and does not block. In the lab it blocks.
-parity="parity ratchet: not run"
-if [ -n "$W" ] && [ "${SWG_PARITY:-1}" != 0 ]; then
-  rows=$(./run-row-checks.sh "$tree" "$SWG_BLD/lib")   # per-row checks first: the ratchet reads their check.log
-  # SWG_PREPUBLISH="<command>": runs after the row checks/prove and BEFORE the ratchet (the compile census's pair.py needs
-  # the candidate's app link), with SWG_CANDIDATE_SET=<the prove snapshot of these archives, flywheel/sets/...>, e.g.
-  # logs/integrator-prepublish.sh (strict app link + release strings + required tests). Nonzero: nothing is published.
-  csha=$( (cd $SWG_BLD/lib && sha256sum *.a) | sha256sum | cut -c1-12); cset=$M/flywheel/sets/$(basename $tree)-$csha
-  # the ratchet judges exactly this candidate: its row/test logs come from this set's slot only (RATCHET_SET), never from
-  # the flat "latest" files another pass may be rewriting (P3 sweep 18:37). No slot (prove skipped): flat, as before.
-  rset=""; [ -f logs/wasm64-tests/by-tree/$(basename $tree)/$(basename $cset)/SLOT.info ] && rset=$(basename $cset)
-  if [ -n "${SWG_PREPUBLISH:-}" ]; then
-    [ -d "$cset" ] || { echo "prepublish: no prove snapshot $cset; not publishing"; exit 1; }
-    echo "prepublish: $SWG_PREPUBLISH (candidate $cset)"
-    SWG_CANDIDATE_SET=$cset bash -c "$SWG_PREPUBLISH" || { echo "prepublish check failed; not publishing"; exit 1; }
-    prepub="prepublish: passed ($SWG_PREPUBLISH)"
-  fi
-  ${rset:+env RATCHET_SET=$rset} logs/hd-parity/ratchet.sh "$tree" ${SWG_PARITY_INSTALL:+"$SWG_PARITY_INSTALL"} > logs/hd-parity/last-build-all.log 2>&1; prc=$?
-  case $prc in 0) parity="parity ratchet: ok";; 1) parity="parity ratchet: FAIL (open player-visible rows rose or an owner was lost)";;
-    2) parity="parity ratchet: census unavailable";; *) parity="parity ratchet: error $prc";; esac
-  if [ $prc = 2 ] && [ ! -f logs/hd-parity/pair.py ]; then
-    parity="parity ratchet: skipped outside the lab (the native comparison logs/hd-parity/pair.py and its reference build are not published)"; prc=0
-  fi
-  [ -f logs/hd-parity/counts.json ] && [ $prc -le 1 ] && parity="$parity; $rows; $(jq -c '{freeze,totals,open_by_census,gate:.gate.ok}' logs/hd-parity/counts.json)"
-  echo "$parity"
-  # closed rows that reopen also break the gate (ratchet.py records them in diff_vs_baseline.reopened), unless accepted
-  [ "${prc:-0}" = 0 ] && [ -f logs/hd-parity/counts.json ] && [ -z "${RATCHET_ACCEPT:-}" ] && \
-  [ "$(jq -r '.diff_vs_baseline.reopened // 0' logs/hd-parity/counts.json 2>/dev/null || echo 0)" != 0 ] && { prc=1; parity="$parity; FAIL: closed rows reopened"; }
-  [ "${SWG_PARITY_GATE:-1}" = 1 ] && [ $prc != 0 ] && { echo "parity gate failed (see logs/hd-parity/STATUS.md); not publishing"; exit 1; }
-fi
 stamp=$(date +%Y%m%d-%H%M%S)${CORE:+-core}; S=build/sets$W/$stamp
 case "$S" in build/sets64/*) ;; *) echo "build-all: refused: publish path $S is not build/sets64 (wasm64 only)" >&2; exit 2;; esac
 mkdir -p $S
 if [ -n "$ONLY" ]; then for a in $(awk '{print $2}' $prev/MANIFEST.sha256); do [ "$a" = libstlport.a ] && cp -p $SWG_STLPORT_LIB $S/ || cp -p $SWG_BLD/lib/$a $S/; done
 else cp -p $SWG_BLD/lib/*.a $SWG_STLPORT_LIB $S/; fi
-{ echo "tree=$(basename $tree)"; [ -n "${SWG_BUILDINFO_EXTRA:-}" ] && printf "%s\n" "$SWG_BUILDINFO_EXTRA"; echo "flags=$SWG_FLAGS_FILE"; echo "flags_sha=$(sha256sum $SWG_FLAGS_FILE|cut -d' ' -f1)"; [ -n "$W" ] && echo "variant=wasm64 (MEMORY64, LP64)"; [ -n "$W" ] && echo "$gate"; [ -n "$W" ] && echo "$parity"; [ -n "$partial" ] && echo "$partial"; [ -n "${prepub:-}" ] && echo "$prepub"; echo "CXXFLAGS=$CXXFLAGS"; } > $S/BUILDINFO
+{ echo "tree=$(basename $tree)"; [ -n "${SWG_BUILDINFO_EXTRA:-}" ] && printf "%s\n" "$SWG_BUILDINFO_EXTRA"; echo "flags=$SWG_FLAGS_FILE"; echo "flags_sha=$(sha256sum $SWG_FLAGS_FILE|cut -d' ' -f1)"; [ -n "$W" ] && echo "variant=wasm64 (MEMORY64, LP64)"; [ -n "$W" ] && echo "$gate"; [ -n "$partial" ] && echo "$partial"; echo "CXXFLAGS=$CXXFLAGS"; } > $S/BUILDINFO
 (cd $S && sha256sum *.a > MANIFEST.sha256)
 chmod -R a-w $S
 touch $tree/.pin-published$W-$stamp

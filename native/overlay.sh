@@ -11,12 +11,9 @@ M=${M:-$(cd "$(dirname "$0")" && pwd)}
 # Base tree (upstream), first match wins:
 #   SWG_UPSTREAM_SRC=<dir>       any client source tree with engine/, external/ and game/
 #   SWG_UPSTREAM=nextgen         the nextgen client source tree, SWG_NEXTGEN_SRC
-#   the lab's pinned HD release cut (.src-trees/hd-cut-f53d6ec7/src: hd-base 8ceea362 + release cut f53d6ec7, cut2/src.sha
-#                                fbbc56fe; private and read-only, so it exists only in the lab)
-#   source/                      the published tree in the public repository (that cut with these layers already applied)
+#   source/                      the published tree in this repository (with these layers already applied)
 if [ -n "${SWG_UPSTREAM_SRC:-}" ]; then NS=$SWG_UPSTREAM_SRC
-elif [ "${SWG_UPSTREAM:-hd}" = nextgen ]; then NS=$NG
-elif [ -d "$M/.src-trees/hd-cut-f53d6ec7/src" ]; then NS=$M/.src-trees/hd-cut-f53d6ec7/src
+elif [ "${SWG_UPSTREAM:-}" = nextgen ]; then NS=$NG
 else NS=$M/source; fi
 for p in engine external game; do
   [ -d "$NS/$p" ] || { echo "overlay: stopped: the base tree $NS has no $p/ folder; set SWG_UPSTREAM_SRC to a client source tree (see README.md)" >&2; exit 1; }

@@ -1,5 +1,0 @@
-category	path	snippet	status	owner	severity	evidence
-stub	sharedFoundation/src/linux/Win32Kernel.cpp:131	GlobalMemoryStatusEx returns fixed 2GB	stubbed	P13-system	player	P9 memory budget
-branch	clientUserInterface/src/shared/CuiIoWin.cpp:88	#if PLATFORM_WASM no clipboard	divergent	P11-input-window	player	
-trap	clientGraphics/WebGL.cpp	Direct3d9_setGammaRamp traps	trapping	codex	player	498 list
-stub	clientGame/src/shared/Fps.cpp:10	fps counter stub	stubbed	P13-system	internal	

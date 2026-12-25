@@ -4,7 +4,7 @@
 #                 up to the "#else" that starts the Miles path), wrapped as bool installBlock()
 #   driver.inc  : Audio::getMilesDigitalDriver body
 #   bink.inc    : BinkVideoNamespace::install body (built with SWG_FFMPEG, as wasm builds it)
-#   native.txt  : native HD's fallback WARNING text (first line of the retry), for the parity check
+#   native.txt  : native's fallback WARNING text (first line of the retry), for the parity check
 import sys, re
 audio, bink, native, out = sys.argv[1:5]
 a = open(audio).read(); b = open(bink).read(); n = open(native).read()

@@ -149,7 +149,7 @@ The profile is synced out on exit and on `pagehide`.
 - **Namespace derivation:** `lib/native-app.js` derives an opaque namespace as
   `swg-v1-<edition>-<sha256(realpath(folder))[0..12]>`. Local filesystem paths never leave the
   gateway, and separate game folders stay isolated.
-  The local gateway (`source`) keeps the `hd` name that earlier versions gave it, so saved settings are found again.
+  The local gateway (`source`) keeps the name that earlier versions gave it, so saved settings are found again.
 - **`SWGUSERFS` at `/swg`:** When `Module.SWGUSERFS.attach` and `profileNamespace` are present,
   `attachUserProfile()` in `public/native/boot.mjs` attaches `SWGUSERFS`
   (`native/platform/wasm/userfs/library_swg_userfs.js`) at `/swg` with `namespace: profileNamespace`
@@ -166,7 +166,7 @@ The profile is synced out on exit and on `pagehide`.
   (`userfs+idbfs`, `userfs`, or `idbfs`), `edition`, `present`, `memory64`, `archiveCount`, and
   `cfgCount` on `globalThis.__swgBootTelemetry` with allow-listed fields only.
 - **Arguments and settings files:** a start passes `['--']`. The gateway serves the 6 stock cfgs (`client.cfg`,
-  `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg`, `user.cfg`), and `custom.cfg` and `remaster_gfx.cfg` when the
+  `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg`, `user.cfg`), and two further files (`CFG_NAMES`) when the
   player's own `client.cfg` includes them. `checkLaunch()` and `sameLaunch()` enforce this contract before
   `callMain()`, and `X-Swg-Boot` pins manifest and cfg fetches to the same `bootId`.
 

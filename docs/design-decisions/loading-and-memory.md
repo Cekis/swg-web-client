@@ -12,8 +12,8 @@
 
 **Still makes sense: partly** · Limit
 
-- **What it does:** Each archive is addressed with signed int offsets, so one file must stay under 2 GB; the HD pack is therefore cut into 31 archives.
-- **Why:** inferred: int types in the file format and OsFile; HD archives are all cut just below 2,147,483,647 bytes (largest 2,117,720,780)
+- **What it does:** Each archive is addressed with signed int offsets, so one file must stay under 2 GB.
+- **Why:** inferred: int types in the file format and OsFile
 - **Does the reason still hold:** yes: the format still has it
 - **If it changed, a player would notice:** Nothing
 - **Modern way:** Leave the format; hide the archive count behind one name index (see next rows)
@@ -29,8 +29,8 @@
 
 **Still makes sense: no** · Limit
 
-- **What it does:** A lookup asks each search node in priority order. A stock file is refused by 31 HD archives first; each refusal recomputes the name CRC and does a binary search.
-- **Why:** inferred: simple with a handful of nodes; HD config raises it to 37 archive nodes (counted from live/custom/client cfg)
+- **What it does:** A lookup asks each search node in priority order. Each refusal recomputes the name CRC and does a binary search.
+- **Why:** inferred: simple with a handful of nodes
 - **Does the reason still hold:** no: node count grew
 - **If it changed, a player would notice:** Nothing; shorter loads
 - **Modern way:** One merged name table built at startup, holding the winning node; keep loose-file checks live
@@ -62,7 +62,7 @@
 
 **Still makes sense: yes** · Port
 
-- **What it does:** Install loops SKU x priority x path/tree/TOC and probes config keys for each; HD sets 99 instead of 20.
+- **What it does:** Install loops SKU x priority x path/tree/TOC and probes config keys for each.
 - **Why:** stated: 20 is for old configs
 - **Does the reason still hold:** partly
 - **If it changed, a player would notice:** Nothing
@@ -94,7 +94,6 @@
 
 **Still makes sense: partly** · Limit
 
-- **What it does:** All 31 HD archives use zlib for all but 3 members. HD textures: 34,721 files, 99,856 MiB unpacked, 51,890 MiB stored.
 - **Why:** counted: saves about 48 GB on disk; original reason inferred as disc size
 - **Does the reason still hold:** yes for disk size, no for speed
 - **If it changed, a player would notice:** Nothing
@@ -105,7 +104,7 @@
 - **Effort:** L
 - **Risk:** Two pack formats to maintain
 - **Owner or related work:** PERF-STREAM (unpack thread)
-- **Where:** evidence/arch.py over the pinned HD install
+- **Where:** counted over an installed copy
 - **Recommendation:** modernise by moving the unpacking; ask Akilleez before any repack
 
 ### <a name="load-07"></a>LOAD-07: Several versions of a file kept in the TOCs
@@ -304,7 +303,6 @@
 
 - **What it does:** Archives open with FILE\_FLAG\_RANDOM\_ACCESS, which turns off Windows read-ahead.
 - **Why:** inferred: members are scattered
-- **Does the reason still hold:** partly: HD members are large and sequential (up to 21.3 MB)
 - **If it changed, a player would notice:** Nothing
 - **Modern way:** Explicit read-ahead for large members
 - **Must stay the same:** Contents
@@ -359,13 +357,13 @@
 **Still makes sense: no** · Port · [Question 20](README.md#decisions-for-akilleez)
 
 - **What it does:** add() runs the callback at once when a mesh is not listed. 17,687 of 33,262 meshes and 8,726 of 19,594 skinned meshes are not listed. At least 7,438 of the meshes and 4,337 of the skinned meshes are really referenced by detail or skin-group files.
-- **Why:** counted; cause inferred: HD and patch meshes were added after the list was built
+- **Why:** counted; cause inferred: patch meshes were added after the list was built
 - **Does the reason still hold:** no
 - **If it changed, a player would notice:** Fewer hitches; possible brief delay before an object shows
 - **Modern way:** In add(), create a one-file record for an unlisted existing mesh so the same path handles it; or rebuild the list
 - **Must stay the same:** Object appears when its files are ready, as listed ones do
 - **How to prove it:** Count immediate callbacks per walk; harness with an unlisted mesh
-- **Gain:** not known; affected HD meshes under detail files are up to 672 MB stored in total. PERF-STREAM traced six runs of a straight Rori walk (22 Dec 2026): 0 of about 137 mesh requests per run were unlisted. A city is not measured yet
+- **Gain:** not known; PERF-STREAM traced six runs of a straight Rori walk (22 Dec 2026): 0 of about 137 mesh requests per run were unlisted. A city is not measured yet
 - **Effort:** S
 - **Risk:** Objects appear a few frames later than now, so check pop-in against listed meshes
 - **Owner or related work:** GAP in PERF-STREAM: its patch extends listed meshes only and leaves add() unchanged
@@ -377,10 +375,10 @@
 **Still makes sense: partly** · Limit
 
 - **What it does:** The loader stops while more than 128 MiB of loaded files wait; the original value was 8 MiB.
-- **Why:** counted; HD already raised it; original reason inferred as memory
+- **Why:** counted; original reason inferred as memory
 - **Does the reason still hold:** partly
 - **If it changed, a player would notice:** Nothing
-- **Modern way:** Re-check the number once files wait unpacked: HD textures roughly double in size
+- **Modern way:** Re-check the number once files wait unpacked: textures roughly double in size
 - **Must stay the same:** No stall, no memory spike
 - **How to prove it:** Log postpones during a walk
 - **Gain:** none on Rori: no postpone in six runs
@@ -396,7 +394,7 @@
 
 - **What it does:** asynchronousLoaderCallbacksPerFrame is 0, so every finished object is built in the same frame.
 - **Why:** counted; reason unknown; would need the original change history
-- **Does the reason still hold:** no with HD sizes
+- **Does the reason still hold:** no with large files
 - **If it changed, a player would notice:** Smoother; some objects appear a few frames later
 - **Modern way:** A time budget per frame while playing; keep unlimited on the loading screen
 - **Must stay the same:** Loading order; everything still arrives
@@ -447,10 +445,10 @@
 **Still makes sense: partly** · Limit
 
 - **What it does:** Level 0 loads on the game thread when a detail file has neither a test shape nor a stored box.
-- **Why:** stated :699-701: the first appearance must work out the bounds. Counted from file headers: only versions below 6 without a test shape qualify, 103 of 6,140 detail files (30 HD, 73 stock)
+- **Why:** stated :699-701: the first appearance must work out the bounds. Counted from file headers: only versions below 6 without a test shape qualify, 103 of 6,140 detail files
 - **Does the reason still hold:** yes for those 103 files
 - **If it changed, a player would notice:** Nothing
-- **Modern way:** Re-export the 30 HD files in the newer version, which stores the box
+- **Modern way:** Re-export those files in the newer version, which stores the box
 - **Must stay the same:** Culling results
 - **How to prove it:** Compare the stored box with the computed one
 - **Gain:** not known; small, because only 103 files qualify
@@ -513,7 +511,7 @@
 
 **Still makes sense: partly** · Limit
 
-- **What it does:** misc/cache\_large.iff names 64,520 files (121.2 MiB stored) read into memory at start; HD uses the large one. cache\_medium holds the same number of names; small has 41,906.
+- **What it does:** misc/cache\_large.iff names 64,520 files (121.2 MiB stored) read into memory at start. cache\_medium holds the same number of names; small has 41,906.
 - **Why:** inferred: avoid disk seeks, sized to PC memory
 - **Does the reason still hold:** partly: seeks are gone natively, but in the browser it replaces many round trips
 - **If it changed, a player would notice:** Shorter first load
@@ -632,12 +630,12 @@
 
 **Still makes sense: yes** · Limit
 
-- **What it does:** discardHighestMipMapLevels and its normal-map twin; HD sets both to 0.
+- **What it does:** discardHighestMipMapLevels and its normal-map twin.
 - **Why:** inferred: low video memory
 - **Does the reason still hold:** no
 - **If it changed, a player would notice:** Blurrier textures if raised
 - **Modern way:** none; stays 0
-- **Must stay the same:** Full HD detail
+- **Must stay the same:** Full detail
 - **How to prove it:** Config check
 - **Effort:** S
 - **Risk:** Raising it lowers detail
@@ -650,7 +648,7 @@
 
 - **What it does:** A special case for the Radeon 8500.
 - **Why:** stated in the source
-- **Does the reason still hold:** no: the card cannot run the HD client
+- **Does the reason still hold:** no: such a card cannot run the 64-bit client
 - **If it changed, a player would notice:** Nothing
 - **Modern way:** Remove
 - **Must stay the same:** All other cards unchanged
@@ -705,7 +703,7 @@
 - **Modern way:** Same fix as the texture list
 - **Must stay the same:** One load per name
 - **How to prove it:** Thread test
-- **Gain:** not known; files are tiny (6,138 HD shaders total 1 MB stored)
+- **Gain:** not known; files are tiny
 - **Effort:** M
 - **Risk:** Lock order between the lists
 - **Where:** client/library/clientGraphics/src/shared/ShaderTemplateList.cpp:206-235; ShaderEffectList.cpp:105-135
@@ -830,7 +828,7 @@
 
 **Still makes sense: partly** · Limit
 
-- **What it does:** Samples up to 64 KiB (config default; HD does not set it) load whole and are freed when the last sound ends; larger ones stream.
+- **What it does:** Samples up to 64 KiB (config default) load whole and are freed when the last sound ends; larger ones stream.
 - **Why:** counted; inferred: memory
 - **Does the reason still hold:** partly
 - **If it changed, a player would notice:** Nothing if timing is kept
@@ -856,7 +854,7 @@
 - **Effort:** S
 - **Risk:** Sounds fail if too low
 - **Owner or related work:** AUDIO
-- **Where:** Audio.cpp:1381-1385; swg-nextgen tools/miles-bridge/README.md:574-580
+- **Where:** Audio.cpp:1381-1385
 - **Recommendation:** keep
 
 ### <a name="load-52"></a>LOAD-52: Fewer sound variants on small PCs
@@ -878,7 +876,7 @@
 
 **Still makes sense: no** · Limit
 
-- **What it does:** Sorted index buffers \>256 MB, bump/post/heat effects 260 MB, highest detail 375 MB, shadow volumes 375 MB, terrain texture thresholds. All pass with HD.
+- **What it does:** Sorted index buffers \>256 MB, bump/post/heat effects 260 MB, highest detail 375 MB, shadow volumes 375 MB, terrain texture thresholds. All pass today.
 - **Why:** stated in several; counted thresholds
 - **Does the reason still hold:** no: none is active at 12,288 MB
 - **If it changed, a player would notice:** Lower detail if one ever triggered
@@ -916,7 +914,7 @@
 
 **Still makes sense: yes** · Limit
 
-- **What it does:** 75 % of RAM, at most 16,384 MB in 64-bit; HD lifted the old 1,536 MB cap. The browser gets 12,288 MB.
+- **What it does:** 75 % of RAM, at most 16,384 MB in 64-bit; the old cap was 1,536 MB. The browser gets 12,288 MB.
 - **Why:** stated in comments: 32-bit address space
 - **Does the reason still hold:** no: already changed
 - **If it changed, a player would notice:** Nothing
@@ -932,7 +930,7 @@
 
 - **What it does:** Sizes are int.
 - **Why:** counted from types
-- **Does the reason still hold:** partly: largest HD file is 21.3 MB
+- **Does the reason still hold:** partly: single files are far smaller today
 - **If it changed, a player would notice:** Nothing
 - **Effort:** M
 - **Risk:** low
@@ -1070,7 +1068,7 @@
 **Still makes sense: partly** · Limit · [Question 20](README.md#decisions-for-akilleez)
 
 - **What it does:** Objects entering range are sorted nearest first and at most 1,000 are created per frame.
-- **Why:** counted; the limit is a config value HD leaves alone. The number itself: reason unknown
+- **Why:** counted; the limit is a config value. The number itself: reason unknown
 - **Does the reason still hold:** partly: planets hold 1,644 to 15,808 snapshot nodes, so only a big jump can reach it, and it does not bound time
 - **If it changed, a player would notice:** Objects may appear over more frames
 - **Modern way:** A time budget, nearest first as now
@@ -1087,8 +1085,8 @@
 **Still makes sense: yes** · Experience
 
 - **What it does:** options.cfg sets skipIntro; user.cfg sets skipIntro, skipSplash and disableCutScenes. The source defaults are all off.
-- **Why:** counted: the native HD install and the browser config hold the same lines. options.cfg is written by the setup program, which has a Skip Intro checkbox. The client repository treats both files as player-editable (.gitignore). Who added the user.cfg lines: not shown by the files
-- **Does the reason still hold:** yes: it is a player setting, and native HD and browser match
+- **Why:** counted: the native install and the browser config hold the same lines. options.cfg is written by the setup program, which has a Skip Intro checkbox. The client repository treats both files as player-editable (.gitignore). Who added the user.cfg lines: not shown by the files
+- **Does the reason still hold:** yes: it is a player setting, and native and browser match
 - **If it changed, a player would notice:** The original opening, splash and films would return
 - **Modern way:** none; a player can turn them back on
 - **Must stay the same:** Browser follows the same files as native
@@ -1120,7 +1118,7 @@
 - **What it does:** A scene change can play a film tied to the planet or area while the next scene waits. Thirteen films exist (new player, Mustafar, professions).
 - **Why:** counted; purpose inferred: story introduction
 - **Does the reason still hold:** yes
-- **If it changed, a player would notice:** Missing story films; HD config turns them off natively too
+- **If it changed, a player would notice:** Missing story films
 - **Must stay the same:** Films work when enabled
 - **How to prove it:** Play one with disableCutScenes=0
 - **Effort:** S
@@ -1725,9 +1723,9 @@
 
 **Still makes sense: partly** · Limit
 
-- **What it does:** 256 KB, 512 KB or 1 MB for cards up to 16, 32 or 64 MB; otherwise 16 MB by default. HD sets 32 MB.
+- **What it does:** 256 KB, 512 KB or 1 MB for cards up to 16, 32 or 64 MB; otherwise 16 MB by default.
 - **Why:** counted; inferred: early cards had little memory
-- **Does the reason still hold:** no for the small steps, yes for the HD size
+- **Does the reason still hold:** no for the small steps, yes for the default
 - **If it changed, a player would notice:** Nothing
 - **Modern way:** Remove the small steps
 - **Must stay the same:** Nothing dropped
@@ -1736,7 +1734,7 @@
 - **Effort:** S
 - **Risk:** low
 - **Owner or related work:** GFX-030
-- **Where:** Direct3d9\_DynamicVertexBufferData.cpp:42-73; nextgen.cfg:12
+- **Where:** Direct3d9\_DynamicVertexBufferData.cpp:42-73
 - **Recommendation:** modernise as clean-up
 
 ### <a name="load-102"></a>LOAD-102: Moving index buffer of 64 KB
@@ -1744,7 +1742,7 @@
 **Still makes sense: partly** · Limit
 
 - **What it does:** All index data that changes each frame shares 32,768 entries of 16 bits; when full it starts over.
-- **Why:** counted; inferred: small video memory. HD does not change it
+- **Why:** counted; inferred: small video memory.
 - **Does the reason still hold:** no
 - **If it changed, a player would notice:** Nothing
 - **Modern way:** Raise it to match the vertex buffer

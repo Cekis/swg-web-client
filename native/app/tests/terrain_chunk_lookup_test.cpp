@@ -1,6 +1,6 @@
 // terrain_chunk_lookup_test.cpp: the chunk requests of the ground while a scene loads. threadRoutine, retrieveCompletedChunkCreationRequests and
 // insertChunkCreationRequests are the client's own (cut out by terrain_chunk_lookup_test.sh); the rest is a small stand-in, and the choice of chunks
-// follows attemptSplit with the HD settings (threshold 16, high detail 60, far 8192 m, 50 %) or the original ones (4, 4.5), 8 m chunks, flat ground.
+// follows attemptSplit with far settings (threshold 16, high detail 60, far 8192 m, 50 %) or the original ones (4, 4.5), 8 m chunks, flat ground.
 //   same                                the same requests in the same order as with the old search
 //   hd|original COST_US FRAME_MS [MAX]  all chunks of a scene: COST_US work per chunk, FRAME_MS other work per frame; red when a frame spends more than
 //                                       MAX ms on requests

@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-143 decisions. Still makes sense: 92 yes, 39 partly, 11 no, 1 unknown.
+142 decisions. Still makes sense: 91 yes, 39 partly, 11 no, 1 unknown.
 
 **Systems:** [Frame clock and order](#frame-clock-and-order) · [Cameras](#cameras) · [Movement and network smoothing](#movement-and-network-smoothing) · [Ships](#ships) · [Animation](#animation) · [Particles and effects](#particles-and-effects) · [Space content and seeds](#space-content-and-seeds) · [World generation](#world-generation) · [Terrain and draw order](#terrain-and-draw-order) · [Light, sky, water and picture](#light-sky-water-and-picture) · [Combat and scripts](#combat-and-scripts) · [Interface](#interface) · [Sound](#sound) · [Loading](#loading) · [Radar, target brackets, reticle](#radar-target-brackets-reticle) · [Fonts and text drawing](#fonts-and-text-drawing) · [Chat windows, tabs, filters and key binding pages](#chat-windows-tabs-filters-and-key-binding-pages) · [Flying creatures, mounts on foot, swimming](#flying-creatures-mounts-on-foot-swimming) · [Shadows and blob shadows](#shadows-and-blob-shadows) · [Space sky, stars, planets, clouds](#space-sky-stars-planets-clouds) · [Rivers, roads and flattening layers](#rivers-roads-and-flattening-layers) · [Crafting, housing, trading and quest pages](#crafting-housing-trading-and-quest-pages) · [Gestures, moods and social animation](#gestures-moods-and-social-animation) · [Lightsaber blades and collisions](#lightsaber-blades-and-collisions)
 
@@ -17,7 +17,6 @@
 - **Basis for the reason:** stated (tick rate); reason for dropping the remainder unknown
 - **Does the reason still hold:** Native x64 and browser run the same code. An integer clock is still a sound way to order alters; the lost remainder is an artefact, but it sets the speed players see.
 - **At 30, 60 and 144 fps:** Steady frames: 30 fps 1.0% slow, 60 fps 4.0% slow, 144 fps 13.6% slow; at 12 fps 0.4%. With uneven frames the average loss is about 0.5 ms a frame (inferred). Under 1 ms counts as 1 ms.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Everything in the world would move and animate up to about 16% faster at a steady 144 fps.
 - **Must stay the same:** World speed at a given frame rate, and tick order. Do not carry the remainder, change to float, or fix the step without Akilleez's decision.
 - **How to prove it:** Value test V-01 and the joint run V-02, agreed with the PORT audit ([PORT-72](browser-port-and-network.md#port-72)).
@@ -35,7 +34,6 @@
 - **Basis for the reason:** reason unknown (settled by a design note or change history)
 - **Does the reason still hold:** Same in both builds. Merging the clocks would be tidier but shifts camera against character speed.
 - **At 30, 60 and 144 fps:** Clocks drift apart as in [KEEP-01](#keep-01): 1% at 30, 4% at 60, 13.6% at 144 fps.
-- **Original and HD:** HD changes some of the cited code; the rule described is the HD one
 - **If it changed, a player would notice:** Slight change in how tightly the camera sits on a running character.
 - **Must stay the same:** Which clock each system reads.
 - **How to prove it:** Source check that each caller still passes the same time value; replay comparison of camera and player position, tolerance 1e-4 m.
@@ -52,7 +50,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Equally valid in both. The browser may yield between frames, not between these steps.
 - **At 30, 60 and 144 fps:** One frame of lag costs 33 ms at 30, 17 ms at 60, 7 ms at 144 fps.
-- **Original and HD:** HD changes some of the cited code; the rule described is the HD one
 - **If it changed, a player would notice:** Name tags, sounds or cursor lagging one frame behind the world.
 - **Must stay the same:** The order. Nothing may move to another thread if it can be seen one frame earlier or later.
 - **How to prove it:** Trace the step order in one frame and diff against native; tolerance none. No dedicated test found.
@@ -69,7 +66,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same for both.
 - **At 30, 60 and 144 fps:** Per-frame error if swapped is one frame of movement.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Camera shake against walls and floors.
 - **Must stay the same:** The order, including alter before conclude.
 - **How to prove it:** Replay with a fixed input list; player and camera transforms within 1e-4 m and 1e-4 rad.
@@ -86,7 +82,7 @@
 - **Basis for the reason:** counted (change history 37ab0ad07, 20ec58526, 98b280586)
 - **Does the reason still hold:** More important in the browser, where a background tab can stop for a long time.
 - **At 30, 60 and 144 fps:** Only matters below 1 fps.
-- **Original and HD:** Original 1 fps by default; HD ships 1.
+- **Original source:** 1 fps by default.
 - **If it changed, a player would notice:** Characters jumping or falling through things after a stall.
 - **Must stay the same:** The 1 s limit.
 - **How to prove it:** app/tests/tick\_test covers the platform clock; add one case with a 5 s gap: frame time exactly 1.0 s.
@@ -103,7 +99,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Useful natively. In the browser, focus and visibility are separate events, so check that both still reach this code.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** A jump on returning to the game.
 - **Must stay the same:** The first frame after refocus must not use the whole pause.
 - **How to prove it:** Clock test with a forced focus loss: next frame time equals the previous one exactly.
@@ -120,7 +115,7 @@
 - **Basis for the reason:** stated (change history 37ab0ad07, 20ec58526)
 - **Does the reason still hold:** Native: still useful. Browser: the display paces frames, so the spin wait is wasted work.
 - **At 30, 60 and 144 fps:** Caps the clock error at 13.6%.
-- **Original and HD:** Original source: 60. Later community source and HD: 144.
+- **Original source:** 60. Later community source: 144.
 - **If it changed, a player would notice:** None below the cap.
 - **Modern way:** wait on the browser's frame signal; stage exists in logs/perf-fanout/loop/stage
 - **Must stay the same:** A limit must exist, because world time gets slower as frame rate rises ([KEEP-01](#keep-01)).
@@ -139,7 +134,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Deletion cost has not been measured here for either build.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** original and HD differ only in unrelated parts of this file as far as read
 - **If it changed, a player would notice:** None expected if hidden; possible hitches if batched.
 - **Must stay the same:** Objects must stay hidden once queued; order unchanged.
 - **How to prove it:** Count of live and queued objects after a scripted walk equals native within one object per second.
@@ -153,12 +147,12 @@
 
 **Still makes sense: yes** · Experience
 
-- **What it does:** HD eases turn, zoom and offset with 1-exp(-k\*dt), k = 12, 10 and 8, dt limited to 0.10 s.
+- **What it does:** The camera eases turn, zoom and offset with 1-exp(-k\*dt), k = 12, 10 and 8, dt limited to 0.10 s.
 - **Why:** The formula gives the same path at any frame rate; the original used per-frame blending.
 - **Basis for the reason:** counted (formula); purpose inferred
 - **Does the reason still hold:** Right for both; matters most in the browser, whose frame rate varies.
 - **At 30, 60 and 144 fps:** Same at 30, 60 and 144. Below 10 fps the limit makes it slower.
-- **Original and HD:** Original: zoom moved a fixed share per frame. HD: time based. HD is the reference.
+- **Original source:** zoom moved a fixed share per frame. This client is time based, and that is the reference.
 - **If it changed, a player would notice:** Looser or stiffer camera.
 - **Must stay the same:** The three constants and the 0.10 s limit.
 - **How to prove it:** Step response at 30, 60 and 144 fps against the closed formula: 0.1% of the step while dt is under 0.10 s. No test found.
@@ -175,7 +169,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** A tuned feel value; no hardware reason.
 - **At 30, 60 and 144 fps:** Uses frame time as read.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Camera returns faster or slower.
 - **Must stay the same:** 6.5.
 - **How to prove it:** Constant check plus return-time replay, 1 frame.
@@ -192,7 +185,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Cheap in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD changes a cited file; this rule was not compared line by line
 - **If it changed, a player would notice:** Seeing through walls, or a jumping camera.
 - **Must stay the same:** Ray offsets and the pull-in distance.
 - **How to prove it:** Scripted camera sweep in a known interior: distance within 1 mm.
@@ -209,7 +201,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Native at high rates hides it. At browser rates it is a visible soft start.
 - **At 30, 60 and 144 fps:** Half-way ramp 92 ms at 30, 46 ms at 60, 19 ms at 144, 230 ms at 12 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Heavier or lighter mouse; quick flicks turn a different amount.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** The 3.5 default, the rising-only rule and one filter step per frame at a given frame rate.
@@ -222,15 +213,15 @@
 
 **Still makes sense: yes** · Experience
 
-- **What it does:** HD uses a sine at the effect's own frequency with squared fade and a little roll. Without a frequency it is random each frame.
+- **What it does:** The shake is a sine at the effect's own frequency with squared fade and a little roll. Without a frequency it is random each frame.
 - **Why:** The original drew new random angles each frame, so its pace followed the frame rate.
 - **Basis for the reason:** counted (code difference); purpose inferred
-- **Does the reason still hold:** Same for both. NextGen shake is off in the shipped settings.
-- **At 30, 60 and 144 fps:** HD: steady when a frequency is set. Random fallback changes 30, 60 or 144 times a second.
-- **Original and HD:** Original: random per frame, linear fade, timer advanced twice. HD: sine. HD is the reference.
+- **Does the reason still hold:** Same for both.
+- **At 30, 60 and 144 fps:** Steady when a frequency is set. Random fallback changes 30, 60 or 144 times a second.
+- **Original source:** random per frame, linear fade, timer advanced twice. The sine is the reference.
 - **If it changed, a player would notice:** Harder or softer hits.
-- **Must stay the same:** HD formula and fade.
-- **How to prove it:** Sample the shake curve at 1 ms steps: 1e-5 rad. gamefeel\_test covers the NextGen branch only.
+- **Must stay the same:** The formula and the fade.
+- **How to prove it:** Sample the shake curve at 1 ms steps: 1e-5 rad. gamefeel\_test covers another branch only.
 - **Risk:** high if changed
 - **Where:** CL/clientObject/src/shared/camera/GameCamera.cpp:150-260
 - **Recommendation:** keep.
@@ -244,7 +235,6 @@
 - **Basis for the reason:** reason unknown (settled by change history)
 - **Does the reason still hold:** Harmless natively at one steady rate; in the browser zoom time follows load.
 - **At 30, 60 and 144 fps:** Half-way in 219 ms at 30, 110 ms at 60, 46 ms at 144, 548 ms at 12 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Slower turret zoom at low frame rates.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** 0.1 per frame until Akilleez decides.
@@ -263,7 +253,6 @@
 - **Basis for the reason:** reason unknown
 - **Does the reason still hold:** Same code in both; look speed in the browser drops with frame rate.
 - **At 30, 60 and 144 fps:** At full deflection 3 rad/s at 30, 6 at 60, 14.4 at 144, 1.2 at 12 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Slow head turning in a cockpit at low frame rates.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** The present amount per frame until Akilleez decides.
@@ -282,7 +271,6 @@
 - **Basis for the reason:** reason unknown
 - **Does the reason still hold:** Time based, with a small step error at long frames.
 - **At 30, 60 and 144 fps:** Close at all rates; the blend completes in one frame at 5 fps or less.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Different ship look feel.
 - **Must stay the same:** The constants.
 - **How to prove it:** Step response at 30, 60 and 144 fps against native, 1e-4.
@@ -299,7 +287,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both. Side and height use the C library's rand(), whose sequence differs by library.
 - **At 30, 60 and 144 fps:** Close at 30, 60 and 144 fps; there is no cap, so a frame of 1 s closes the whole gap.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Different swoop speed.
 - **Must stay the same:** The 6 s and 10 s timers, distance rule and pull rate.
 - **How to prove it:** Fixed random values: position 1 cm over 20 s.
@@ -314,9 +301,8 @@
 - **What it does:** A view from 50 m up, pitched almost straight down, with terrain detail thresholds set to 1 and 12. It can move up to 32 m from the player.
 - **Why:** Players must read exact ground shape and plot borders.
 - **Basis for the reason:** inferred
-- **Does the reason still hold:** The view is part of the feature. The detail numbers look like a cost choice for that time; HD's normal terrain thresholds are 8 and 22.
+- **Does the reason still hold:** The view is part of the feature. The detail numbers look like a cost choice for that time.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Placing a house somewhere the server refuses.
 - **Must stay the same:** Height, pitch, grid size and which tiles are valid.
 - **How to prove it:** Same plot list valid and invalid as native; camera pose 1 mm.
@@ -333,7 +319,6 @@
 - **Basis for the reason:** reason unknown
 - **Does the reason still hold:** Same code. The pan follows the frame rate directly. Not in the first report.
 - **At 30, 60 and 144 fps:** 60 m a second at 30 fps, 120 at 60, 288 at 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Slower panning when placing a house at low frame rates.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** 2 m per frame until Akilleez decides; the 32 m limit.
@@ -354,7 +339,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both; server unchanged.
 - **At 30, 60 and 144 fps:** Runs on the world clock, so covers 1%, 4% and 13.6% less ground at 30, 60 and 144 steady fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Different running feel, or being pulled back by the server.
 - **Must stay the same:** All constants and the server speed limit.
 - **How to prove it:** Fixed input replay: end position within 1 cm over 30 s at each frame rate. No test found.
@@ -371,7 +355,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Bandwidth allows more, but the server and other clients are built around this rate.
 - **At 30, 60 and 144 fps:** The send waits for a frame: the real gap rounds up to the next frame.
-- **Original and HD:** HD changes a cited file; this rule was not compared line by line
 - **If it changed, a player would notice:** Jerkier or refused movement for others.
 - **Must stay the same:** Both intervals and which message is reliable.
 - **How to prove it:** Count sent messages in a scripted minute: 300 +/- 2 moving. No test found.
@@ -388,7 +371,6 @@
 - **Basis for the reason:** stated (height); others reason unknown
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD changes some of the cited code; the rule described is the HD one
 - **If it changed, a player would notice:** More popping, sliding or walking in place.
 - **Must stay the same:** All limits.
 - **How to prove it:** Replay of recorded remote positions: warp count equal and path within 1 cm. No test found.
@@ -405,7 +387,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same code. At browser rates creatures run in place for longer.
 - **At 30, 60 and 144 fps:** Half speed in 80 ms at 30, 40 ms at 60, 17 ms at 144, 201 ms at 12 fps, before normal deceleration.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Feet running in place, or bodies sliding.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** 0.75 per frame until Akilleez decides.
@@ -424,7 +405,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same code; the frame rate sets the smoothing time.
 - **At 30, 60 and 144 fps:** Others: half-way in 1144 ms at 30, 572 ms at 60, 238 ms at 144, 2859 ms at 12 fps. Players: 104, 52, 22 and 259 ms.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Feet sliding or running in place; the creature's position is not affected.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** The factors per frame until Akilleez decides.
@@ -443,7 +423,6 @@
 - **Basis for the reason:** stated (curve); reason for 0.1 unknown
 - **Does the reason still hold:** Same in both. First report called the 0.1 an error blend; that was wrong, found by the PORT audit and confirmed here.
 - **At 30, 60 and 144 fps:** Position depends on time along the curve, not on frames.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Different curve between updates.
 - **Must stay the same:** The four points and 0.1 m.
 - **How to prove it:** Positions for fixed start, end and velocities at 20 times: 1 mm.
@@ -455,17 +434,17 @@
 
 **Still makes sense: yes** · Experience
 
-- **What it does:** HD smooths corrections of airborne patrols over 150 ms.
+- **What it does:** Corrections of airborne patrols are smoothed over 150 ms.
 - **Why:** A comment describes the catch-up.
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same for both.
 - **At 30, 60 and 144 fps:** Time based.
-- **Original and HD:** Original has no such block. HD is the reference.
+- **Original source:** has no such block.
 - **If it changed, a player would notice:** Jerky flying patrols.
 - **Must stay the same:** 150 ms and the acceleration bypass.
 - **How to prove it:** Replay, 1 cm.
 - **Risk:** high if changed
-- **Where:** RemoteCreatureController.cpp (airbornePatrol block; HD only)
+- **Where:** RemoteCreatureController.cpp (airbornePatrol block)
 - **Recommendation:** keep.
 
 ### <a name="keep-24"></a>KEEP-24: Hover vehicle lean, pitch and height
@@ -477,7 +456,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** First-order blend with a limit of one: small differences between 30, 60 and 144 fps; pitch rises fully in one frame at 6 fps or less. Acceleration and turn rate are measured over one frame, so uneven frames add noise.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Vehicles feel heavier, lighter or dip into ground.
 - **Must stay the same:** Default factors, the per-vehicle customisation values and the order: blend, test ground, blend again.
 - **How to prove it:** Fixed route replay: roll and pitch 1e-3 rad, height 1 mm. No test found.
@@ -494,7 +472,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both; collision\_twist\_test guards one compiler-related case.
 - **At 30, 60 and 144 fps:** Longer frames make longer moves, so the segment count rises.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Walking through walls, or being pushed differently.
 - **Must stay the same:** Segment rule, push speed and contact order.
 - **How to prove it:** app/tests/collision\_twist\_test, plus route replay within 1 mm.
@@ -511,7 +488,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** More relevant in the browser, where data arrives later.
 - **At 30, 60 and 144 fps:** Uses real milliseconds.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Characters falling under the world at load.
 - **Must stay the same:** Timeout and what ends it.
 - **How to prove it:** Load a cell with delayed floor data: settle time within one frame of native.
@@ -528,7 +504,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same code. At a low frame rate mounts and creatures tilt later than the ground under them. Not in the first report.
 - **At 30, 60 and 144 fps:** Half-way in 80 ms at 30, 40 at 60, 17 at 144, 201 at 12 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Mounts dipping into or floating over slopes for longer.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** A quarter per frame until Akilleez decides; the snap limits 0.005 and 0.0005.
@@ -547,7 +522,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both; the server also checks movement.
 - **At 30, 60 and 144 fps:** Pieces per frame rise as frames get longer.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Passing through walls, or getting stuck.
 - **Must stay the same:** 2 m pieces and the no-warp rule.
 - **How to prove it:** Walk list through doors and thin walls at 12, 30, 60 and 144 fps: same end cell, 1 cm.
@@ -562,11 +536,10 @@
 - **What it does:** The 32-bit client switched the processor to its longest precision during collision. 64-bit code has no such switch.
 - **Why:** The comment says only the older floating-point unit has a selectable precision.
 - **Basis for the reason:** stated
-- **Does the reason still hold:** The 64-bit HD client and the browser both use ordinary single and double precision. The original 32-bit client may differ slightly at edges.
+- **Does the reason still hold:** The 64-bit client and the browser both use ordinary single and double precision. The original 32-bit client may differ slightly at edges.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD changes some of the cited code; the rule described is the HD one
 - **If it changed, a player would notice:** Rare snag differences at edges against the original client.
-- **Must stay the same:** Results equal to the 64-bit HD client, which is the reference.
+- **Must stay the same:** Results equal to the 64-bit client, which is the reference.
 - **How to prove it:** Contact list from a scripted walk: same contacts, 1 mm.
 - **Risk:** high if changed
 - **Where:** SL/sharedCollision/src/shared/core/CollisionWorld.cpp:477-482
@@ -581,7 +554,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Works at any steady rate, because the touch repeats every frame.
 - **At 30, 60 and 144 fps:** Movement is time based; the touch test is not affected at 30, 60 or 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Doors flickering or closing on the player.
 - **Must stay the same:** Opening and closing times from data.
 - **How to prove it:** Door position over time at three rates: one frame.
@@ -600,7 +572,6 @@
 - **Basis for the reason:** counted (code); reason unknown
 - **Does the reason still hold:** Same code; the browser's lower rate makes the throttle slower.
 - **At 30, 60 and 144 fps:** Minimum 0.06 a second at 30, 0.12 at 60, 0.288 at 144, 0.024 at 12 fps, plus the rising part.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Full throttle takes much longer at low frame rates.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** Per-frame step until Akilleez decides; the 0.05 tap step.
@@ -619,7 +590,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Nearly the same at 30 to 144 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Snapping or drifting ships.
 - **Must stay the same:** Factor 2 and its limit.
 - **How to prove it:** Correction replay, 1 cm.
@@ -636,7 +606,6 @@
 - **Basis for the reason:** reason unknown
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Different follow distance or edge warning.
 - **Must stay the same:** The values.
 - **How to prove it:** Constant check and scripted follow, 0.1 m.
@@ -653,7 +622,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Holds natively. A browser below 10 fps can overshoot.
 - **At 30, 60 and 144 fps:** Holds at 30, 60 and 144; breaks below 10 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Autopilot overshooting its point.
 - **Must stay the same:** The 0.1 s limit.
 - **How to prove it:** Compare the returned limit with native for a list of speeds, exact.
@@ -665,17 +633,17 @@
 
 **Still makes sense: yes** · Experience
 
-- **What it does:** HD keeps a flying ship in the world cell when its transform is applied.
+- **What it does:** A flying ship stays in the world cell when its transform is applied.
 - **Why:** Needed for flight over planets.
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD only. HD is the reference.
+- **Original source:** has no such rule.
 - **If it changed, a player would notice:** Ship vanishing or drawn in the wrong place.
 - **Must stay the same:** The cell rule.
 - **How to prove it:** Flight replay: cell is the world cell every frame.
 - **Risk:** high if changed
-- **Where:** PlayerShipController.cpp / ShipController.cpp applyShipTransform (HD only)
+- **Where:** PlayerShipController.cpp / ShipController.cpp applyShipTransform
 - **Recommendation:** keep.
 
 ### <a name="keep-85"></a>KEEP-85: Ship turning and speed build up in straight lines
@@ -687,7 +655,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both builds. Newer flight maths would change how every ship handles.
 - **At 30, 60 and 144 fps:** Time based on the world clock, so it inherits [KEEP-01](#keep-01). Order-of-steps error is small at 30 and above.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Ships feel heavier or lighter, or are pulled back by the server.
 - **Must stay the same:** Rates from ship data, the separate slowing rate, the yaw-pitch-roll order and the limits.
 - **How to prove it:** Replay against native with the same inputs and frame-time list: position 1 cm, rotation 1e-4 rad after 30 s. No test found.
@@ -704,7 +671,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** The added step is larger on long frames; compare at each rate.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Ships drift more or less in turns.
 - **Must stay the same:** The formula, the cap and the special case at zero.
 - **How to prove it:** Turn replay for three slide values: 1 cm.
@@ -721,7 +687,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** An order mistake costs one frame of travel, largest at low rates.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Shots appear beside the guns.
 - **Must stay the same:** The order inside the update.
 - **How to prove it:** Trace muzzle position against ship transform in the same frame: 1 mm.
@@ -738,7 +703,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both. The browser must deliver the same cursor position and recentring.
 - **At 30, 60 and 144 fps:** Position based, so not tied to frame rate.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Twitchy or dull steering.
 - **Must stay the same:** The dead zones, the curve and the plus or minus 1 limits.
 - **How to prove it:** Table of cursor and stick values through the function: 1e-6. app/tests/joystick\_test covers device input, not this curve.
@@ -755,7 +719,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** Decided per frame; at most one frame later.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Autopilot dropping out, or ships rolling level against the pilot's wish.
 - **Must stay the same:** The 0.25 limit, the zero test and the timer.
 - **How to prove it:** Input table: engage and release on the same frame as native.
@@ -774,10 +737,9 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Time based on the world clock ([KEEP-01](#keep-01)).
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Snappier or mushier motion.
 - **Must stay the same:** 0.25 s and data overrides.
-- **How to prove it:** animation\_nextgen\_test does not cover this; needs a pose dump at fixed times, 1e-4.
+- **How to prove it:** needs a pose dump at fixed times, 1e-4; the animation test does not cover this.
 - **Risk:** high if changed
 - **Where:** CL/clientSkeletalAnimation/src/shared/core/ConfigClientSkeletalAnimation.cpp:144
 - **Recommendation:** keep.
@@ -791,7 +753,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same in both; reached more often at low frame rates.
 - **At 30, 60 and 144 fps:** Can only lose time when three clips fit in a frame.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Combos of short clips fall behind on slow frames.
 - **Must stay the same:** The limit of three and what happens to leftover time.
 - **How to prove it:** Short-clip replay with 100 ms frames: same clip index and time as native.
@@ -808,7 +769,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Clang and MSVC read one line differently; already found and handled as UB-01.
 - **At 30, 60 and 144 fps:** Sent at the first frame past the mark: up to 33 ms late at 30, 7 ms at 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Missing steps or misplaced effects.
 - **Must stay the same:** Every message, once, in order, at its point.
 - **How to prove it:** hpevent\_test (logs/perf-fanout/ub), exact list.
@@ -826,7 +786,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** The saving is still useful; counting frames makes the delay depend on frame rate.
 - **At 30, 60 and 144 fps:** 1 s at 30, 0.5 s at 60, 0.21 s at 144, 2.5 s at 12 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** A character seen in an old pose on turning round.
 - **Must stay the same:** Pose when a character comes into view.
 - **How to prove it:** Turn-around replay: first visible pose against native.
@@ -843,7 +802,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Both builds have more memory, so the 9000 case applies: 62 s at 144 fps, 300 s at 30.
 - **At 30, 60 and 144 fps:** 9000 frames: 300 s at 30, 150 s at 60, 62.5 s at 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** A hitch when a character returns.
 - **Modern way:** time-based keep
 - **Must stay the same:** Picture unchanged when the mesh is rebuilt.
@@ -863,7 +821,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Stiff or owl-like heads.
 - **Must stay the same:** The three values.
 - **How to prove it:** Pose dump for a moving target, 1e-4 rad.
@@ -878,15 +835,15 @@
 - **What it does:** Detail steps at 5, 10 and 20% of the screen; not drawn under 1%; simpler skinning tiers exist.
 - **Why:** Limits skinning cost in crowds.
 - **Basis for the reason:** inferred
-- **Does the reason still hold:** HD switches the crowd manager off, so characters keep their detail.
+- **Does the reason still hold:** With the crowd manager off, characters keep their detail.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** Original default: crowd manager on. Shipped HD: off. HD is the reference.
+- **Original source:** crowd manager on by default.
 - **If it changed, a player would notice:** Blocky characters nearby.
-- **Must stay the same:** HD setting: manager off; never lower detail.
+- **Must stay the same:** The steps; never lower detail.
 - **How to prove it:** Config census plus same-camera screenshot, pixel equal.
 - **Risk:** high if changed
 - **Where:** ConfigClientSkeletalAnimation.cpp:88-95,131-134
-- **Recommendation:** keep HD values.
+- **Recommendation:** keep.
 
 ### <a name="keep-39"></a>KEEP-39: Body shape and creature scale
 
@@ -897,7 +854,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Skinning has an existing native comparison.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Characters look like someone else.
 - **Must stay the same:** Scale, saddle scale and every blend value.
 - **How to prove it:** skin\_parity\_test: 4\*eps\*sum of terms. Bone and blend dump for sample species still needed.
@@ -914,7 +870,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same code; the weak spot shows more at browser rates.
 - **At 30, 60 and 144 fps:** Worse as frames get longer.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Sword passes through the hand.
 - **Must stay the same:** Path and catch time.
 - **How to prove it:** Throw replay at 30 fps against native, 1 cm.
@@ -931,7 +886,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** Time based on the world clock.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Arms or legs snapping.
 - **Must stay the same:** The data file, the bone rule and reversing a blend midway.
 - **How to prove it:** Pose dump for walk plus action at fixed times: 1e-4.
@@ -948,7 +902,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both; the sequence need not match.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Too busy or lifeless crowds.
 - **Must stay the same:** Time limits and weights.
 - **How to prove it:** 10000 draws: shares within 2%.
@@ -967,7 +920,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Ordinary frames are one step.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Smoke bursts or empty chimneys after a stall.
 - **Must stay the same:** 2 s, 0.25 s, 20 s and the loop rule.
 - **How to prove it:** Particle count per 100 ms with a fixed seed, exact. No test found.
@@ -984,7 +936,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both; a GPU version must copy the steps, not solve the curve exactly.
 - **At 30, 60 and 144 fps:** Paths differ slightly by frame time; emission per second stays level.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Fountains, sparks and smoke change shape.
 - **Must stay the same:** Integration order and emission count.
 - **How to prove it:** Particle state dump for the same frame list and random list, 1e-4.
@@ -1001,7 +952,6 @@
 - **Basis for the reason:** counted
 - **Does the reason still hold:** The C random function differs between the native and browser libraries, so exact paths differ; the average should match.
 - **At 30, 60 and 144 fps:** Compensated on average; a frame hitch disturbs it.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Insects and embers twitch more or less.
 - **Must stay the same:** Average interval between changes.
 - **How to prove it:** Mean over 10,000 particles within 2% at 30, 60 and 144 fps.
@@ -1018,7 +968,6 @@
 - **Basis for the reason:** reason unknown
 - **Does the reason still hold:** Same code; trails last longer at low rates.
 - **At 30, 60 and 144 fps:** Half in 80 ms at 30, 40 at 60, 17 at 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Longer or shorter weapon trails.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** 0.75 per update until Akilleez decides.
@@ -1036,7 +985,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both. Correcting it would change shipped effects.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Some effects would turn differently.
 - **Must stay the same:** The branch stays unused.
 - **How to prove it:** Source check.
@@ -1053,7 +1001,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both. Shapes use the C library's rand(), so the sequence differs but not the look.
 - **At 30, 60 and 144 fps:** One shape change at most per frame, so below 12 fps the flicker slows. Small step differences: one step of 0.033 becomes two at 30 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Stiff or wild lightning.
 - **Must stay the same:** 12 per second and the 0.03 s step.
 - **How to prove it:** Bolt points with fixed shape choices at 30, 60 and 144 fps: within 5% of the bolt's width.
@@ -1070,7 +1017,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same code. The share of blank frames is the same at every rate; the flicker is slower and coarser at 30 fps. Not in the first report.
 - **At 30, 60 and 144 fps:** Colour pairs per second: 15 at 30 fps, 30 at 60, 72 at 144. Blank frames at the worst quality: 1.0, 1.9 and 4.6 a second.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** A calmer or harsher hologram.
 - **Must stay the same:** The switch each frame, the three chances and the three colour sets.
 - **How to prove it:** Count colours and blanks over 10000 frames: halves within 2%, blanks within 10% of the chance.
@@ -1087,7 +1033,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** Time based.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Flags waving against each other or too fast.
 - **Must stay the same:** The ranges and the once-per-frame rule.
 - **How to prove it:** Fixed seed: wind list exact.
@@ -1106,7 +1051,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Two draws in one expression run in a different order in the browser compiler; found and handled as UB-02.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Players describe different clouds.
 - **Must stay the same:** Seed, number and order of draws: angle, then axis.
 - **How to prove it:** nebula\_order\_test, exact.
@@ -1124,7 +1068,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Function argument order differed in the browser build; the fix is recorded as R2-GU-04.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Rocks turned or spinning differently.
 - **Must stay the same:** Seed, number and order of draws: z, y, x in the native build.
 - **How to prove it:** asteroid\_order\_test, exact.
@@ -1142,7 +1085,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Still useful; tying it to time would even out both builds.
 - **At 30, 60 and 144 fps:** Fill rate follows frame rate: 30 fps takes about 4.8 times as long as 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Space fills in more slowly.
 - **Must stay the same:** Final rock count and spread.
 - **How to prove it:** Count after 1, 2 and 5 s against native.
@@ -1159,7 +1101,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Four splits take 133 ms at 30, 67 ms at 60, 28 ms at 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Slower break-up at low rates.
 - **Must stay the same:** Pieces, order and final look.
 - **How to prove it:** Piece count by time against native.
@@ -1178,7 +1119,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** The maths must give the same bits, or nearly, in both. Fused multiply or a different sine changes heights.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Floating houses, sinking feet, server pull-back.
 - **Must stay the same:** Every seed, layer order, clamp and sample position.
 - **How to prove it:** Height and ground-type dump of sample chunks per planet: height 1 mm, type exact. No such test found; clock\_matrix\_test is unrelated.
@@ -1195,7 +1135,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** The fast one uses the C long type: 32 bits natively, 64 in the browser. Values appear equal (inferred).
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** not compared
 - **If it changed, a player would notice:** Different plants and rocks for browser players.
 - **Must stay the same:** The exact number sequence.
 - **How to prove it:** First 1,000,000 values for 100 seeds against native, exact. Still to be written.
@@ -1212,7 +1151,7 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both; may run on any thread because it does not depend on order.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD draws many more plants and farther; collidable placement must equal the shared rule.
+- **Original source:** collidable placement must equal the shared rule.
 - **If it changed, a player would notice:** Trees move or differ between players; solid trees disagree with the server.
 - **Must stay the same:** Hash, seeds and rounding of coordinates.
 - **How to prove it:** Plant list for sample chunks: position 1 mm, type exact. No test found.
@@ -1229,7 +1168,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** No user of the class was found in the native source.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** None as shipped.
 - **Must stay the same:** The formula, if it is ever used.
 - **How to prove it:** Source check.
@@ -1246,7 +1184,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** not compared
 - **If it changed, a player would notice:** Fake or missing items.
 - **Must stay the same:** The client never rolls or predicts loot.
 - **How to prove it:** Source check for new random calls near item creation.
@@ -1263,7 +1200,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** The basic noise uses only plain sums, so it should match. The pow, log and sin results may differ in the last bit between libraries. This is the main risk found by reading for terrain height.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Tiny height differences; larger where a filter switches on a limit.
 - **Must stay the same:** Single precision and the 4096 offset.
 - **How to prove it:** V-04 and V-05: noise exact; bias, gain and sine compared bit for bit.
@@ -1280,7 +1216,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** The hash reads exact bits, so 0 and -0, or a last-bit difference in x, give another plant. By reading, the block seed stays above -1 for whole-metre corners, so the conversion to unsigned is safe in both compilers.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Different plants and ground variants.
 - **Must stay the same:** How x and z are added up, as well as the hash.
 - **How to prove it:** V-02 and V-05: exact.
@@ -1299,7 +1234,7 @@
 - **Basis for the reason:** counted (code); purpose inferred
 - **Does the reason still hold:** The mix is the look in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** Original replaces lower layers with the first variant; shipped HD keeps the chosen variants (keepMaterialVariants 1). HD is the reference.
+- **Original source:** lower layers use the first variant, unless the setting keepMaterialVariants is on.
 - **If it changed, a player would notice:** Hard tile edges or different ground.
 - **Must stay the same:** Which grounds, their priority order, mask and rotation, and nested mixing: ((A,B),C),D.
 - **How to prove it:** Same-camera image per ground set: per-channel difference 1/255 at most.
@@ -1316,7 +1251,6 @@
 - **Basis for the reason:** counted (by the brief)
 - **Does the reason still hold:** Neither build needs the split. The result can change slightly: passes round to 8 bits in between.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** not compared
 - **If it changed, a player would notice:** None if exact.
 - **Modern way:** one pass with all layers
 - **Must stay the same:** The four-ground mixing above, plus fog, glow in alpha, and shine.
@@ -1337,7 +1271,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** not compared
 - **If it changed, a player would notice:** Flat or swimming ground.
 - **Must stay the same:** 0.02, the 0.5 centre and one step per layer.
 - **How to prove it:** Image comparison, 1/255.
@@ -1349,14 +1282,13 @@
 
 **Still makes sense: partly** · Limit
 
-- **What it does:** Chunk size grows with distance; HD thresholds are 8 and 22, with far terrain to 8192 m.
+- **What it does:** Chunk size grows with distance, by a near radius and a threshold from the settings.
 - **Why:** Bounds triangle count; edges are stitched to avoid cracks.
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Still needed at 8 km in both, but values must not be lowered.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD values are higher than the original defaults. HD is the reference.
 - **If it changed, a player would notice:** Hills popping, holes in the ground.
-- **Must stay the same:** HD thresholds, stitching and no gaps.
+- **Must stay the same:** Thresholds, stitching and no gaps.
 - **How to prove it:** Chunk list for fixed positions, exact; screenshot check for cracks.
 - **Risk:** high if changed
 - **Where:** ClientProceduralTerrainAppearance\_LevelOfDetail.cpp:103-330,546
@@ -1371,7 +1303,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both; also true on any modern renderer.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Glass, water and smoke hiding each other.
 - **Must stay the same:** Group order, and each shader's group.
 - **How to prove it:** Ordered draw list per scene against native, exact by group.
@@ -1388,7 +1319,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Per-pixel methods are possible but would change the shipped look.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Flickering or swapped smoke, hair and windows.
 - **Must stay the same:** Sort key, stable ties and the order of adding.
 - **How to prove it:** Draw list, exact order including ties.
@@ -1405,7 +1335,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Free to reorder in both where depth writes decide the picture; not for decals at equal depth.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD changes some of the cited code; the rule described is the HD one
 - **If it changed, a player would notice:** Flicker on decals or signs.
 - **Modern way:** batch or front-to-back order
 - **Must stay the same:** Final picture, including equal-depth surfaces.
@@ -1426,7 +1355,7 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Uses the world clock, so lasts 1.01, 1.04 and 1.16 s at steady 30, 60 and 144 fps.
-- **Original and HD:** Original code default: cross-fade off. Shipped HD: on. HD is the reference.
+- **Original source:** cross-fade off by default.
 - **If it changed, a player would notice:** Popping trees and houses, or ghostly ones.
 - **Must stay the same:** One second, two halves, and the alpha curves.
 - **How to prove it:** Alpha over time at three rates against native, 1e-3.
@@ -1443,7 +1372,6 @@
 - **Basis for the reason:** counted
 - **Does the reason still hold:** No longer a limit on 64-bit. The browser's wasm64 build should take the same branch; that was read from the condition, not checked in a build.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD changes some of the cited code; the rule described is the HD one
 - **If it changed, a player would notice:** Lower terrain detail.
 - **Must stay the same:** The top values 8 and 30.
 - **How to prove it:** Read back both limits at start: 8 and 30.
@@ -1462,7 +1390,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Blending between entries would be smoother but alters the painted steps.
 - **At 30, 60 and 144 fps:** Time is added in float; the server corrects it.
-- **Original and HD:** HD changes some of the cited code; the rule described is the HD one
 - **If it changed, a player would notice:** Different dawn colours.
 - **Must stay the same:** Ramps, step choice and server time.
 - **How to prove it:** Light and fog values at 24 times per planet, exact. No test found.
@@ -1479,7 +1406,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Flat faces or wrong shadows.
 - **Must stay the same:** 22.5 as shipped, not the 12 in the comment.
 - **How to prove it:** Light direction dump at 24 times, 1e-5.
@@ -1496,7 +1422,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Time based.
-- **Original and HD:** HD adds fill and fog share settings (18 and 9%). HD is the reference.
 - **If it changed, a player would notice:** Sudden sky jumps.
 - **Must stay the same:** 5 s and the waiting rule.
 - **How to prove it:** Fog colour by time over a border, 1/255.
@@ -1513,29 +1438,11 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both; a GPU version needs the same phase and precision.
 - **At 30, 60 and 144 fps:** Time based.
-- **Original and HD:** HD rewrote much of the plant drawing; the sway formula is the reference.
 - **If it changed, a player would notice:** Stiff or frantic grass.
 - **Must stay the same:** Period, size and offset.
 - **How to prove it:** Sway for 100 plants over 10 s, 1 mm.
 - **Risk:** high if changed
 - **Where:** CL/clientTerrain/src/shared/flora/ClientDynamicRadialFloraManager.cpp:2027,2342-2345
-- **Recommendation:** keep.
-
-### <a name="keep-67"></a>KEEP-67: Near plants fade and turn towards the eye
-
-**Still makes sense: yes** · Art
-
-- **What it does:** HD fades cards very close to the eye and crosses to paired cards.
-- **Why:** Hides flat cards near the camera.
-- **Basis for the reason:** inferred
-- **Does the reason still hold:** Same in both.
-- **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD only. HD is the reference.
-- **If it changed, a player would notice:** Flat grass cards in the face.
-- **Must stay the same:** 0.55 m fade end, 0.58 cross rule and shade.
-- **How to prove it:** Same-camera image, 1/255.
-- **Risk:** high if changed
-- **Where:** ClientDynamicRadialFloraManager.cpp:273-297,2011-2020,2355-2443
 - **Recommendation:** keep.
 
 ### <a name="keep-68"></a>KEEP-68: Water moves by its own clock
@@ -1547,7 +1454,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** The update rate may be lowered for speed, as Akilleez has allowed; speed, height and look stay.
 - **At 30, 60 and 144 fps:** World clock: 1%, 4% and 13.6% slow at steady 30, 60 and 144 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Sliding or stuttering water.
 - **Must stay the same:** Wave speed, size and rounding.
 - **How to prove it:** Wave height at fixed times, 1e-4; reflection tests in the graphics set.
@@ -1565,7 +1471,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** The browser must do it in a shader. Doing maths in linear light would change every blend.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Washed-out or dark picture.
 - **Must stay the same:** The curve, its place at the end, and gamma-space blending before it.
 - **How to prove it:** gamma\_test, gamma\_keep\_test, msaa\_gamma\_test.
@@ -1584,7 +1489,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Shown at the next frame: up to 33, 17 or 7 ms late.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Buttons lighting too soon or late.
 - **Must stay the same:** Cooldown groups, times and reset on failure.
 - **How to prove it:** Scripted commands with fake replies: end time within 1 ms.
@@ -1601,7 +1505,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Off by default in both: disableCombatSpecialMoveEffects is true and no shipped setting changes it. If switched on, its scheduler drops part ticks (see the delayed calls entry).
 - **At 30, 60 and 144 fps:** See the delayed calls entry; it would never start at a steady 144 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** None today.
 - **Must stay the same:** 0.75 s.
 - **How to prove it:** Scheduler test: first frame at or after 0.75 s.
@@ -1619,7 +1522,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Time based; dropping extra bubbles is one per frame.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Text vanishing too soon.
 - **Must stay the same:** Times and stack limit.
 - **How to prove it:** Opacity by time, one frame.
@@ -1636,7 +1538,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Checked once a frame, so each pause rounds up: loops drift by up to 33 ms at 30 and 7 ms at 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Broken player macros.
 - **Must stay the same:** Command order, times and the guard.
 - **How to prove it:** Macro list with recorded send times, within one frame. No test found.
@@ -1653,7 +1554,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both; the sequence need not match.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Misses that look like hits.
 - **Must stay the same:** The spread and speed ranges.
 - **How to prove it:** 10000 draws: range and mean within 1%.
@@ -1670,7 +1570,6 @@
 - **Basis for the reason:** counted
 - **Does the reason still hold:** Found by the CORE audit and confirmed here by reading. Nothing in normal play uses it: the 0.75 s combat effect is off by default, and the ticket list delay is single-player only.
 - **At 30, 60 and 144 fps:** CORE's simulation of 0.75 s: 0.77 s at a steady 30, 0.75 at 60 (1.1 to 1.9 with uneven frames), never at 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** None today.
 - **Modern way:** carry the remainder
 - **Must stay the same:** Nothing visible depends on it today.
@@ -1691,7 +1590,6 @@
 - **Basis for the reason:** counted
 - **Does the reason still hold:** Same in both. The library asks for a 10 ms timer step.
 - **At 30, 60 and 144 fps:** With a 1 ms timer: 1.0% fast at 30 fps, 3.9% at 60, 4.1% at 144. See tools/ratesim.txt for the 10 ms case.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Tooltips and blinking slightly fast or slow.
 - **Must stay the same:** Tooltip, caret, runner and hover times.
 - **How to prove it:** Tick list for a recorded time list, exact; win32tick\_offset\_test covers the timer only.
@@ -1708,7 +1606,6 @@
 - **Basis for the reason:** counted
 - **Does the reason still hold:** Native at 60 fps is about right: 1.00 of normal with a 1 ms timer, 0.85 with the 10 ms step the library asks for (which one applies on a real PC was not measured). A browser at 30 fps runs slides and fades at half speed.
 - **At 30, 60 and 144 fps:** 0.20 of normal speed at 12 fps, 0.50 at 30, 0.75 at 45, 1.00 at 60, 1.04 at 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Windows and fades that feel sluggish: a full fade meant for 0.5 s takes 1 s at 30 fps.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** Their speed at 60 fps.
@@ -1727,7 +1624,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Fine where receivers use time; see the throttle rule.
 - **At 30, 60 and 144 fps:** 30, 60 or 144 messages a second.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Turning or zooming at a new speed.
 - **Must stay the same:** 0.5 s, order of keys and shift handling.
 - **How to prove it:** Key replay: message list per frame, exact. Input lane tests cover devices, not this.
@@ -1744,7 +1640,6 @@
 - **Basis for the reason:** reason unknown
 - **Does the reason still hold:** Same code; coasts longer at low rates.
 - **At 30, 60 and 144 fps:** Half-way in 219 ms at 30, 110 at 60, 46 at 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Previewed items slow down later.
 - **Modern way:** follow real time; see Question 1 in “Decisions for Akilleez”
 - **Must stay the same:** 0.9 and 5.
@@ -1762,7 +1657,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Attribute order depends on a hash: browser and native differed (ALL.tsv R2-GU-02).
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD scales the interface by 2 at 4K. HD is the reference.
 - **If it changed, a player would notice:** Wrong scroll, missing or shifted pages.
 - **Must stay the same:** Attribute order, last value wins, and script order.
 - **How to prove it:** ui\_scripts\_test, exact hash.
@@ -1782,7 +1676,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Time based.
-- **Original and HD:** HD changes some of the cited code; the rule described is the HD one
 - **If it changed, a player would notice:** Music cutting or restarting.
 - **Must stay the same:** 1 s, 5 s and the choice rules.
 - **How to prove it:** Event list for a scripted day and fight, one frame.
@@ -1799,7 +1692,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both.
 - **At 30, 60 and 144 fps:** Time based.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Sounds too loud, near or abrupt.
 - **Must stay the same:** 3, 40 m and the one-third rate.
 - **How to prove it:** Volume list for a walk path, 0.1 dB.
@@ -1816,7 +1708,6 @@
 - **Basis for the reason:** stated in ALL.tsv
 - **Does the reason still hold:** Native raises the end from its own timer. ALL.tsv marks the browser side fixed (AV-19); this audit did not re-test it.
 - **At 30, 60 and 144 fps:** Before the fix: up to a frame late, 33 ms at 30 and 83 ms at 12 fps. Now covered by AV-19.
-- **Original and HD:** not compared
 - **If it changed, a player would notice:** Tiny gaps in loops.
 - **Modern way:** already done
 - **Must stay the same:** No audible gap in loops and chains.
@@ -1835,7 +1726,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** The hardware limit is gone. The mix players know depends on the limit, so raising it changes the sound of a battle.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** A louder, busier or thinner battle.
 - **Must stay the same:** The limit in the settings and the order of choice.
 - **How to prove it:** List of playing sounds in a recorded battle: the same set as native.
@@ -1855,7 +1745,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same in both; streaming must not mark files ready early.
 - **At 30, 60 and 144 fps:** Checked each frame.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Falling through ground or grey objects.
 - **Must stay the same:** All five checks and their order on screen.
 - **How to prove it:** Load log: screen closes only after all five.
@@ -1872,7 +1761,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** More memory is available, so longer is possible.
 - **At 30, 60 and 144 fps:** Time based.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Fewer hitches if longer.
 - **Modern way:** longer keep time, bounded by memory
 - **Must stay the same:** Picture and load order.
@@ -1894,7 +1782,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** The reason was cost. A search each frame may be cheap now, but dots would appear sooner than on native.
 - **At 30, 60 and 144 fps:** Time based; rounds up to the next frame.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** New dots appear earlier than players expect.
 - **Must stay the same:** The 1 to 3 s gap until Akilleez says otherwise; dot motion every frame.
 - **How to prove it:** Time from object entry to dot, 200 samples: inside 1 to 3 s and the same mean as native within 5%.
@@ -1911,7 +1798,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same rule in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Seeing people on other floors, or losing waypoints.
 - **Must stay the same:** All of the numbers.
 - **How to prove it:** Dot list and pixel position for a fixed object list: 1 pixel.
@@ -1926,11 +1812,10 @@
 - **What it does:** The small, medium or large frame is chosen by the nearest width.
 - **Why:** Hand-drawn frames stay sharp at each size.
 - **Basis for the reason:** inferred
-- **Does the reason still hold:** Same source. HD also scales the drawing for large screens.
+- **Does the reason still hold:** Same source.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Blurred or misplaced frame.
-- **Must stay the same:** The switch points and the HD scale.
+- **Must stay the same:** The switch points.
 - **How to prove it:** Picture at each size step against native.
 - **Risk:** high if changed
 - **Where:** GU/src/shared/page/SwgCuiGroundRadar.cpp:716-744
@@ -1945,7 +1830,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same rule in both.
 - **At 30, 60 and 144 fps:** Time based, but the blink timer restarts from zero, so a blink rounds up to a whole frame: 0.200 s becomes at most 0.233 at 30 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Attackers harder to find.
 - **Must stay the same:** Blink time, mark time and range.
 - **How to prove it:** Blink list for a fixed frame-time list: one frame.
@@ -1957,12 +1841,11 @@
 
 **Still makes sense: yes** · Experience
 
-- **What it does:** Bracket size is 10 to 100 pixels, plus 5 for a contact by radio. Colours are fixed. HD adds 24 pixel brackets for ground targets of a ship over a planet.
+- **What it does:** Bracket size is 10 to 100 pixels, plus 5 for a contact by radio. Colours are fixed. Ground targets of a ship over a planet have 24 pixel brackets.
 - **Why:** A far ship stays visible and a near one does not fill the screen.
 - **Basis for the reason:** inferred
-- **Does the reason still hold:** Same rule in both. Fixed pixels look smaller on a high-resolution screen; that is how native HD draws them.
+- **Does the reason still hold:** Same rule in both. Fixed pixels look smaller on a high-resolution screen.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD changes some of the cited code; the rule described is the HD one
 - **If it changed, a player would notice:** Targets harder to see.
 - **Must stay the same:** Limits, colours and the 0.5 s fade.
 - **How to prove it:** Bracket corners for a list of ships: 1 pixel.
@@ -1974,14 +1857,13 @@
 
 **Still makes sense: yes** · Experience
 
-- **What it does:** Next and previous step through a list sorted by object number. HD adds planet flight rules: only attackable enemies cycle, and an enemy that cannot be attacked is not called a friend.
+- **What it does:** Next and previous step through a list sorted by object number. In flight over a planet only attackable enemies cycle, and an enemy that cannot be attacked is not called a friend.
 - **Why:** A stable order, so tapping the key visits each ship once.
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** HD changes some of the cited code; the rule described is the HD one
 - **If it changed, a player would notice:** Skipped or repeated targets.
-- **Must stay the same:** The sort and the HD rules.
+- **Must stay the same:** The sort and the planet flight rules.
 - **How to prove it:** Cycle a fixed fleet list: same order as native, exact.
 - **Risk:** high if changed
 - **Where:** CL/clientGame/src/shared/space/ClientShipTargeting.cpp:160-190,252-260,543-560,681-720
@@ -1996,7 +1878,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Misleading aim.
 - **Must stay the same:** The formula.
 - **How to prove it:** Table of weapon and speed values: 1e-5.
@@ -2015,7 +1896,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both. Browser fonts would change every line break.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Clipped or re-wrapped text.
 - **Must stay the same:** Letter widths, the size choice and unscaled drawing.
 - **How to prove it:** Measured width of every interface string per language against native: exact.
@@ -2032,7 +1912,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** The original need may be gone, but every window is laid out with it.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Text blocks shift by a pixel a line.
 - **Must stay the same:** The extra pixel.
 - **How to prove it:** Line height per font: exact.
@@ -2049,7 +1928,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both. Following is time based with a limit of one.
 - **At 30, 60 and 144 fps:** Nearly the same at 30, 60 and 144; follows at once below about 5 fps.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Shaking or crowded names.
 - **Must stay the same:** Distances and the rates 2, 5 and 2.
 - **How to prove it:** Label height during a walk at three rates: 1 pixel. Alpha by distance: 1/255.
@@ -2066,7 +1944,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Uses ticks, so it follows real time, not frames.
 - **At 30, 60 and 144 fps:** Same pace at all rates; the sound plays once per frame at most, so fewer clicks at 30.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Dialogue typing faster or slower.
 - **Must stay the same:** Speed, sound, and the colour code oddity.
 - **How to prove it:** Letters shown for a time list: exact.
@@ -2085,7 +1962,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** Uses frame time; same at 30, 60 and 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Chat fades too early or stays in the way.
 - **Must stay the same:** All four numbers and the wake rule.
 - **How to prove it:** Opacity over time: 0.01.
@@ -2102,7 +1978,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Memory is no longer the limit; layout time for longer history was not measured.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Losing older chat sooner.
 - **Must stay the same:** At least this much history.
 - **How to prove it:** Scroll-back length after 2000 lines: not less than native.
@@ -2119,7 +1994,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** More useful in the browser, where a tab may close without warning.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Lost chat history.
 - **Must stay the same:** At most 10 s of lost history.
 - **How to prove it:** Close the page 11 s after a message: it is still there on return. app/tests/userfs\_persist tests cover the storage layer.
@@ -2136,7 +2010,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** Time based.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Bubbles vanish before they can be read.
 - **Must stay the same:** The limits and the stack of six.
 - **How to prove it:** Bubble life for a list of lengths: one frame.
@@ -2155,7 +2028,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both; depends on terrain and water heights matching.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Walking under water or swimming on land.
 - **Must stay the same:** The comparison, and the floor and cell rules.
 - **How to prove it:** Points along ten shores: the same swim state as native.
@@ -2172,7 +2044,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Sinking into lava, or vehicles under water.
 - **Must stay the same:** 0.2 and the lava rule; burning effect timed by the water data.
 - **How to prove it:** Heights on a lava planet: 1 mm.
@@ -2189,7 +2060,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** The tilt itself is per frame; see the slope entry.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Riders sliding or floating.
 - **Must stay the same:** The rule, rider pose exactly at the saddle, and mount messages sent for both.
 - **How to prove it:** Rider offset from saddle: zero; tilt as in the slope test.
@@ -2206,7 +2076,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both; the server checks the speed.
 - **At 30, 60 and 144 fps:** Time based on the world clock.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Vehicles feel wrong or are pulled back.
 - **Must stay the same:** Curves, percentages and who sends the message.
 - **How to prove it:** 0 to top speed for each vehicle type against native: 1 cm, 1 frame.
@@ -2223,7 +2092,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Faster or slower travel than other players see.
 - **Must stay the same:** The modifiers and their order.
 - **How to prove it:** Fixed route over water and slopes: 1 cm.
@@ -2240,11 +2108,10 @@
 - **What it does:** A shadow is skipped when smaller than 10 pixels at 800 wide, past its distance (128 to 512 m for full shadows, 32 to 256 m for blobs), or when fog hides 80%.
 - **Why:** Shadow volumes are costly to fill.
 - **Basis for the reason:** inferred
-- **Does the reason still hold:** Cards are faster now, but HD detail must not drop. The limit scales with screen width, so it is the same share of the picture.
+- **Does the reason still hold:** Cards are faster now, but detail must not drop. The limit scales with screen width, so it is the same share of the picture.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Missing or popping shadows.
-- **Must stay the same:** Never fewer shadows than native HD at the same settings.
+- **Must stay the same:** Never fewer shadows than native at the same settings.
 - **How to prove it:** Count and list of shadow casters in five scenes: equal to native.
 - **Risk:** high if changed
 - **Where:** CL/clientObject/src/shared/core/ShadowManager.cpp:36-43,75-108
@@ -2259,7 +2126,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Darker or paler shadows.
 - **Must stay the same:** The formula and that it is laid over the scene once.
 - **How to prove it:** Shadow pixel over lit pixel at eight times of day: 1/255.
@@ -2278,7 +2144,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** The draws are separate statements, so compiler order cannot change them (unlike the nebulas).
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** A different sky.
 - **Must stay the same:** Seed, draw order and colour list.
 - **How to prove it:** List of star positions and colours for each space zone against native: 1e-6 and exact colour.
@@ -2295,7 +2160,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Harmless in both; whether it still saves time was not measured.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Missing patches of stars.
 - **Modern way:** one draw for all stars, if measured faster
 - **Must stay the same:** Every visible star is drawn.
@@ -2313,7 +2177,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Planets fixed like stickers, or sliding.
 - **Must stay the same:** The range and that it scales by zone size.
 - **How to prove it:** Planet position for ten camera spots: 1 mm.
@@ -2330,7 +2193,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** Time based.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** A gap or overlap at the planet's edge.
 - **Must stay the same:** Rates and the halo formula.
 - **How to prove it:** Halo radius for ten distances: 1e-4; picture check.
@@ -2347,7 +2209,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** Time based.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Clouds moving against plants and flags.
 - **Must stay the same:** The sign and the last-direction rule.
 - **How to prove it:** Scroll values for a wind list: exact.
@@ -2364,7 +2225,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Wrong sun size, or sun in front of hills.
 - **Must stay the same:** Size, distance and drawing group.
 - **How to prove it:** Pixel size and place for ten times of day: 1 pixel.
@@ -2383,7 +2243,6 @@
 - **Basis for the reason:** stated (terraces); reason for the figure unknown
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Water running uphill, gaps at banks, or players standing at another height than the server says.
 - **Must stay the same:** The step rule, bit for bit.
 - **How to prove it:** See value test V-06: river heights exact.
@@ -2400,7 +2259,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both. The bank ground type is drawn from the position hash.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Different banks, plants in water.
 - **Must stay the same:** Blend, noise and hash choices.
 - **How to prove it:** V-06: height, ground type and plants exact.
@@ -2417,7 +2275,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both. The sum takes the root of a difference that rounding could make slightly negative beside a road point; it then falls back to the start height. Whether this happens on real data was not checked.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** A step in a road, or feet off the ground.
 - **Must stay the same:** The formula including that fallback.
 - **How to prove it:** V-06 includes points beside every road point: height exact.
@@ -2436,7 +2293,6 @@
 - **Basis for the reason:** reason unknown
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** Uses frame time.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Trades hanging open.
 - **Must stay the same:** The check and its messages.
 - **How to prove it:** Walk away: closed within 2.4 s plus one frame.
@@ -2453,7 +2309,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both.
 - **At 30, 60 and 144 fps:** Uses frame time.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Late or noisy quest hints.
 - **Must stay the same:** The numbers.
 - **How to prove it:** Event times on a scripted quest: one frame.
@@ -2472,7 +2327,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both. The mood and emote tables themselves were not read.
 - **At 30, 60 and 144 fps:** Time based on the world clock.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Faces stuck in a mood.
 - **Must stay the same:** Return and cancel rules.
 - **How to prove it:** Set a 2 s mood: old mood back within one frame.
@@ -2491,7 +2345,6 @@
 - **Basis for the reason:** inferred
 - **Does the reason still hold:** Same source in both, apart from a browser copy of the header.
 - **At 30, 60 and 144 fps:** Time based on the world clock.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** Ignition looks faster or slower.
 - **Must stay the same:** Rates, lengths and the delay.
 - **How to prove it:** Length over time for three hilts: 1 mm.
@@ -2508,7 +2361,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Same source in both. Swept areas are larger on long frames, so a slow browser finds more clashes, limited by the wait.
 - **At 30, 60 and 144 fps:** Area per frame is twice as large at 30 as at 60, and 0.42 of it at 144.
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** More or fewer clash sparks and sounds.
 - **Must stay the same:** The wait, the event choice (70% light, 27% medium, 3% heavy) and one event per fighter.
 - **How to prove it:** Recorded duel at 30, 60 and 144 fps: count clashes and compare with native at the same rate, exact.
@@ -2525,7 +2377,6 @@
 - **Basis for the reason:** stated
 - **Does the reason still hold:** Fine for a few fighters. No measurement here for crowds.
 - **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
 - **If it changed, a player would notice:** None if the list and order match.
 - **Modern way:** skip pairs whose bounds are apart, keeping the order
 - **Must stay the same:** The pairs found, and their order, since random draws follow it.

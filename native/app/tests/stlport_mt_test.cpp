@@ -3,8 +3,8 @@
 // _STLP_mutex_base::_M_acquire_lock is a real InterlockedExchange spin lock, _Refcount_Base uses
 // InterlockedIncrement/Decrement, and the node allocator (__node_alloc<true,0>) locks every free-list operation.
 // The empty _M_acquire_lock/_M_release_lock/_M_initialize/_M_destroy bodies the census flagged
-// (stl/_threads.h:330-333, 387-390) are STLport's "No threads" branch, which neither build compiles
-// (logs/hd-parity/rows/STLport-CRT/check.log). wasm64 compiles the _STLP_PTHREADS branch instead. This test proves
+// (stl/_threads.h:330-333, 387-390) are STLport's "No threads" branch, which neither build compiles.
+// wasm64 compiles the _STLP_PTHREADS branch instead. This test proves
 // that branch really excludes, across real pthreads, for every lock the client reaches:
 //   1. configuration: _STLP_THREADS + _STLP_PTHREADS, not the no-threads branch; the default allocator is the
 //      threaded node allocator, as natively.

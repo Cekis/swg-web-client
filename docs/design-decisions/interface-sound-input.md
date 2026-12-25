@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-157 decisions. Still makes sense: 75 yes, 55 partly, 21 no, 6 unknown.
+150 decisions. Still makes sense: 74 yes, 54 partly, 16 no, 6 unknown.
 
 **Systems:** [Interface drawing](#interface-drawing) · [Text and names](#text-and-names) · [Radar, maps and 3D windows](#radar-maps-and-3d-windows) · [Chat and lists](#chat-and-lists) · [Sound](#sound) · [Particles and effects](#particles-and-effects) · [Input](#input) · [Options and detected defaults](#options-and-detected-defaults)
 
@@ -236,39 +236,6 @@
 - **Risk:** new art changes the look
 - **Where:** CuiLayer\_TextureCanvas.cpp:70-107
 - **Recommendation:** Ask Akilleez. The code change is small; the art is the real decision.
-
-### <a name="uifx-15"></a>UIFX-15: Loading screens may use sheets four times larger
-
-**Still makes sense: yes** · Art
-
-- **What it does:** Only texture/loading/ sheets with a logical edge of 256 or 512 can be four times larger.
-- **Why:** An HD addition, explained in the code comment and set in config.
-- **Basis for the reason:** stated
-- **Original limit:** 256 or 512, x4
-- **Does the reason still hold:** Yes.
-- **If it changed, a player would notice:** Loading pictures would be blurry or misplaced.
-- **Must stay the same:** the whole behaviour
-- **Where:** CuiLayer\_TextureCanvas.cpp:77-89
-- **Recommendation:** Keep.
-
-### <a name="uifx-16"></a>UIFX-16: The interface is enlarged as a whole at high resolution
-
-**Still makes sense: partly** · Experience · [Question 22](README.md#decisions-for-akilleez)
-
-- **What it does:** The game draws every window at a logical size and enlarges the picture. The shipped factor is 2.0 on native and in the browser, at every screen size.
-- **Why:** The original layouts are for 1:1 pixels, too small at 4K. The scale is an HD addition.
-- **Basis for the reason:** counted
-- **Original limit:** A second 1.0 in nextgen.cfg:10 is a different setting that no code reads, so the two files do not conflict.
-- **Does the reason still hold:** Partly. The scale is needed; stretching bitmap letters is the weak part.
-- **If it changed, a player would notice:** Crisper letters if fonts were redrawn at the true size.
-- **Modern way:** Fonts drawn at the final size with the same shapes and widths
-- **Must stay the same:** Widths, wrapping and window sizes
-- **How to prove it:** Compare text widths for every font and character; image review
-- **Gain:** none in speed
-- **Effort:** L
-- **Risk:** letter shapes would change slightly
-- **Where:** CuiManager.cpp:382; ConfigClientUserInterface.cpp:208
-- **Recommendation:** Keep 2.0. Ask Akilleez about sharper letters, and see the decision on the scale slider that does nothing.
 
 ### <a name="uifx-17"></a>UIFX-17: Names and speech bubbles are not enlarged
 
@@ -1436,12 +1403,12 @@
 **Still makes sense: unknown** · Unknown · [Question 30](README.md#decisions-for-akilleez)
 
 - **What it does:** Water ambience was disabled and re-enabled only behind the new audio switch, which is off.
-- **Why:** Reason unknown. The comment says only "re-enabled behind NextGen audio gate". The original history would show why it was off.
+- **Why:** Reason unknown. The comment says only "re-enabled behind" a switch for the new audio. The original history would show why it was off.
 - **Basis for the reason:** behaviour counted, reason unknown
 - **Does the reason still hold:** Unknown.
 - **If it changed, a player would notice:** Shores would make sound.
 - **Must stay the same:** the whole behaviour
-- **Where:** GameMusicManager.cpp:382-387,445-465; nextgen.cfg (audioBackend)
+- **Where:** GameMusicManager.cpp:382-387,445-465
 - **Recommendation:** Ask Akilleez: is silent water the original experience?
 
 ### <a name="uifx-68"></a>UIFX-68: Music manager reads settings by name every frame
@@ -1449,7 +1416,7 @@
 **Still makes sense: no** · Port
 
 - **What it does:** Text lookups of three settings on every update.
-- **Why:** An HD addition; no reason given.
+- **Why:** A later addition; no reason given.
 - **Basis for the reason:** behaviour counted, reason unknown
 - **Does the reason still hold:** No. The values do not change in play.
 - **If it changed, a player would notice:** Nothing.
@@ -1612,7 +1579,7 @@
 - **Why:** Saves work on far effects (inferred); authors can set their own distances per effect.
 - **Basis for the reason:** behaviour counted, reason inferred
 - **Original limit:** 20 and 200 m; settings allow up to 4,096
-- **Does the reason still hold:** Partly. View distance has grown to 8,192 m, but these distances have not, so far smoke columns are thin or missing.
+- **Does the reason still hold:** Partly. With a long view distance, far smoke columns are thin or missing.
 - **If it changed, a player would notice:** Smoke, fires and waterfalls visible from farther away.
 - **Modern way:** Raise maxGlobalLodDistance
 - **Must stay the same:** Near look
@@ -1621,7 +1588,7 @@
 - **Effort:** S
 - **Risk:** needs the particle limit raised too
 - **Where:** ConfigClientParticle.cpp:36-48,115-116; ParticleEmitter.cpp:2686-2860; ParticleEffectAppearance.cpp:849
-- **Recommendation:** Ask Akilleez: a longer distance in HD. Both limits are settings already.
+- **Recommendation:** Ask Akilleez: a longer distance? Both limits are settings already.
 
 ### <a name="uifx-74"></a>UIFX-74: Particles are sorted by comparing every pair
 
@@ -1999,8 +1966,8 @@
 
 **Still makes sense: partly** · Port · [Question 25](README.md#decisions-for-akilleez)
 
-- **What it does:** The shipped HD setting turns the system pointer off, so the pointer moves only when a frame is drawn. The browser version cannot use a system pointer while the mouse is locked.
-- **Why:** Native default is a system pointer (ConfigClientGraphics.cpp:110). Why HD turned it off is not stated in the config.
+- **What it does:** With the system pointer switched off, the pointer moves only when a frame is drawn. The browser version cannot use a system pointer while the mouse is locked.
+- **Why:** Native default is a system pointer (ConfigClientGraphics.cpp:110).
 - **Basis for the reason:** counted
 - **Original limit:** One frame of delay
 - **Does the reason still hold:** Partly. At low frame rates the pointer feels slow. A real pointer needs an unlocked mouse in menus.
@@ -2134,43 +2101,6 @@
 
 ## Options and detected defaults
 
-### <a name="uifx-100"></a>UIFX-100: Quality presets lower the shipped view distance
-
-**Still makes sense: no** · Limit · [Question 6](README.md#decisions-for-akilleez)
-
-- **What it does:** "Cinematic" sets 3,072 m view, 224 m bushes and 160 m grass. The browser starts at 8,192 m, 64 m and 288 m. So it lowers view and grass, and raises bushes. In the test setup (8,192, 192, 128 m) it lowers only the view.
-- **Why:** The preset values are called provisional starting points in pass44/presets/README.md. The view slider end dates from smaller distances (inferred).
-- **Basis for the reason:** behaviour counted, reason inferred
-- **Original limit:** View: 3,072 m preset and 4,096 m slider end, against 8,192 m shipped.
-- **Does the reason still hold:** No for the view distance, on both. The menu with these presets is only in the test setup layout: the installed HD copy, the release folder and the browser copy have no such list, so players there cannot pick Cinematic.
-- **If it changed, a player would notice:** A player who picks "Cinematic" would keep the full view.
-- **Modern way:** 8,192 m as the top view value; bush and grass values as Akilleez decides
-- **Must stay the same:** Other presets, or as Akilleez decides
-- **How to prove it:** Read back each setting after choosing each preset
-- **Gain:** none: protects quality
-- **Effort:** S
-- **Risk:** slower for players on low presets if those change too
-- **Where:** SwgCuiOptGraphics.cpp:646,655,656,882; ClientProceduralTerrainAppearance.cpp:178-206,335-353; logs/modernize/EFFECTIVE-SETTINGS.tsv
-- **Recommendation:** Ask Akilleez: which native version should the browser match for view, bush and grass distance, and may a preset lower the view below it?
-
-### <a name="uifx-101"></a>UIFX-101: "Defaults" for plants ignores the shipped distances
-
-**Still makes sense: no** · Limit · [Question 6](README.md#decisions-for-akilleez)
-
-- **What it does:** In the shipped menu layout the button sets fixed values: 32 m grass and 64 m bushes. The sliders end at 64 and 128 m. Only the test setup layout reads the settings file, and it rejects values over 640 m.
-- **Why:** Fixed values and slider ends come from the original menu (inferred). The 640 m limit matches the end of the newer slider.
-- **Basis for the reason:** behaviour counted, reason inferred
-- **Original limit:** 32 and 64 m fixed; 640 m limit in the test setup layout.
-- **Does the reason still hold:** No for grass: Defaults cuts it from 288 to 32 m in the browser. For bushes it gives 64 m, the same as a fresh start there. In the test setup it gives 128 and 192 m.
-- **If it changed, a player would notice:** Grass stays as far as shipped after pressing Defaults.
-- **Modern way:** Same top value
-- **Must stay the same:** Shipped value
-- **How to prove it:** Press Defaults and read back
-- **Effort:** S
-- **Risk:** low
-- **Where:** SwgCuiOptTerrain.cpp:33-46,98,101; ConfigClientTerrain.cpp:235-246
-- **Recommendation:** Ask Akilleez with the item above: Defaults should mean the shipped values.
-
 ### <a name="uifx-102"></a>UIFX-102: Shader and feature checks that hide options
 
 **Still makes sense: partly** · Limit
@@ -2229,24 +2159,6 @@
 - **Risk:** low
 - **Recommendation:** Clean up when the public defaults are decided.
 
-### <a name="uifx-106"></a>UIFX-106: Several new checkboxes do nothing in the browser
-
-**Still makes sense: no** · Port · [Question 26](README.md#decisions-for-akilleez)
-
-- **What it does:** Options for other renderers and effects can be ticked without any effect.
-- **Why:** The menu is shared with native.
-- **Basis for the reason:** counted
-- **Does the reason still hold:** No for the browser.
-- **If it changed, a player would notice:** Fewer confusing switches.
-- **Modern way:** Ask the renderer what it supports
-- **Must stay the same:** Saved values
-- **How to prove it:** Toggle each and compare
-- **Effort:** S
-- **Risk:** low
-- **Owner or related work:** hd-nextgen (HDNG-44)
-- **Where:** SwgCuiOptGraphics.cpp:594-632; deficiency GU-25, HDNG-44; NextGenOptionsBridge.cpp
-- **Recommendation:** Modernise: grey out what the browser does not support. Akilleez approves the menu change.
-
 ### <a name="uifx-107"></a>UIFX-107: Sliders have 100 steps
 
 **Still makes sense: yes** · Experience
@@ -2302,24 +2214,6 @@
 - **Where:** CuiPreferences.cpp:118-120
 - **Recommendation:** Keep, and never raise it in passing.
 
-### <a name="uifx-154"></a>UIFX-154: The interface scale slider does nothing
-
-**Still makes sense: no** · Port · [Question 39](README.md#decisions-for-akilleez)
-
-- **What it does:** The slider (1 to 3) and the presets write a value in nextgen.cfg that no code reads. The size stays at 2.0 whatever the player chooses.
-- **Why:** Reason unknown; the menu bridge was probably added before the link to the interface (inferred).
-- **Basis for the reason:** behaviour counted, reason unknown
-- **Does the reason still hold:** No on both. At 1080p a fixed 2.0 leaves half the usual room; at 4K it fits.
-- **If it changed, a player would notice:** Players could choose their own size.
-- **Modern way:** Set the factor the interface already uses
-- **Must stay the same:** 2.0 at 4K
-- **How to prove it:** Read back the factor and compare a 4K picture
-- **Gain:** a working option, not frame time
-- **Effort:** S
-- **Risk:** medium: windows must stay on screen
-- **Where:** SwgCuiOptGraphics.cpp:690-707,1049-1051; NextGenOptionsBridge.cpp
-- **Recommendation:** Ask Akilleez: connect the slider, and which size should each screen start with?
-
 ### <a name="uifx-155"></a>UIFX-155: Settings named in a file beat the player's saved choice at each start
 
 **Still makes sense: partly** · Limit
@@ -2327,7 +2221,7 @@
 - **What it does:** If a settings file names a value, the saved one is ignored. So view distance, detail and shadows return to the shipped values after a restart.
 - **Why:** Lets a settings file force values for testing or repair (inferred).
 - **Basis for the reason:** behaviour counted, reason inferred
-- **Does the reason still hold:** Partly on both. It protects the HD look, but a player's changes vanish without a word. The test setup keeps accepted presets with its own switch.
+- **Does the reason still hold:** Partly on both. It protects the look, but a player's changes vanish without a word.
 - **If it changed, a player would notice:** Choices would last.
 - **Modern way:** Treat shipped values as defaults
 - **Must stay the same:** First start identical
@@ -2337,19 +2231,6 @@
 - **Risk:** old saved files may suddenly count
 - **Where:** OptionManager.cpp:350-395
 - **Recommendation:** Ask Akilleez: should players' choices last, with the shipped values only as the start?
-
-### <a name="uifx-156"></a>UIFX-156: A second preset list in the shipped menu asks for effects, not detail
-
-**Still makes sense: no** · Port · [Question 26](README.md#decisions-for-akilleez)
-
-- **What it does:** "Next-Gen Preset" offers five entries. It sets about 60 effect switches. The shipped state matches none of them, so it shows Custom, and only Cancel brings it back.
-- **Why:** Made for the newer native renderer (inferred).
-- **Basis for the reason:** behaviour counted, reason inferred
-- **Does the reason still hold:** No for the browser: the renderer ignores it (HDNG-44). Native reads the file itself, but the shipped scene grade masks at least the grading switches.
-- **If it changed, a player would notice:** Fewer switches without effect.
-- **Must stay the same:** the whole behaviour
-- **Where:** NextGenOptionsBridge.cpp:1110-1300; SwgCuiOptGraphics.cpp:505-521; nextgen.cfg
-- **Recommendation:** Handle with the checkboxes that do nothing.
 
 ### <a name="uifx-157"></a>UIFX-157: Some options start from settings, others from fixed values
 

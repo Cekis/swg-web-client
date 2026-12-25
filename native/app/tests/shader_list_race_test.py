@@ -3,8 +3,8 @@
 
 The list of all shaders (StaticShader::updateAll) under real threads. Takes the text of the list functions, of the ground's
 createBlendedShader and of its updateAllShaders from the sources, puts small stand-ins around them, and lets three ground
-threads and one game thread make and delete shaders while the list is walked through. Once with the change between Classic and
-HD allowed and once without, each time with clang's thread sanitizer (races and lock order) and as it runs.
+threads and one game thread make and delete shaders while the list is walked through. Once with a change of the
+settings while playing allowed and once without, each time with clang's thread sanitizer (races and lock order) and as it runs.
 Needs clang++. Exit 0 = pass. It tests the locks, not the shaders, and it says nothing about crashes seen in the game.
 """
 import pathlib

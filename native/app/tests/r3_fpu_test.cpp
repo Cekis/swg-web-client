@@ -1,4 +1,4 @@
-// r3_fpu_test (R3-engine row worker): floating-point state and SSE math parity with the native x64 client.
+// r3_fpu_test: floating-point state and SSE math parity with the native x64 client.
 //  1. FloatingPointUnit is the native win32 TU, x64 branch (platform forwarder): after install the control word is the
 //     MXCSR control state native selects (0x1F80: round to nearest, all exceptions masked, FTZ/DAZ off), precision
 //     is P_fixedByType, update() keeps it.

@@ -1,5 +1,0 @@
-category	path	feature	status	owner	severity	evidence
-missing-tu	clientGraphics/src/win32/Direct3d9_ShadowVolume.cpp	shadow volume TU not compiled	missing	critic10	player	msbuild 7e1a2185 vs build64 list
-missing-tu	clientAudio/src/win32/ReverbZone.cpp	reverb zones	missing	P99-bogus	player	vcxproj
-replaced-tu	sharedFoundation/src/win32/Os.cpp	Os replaced by linux/Os.cpp	replaced	P13-system	internal	
-present	sharedMath/src/shared/Vector.cpp	Vector	match		internal	

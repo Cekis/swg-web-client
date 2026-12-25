@@ -1,7 +1,7 @@
 # native/: the wasm64 port of the SWG native client
 
 This directory holds the **source** of the WebAssembly (Emscripten, Memory64) port of the native SWG client:
-the Win32 emulation layer, the patched engine files, the replacement subsystems, and the build, gate and parity
+the Win32 emulation layer, the patched engine files, the replacement subsystems, and the build and gate
 tooling. The web client in the rest of this repository (`public/native/boot.mjs`, `lib/native-app.js`) loads the
 `SwgClient.wasm` this produces.
 
@@ -28,18 +28,17 @@ below). The scripts check for them first and stop with one sentence that names t
 | `flags.sh` | Every compiler and linker flag, with the reason for each. Pinned into each freeze as `FLAGS.sh`. |
 | `overlay.sh`, `freeze64.sh`, `build.sh`, `build-all.sh`, `build3rd.sh`, `build-visibility.sh`, `check.sh` | Overlay, freeze, per-library and whole-set builds. |
 | `check-format64.sh`, `format64-*.txt` | The wasm64 printf/scanf gate and its reviewed allow-lists. |
-| `run-row-checks.sh`, `tools/hd-parity/` | Parity rows and the parity ratchet (compile, config and divergence censuses). |
 | `tools/wasm64-audit/` | Helpers the format gate runs. |
 | `app/` | `build-app.sh` links `SwgClient`; `tests/` are the platform-layer unit tests and their runners; `harness*/` are the browser boot harnesses. |
 | `stlport/` | STLport 4.5.3, ported to Clang/Emscripten (see `stlport/MODIFIED.txt`). The client's own STL, as in the native build. |
 | `third_party/` | Build scripts only. `fetch-third-party.sh` downloads the pinned upstream releases (miniaudio, PCRE, libxml2, FFmpeg) and checks their sha256. |
 | `localize-paths.sh` | Copies this tree with path placeholders filled in (see below). |
 
-The build scripts look for the parity tooling under `logs/`; here it is under `tools/`, so link it once (`logs/` is
+The build scripts look for the audit tools under `logs/`; here it is under `tools/`, so link it once (`logs/` is
 git-ignored):
 
 ```sh
-mkdir -p logs && ln -s ../tools/hd-parity logs/hd-parity && ln -s ../tools/wasm64-audit logs/wasm64-audit
+mkdir -p logs && ln -s ../tools/wasm64-audit logs/wasm64-audit
 ```
 
 ## Game data: your client
@@ -72,7 +71,7 @@ published.
 Measured by preprocessing every translation unit the wasm64 build compiles (`em++ -M`, 2,038 TUs, freeze
 wasm64-20261221-124137): the proprietary SDK files the build still includes. Each is **to be replaced** by our own
 clean header that declares only what the port uses, written from documented APIs (no vendor text). The lab tracks
-this list as a census that must reach 0.
+this list as a count that must reach 0.
 
 - `lcdui` (1): `lglcd.h`
 - `lcdui_src` (34): `EZ_LCD.cpp`, `EZ_LCD_Defines.h`, `EZ_LCD.h`, `EZ_LCD_Page.cpp`, `EZ_LCD_Page.h`, `LCDAnimatedBitmap.cpp`, `LCDAnimatedBitmap.h`, `LCDBase.cpp` …
@@ -104,7 +103,7 @@ Every path the scripts use is an environment variable:
 | `SWG_SOURCE_SRC` | Optional. An SWG Source tree's `src/`, for Linux platform files a different base lacks (`source/` has them). |
 | `SWG_NEXTGEN_SRC`, `SWG_NEXTGEN` | Optional. A nextgen client source tree (`SWG_UPSTREAM=nextgen`) and its parent. |
 | `TERRAIN_SET` or `GRAPHICS_STUB` | Required by `app/build-app.sh`: the folder with the graphics and terrain archives, or an archive that links a client that does not draw. |
-| `SWG_LAB` | The lab root; read only by parity tools that compare against the native reference build. |
+| `SWG_LAB` | The lab root; read only by a few test and build scripts. |
 
 Shell and Python read these at run time. A few C++ tests and browser harnesses carry the same `${VAR}` text inside
 string literals or `#include` lines; run `./localize-paths.sh <out-dir>` to get a copy with them filled in, and build
@@ -142,34 +141,15 @@ Each of these stops with one sentence that names what is missing and why:
   game's data or from compiled shaders (`graphics/webgl/README.md`).
 - `app/build-app.sh` stops without `TERRAIN_SET` (the folder `build-graphics-set.sh` made) or `GRAPHICS_STUB`.
 
-Outside the lab, `run-row-checks.sh` and the parity ratchet say they are skipped: they compare against the native
-reference build, which is not published. In the lab they run and block as before.
-
 `build-all.sh` (wasm64) runs, before it publishes:
 
 1. `check-format64.sh`: refuses any printf/scanf argument whose size or value differs between native x64 (LLP64) and
    wasm64 (LP64). `SWG_FORMAT_GATE=0` skips it and the set's BUILDINFO records that.
-2. `run-row-checks.sh`: every parity row's check, against the archives about to be published.
-3. The parity ratchet (`tools/hd-parity/ratchet.sh`): the open player-visible rows may not rise and a closed row may
-   not reopen (`RATCHET_ACCEPT='<reason>'` accepts a reviewed rise). It blocks publishing by default
-   (`SWG_PARITY_GATE=1`); outside the lab, where its native comparison is not available, it is reported as skipped.
-
-## Parity censuses
-
-The ratchet merges three generated censuses, each `run.sh` under `tools/hd-parity/`:
-
-- `compile/`: translation units and link symbols the native build has and the wasm build lacks.
-- `config/`: every config key the native client reads, and whether the port honours, ignores or stubs it.
-- `divergence/`: every `PLATFORM_WASM` branch and stub in the port, with its owner and severity.
-
-`tools/hd-parity/fixtures/test.sh` exercises the ratchet on fixed inputs and needs nothing outside this directory.
-The census outputs and history are not in the repository; the first ratchet run on your machine sets the baseline.
 
 ## What is not here
 
 Build outputs (`.a`, `.o`, `.wasm`, `build*/`, sets), run logs and screenshots, the lab's notes and board, any game
-asset or stock client file, configs and server addresses, and the private reference trees some parity rows compare
-against. `.gitignore` keeps local build outputs out.
+asset or stock client file, configs and server addresses. `.gitignore` keeps local build outputs out.
 
 ## Updating this directory
 

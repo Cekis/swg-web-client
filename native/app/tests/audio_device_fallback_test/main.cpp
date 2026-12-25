@@ -2,7 +2,7 @@
 // tree's real Audio.cpp / BinkVideo.cpp text (extract.py) against recording stubs.
 //   AV-23: native Audio::install retries MSS_MC_STEREO when the configured provider fails to open, records
 //          soundProvider "2 Speakers", and only then disables audio. The wasm block must do the same.
-//   R2-AV-03 (AV-12): native x64 HD builds PipeBinkVideo.cpp (CLIENT_MILES_DEV_FACADE), whose install refuses to run
+//   R2-AV-03 (AV-12): native x64 builds PipeBinkVideo.cpp (CLIENT_MILES_DEV_FACADE), whose install refuses to run
 //          without a Miles driver, so with audio off or failed no movie plays. The browser must do the same.
 #include <cstdio>
 #include <cstring>
@@ -60,7 +60,7 @@ int main(int argc, char **argv)
 {
     std::string nativeText;
     if (argc > 1) { std::ifstream f(argv[1]); std::stringstream s; s << f.rdbuf(); nativeText = s.str(); }
-    check(!nativeText.empty(), "native HD fallback warning text parsed from the reference source");
+    check(!nativeText.empty(), "native fallback warning text parsed from the reference source");
     // 1. configured provider (5.1) fails, stereo opens: audio stays enabled on 2 Speakers.
     s_soundProvider = "5.1 Speakers"; starts.clear(); opens = {false, true}; warnings.clear(); removed = false; enabled = true;
     bool ok = installBlock();

@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-182 decisions. Still makes sense: 99 yes, 52 partly, 28 no, 3 unknown.
+180 decisions. Still makes sense: 98 yes, 51 partly, 28 no, 3 unknown.
 
 **Systems:** [Showing the frame](#showing-the-frame) · [Per-draw state (D3D to WebGL)](#per-draw-state-d3d-to-webgl) · [Buffers](#buffers) · [Shader programs](#shader-programs) · [Textures and format conversion](#textures-and-format-conversion) · [Post passes and error checks](#post-passes-and-error-checks) · [Renderer interface](#renderer-interface) · [Build and memory](#build-and-memory) · [Files and archives](#files-and-archives) · [Time, sleep and waiting](#time-sleep-and-waiting) · [Threads, locks and memory calls](#threads-locks-and-memory-calls) · [Windows, messages, mouse and keyboard](#windows-messages-mouse-and-keyboard) · [Registry, text drawing, debug output](#registry-text-drawing-debug-output) · [Sound and movies](#sound-and-movies) · [Our animation and maths emulation](#our-animation-and-maths-emulation) · [Page and host](#page-and-host) · [Sockets and relay](#sockets-and-relay) · [UDP library](#udp-library) · [Client network loop and messages](#client-network-loop-and-messages) · [Own movement sent to the server](#own-movement-sent-to-the-server) · [Other players and creatures on screen](#other-players-and-creatures-on-screen) · [Object updates and command queue](#object-updates-and-command-queue) · [Launch settings that reach our build](#launch-settings-that-reach-our-build) · [Voice chat, TCG, in-game web browser](#voice-chat-tcg-in-game-web-browser)
 
@@ -93,7 +93,7 @@
 - **Modern way:** Draw movie frames as a texture instead of writing into the back buffer.
 - **Must stay the same:** movie colours exactly
 - **How to prove it:** pixel match on one movie
-- **Gain:** not known; movies are switched off in the HD cfg (disableCutScenes)
+- **Gain:** not known
 - **Effort:** M
 - **Risk:** colour rounding
 - **Where:** G/draw/State.inc:274-290; ledger GFX-039
@@ -1101,23 +1101,6 @@
 - **How to prove it:** no change, nothing to prove
 - **Where:** library\_swg\_userfs.js; OsFile.cpp
 - **Recommendation:** keep
-
-### <a name="port-65"></a>PORT-65: Check twice a second whether nextgen.cfg changed on disk
-
-**Still makes sense: partly** · Port
-
-- **Why:** Stated: live reload of nextgen.cfg while the game runs.
-- **Does the reason still hold:** Native: a stat costs microseconds, keep. Browser: each check is a trip to the page thread, and the file can only change through our own file layer.
-- **If it changed, a player would notice:** Nothing; live reload still works.
-- **Modern way:** In the browser compare the userfs change counter first, and call stat only when it moved.
-- **Must stay the same:** reload within half a second after a change
-- **How to prove it:** change the file in a test; count proxied calls
-- **Gain:** 0.494 ms a frame on average measured, as pauses of about 1.36 ms twice a second. Not in any lane list
-- **Effort:** S
-- **Risk:** low
-- **Owner or related work:** FILES (new)
-- **Where:** ClientMain.cpp:101, 224-228; NextGenConfig.cpp:1548
-- **Recommendation:** modernise
 
 ### <a name="port-66"></a>PORT-66: Windows path rules: ignore upper and lower case, drive letters, name-sorted folder lists
 
@@ -2480,18 +2463,6 @@
 - **How to prove it:** no change, nothing to prove
 - **Where:** ClientAudio devMiles\* keys in user.cfg
 - **Recommendation:** keep: harmless, native still reads them
-
-### <a name="port-180"></a>PORT-180: nextgen.cfg is written by the options page but does not reach the settings reader
-
-**Still makes sense: yes** · Limit
-
-- **Why:** Stated: the native launcher does not pass it either.
-- **Does the reason still hold:** Same as native.
-- **If it changed, a player would notice:** nothing
-- **Must stay the same:** all behaviour (no change proposed)
-- **How to prove it:** no change, nothing to prove
-- **Where:** native-app.js (R2-HDNG-02/03/04); NOTES-audio.md
-- **Recommendation:** keep
 
 ### <a name="port-181"></a>PORT-181: The player models of ten species are loaded at the start
 

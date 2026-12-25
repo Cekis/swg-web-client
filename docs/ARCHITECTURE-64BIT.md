@@ -83,12 +83,12 @@ alongside `attachUdpRelay()` from `lib/udp-relay.js`.
 ### Settings files and profile isolation
 
 - **Without `followGame` (strict stock settings, edition `historical`):** exposes the 6 stock cfgs (`client.cfg`,
-  `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg`, `user.cfg`), excludes `nextgen.cfg`,
+  `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg`, `user.cfg`), excludes all others,
   and launches with `NATIVE_ARGS_HISTORICAL` (`['--']`, appending `'@historical.cfg'` when
   present). `lib/native-historical.js` (install cfgs) and `public/native/boot.mjs` (saved
   profile restores via `mapStockRestore()`) share the same filtering policy from
   `public/native/stock.mjs` (`stockLines`, `filterStockConfig`, `mapStockRestore`): it strips
-  `NextGen`, `Remaster`, and `ClientGraphics/PostProcessing` sections (keeping original bloom
+  sections of added graphics programs and `ClientGraphics/PostProcessing` (keeping original bloom
   and `PostProcessingEffectsManager`), preserves stock section boundaries to the first `]`,
   keeps commented allow-listed `client.cfg` `.include` lines (rejecting chained `&`), enforces
   native `//` slash-line handling so skipped assignments cannot survive, strips enhanced
@@ -98,8 +98,8 @@ alongside `attachUdpRelay()` from `lib/udp-relay.js`.
   absolute/`..` paths, and chained `&` assignments. Synthetic `historical.cfg` contains only
   active stock catalog mounts and unambiguous validated display overrides, while
   `mapStockRestore()` preserves unchanged saves byte-for-byte via direct Latin-1 decoding.
-- **With `followGame` (the local gateway, edition `source`):** adds `custom.cfg` and
-  `remaster_gfx.cfg` to the cfg allow-list, because a player's own `client.cfg` may include files with these names.
+- **With `followGame` (the local gateway, edition `source`):** adds two
+  names to the cfg allow-list, because a player's own `client.cfg` may include further files (`CFG_NAMES`).
   It starts with `NATIVE_ARGS` (`['--']`).
 - **Saved window layouts** (`profiles/**/*.uis|.cht`, `carryLayouts()` in `public/native/boot.mjs`): an earlier version
   of this client kept one copy per picture size as `<file>.<W>x<H>.fit` and a one-time `<file>.pre-fit.bak`. A start
@@ -123,7 +123,7 @@ alongside `attachUdpRelay()` from `lib/udp-relay.js`.
   `sameLaunch()` compares `memory64`); JS allocation and archive calls keep the pointer type
   returned by the running module.
 - **Profile namespace:** `lib/native-app.js` derives an opaque namespace
-  `swg-v1-<edition>-<sha256(realpath(folder))[0..12]>`. `source` keeps the `hd` name that
+  `swg-v1-<edition>-<sha256(realpath(folder))[0..12]>`. `source` keeps the name that
   earlier versions gave it, so saved settings are found again. Local filesystem paths never leave the gateway.
   `attachUserProfile()` in `public/native/boot.mjs` mounts `SWGUSERFS` at `/swg` and
   `IDBFS` at `/profile-<profileNamespace>` symlinked to `/profile` (falling back to `/profile`
@@ -173,7 +173,7 @@ cross-origin isolation, or relay traffic to arbitrary external networks:
    the file or game selection changed (`bootId` / `X-Swg-Boot` mismatch also returns `409`).
 5. **Catalog pin admission:** `indices.json` lives inside `SWG_NATIVE_APP`, is
    capped at `512 KiB`, rejects symlinks, and is never publicly served.
-   - `parsePins()` admits `1`–`512` unique archive rows (`stock` or `source`; `hd` rows of older files are read and not used), verifying
+   - `parsePins()` admits `1`–`512` unique archive rows (`stock` or `source`; other rows of older files are read and not used), verifying
      byte bounds (`36` B to `2147483647` B), pinned head SHA-256, and optional index-block SHA-256.
    - To identify verified local copies, run `npm run pins -- --base-indices indices.json --hash-dir <game-dir> --out-indices pinned.json`.
      It reads each selected TRE and TOC once, checks existing head, index and whole-file pins,

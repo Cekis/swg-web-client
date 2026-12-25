@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every music/sample/sound .wav/.mp3 in the HD install's TOCs decodes through GameAudio (the clientAudio
+# Every music/sample/sound .wav/.mp3 in the install's TOCs decodes through GameAudio (the clientAudio
 # replacement for Miles + the facade's libsndfile/miles-engine-worker decode), built as wasm64 and run under node
 # with the Web Audio stand-in (silent). Heron's audiotest (ported). Writes logs/wasm64-tests/clientaudio_archive_decode64.log.
 set -uo pipefail

@@ -1,5 +1,5 @@
 // screenshot_capture_test driver. Built against the judged graphics draw/ dir
-// (-I<draw>) with -DSWG_CAPTURE_STANDALONE, plus native x64 HD's own WriteTga.cpp as the TGA oracle.
+// (-I<draw>) with -DSWG_CAPTURE_STANDALONE, plus native x64's own WriteTga.cpp as the TGA oracle.
 // Writes into the current directory (NODERAWFS); capture_check.py judges the files.
 #include <cstdio>
 #include <cstdlib>

@@ -1,5 +1,5 @@
 // audio_exit_order_test (audio): the wasm64 SetupClientAudio TU (platform forwarder -> upstream win32 source)
-// installs and removes clientAudio in native HD's order. Native compiles SetupClientAudio with CLIENT_MILES_DEV_FACADE:
+// installs and removes clientAudio in native's order. Native compiles SetupClientAudio with CLIENT_MILES_DEV_FACADE:
 // Audio::remove, SoundTemplateList::remove, ClientMilesDevelopment::removeAudioCache, SoundId::remove.
 // The expected order is parsed from the upstream source (read-only), not hard-coded. The real TU is compiled against
 // recording stubs (stub/). Also checks that the wasm Audio.cpp releases the sample cache in removeAudioCache (after the

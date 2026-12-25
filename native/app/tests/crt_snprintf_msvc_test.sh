@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # crt_snprintf_msvc_test.sh: build/run crt_snprintf_msvc_test as wasm64 like run-wasm64.sh, with the
-# staged WasmCrtSnprintf.{h,cpp} (logs/hd-parity/rows/STLport-CRT/staged) until the integrator installs them; after
-# that STAGED= (empty) uses the installed copies. Then -fsyntax-only compiles every native-origin SWG TU that calls
+# WasmCrtSnprintf.{h,cpp} of the tree (STAGED=<folder>: a copy that is not in the tree yet). Then -fsyntax-only compiles every native-origin SWG TU that calls
 # snprintf/vsnprintf with the mapping forced in, so the macro cannot break a call site. Run through heavy-run.
 set -u
 M=${SWG_PORT_ROOT}
-ST=${STAGED-$M/logs/hd-parity/rows/STLport-CRT/staged/platform}
+ST=${STAGED-}
 export SWG_WASM64=1
 if [ -z "${SWG_SRC_TREE:-}" ]; then
   _t=$(sed -n 's/^tree=//p' "$(readlink -f ${LIBDIR:-$M/build/current64})/BUILDINFO" 2>/dev/null)

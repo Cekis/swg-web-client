@@ -1,4 +1,4 @@
-// r3_report_test (R3-engine row worker): Report.cpp output path on wasm = the native Win32 GUI client's.
+// r3_report_test: Report.cpp output path on wasm = the native Win32 GUI client's.
 // R3-LINK: -Wl,--wrap=OutputDebugStringA
 // Native: RF_log -> OutputDebugString (never stdio); RF_print -> WriteFile(GetStdHandle(STD_OUTPUT_HANDLE)), and the
 // GUI client has no standard handles, so RF_print writes nothing. Checks (Report.cpp WIN32 branches on PLATFORM_WASM):

@@ -1,6 +1,6 @@
 // nextgen_save_test: div-branch-alter-6b137374562a. NextGenOptionsBridge::saveToFile writes
 // <path>.tmp and moves it over <path>: natively MoveFileExA(REPLACE_EXISTING | WRITE_THROUGH), in the port
-// std::rename into the writable game folder (SWGUSERFS at /swg, library_swg_userfs.js). This runs the native HD unit
+// std::rename into the writable game folder (SWGUSERFS at /swg, library_swg_userfs.js). This runs the native unit
 // test nextgen/UiNextGenHooks/tests/test_options_persistence.cpp unchanged inside that folder, then checks the
 // replace semantics native gives on NTFS: the target is replaced in place (also when an existing name differs only in
 // case), no .tmp is left behind, a failed save leaves no .tmp, and the engine's reader (OsFile) sees the new bytes at
@@ -13,7 +13,7 @@
 #include <string>
 
 #define main native_options_persistence_main
-#include "test_options_persistence.cpp"   // -I nextgen/UiNextGenHooks/tests (the native HD unit test)
+#include "test_options_persistence.cpp"   // -I nextgen/UiNextGenHooks/tests (the native unit test)
 #undef main
 
 extern "C" int *swg_userfs_generation();
@@ -43,7 +43,7 @@ static std::string osRead(char const *name)
 
 int main()
 {
-	// 1. The native HD unit test, unchanged, in the game folder.
+	// 1. The native unit test, unchanged, in the game folder.
 	char arg0[] = "test_options_persistence", arg1[] = "nextgen_stock_safe.cfg", arg2[] = "scratch_nextgen.cfg";
 	char *argv[] = {arg0, arg1, arg2, 0};
 	EXPECT(native_options_persistence_main(3, argv) == 0);

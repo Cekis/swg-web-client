@@ -205,7 +205,7 @@ int main()
 		int const pulls = __atomic_load_n(&s_counter[0], __ATOMIC_SEQ_CST) - before;
 		printf("large member: %d bytes in %d chunks, %d pulls (%d KiB), at most %d in one chunk\n", size, reads, pulls, __atomic_load_n(&s_counter[1], __ATOMIC_SEQ_CST) - kib, most);
 		CHECK(pulls <= 18 && most == 1);
-		// The median HD texture (671 KB).
+		// A large texture (671 KB).
 		before = __atomic_load_n(&s_counter[0], __ATOMIC_SEQ_CST); kib = __atomic_load_n(&s_counter[1], __ATOMIC_SEQ_CST);
 		for (int done = 0, n; done < 687104; done += n) { n = 687104 - done > 131072 ? 131072 : 687104 - done; f->seek(20000003 + done); CHECK(f->read(b, n) == n); }
 		printf("median texture: %d pulls (%d KiB)\n", __atomic_load_n(&s_counter[0], __ATOMIC_SEQ_CST) - before, __atomic_load_n(&s_counter[1], __ATOMIC_SEQ_CST) - kib);

@@ -1,5 +1,5 @@
-// movie_playback_test (R4-nextgen row worker, owner "video"): wasm64 movie playback integration at the Movie API level.
-// Native x64 HD plays .bik movies through Heron's FFmpeg replacement (BinkVideo -> Movie::Player -> Movie::Decoder ->
+// movie_playback_test: wasm64 movie playback integration at the Movie API level.
+// Native x64 plays .bik movies through Heron's FFmpeg replacement (BinkVideo -> Movie::Player -> Movie::Decoder ->
 // waveOut). wasm64 links the same player/decoder (published libswgmovie.a) with the game mixer as the PCM sink
 // (swg_movie_audio_* hooks, implemented by clientAudio's GameAudio; tests that side). This test replaces the sink
 // with a recorder and checks, for all 13 shipped sku0 movies, what BinkVideo::service/pause/setVolume/setSoundOnOff
@@ -14,7 +14,7 @@
 //   4. volume 0 (setSoundOnOff(false)) still submits (silent) PCM so the clock-free sink keeps the same queue shape;
 //      a sink that refuses writes leaves audioSubmitted() false; a movie without a sink plays silently.
 // Movies are read in place from the installed client archives (uncompressed .tre entries listed in
-// replacement/tests/rows-sku0.txt); no game data is copied. Built and run by logs/hd-parity/rows/R4-nextgen/run-tests.sh.
+// replacement/tests/rows-sku0.txt); no game data is copied. Built and run by run-movie-test.sh.
 #include "MovieDecoder.h"
 #include <stdio.h>
 #include <stdlib.h>

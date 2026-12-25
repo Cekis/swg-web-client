@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-141 decisions. Still makes sense: 53 yes, 46 partly, 34 no, 8 unknown.
+139 decisions. Still makes sense: 53 yes, 46 partly, 32 no, 8 unknown.
 
 **Systems:** [Main loop](#main-loop) · [Clock and frame pacing](#clock-and-frame-pacing) · [Object updates (alter)](#object-updates-alter) · [Rules tied to frame count](#rules-tied-to-frame-count) · [Characters and animation](#characters-and-animation) · [Plants and picking](#plants-and-picking) · [Collision and movement](#collision-and-movement) · [Memory](#memory) · [Names, hashing and containers](#names-hashing-and-containers) · [Maths and random numbers](#maths-and-random-numbers) · [Threads and background work](#threads-and-background-work) · [Debug and logging in release](#debug-and-logging-in-release) · [Mouse, keys and the window chain](#mouse-keys-and-the-window-chain) · [Player movement](#player-movement) · [Ships and space](#ships-and-space) · [Vehicles and mounts](#vehicles-and-mounts) · [Inside animations and characters](#inside-animations-and-characters) · [Collision, remaining parts](#collision-remaining-parts) · [World file and object templates](#world-file-and-object-templates) · [Data tables and customisation](#data-tables-and-customisation) · [Shadows and particles, processor side](#shadows-and-particles-processor-side) · [Sound, network and exit](#sound-network-and-exit) · [Culling and drawing glue](#culling-and-drawing-glue)
 
@@ -199,26 +199,6 @@
 - **Owner or related work:** [PORT-143](browser-port-and-network.md#port-143)
 - **Where:** offline-scene patch set linked into the profiling build prof-m2; same thing as [PORT-143](browser-port-and-network.md#port-143)
 - **Recommendation:** No change to the game. Leave it out of the next profiling build.
-
-### <a name="core-12"></a>CORE-12: nextgen.cfg checked for changes twice a second
-
-**Still makes sense: no** · Limit
-
-- **Why:** Inferred: live tuning during HD work.
-- **Original limit:** 0.5 s
-- **Does the reason still hold:** No for players
-- **Native x64 today:** Cheap.
-- **Browser today:** Asks the main browser thread and waits.
-- **If it changed, a player would notice:** Nothing.
-- **Modern way:** Drop the watcher
-- **Must stay the same:** Settings still load at start
-- **How to prove it:** FORK-HOST row R2-HDNG-02
-- **Gain:** 0.50 ms/frame average measured
-- **Effort:** S
-- **Risk:** low
-- **Owner or related work:** FORK-HOST (R2-HDNG-02)
-- **Where:** ClientMain.cpp:101,226 NextGenConfigWatcher::poll
-- **Recommendation:** Already being removed.
 
 ## Clock and frame pacing
 
@@ -657,7 +637,7 @@
 - **Risk:** low
 - **Owner or related work:** GFX, Akilleez
 - **Where:** ConfigClientSkeletalAnimation.cpp:91 (1/4); SkeletalAppearance2.cpp:1751-1756
-- **Recommendation:** Ask Akilleez. It is an HD detail improvement available on both.
+- **Recommendation:** Ask Akilleez. It is a detail improvement available on both.
 
 ### <a name="core-37"></a>CORE-37: Characters under 1/200 of the screen stop moving their skin; under 1/100 are not drawn
 
@@ -686,30 +666,29 @@
 - **Why:** Counted. The limits show processor skinning was the bottleneck (inferred).
 - **Original limit:** 2.5 / 5 / 10 characters
 - **Does the reason still hold:** No
-- **Native x64 today:** Off in the shipped HD config (user.cfg lodManagerEnable=0). A saved player option can turn it back on (it is registered as one).
-- **Browser today:** Same. A check that no saved option re-enables it would be sensible.
+- **Native x64 today:** On by default (lodManagerEnable). A saved player option can change it (it is registered as one).
+- **Browser today:** Same.
 - **If it changed, a player would notice:** If on: visible loss of detail in crowds.
-- **Must stay the same:** Off
+- **Must stay the same:** The limits, and the option to switch it off
 - **How to prove it:** Read the live value in a town
 - **Effort:** S
 - **Where:** CharacterLodManager.cpp:118-121,183-240; ConfigClientSkeletalAnimation.cpp:131-134
-- **Recommendation:** Keep it off.
+- **Recommendation:** Keep the option.
 
 ### <a name="core-39"></a>CORE-39: Detail levels switch at 20, 10 and 5 % of the screen
 
 **Still makes sense: partly** · Experience
 
-- **Why:** Counted. HD doubles the distance through the bias.
+- **Why:** Counted.
 - **Original limit:** 4/20, 2/20, 1/20
 - **Does the reason still hold:** Partly
-- **Native x64 today:** HD already chose its answer.
 - **Browser today:** Same setting. The saved-option path decides the final value; not checked at run time.
 - **If it changed, a player would notice:** Higher bias = more detail far away.
-- **Must stay the same:** lodBias 2.0
+- **Must stay the same:** The steps
 - **How to prove it:** none needed
 - **Effort:** S
 - **Where:** ConfigClientSkeletalAnimation.cpp:93-95; SkeletalAppearance2.cpp calculateDisplayLodIndex
-- **Recommendation:** Keep the HD value.
+- **Recommendation:** Keep.
 
 ### <a name="core-40"></a>CORE-40: Skinning on the processor
 
@@ -920,7 +899,7 @@
 
 - **Why:** Inferred: left from when plants swayed. The result that says "nothing to do" (keepNoAlter) is ignored.
 - **Does the reason still hold:** No
-- **Native x64 today:** Wasted work on native too; HD extends plants to 1024 m, so there are far more of them.
+- **Native x64 today:** Wasted work on native too.
 - **Browser today:** The largest cost inside the "animation" line of p1: most of it is not animation.
 - **If it changed, a player would notice:** Nothing, if fades still run.
 - **Modern way:** Keep a list of plants that are fading or loading; skip the rest
@@ -939,7 +918,6 @@
 
 - **Why:** Inferred: plants were few and near. Other objects use a sphere tree.
 - **Does the reason still hold:** No
-- **Native x64 today:** HD multiplied the plant count.
 - **Browser today:** Same.
 - **If it changed, a player would notice:** Nothing: same plant must be picked.
 - **Modern way:** Walk the plant grid along the ray
@@ -1326,7 +1304,7 @@
 
 **Still makes sense: no** · Limit
 
-- **Why:** Not original: renderer and HD work.
+- **Why:** Not original: later renderer work.
 - **Does the reason still hold:** No
 - **Native x64 today:** Not on native in this form.
 - **Browser today:** Largest string cost of all.
@@ -2394,26 +2372,6 @@
 - **Owner or related work:** RENDER
 - **Where:** clientObject ShadowVolume.cpp extrudeShadowVolume (see [GEO-91](world.md#geo-91))
 - **Recommendation:** Measure in a town first.
-
-### <a name="core-132"></a>CORE-132: The sun shadow tile looks through every object, every frame
-
-**Still makes sense: no** · Limit
-
-- **Why:** Counted: walks up to 8,192 objects in three lists, draws nearby casters into a depth map on the processor, then uploads it. Added in the HD work, so not a 2003 limit.
-- **Original limit:** 8,192 objects
-- **Does the reason still hold:** No: the engine already has a tree for "what is near"
-- **Native x64 today:** Cost on native not measured.
-- **Browser today:** About 2.9 ms in p1 (0.76 finding and submitting, 0.78 drawing, 1.37 uploading; the 0.78 is inferred). But the settings of the browser set do not switch the tile on, while the newer native settings do.
-- **If it changed, a player would notice:** Switching it on adds this sun shadow to the browser picture and costs up to 2.9 ms. The faster method itself changes nothing visible.
-- **Modern way:** Use the sphere tree, keep list order; upload only when the tile changed
-- **Must stay the same:** Same depth map, byte for byte
-- **How to prove it:** Compare the depth map on a recorded walk
-- **Gain:** 45FPS: up to 2.9 ms are at stake, but only with the shadow on. Not a saving for the present settings
-- **Effort:** M
-- **Risk:** low
-- **Owner or related work:** RENDER, FORK-HOST
-- **Where:** GroundScene.cpp:3213-3315; nextgen SourceCasters.h, DirectionalTile.h
-- **Recommendation:** Modernise only if Akilleez turns this shadow on in the browser. Ask Akilleez whether the browser should match the native settings here.
 
 ### <a name="core-133"></a>CORE-133: Effects step in slices of up to 0.25 s and skip gaps over 2 s
 

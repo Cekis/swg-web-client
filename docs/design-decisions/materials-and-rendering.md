@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-127 decisions. Still makes sense: 30 yes, 65 partly, 32 no, 0 unknown.
+122 decisions. Still makes sense: 27 yes, 63 partly, 32 no, 0 unknown.
 
 **Systems:** [Terrain blending](#terrain-blending) · [Multi-pass materials](#multi-pass-materials) · [Shader programs](#shader-programs) · [Capability checks](#capability-checks) · [Draw order](#draw-order) · [Lights](#lights) · [Fog](#fog) · [Shadows](#shadows) · [Whole frame](#whole-frame) · [Textures](#textures) · [Buffers and state](#buffers-and-state) · [Palette recolouring](#palette-recolouring) · [Sky](#sky) · [Visibility](#visibility) · [Vertex programs](#vertex-programs) · [Switching materials](#switching-materials) · [Native device and present](#native-device-and-present) · [Shader cache](#shader-cache) · [Material companions](#material-companions) · [Video](#video) · [Browser grade, contact and water shaders](#browser-grade-contact-and-water-shaders)
 
@@ -31,7 +31,7 @@
 
 - **Why:** One shiny layer already costs 47-52 of 64 instructions and two of the spec passes use all 10 interpolators, so a second layer cannot fit (counted, tools/census.out). That this was the motive is inferred; no comment states it.
 - **Original limit:** ps\_2\_0: 64 arithmetic instructions, 10 interpolators
-- **Does the reason still hold:** no. The HD ground program is far larger than 64 and needs shader model 3 already.
+- **Does the reason still hold:** no. Today's cards take far more than 64 instructions.
 - **Native x64 today:** Reason gone.
 - **Browser today:** Reason gone; WebGL2 guarantees 16 samplers.
 - **If it changed, a player would notice:** Nothing if exact; one 8-bit step at most in places.
@@ -181,7 +181,7 @@
 - **Why:** The effect bends what is behind it, so it needs a copy of the picture (inferred). The 200-pixel and 100-metre cut-offs limit cost (inferred).
 - **Original limit:** Fill rate; needs shader 2.0 and 100 MB video memory (SetupClientGraphics.cpp)
 - **Does the reason still hold:** yes for the copy; the two cut-offs no longer matter much
-- **Native x64 today:** Off in shipped HD: it needs post effects, which are disabled (enable=0).
+- **Native x64 today:** It needs post effects.
 - **Browser today:** Off too.
 - **If it changed, a player would notice:** Shimmer over fires and engines is absent today.
 - **Modern way:** Lift the cut-offs.
@@ -231,14 +231,11 @@
 - **Why:** Counted. What was left out to fit is not recorded, so any loss is unknown.
 - **Original limit:** 64 instructions, 10 interpolators
 - **Does the reason still hold:** no
-- **Native x64 today:** Limit lifted by HD programs.
 - **Browser today:** Limit gone.
-- **Modern way:** HD already replaces inspected stock programs with ps\_2\_a/2\_b versions.
 - **Must stay the same:** Authored formula and textures.
 - **Gain:** quality, not speed
 - **Effort:** M
 - **Risk:** Look
-- **Owner or related work:** HD shader work
 - **Where:** tools/census.out: h\_color2w\_envmask\_specmap\_cbmp 56 of 64 instructions and 10 of 10 interpolators; h\_color2w\_specmap\_cbmp\_aniso 53
 - **Recommendation:** keep stock text as reference.
 
@@ -403,7 +400,7 @@
 - **Must stay the same:** Shipped picture (post effects off).
 - **Effort:** S
 - **Risk:** Would alter the picture if post effects were on
-- **Owner or related work:** GFX-009, HDNG-03 to 12
+- **Owner or related work:** GFX-009
 - **Where:** clientGraphics/src/shared/PostProcessingEffectsManager.cpp:345-365
 - **Recommendation:** ask Akilleez only if HDR post effects are wanted.
 
@@ -503,7 +500,7 @@
 
 - **Why:** Fewer state changes (inferred from the sort keys). Depth is not used.
 - **Original limit:** Costly state changes
-- **Does the reason still hold:** partly: state changes still cost in the browser (4,070 program switches in one recorded frame), but the pixels now run very large HD programs
+- **Does the reason still hold:** partly: state changes still cost in the browser (4,070 program switches in one recorded frame)
 - **Native x64 today:** Little gain.
 - **Browser today:** Little gain.
 - **If it changed, a player would notice:** Nothing, except flicker risk on coplanar surfaces.
@@ -544,7 +541,7 @@
 - **Browser today:** Same, and costlier with discard in every program (PERF-GPU patch 01).
 - **If it changed, a player would notice:** Nothing on land; rocks in shallow water may show their underwater part, as other objects do.
 - **Modern way:** When opacity is exactly 1, use the solid phase as other objects do.
-- **Must stay the same:** HD and stock solid programs output alpha = opacity, so at 1.0 the blend equals a plain write (a\_simple\_bump\_ps20 source; 23,994 solid passes carry SRCALPHA/INVSRCALPHA). Exceptions to keep on the old path: objects touching water (phase 6 is re-sorted into below or above water), and pre-alpha decals in front of plants.
+- **Must stay the same:** Solid programs output alpha = opacity, so at 1.0 the blend equals a plain write (a\_simple\_bump\_ps20 source; 23,994 solid passes carry SRCALPHA/INVSRCALPHA). Exceptions to keep on the old path: objects touching water (phase 6 is re-sorted into below or above water), and pre-alpha decals in front of plants.
 - **How to prove it:** Pixel comparison on a flora-heavy Rori view, water edge included.
 - **Gain:** Not known. It would remove blending, allow early depth rejection and state sorting. The recorded frame's 770 blended draws are mostly true leaf alpha (664), so this needs its own scene count. First step: count the draws that would move from the fading phase to the solid phase
 - **Effort:** S
@@ -598,7 +595,7 @@
 - **Why:** Hides popping; the shipped file says "improves graphics" (stated).
 - **Does the reason still hold:** yes
 - **Native x64 today:** Keep. The shipped user.cfg writes both keys under \[SwgClient\], but the code reads them from section ClientObject (DetailAppearance.cpp:68,84), so that file alone has no effect (counted; a saved options file could still set them).
-- **Browser today:** The browser set has them under \[ClientObject\], so they do work there. The two sets therefore differ.
+- **Browser today:** They work when a settings file has them under \[ClientObject\].
 - **If it changed, a player would notice:** Objects would pop.
 - **Modern way:** Keep.
 - **Must stay the same:** Timing and curve.
@@ -630,7 +627,7 @@
 
 **Still makes sense: partly** · Port
 
-- **Why:** Added later as an option (enableHardwareInstancing=false in nextgen.cfg, counted).
+- **Why:** Added later as an option (enableHardwareInstancing, off).
 - **Original limit:** Needs vs\_3\_0 and two streams
 - **Does the reason still hold:** partly
 - **Native x64 today:** Off by choice.
@@ -645,24 +642,6 @@
 - **Owner or related work:** GFX-028
 - **Where:** clientGraphics/src/shared/ShaderPrimitiveSorter.cpp:985-1080; browser drawIndexedInstanced is null
 - **Recommendation:** modernise: count identical runs first.
-
-### <a name="mat-40"></a>MAT-40: River mirror draws a chosen list of plant materials only
-
-**Still makes sense: partly** · Port
-
-- **Why:** Comments: unknown and blended variants stay out; cull distant additions (stated).
-- **Original limit:** Mirror cost at 960 pixels
-- **Does the reason still hold:** partly
-- **Native x64 today:** Keep.
-- **Browser today:** Browser uses set6 river code.
-- **If it changed, a player would notice:** More plants in the reflection.
-- **Modern way:** Admit by material properties instead of names.
-- **Must stay the same:** Current reflection.
-- **Effort:** S
-- **Risk:** Visible in water
-- **Owner or related work:** HD water work
-- **Where:** clientGraphics/src/shared/ShaderPrimitiveSorter.cpp:860-950 (56 names, 96 m, 192 objects)
-- **Recommendation:** keep.
 
 ## Lights
 
@@ -718,7 +697,6 @@
 - **Gain:** costs time
 - **Effort:** L
 - **Risk:** Clearly visible
-- **Owner or related work:** HD shader work
 - **Where:** vertex\_program/include/functions.inc calculateDiffuseLighting
 - **Recommendation:** ask Akilleez; default keep.
 
@@ -744,7 +722,7 @@
 
 **Still makes sense: partly** · Experience
 
-- **Why:** HD code chooses by contribution (stated in comments: attenuation/distance weighted).
+- **Why:** The code chooses by contribution (stated in comments: attenuation/distance weighted).
 - **Original limit:** Five slots
 - **Does the reason still hold:** yes while slots are limited
 - **Native x64 today:** Keep.
@@ -830,7 +808,7 @@
 
 **Still makes sense: partly** · Port
 
-- **Why:** Native feeds spots only to the next-generation pixel lights, not to the stock 28-register block (counted).
+- **Why:** Native feeds spots only to the newer per-pixel lights, not to the stock 28-register block (counted).
 - **Does the reason still hold:** partly
 - **Native x64 today:** Spots have no effect on stock programs.
 - **Browser today:** Same picture, but logged as an error.
@@ -870,7 +848,7 @@
 - **Why:** Done in the vertex program and passed on (counted). Reason: pixel budget (inferred); the largest pixel programs use 56-62 of 64.
 - **Original limit:** ps\_2\_0 budget
 - **Does the reason still hold:** no
-- **Native x64 today:** HD keeps it on purpose ("VS-managed fog output", stated).
+- **Native x64 today:** Kept on purpose ("VS-managed fog output", stated).
 - **Browser today:** Copied.
 - **If it changed, a player would notice:** Smoother haze on big hills; today it can swim as detail levels change.
 - **Modern way:** Per-pixel fog with the same formula.
@@ -879,7 +857,7 @@
 - **Gain:** costs a little time
 - **Effort:** M
 - **Risk:** Visible on long triangles
-- **Owner or related work:** GEO, HD shader work
+- **Owner or related work:** GEO
 - **Where:** functions.inc calculateFog: 1/exp(distance squared \* density squared)
 - **Recommendation:** ask Akilleez.
 
@@ -907,14 +885,11 @@
 - **Why:** Options are none, simple (blob) and volumetric (stated by code). They need a stencil buffer, not shadow maps (inferred reason).
 - **Original limit:** No shadow-map support to rely on
 - **Does the reason still hold:** partly
-- **Native x64 today:** Off in the shipped HD file: skeletalShadows=0, meshShadows=0. HD contact and caster shading stand in.
-- **Browser today:** The browser set lists meshShadows=1 and skeletalShadows=2 instead: the two sets differ.
-- **If it changed, a player would notice:** Players see no classic shadows in shipped HD.
+- **If it changed, a player would notice:** Other shadows: a clear difference.
 - **Modern way:** Shadow maps (code exists but is off: shadowMode=classic).
 - **Must stay the same:** Hard edge and dark level of the volume look.
 - **Effort:** L
 - **Risk:** Visible
-- **Owner or related work:** HDNG shadow rows
 - **Where:** clientObject/src/shared/core/ShadowManager.cpp:26-70; ShadowBlobManager.cpp
 - **Recommendation:** ask Akilleez which set is the reference.
 
@@ -931,7 +906,7 @@
 - **Modern way:** Build edges once per mesh; extrude in the vertex program.
 - **Must stay the same:** Silhouette.
 - **How to prove it:** Pixel comparison of the stencil result
-- **Gain:** Not known; off in shipped HD.
+- **Gain:** Not known
 - **Effort:** M
 - **Risk:** Medium
 - **Where:** clientObject/src/shared/appearance/ShadowVolume.cpp:1077-1110 (edge search is a linear scan), 1424, 1705-1900
@@ -1028,8 +1003,8 @@
 
 - **Why:** Counted. Reason inferred: outlines and copies need memory.
 - **Original limit:** Memory of the time
-- **Does the reason still hold:** no: HD raises the limit
-- **Native x64 today:** Passes in HD (inferred from the memory setting).
+- **Does the reason still hold:** no: today's cards have far more
+- **Native x64 today:** Passes (inferred from the memory setting).
 - **Browser today:** Passes if the browser reports at least 375.
 - **If it changed, a player would notice:** Shadows missing with no message.
 - **Modern way:** Remove the test.
@@ -1046,15 +1021,12 @@
 - **Why:** A screen-wide square darkens every marked pixel by the same amount, with a separate value indoors (counted). Lamps inside a shadow are darkened too.
 - **Original limit:** No second scene pass with light removed (inferred)
 - **Does the reason still hold:** no
-- **Native x64 today:** Off in the native HD set.
-- **Browser today:** On in the browser set.
 - **If it changed, a player would notice:** Lamp-lit ground in a shadow would stay bright.
-- **Modern way:** Remove only the sun part, as the HD contact pass approximates.
+- **Modern way:** Remove only the sun part.
 - **Must stay the same:** Shadow strength per time of day ([GEO-95](world.md#geo-95)).
 - **How to prove it:** Side by side
 - **Effort:** L
 - **Risk:** Changes the picture
-- **Owner or related work:** HD shadow work
 - **Where:** clientObject/src/shared/appearance/ShadowVolume.cpp renderShadowAlpha
 - **Recommendation:** ask Akilleez; default keep.
 
@@ -1070,7 +1042,6 @@
 - **If it changed, a player would notice:** Rare light streaks in shadows.
 - **Modern way:** Shadow maps do not need outlines.
 - **Effort:** L
-- **Owner or related work:** HD shadow work
 - **Where:** clientObject/src/shared/appearance/ShadowVolumeStreamerDetector.cpp
 - **Recommendation:** keep.
 
@@ -1080,8 +1051,7 @@
 
 - **Why:** The code means to move to the next buffer, but assigning to a C++ reference copies the next one over the first (counted by reading). The first part is then lost, and adding to the list can leave the reference pointing at freed memory. A slip, not a choice (inferred).
 - **Does the reason still hold:** no
-- **Native x64 today:** Not reached: volume shadows are off in the native HD set.
-- **Browser today:** Possible in the browser set, only when an outline exceeds one buffer.
+- **Browser today:** Possible only when an outline exceeds one buffer.
 - **If it changed, a player would notice:** Missing piece of a large shadow, or a crash.
 - **Modern way:** Use a pointer.
 - **Must stay the same:** Same shadows below the limit.
@@ -1230,7 +1200,7 @@
 
 **Still makes sense: partly** · Limit · [Question 17](README.md#decisions-for-akilleez)
 
-- **Why:** One 8-bit target; HD programs squeeze highlights to fit ("in the LDR main target", stated).
+- **Why:** One 8-bit target.
 - **Original limit:** 32-bit back buffer
 - **Does the reason still hold:** partly
 - **Native x64 today:** Keep.
@@ -1241,36 +1211,16 @@
 - **Gain:** costs time and memory
 - **Effort:** L
 - **Risk:** Changes the picture
-- **Owner or related work:** HDNG
 - **Where:** SetupClientGraphics colorBufferBitDepth; set6 draw/State.inc
 - **Recommendation:** ask Akilleez; default keep.
 
-### <a name="mat-69"></a>MAT-69: River reflection and water colour from a mirrored view
-
-**Still makes sense: yes** · Port
-
-- **Why:** Replaces the stock water look by request of the HD profile (riverReflections=1, counted).
-- **Original limit:** Mirror is 960 pixels and reused for up to three frames (stated)
-- **Does the reason still hold:** yes
-- **Native x64 today:** Keep.
-- **Browser today:** Native tier 3 filtering is not available, tier 2 is used (stated).
-- **If it changed, a player would notice:** Nothing.
-- **Modern way:** Keep; Akilleez allows a lower water refresh rate.
-- **Must stay the same:** Reflection content.
-- **Gain:** water 0.5-0.7 ms
-- **Effort:** S
-- **Risk:** Visible
-- **Owner or related work:** HD water work
-- **Where:** Direct3d9/src/win32/Direct3d9.cpp:3790-4236; set6 draw/River\*.inc
-- **Recommendation:** keep.
-
-### <a name="mat-70"></a>MAT-70: Mouse cursor: card-drawn by default, drawn by the game in HD
+### <a name="mat-70"></a>MAT-70: Mouse cursor: card-drawn by default
 
 **Still makes sense: partly** · Limit
 
-- **Why:** Default counted. Why HD turns it off is not stated. The value that wins depends on which file loads last; the later file is assumed to (inferred).
-- **Does the reason still hold:** unknown for the HD choice
-- **Native x64 today:** Drawn by the game, so it moves at the frame rate.
+- **Why:** Default counted. A settings file can turn it off; the value that wins depends on which file loads last (inferred).
+- **Does the reason still hold:** yes
+- **Native x64 today:** Drawn by the card. With the setting off the game draws it, and it moves at the frame rate.
 - **Browser today:** Same setting; what the browser canvas shows was not checked.
 - **If it changed, a player would notice:** At 30 frames per second the pointer trails the hand.
 - **Modern way:** Browser cursor.
@@ -1282,7 +1232,7 @@
 
 ## Textures
 
-### <a name="mat-71"></a>MAT-71: Baked character textures capped at 512, HD 2,048
+### <a name="mat-71"></a>MAT-71: Baked character textures capped at 512 by default
 
 **Still makes sense: partly** · Limit
 
@@ -1355,24 +1305,6 @@
 - **Where:** clientGraphics/src/shared/Texture.cpp, comment "the radeon 8500 doesn't support mipmapped cube maps"
 - **Recommendation:** keep.
 
-### <a name="mat-75"></a>MAT-75: Texture size budget by settings tier, starting at 512
-
-**Still makes sense: yes** · Port
-
-- **Why:** HD addition for cards with little memory (inferred); names and folders excluded by a list (stated).
-- **Original limit:** Memory
-- **Does the reason still hold:** partly
-- **Native x64 today:** Off at the top tier for 4,096 and below.
-- **Browser today:** Same.
-- **If it changed, a player would notice:** Blurry ground if active.
-- **Modern way:** Keep off.
-- **Must stay the same:** Full-size art in HD: discardHighest=0.
-- **Effort:** S
-- **Risk:** Would blur if active
-- **Owner or related work:** HD settings
-- **Where:** clientGraphics/src/shared/Texture.cpp:376-420 (512 \<\< tier)
-- **Recommendation:** keep.
-
 ### <a name="mat-76"></a>MAT-76: Compressed formats only for power-of-two sizes in the browser
 
 **Still makes sense: partly** · Port
@@ -1391,7 +1323,7 @@
 - **Where:** set6 draw/Textures.inc:32
 - **Recommendation:** modernise: count textures first.
 
-### <a name="mat-77"></a>MAT-77: Sharper sideways filtering (anisotropic) set by HD, not by the art
+### <a name="mat-77"></a>MAT-77: Sharper sideways filtering (anisotropic) set by the program, not by the art
 
 **Still makes sense: yes** · Port
 
@@ -1404,7 +1336,7 @@
 - **Must stay the same:** Material samplers only.
 - **Effort:** S
 - **Owner or related work:** GFX-RENDER
-- **Where:** nextgen.cfg anisotropyLevel=4; set6 draw/Shaders.inc:330-341
+- **Where:** set6 draw/Shaders.inc:330-341
 - **Recommendation:** keep.
 
 ### <a name="mat-78"></a>MAT-78: Two rarely used wrap modes approximated
@@ -1427,7 +1359,7 @@
 
 ## Buffers and state
 
-### <a name="mat-79"></a>MAT-79: One shared ring for moving vertices: 256 KB to 16 MB, HD 32 MB
+### <a name="mat-79"></a>MAT-79: One shared ring for moving vertices: 256 KB to 16 MB
 
 **Still makes sense: partly** · Limit
 
@@ -1443,7 +1375,7 @@
 - **Effort:** S
 - **Risk:** Low
 - **Owner or related work:** PERF-BUFFERS patch 05
-- **Where:** Direct3d9/src/win32/Direct3d9\_DynamicVertexBufferData.cpp:42-76; nextgen.cfg
+- **Where:** Direct3d9/src/win32/Direct3d9\_DynamicVertexBufferData.cpp:42-76
 - **Recommendation:** keep.
 
 ### <a name="mat-80"></a>MAT-80: Characters are bent on the processor, not on the card
@@ -1497,7 +1429,7 @@
 - **Browser today:** Off.
 - **If it changed, a player would notice:** Choppy crowds if on.
 - **Modern way:** Stay off.
-- **Must stay the same:** Off in HD.
+- **Must stay the same:** The option to switch it off.
 - **Effort:** S
 - **Where:** ConfigClientSkeletalAnimation.cpp:127-134; user.cfg lodManagerEnable=0
 - **Recommendation:** keep off.
@@ -1672,7 +1604,7 @@
 - **Original limit:** Processor time, when it was active (inferred)
 - **Does the reason still hold:** no: the limit is never applied
 - **Native x64 today:** The setting does nothing.
-- **Browser today:** The 2x2 in the browser set does nothing either.
+- **Browser today:** The 2x2 setting does nothing either.
 - **If it changed, a player would notice:** Nothing.
 - **Modern way:** Leave off. Remove the two settings so they do not mislead.
 - **Must stay the same:** No object disappears because of its size here.
@@ -1912,7 +1844,7 @@
 - **Risk:** Low
 - **Owner or related work:** GFX-RENDER
 - **Where:** set6 draw/ClipCloud.h, DrawCloud.inc
-- **Recommendation:** keep; falls away if the HD cloud program is used.
+- **Recommendation:** keep.
 
 ### <a name="mat-109"></a>MAT-109: Clouds lit per corner with one parallel light and bumps
 
@@ -1991,35 +1923,14 @@
 - **Native x64 today:** Authored picture.
 - **Browser today:** Authored picture.
 - **If it changed, a player would notice:** Water that follows the sky colour.
-- **Modern way:** The HD river mirror covers rivers; other water uses the authored picture.
+- **Modern way:** None planned; water uses the authored picture.
 - **Must stay the same:** Water look.
 - **Effort:** M
 - **Risk:** Visible
-- **Owner or related work:** HD water work
 - **Where:** clientTerrain/src/shared/appearance/GroundEnvironment.cpp:1807, 1904
 - **Recommendation:** keep; mention with water upgrades.
 
 ## Visibility
-
-### <a name="mat-114"></a>MAT-114: Mirror view skips the hidden-object test and doorways
-
-**Still makes sense: partly** · Port
-
-- **Why:** The test keeps information between frames of one camera; a second camera would disturb it (inferred). The 11 main visibility decisions are [GEO-65](world.md#geo-65) to 75.
-- **Original limit:** One shared visibility state
-- **Does the reason still hold:** partly
-- **Native x64 today:** Draws more than needed.
-- **Browser today:** Same, at a higher price per draw.
-- **If it changed, a player would notice:** Nothing.
-- **Modern way:** A second state for the mirror.
-- **Must stay the same:** Everything visible in the reflection.
-- **How to prove it:** Count mirror draws with and without
-- **Gain:** Not known
-- **Effort:** M
-- **Risk:** Missing reflections
-- **Owner or related work:** GEO, HD water work
-- **Where:** clientGraphics/src/shared/RenderWorld.cpp (mirror pass)
-- **Recommendation:** modernise after counting mirror draws.
 
 ### <a name="mat-115"></a>MAT-115: Drawing limited to the doorway rectangle
 
@@ -2147,7 +2058,6 @@
 - **Gain:** Not known
 - **Effort:** M
 - **Risk:** Medium
-- **Owner or related work:** HD native lane
 - **Where:** Direct3d9/src/win32/Direct3d9.cpp:3368-3376
 - **Recommendation:** keep.
 
@@ -2216,23 +2126,6 @@
 - **Recommendation:** keep.
 
 ## Shader cache
-
-### <a name="mat-134"></a>MAT-134: Compiled programs kept on disk by content
-
-**Still makes sense: yes** · Port
-
-- **Why:** HD addition. The key covers source, options and version, and damaged entries are refused (stated).
-- **Original limit:** Slow compile at start
-- **Does the reason still hold:** yes
-- **Native x64 today:** Keep.
-- **Browser today:** Relies on the browser driver cache (not verified).
-- **If it changed, a player would notice:** Shorter start.
-- **Modern way:** Keep.
-- **Gain:** Start time, not measured
-- **Effort:** S
-- **Owner or related work:** HDNG
-- **Where:** Direct3d9/src/win32/Direct3d9\_ShaderCache.cpp
-- **Recommendation:** keep; the browser half belongs to PORT and LOAD.
 
 ## Material companions
 

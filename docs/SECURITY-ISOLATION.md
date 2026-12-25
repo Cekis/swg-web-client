@@ -185,13 +185,13 @@ partial bytes, and leaves sibling archives intact.
 
 ### Historical config stripping (`lib/native-historical.js`)
 
-In `historical` edition, `custom.cfg` and `remaster_gfx.cfg` are never served
+In `historical` edition, the settings files that a player added are never served
 directly. `historicalFiles()` synthesizes `historical.cfg` from pinned `stock` mounts plus
 strictly validated display overrides, and strips from stock cfgs:
 - Mount/path keys: `searchPath`, `searchTree`, `searchTOC`, `searchAbsolute`, `searchCache`, `maxSearchPriority`.
-- Sections: `[NextGen*]`, `[Remaster*]`.
+- Sections of added graphics programs (`public/native/stock.mjs`).
 - Filesystem paths: drive letters (`C:`), leading slashes (`/` or `\`), parent segments (`..`).
-- Remaster keys: `sceneGrade`, `sceneContact`, `shadowMapTier`, `cloudHorizon`, and `[ClientAudio]` `host`/`dll`/`uploadBudget`.
+- Keys that the original game does not have: `sceneGrade`, `sceneContact`, `shadowMapTier`, `cloudHorizon`, and `[ClientAudio]` `host`/`dll`/`uploadBudget`.
 - Parser escape hatches: dot-directives (except allow-listed stock `.include` lines in `client.cfg`), unquoted chained `&` assignments, and NUL bytes (`\0`).
 
 ---
@@ -204,7 +204,7 @@ strictly validated display overrides, and strips from stock cfgs:
 | --- | --- |
 | Array length | `1..512` rows (non-empty array; JSON syntax errors throw). |
 | `name` | Unique lowercase string matching `/^[a-z0-9_][a-z0-9_.-]{0,90}\.(tre\|toc)$/`, no `..`. |
-| `role` | Strictly one of `'stock'`, `'source'`, `'hd'`; `hd` rows of older files are read and not used. |
+| `role` | Strictly one of `'stock'`, `'source'`, `'hd'`; only `stock` and `source` rows are used. |
 | `priority` | `null` or integer `0..99`. |
 | `bytes` | Integer `36..2147483647` (`INT_MAX`). |
 | `head` | Integer `1..min(bytes, 16777216)` (`MAX_HEAD` = 16 MiB). |
@@ -290,7 +290,7 @@ secret files:
 - Keys & certificates: `*.pem`, `*.key`, `*.pfx`, `*.p12`, `*.jks`, `*.keystore`
 - Environment files: `.env`, `.env.*` (excluding `.example`, `.sample`, `.template`)
 - SSH private keys: `id_rsa`, `id_ed25519`, `id_ecdsa`, `id_dsa` (excluding `*.pub`)
-- Local config/secrets: `game-folders.json`, `hd-library.json`, `server-address.json`, `credentials.json`, `secrets.json`, `.netrc`, `.npmrc`
+- Local config/secrets: `game-folders.json`, `server-address.json`, `credentials.json`, `secrets.json`, `.netrc`, `.npmrc`
 
 ---
 

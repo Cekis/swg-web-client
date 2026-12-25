@@ -6,7 +6,7 @@
 // (win32input_dom.js: SWG_IME page, composition events, candidate source).
 //
 // Per export, the native imm32 semantics checked (Windows SDK imm.h / ImmXxx documentation, as IMEManager uses
-// them; IMEManager.cpp line numbers from the hd-cut-f53d6ec7 oracle):
+// them; IMEManager.cpp line numbers from the reference source):
 //   ImmGetContext/ImmReleaseContext/ImmAssociateContext: the window's context; NULL for a window without one;
 //     associate returns the previous context and NULL disables the IME for the window.
 //   ImmGetCompositionStringW: GCS_COMPSTR/RESULTSTR byte counts, GCS_COMPATTR one byte per character,

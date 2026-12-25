@@ -20,7 +20,7 @@ import {existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const LAB = '${SWG_LAB}/game/client-x64/';
 const GAME = (process.env.SWG_INSTALL || LAB).replace(/\/?$/, '/');
-const ALL = ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg'];
+const ALL = ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg'];
 const labExtra = (process.env.SWG_LAB_CFGS || '').split(',').filter(Boolean);
 const cfgSource = new Map();
 // SWG_CFG_DIR: a materialised cfg folder (app/cfg/make-*.sh) shared with the native reference
@@ -171,7 +171,7 @@ try {
   let crashed = false;
   page.on('crash', () => { crashed = true; consoleLines.push('page crash ' + new Date().toISOString()); });
   const result = await page.evaluate(o => import('/boot.mjs').then(m => m.start(o)),
-    {cfgs: CFGS, args: ['--', '@custom.cfg', '@remaster_gfx.cfg'], deadline}).catch(e => ({how: crashed ? 'page-crash' : 'evaluate-error', what: String(e.message || e).slice(0, 300), lines: [], heartbeat: consoleLines.filter(l => l.includes('[hb] ')).map(l => l.slice(l.indexOf('[hb] ') + 5)), callMainAt: Date.now() - deadline}));
+    {cfgs: CFGS, args: ['--'], deadline}).catch(e => ({how: crashed ? 'page-crash' : 'evaluate-error', what: String(e.message || e).slice(0, 300), lines: [], heartbeat: consoleLines.filter(l => l.includes('[hb] ')).map(l => l.slice(l.indexOf('[hb] ') + 5)), callMainAt: Date.now() - deadline}));
   if (crashed) report.crashed = true;
   if (memcapHit) { result.how = 'memcap'; }
   // stacks of every worker (pthread) at the deadline, through the page's CDP
