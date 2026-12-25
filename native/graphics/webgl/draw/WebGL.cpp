@@ -30,6 +30,7 @@ static_assert(sizeof(void*)==8, "64-bit client required");
 #include "Grade.inc"
 #include "Gamma.inc"
 #include "State.inc"
+#include "Known.inc"
 #include "Shaders.inc"
 #include "KeptGround.inc"
 #include "Fixed.inc"

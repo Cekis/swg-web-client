@@ -7,6 +7,7 @@ void uvMapping(int w,int h,float &a,float &b,float &c,float &d){
  a=.5f/w;b=.5f/h;c=(w-.5f)/w;d=(h-.5f)/h;
 }
 void global(Tag t,Texture const&v){
+ Knowing::globalTag(unsigned(t));
 #ifdef SWG_GL07_RIVER_DEPTH
 #ifdef SWG_GL07_RIVER
  if(River::Depth::d.allowCube)River::Depth::global(t,texture(v),v.getName());
@@ -105,7 +106,7 @@ void prepareApi(Gl_api&a){
   setTransform(g.model,t,v.x,v.y,v.z);setTransform(g.rigidModel,t);updateMatrices();
  };
  a.setGlobalTexture=global;
- a.releaseAllGlobalTextures=[](){for(auto &b:g.globals)b={};};
+ a.releaseAllGlobalTextures=[](){for(auto &b:g.globals)b={};Knowing::globalTags=0;};
  a.setTextureTransform=[](int i,bool on,int dim,bool proj,real const*t){
   if(i<0||i>7||(on&&(!t||dim<1||dim>4))){fail("texture transform","bad parameters");return;}
   g.uv[i].enabled=on;g.uv[i].projected=proj;g.uv[i].dimension=dim;

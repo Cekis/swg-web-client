@@ -168,6 +168,7 @@ struct Pair { Pass const*p=nullptr;unsigned long long reads=1;/* 1: not asked, D
 };
 struct Shader final:StaticShaderGraphicsData {
  StaticShader const*s=nullptr;int key=0;
+ std::vector<Known> known; // by pass, filled by draws
 #ifdef SWG_NATIVE_MATERIALS
  Pass const*leafPass=nullptr;
  unsigned leafRole=0;
@@ -181,6 +182,7 @@ struct Shader final:StaticShaderGraphicsData {
  explicit Shader(StaticShader const&shader){update(shader);}
  void update(StaticShader const&shader)override{
   s=&shader;key=0;keptForget();
+  if(!known.empty())std::vector<Known>().swap(known);
 #ifdef SWG_NATIVE_MATERIALS
   leafPass=nullptr;
 #ifdef SWG_NATIVE_COMPANIONS
@@ -221,7 +223,29 @@ public:
 };
 namespace Web {
 void color(float *v,VectorArgb const&c){vec(v,c.r,c.g,c.b,c.a);}
-void material(StaticShader const&s,Pass const&p){
+void scroll(float const*v){for(int j=0;j<4;j++)g.vs[47][j]=::fmodf(v[j]*g.time,1.f);}
+void materialAnew(StaticShader const&s,Pass const&p,float*v);
+void material(StaticShader const&s,Pass const&p,Known*known=nullptr){
+ float v[4];
+ if(!known){materialAnew(s,p,v);scroll(v);return;}
+ Known&k=*known;
+ if(k.coloured&&Knowing::how()!=2){
+  memcpy(g.vs[11],k.colour,80);memcpy(g.vs[44],k.colour+20,32);memcpy(g.ps[5],k.colour+20,32);memcpy(g.ps[7],g.vs[13],16);
+  if(k.moves)scroll(k.scroll);else vec(g.vs[47],0,0,0,0);
+  return;
+ }
+ materialAnew(s,p,v);scroll(v);
+ bool const moves=v[0]!=0||v[1]!=0||v[2]!=0||v[3]!=0;
+ if(k.coloured){
+  Knowing::count.colours++;
+  float const none[4]={0,0,0,0};
+  if(memcmp(g.vs[11],k.colour,80)||memcmp(g.vs[44],k.colour+20,32)||memcmp(g.ps[5],k.colour+20,32)||memcmp(g.ps[7],g.vs[13],16)||
+     memcmp(v,k.scroll,16)||moves!=k.moves||(!moves&&memcmp(g.vs[47],none,16)))
+   Knowing::differs(Knowing::count.coloursDiffer,"a colour",s.getShaderTemplate().getName().getString(),nullptr);
+ }
+ memcpy(k.colour,g.vs[11],80);memcpy(k.colour+20,g.vs[44],32);memcpy(k.scroll,v,16);k.moves=moves;k.coloured=true;
+}
+void materialAnew(StaticShader const&s,Pass const&p,float*moving){
  vec(g.vs[11],1,1,1,1);vec(g.vs[12],1,1,1,1);vec(g.vs[13],0,0,0,1);vec(g.vs[14],0,0,0,1);vec(g.vs[15],0,0,0,0);
  if(!p.m_materialTag){g.vs[13][3]=0;g.vs[14][3]=0;g.vs[15][0]=32;}
  if(p.m_materialTag){
@@ -239,8 +263,7 @@ void material(StaticShader const&s,Pass const&p){
  memcpy(g.ps[7],g.vs[13],16);
  StaticShaderTemplate::TextureScroll scroll={};
  if(p.m_textureScrollTag)s.getTextureScroll(p.m_textureScrollTag,scroll);
- float v[4]={scroll.u1,scroll.v1,scroll.u2,scroll.v2};
- for(int j=0;j<4;j++)g.vs[47][j]=::fmodf(v[j]*g.time,1.f);
+ moving[0]=scroll.u1;moving[1]=scroll.v1;moving[2]=scroll.u2;moving[3]=scroll.v2;
 }
 #include "Lights.inc"
 // RT-02-01: native Direct3d9_ShaderImplementationData.cpp Compare[] maps C_GreaterOrEqual to D3DCMP_NOTEQUAL and
@@ -466,8 +489,56 @@ void setSampler(GLuint slot,UnitState const&o){
   glSamplerParameteri(q.slot,GL_TEXTURE_MIN_FILTER,!mip?(min<2?GL_NEAREST:GL_LINEAR):mip==1?(min<2?GL_NEAREST_MIPMAP_NEAREST:GL_LINEAR_MIPMAP_NEAREST):(min<2?GL_NEAREST_MIPMAP_LINEAR:GL_LINEAR_MIPMAP_LINEAR));
   if(g.anisotropy)glSamplerParameterf(q.slot,0x84fe,af);
 }
-template<class T> bool bindUnit(int unitNo,StaticShader const&s,T const&stage,Tex**out=nullptr,PS const*pixel=nullptr){
- UnitState o;auto const r=unitState(unitNo,s,stage,out!=nullptr,pixel,o);
+namespace Knowing {
+static Known*of(Shader&s,int pass){
+ if(!how()||unsigned(pass)>=16)return nullptr;
+ static bool const told=(ConfigFileEdition::read([]{++look;}),true);(void)told; // the settings that unitState keeps
+ if(has!=g.anisotropy||cap!=g.maxAnisotropy){has=g.anisotropy;cap=g.maxAnisotropy;++look;}
+ if(s.known.size()<=size_t(pass))s.known.resize(size_t(pass)+1);
+ return &s.known[size_t(pass)];
+}
+template<class T> static void note(Known&known,int unitNo,T const&stage,UnitState const&o){
+ if(unsigned(unitNo)>=Known::Units)return;
+ Known::Unit&k=known.unit[unitNo];
+ k.stage=nullptr;
+ if(!o.file||o.t->type==GL_TEXTURE_3D)return;
+ k.stage=&stage;k.tag=unsigned(stage.m_textureTag);k.bit=bitOf(k.tag);k.file=o.file;k.key=o.key;k.look=look;k.regular=regular(*o.file);
+}
+// What unitState() would answer, if that is Good; false: ask it.
+template<class T> static bool recall(Known const&known,int unitNo,T const&stage,PS const&pixel,UnitState&o){
+ if(unsigned(unitNo)>=Known::Units)return false;
+ Known::Unit const&k=known.unit[unitNo];
+ if(k.stage!=&stage||k.tag!=unsigned(stage.m_textureTag))return false;
+ if(k.look!=look)return false;
+ if(globalTags>>k.bit&1){count.global++;return false;}
+ Tex*const t=texture(*k.file);
+ if(!t||!t->valid||t==g.target||t->active||t->type==GL_TEXTURE_3D)return false;
+ if(regular(*k.file)!=k.regular)return false;
+ if(pixel.decoded&&pixel.data&&pixel.data[0]==0xffff0200u){GLenum const declared=stageTarget(pixel.dimension[unitNo]);if(declared&&t->type!=declared)return false;}
+ unsigned const x=k.key-1;
+ o.t=t;o.file=k.file;o.key=k.key;o.u=x&7;o.v=x>>3&7;o.w=x>>6&7;o.min=x>>9&7;o.mag=x>>12&7;o.mip=x>>15&7;o.af=int(x>>18);
+ return true;
+}
+static void compare(UnitState const&k,UnitState const&o,UnitState::Result r,StaticShader const&s){
+ count.compared++;
+ if(r!=UnitState::Good||k.t!=o.t||k.file!=o.file||k.key!=o.key||k.u!=o.u||k.v!=o.v||k.w!=o.w||k.mip!=o.mip||k.min!=o.min||k.mag!=o.mag||k.af!=o.af)
+  differs(count.differ,"a picture",s.getShaderTemplate().getName().getString(),k.file->getName());
+}
+}
+template<class T> bool bindUnit(int unitNo,StaticShader const&s,T const&stage,Tex**out=nullptr,PS const*pixel=nullptr,Known*known=nullptr){
+ UnitState o;auto r=UnitState::Good;
+ bool const again=known&&Knowing::recall(*known,unitNo,stage,*pixel,o);
+ if(!again||Knowing::how()==2){
+  UnitState const k=o;o=UnitState();
+  r=unitState(unitNo,s,stage,out!=nullptr,pixel,o);
+  if(known){
+   if(Knowing::how()==2){
+    Knowing::count.asked++;if(again){Knowing::count.known++;Knowing::compare(k,o,r,s);}
+    if(fmod(Knowing::count.asked,1e6)==0)Knowing::tell();
+   }
+   if(r==UnitState::Good)Knowing::note(*known,unitNo,stage,o);
+  }
+ }
  if(r==UnitState::Bad){if(out&&o.t)*out=o.t;return fail(o.where,o.why);}
  if(out)*out=o.t;
  if(r==UnitState::Missing)return bindNullStage(unitNo,SwgNullStage::stageDimension(unsigned(pixel->data[0]),pixel->dimension[unitNo]));
@@ -1038,7 +1109,8 @@ bool setupShader(bool transformed,int uvMap[8],bool points){
  if(!pair||!pair->p)return fail("shader","pass not present");
  Pass const&p=*pair->p;
  if(!passState(s,p))return false;
- material(s,p);lightData(s.obeysLightScale(),s.containsPrecalculatedVertexLighting());
+ Known*const known=Knowing::of(*g.shader,g.pass);
+ material(s,p,known);lightData(s.obeysLightScale(),s.containsPrecalculatedVertexLighting());
  uint8 const ref=alphaReference(s,p);
  int cmp=p.m_alphaTestEnable?int(p.m_alphaTestFunction)+1:0;
  unsigned fog=fogColor(p);
@@ -1057,7 +1129,7 @@ bool setupShader(bool transformed,int uvMap[8],bool points){
  unsigned cubes=0,volumes=0;
  if(p.m_pixelShader->m_textureSamplers)for(auto *sam:*p.m_pixelShader->m_textureSamplers){
   Tex*t=nullptr;
-  if(!sam||!bindUnit(sam->m_textureIndex,s,*sam,&t,ps))return false;
+  if(!sam||!bindUnit(sam->m_textureIndex,s,*sam,&t,ps,known))return false;
 #ifdef SWG_NATIVE_TERRAIN
   if(t&&ps->terrain.patterns)groundPattern(*t,s,*sam);
 #endif
