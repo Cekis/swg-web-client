@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Assets, indexToc } from '../lib/assets.js';
 import { createNativeApp, parsePins } from '../lib/native-app.js';
-import { archiveKey, VisualMounts } from '../lib/visual-mounts.js';
+import { smallGame, smallTre } from './fixtures/small-game.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const GEN_PINS = join(ROOT, 'tools', 'generate-native-pins.mjs');
@@ -49,38 +49,6 @@ function buildToc({ archives, entries }) {
   hdr.writeUInt32LE(0, 16);
   hdr.writeUInt32LE(fileBuf.length, 32);
   return Buffer.concat([hdr, fileBuf, ...recs, ...names]);
-}
-
-function buildTre(files) {
-  const chunks = [];
-  const table = Buffer.alloc(files.length * 24);
-  const nameParts = [];
-  let offset = 36;
-  let nameOff = 0;
-  for (let i = 0; i < files.length; i++) {
-    const [name, data] = files[i];
-    chunks.push(data);
-    table.writeUInt32LE(data.length, i * 24 + 4);
-    table.writeUInt32LE(offset, i * 24 + 8);
-    table.writeUInt32LE(0, i * 24 + 12);
-    table.writeUInt32LE(data.length, i * 24 + 16);
-    table.writeUInt32LE(nameOff, i * 24 + 20);
-    offset += data.length;
-    const nb = Buffer.from(name + '\0', 'latin1');
-    nameParts.push(nb);
-    nameOff += nb.length;
-  }
-  const names = Buffer.concat(nameParts);
-  const hdr = Buffer.alloc(36);
-  hdr.write('EERT5000', 0, 8, 'latin1');
-  hdr.writeUInt32LE(files.length, 8);
-  hdr.writeUInt32LE(offset, 12);
-  hdr.writeUInt32LE(0, 16);
-  hdr.writeUInt32LE(table.length, 20);
-  hdr.writeUInt32LE(0, 24);
-  hdr.writeUInt32LE(names.length, 28);
-  hdr.writeUInt32LE(names.length, 32);
-  return Buffer.concat([hdr, ...chunks, table, names]);
 }
 
 function makeFakeDds(tag = 'A') {
@@ -189,23 +157,6 @@ test('F5-530 Assets.resource handles uppercase APPEARANCE\\ mesh/lod references 
   assert.ok(res && res.type === 'application/json' && Buffer.isBuffer(res.bytes));
 });
 
-test('F5-530 VisualMounts.resolve normalizes case/slashes and enforces archiveKey', t => {
-  const dir = makeTempDir(t, 'f5-530-mounts-');
-  const dds = makeFakeDds('M');
-  writeFileSync(join(dir, 'custom.cfg'), '[SharedFile]\nmaxSearchPriority=90\nsearchTree_00_66="Mixed V3.0.tre"\n');
-  writeFileSync(join(dir, 'Mixed V3.0.tre'), buildTre([['TEXTURE\\PANEL.DDS', dds]]));
-  const mounts = new VisualMounts(dir, 1024 * 1024);
-
-  assert.equal(mounts.resolve('TEXTURE\\PANEL.DDS', { sku: 0 })?.archive, 'Mixed V3.0.tre');
-  assert.equal(mounts.resolve('Texture/Panel.Dds', { sku: 0 })?.archive, 'Mixed V3.0.tre');
-  assert.equal(mounts.resolve(null, { sku: 0 }), undefined);
-  assert.equal(mounts.resolve('texture/../secret.dds', { sku: 0 }), undefined);
-  assert.equal(mounts.resolve('/etc/passwd.dds', { sku: 0 }), undefined);
-  assert.equal(mounts.resolve('C:/Windows/a.dds', { sku: 0 }), undefined);
-  assert.equal(mounts.resolve('texture/a\0b.dds', { sku: 0 }), undefined);
-  assert.equal(archiveKey('texture/echo_base_signs..dds'), true);
-});
-
 test('F5-530 scanApp rejects double-dot filenames matching boot.mjs SAFE_ENTRY', async t => {
   const appDir = makeTempDir(t, 'f5-530-app-');
   writeFileSync(join(appDir, 'SwgClient.mjs'), 'export default 1;\n');
@@ -241,37 +192,20 @@ test('F5-530 scanApp rejects double-dot filenames matching boot.mjs SAFE_ENTRY',
   }
 });
 
-test('F5-530 generate-native-pins mountMap aligns with parsePins archive name rules', t => {
+test('F5-530 generate-native-pins aligns with parsePins archive name rules', t => {
   const dir = makeTempDir(t, 'f5-530-pins-');
-  const hdDir = join(dir, 'hd');
-  mkdirSync(hdDir);
-  const tre = buildTre([['texture/panel.dds', makeFakeDds('P')]]);
-  const badNames = ['.hidden.tre', '-dash.tre', 'a'.repeat(92) + '.tre'];
-  for (const badName of badNames) {
-    writeFileSync(join(hdDir, badName), tre);
-    const cfg = join(dir, 'mount.cfg');
-    writeFileSync(cfg, `[SharedFile]\nmaxSearchPriority=80\nsearchTree_00_60=${badName}\n`);
-    const out = join(dir, 'indices.json');
-    const res = spawnSync(process.execPath, [GEN_PINS, '--hd-dir', hdDir, '--mount-cfg', cfg, '--out-indices', out], {
-      encoding: 'utf8',
-    });
-    assert.notEqual(res.status, 0, `expected mountMap failure for ${badName}`);
-    assert.match(res.stderr, /Expected unique, flat HD searchTree mounts/);
-    rmSync(join(hdDir, badName));
+  const scan = (name, n) => {
+    const game = smallGame(join(dir, 'game-' + n), { [name]: smallTre(2) }), out = join(dir, `indices-${n}.json`);
+    const res = spawnSync(process.execPath, [GEN_PINS, '--stock-dir', game, '--out-indices', out], { encoding: 'utf8' });
+    return { res, out };
+  };
+  for (const [n, name] of ['.hidden.tre', '-dash.tre', 'a'.repeat(92) + '.tre'].entries()) {
+    const { res, out } = scan(name, n);
+    assert.notEqual(res.status, 0, `expected a refusal for ${name}`);
+    assert.equal(existsSync(out), false);
   }
-
-  // Valid lowercase dotted single-segment name passes both mountMap and parsePins.
-  const okName = 'patch.v1.tre';
-  writeFileSync(join(hdDir, okName), tre);
-  const cfg = join(dir, 'mount.cfg');
-  writeFileSync(cfg, `[SharedFile]\nmaxSearchPriority=80\nsearchTree_00_60=${okName}\n`);
-  const out = join(dir, 'indices.json');
-  const res = spawnSync(process.execPath, [GEN_PINS, '--hd-dir', hdDir, '--mount-cfg', cfg, '--out-indices', out], {
-    encoding: 'utf8',
-  });
+  // A lower-case name with a dot inside passes both.
+  const { res, out } = scan('patch.v1.tre', 'ok');
   assert.equal(res.status, 0, res.stderr);
-  const parsed = parsePins(JSON.stringify([{
-    name: okName, role: 'hd', priority: 60, bytes: tre.length, head: 36, sha256: sha256(tre.subarray(0, 36)),
-  }]));
-  assert.equal(parsed[0].name, okName);
+  assert.equal(parsePins(readFileSync(out, 'utf8')).at(-1).name, 'patch.v1.tre');
 });

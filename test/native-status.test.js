@@ -137,7 +137,7 @@ test('loopback same-origin GET /native/status.json returns exact historical fiel
   });
 });
 
-test('GET /native/status.json returns exact hd fields and matches config.json without path leaks', async t => {
+test('GET /native/status.json has the same fields as config.json, without path leaks, whatever the saved edition says', async t => {
   const f = fixture(t);
   const { get, port, state } = await start(t, {
     native: { appDir: f.app },
@@ -153,37 +153,32 @@ test('GET /native/status.json returns exact hd fields and matches config.json wi
   const rawBody = await r.text();
   assertNoHostPaths(rawBody, f);
 
-  const hd = JSON.parse(rawBody);
-  assert.deepEqual(Object.keys(hd).sort(), STATUS_KEYS);
-  assert.match(hd.profileNamespace, /^swg-v1-hd-[0-9a-f]{12}$/);
-  assert.notEqual(hd.profileNamespace, hist.profileNamespace);
-  assert.deepEqual(hd, {
+  const now = JSON.parse(rawBody);
+  assert.deepEqual(Object.keys(now).sort(), STATUS_KEYS);
+  assert.match(now.profileNamespace, /^swg-v1-historical-[0-9a-f]{12}$/);
+  assert.deepEqual(now, hist);
+  assert.deepEqual(now, {
     ready: true,
-    edition: 'hd',
+    edition: 'historical',
     entry: 'SwgClient.mjs',
     present: 'draw',
-    cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg'],
-    args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
-    profileNamespace: hd.profileNamespace,
+    cfgs: ['client.cfg', 'historical.cfg'],
+    args: ['--', '@historical.cfg'],
+    profileNamespace: now.profileNamespace,
     archivesConfigured: true,
     udp: `ws://127.0.0.1:${port}/udp`,
   });
 
   const cfg = await (await get('/native/config.json')).json();
-  assert.equal(hd.ready, cfg.ready);
-  assert.equal(hd.edition, cfg.edition);
-  assert.equal(hd.entry, cfg.entry);
-  assert.equal(hd.present, cfg.present);
-  assert.deepEqual(hd.cfgs, cfg.cfgs);
-  assert.deepEqual(hd.args, cfg.args);
-  assert.equal(hd.profileNamespace, cfg.profileNamespace);
-  assert.equal(hd.archivesConfigured, cfg.archives);
-  assert.equal(hd.udp, cfg.udp);
-
-  rmSync(join(f.game, 'nextgen.cfg'));
-  const hdNoNextgen = await (await get('/native/status.json')).json();
-  assert.deepEqual(hdNoNextgen.cfgs, ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg']);
-  assert.deepEqual(hdNoNextgen.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
+  assert.equal(now.ready, cfg.ready);
+  assert.equal(now.edition, cfg.edition);
+  assert.equal(now.entry, cfg.entry);
+  assert.equal(now.present, cfg.present);
+  assert.deepEqual(now.cfgs, cfg.cfgs);
+  assert.deepEqual(now.args, cfg.args);
+  assert.equal(now.profileNamespace, cfg.profileNamespace);
+  assert.equal(now.archivesConfigured, cfg.archives);
+  assert.equal(now.udp, cfg.udp);
 });
 
 test('GET /native/status.json handles unready game files and missing indices.json', async t => {
@@ -191,7 +186,7 @@ test('GET /native/status.json handles unready game files and missing indices.jso
   const { get, port, state } = await start(t, {
     native: { appDir: f.app },
     folder: f.game,
-    edition: 'hd',
+    edition: 'historical',
   });
 
   const readyNoPins = await (await get('/native/status.json')).json();
@@ -254,7 +249,7 @@ test('GET /native/status.json is read-only and does not rotate an active config.
   const { get } = await start(t, {
     native: { appDir: f.app },
     folder: f.game,
-    edition: 'hd',
+    edition: 'historical',
   });
 
   writeFileSync(join(f.game, 'client.cfg'), 'first');

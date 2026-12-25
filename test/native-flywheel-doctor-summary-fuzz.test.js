@@ -176,7 +176,7 @@ function snapshotTree(root) {
 
 function createFixtureRepo(t, {
   prefix = 'swg-fw-fuzz-repo-',
-  branch = 'hd-remaster-64bit',
+  branch = 'work-branch',
   originUrl = VALID_ORIGIN,
   originPush = 'no_push',
   forkUrl = VALID_FORK,
@@ -359,7 +359,7 @@ function makeAdversarialEntryRawJson(rng, idx) {
     { nested: 1 },
   ];
   const branchChoices = [
-    'hd-remaster-64bit',
+    'work-branch',
     pick(rng, UNICODE_SAMPLES),
     pick(rng, PROTO_KEYS),
     '',
@@ -493,7 +493,7 @@ test('Mulberry32 fuzz: 150 prototype-polluting/Unicode/huge/extreme-value histor
     timestamp: '2026-12-21T18:00:00.000Z',
     ok: true,
     head: 'megaline',
-    branch: 'hd-remaster-64bit',
+    branch: 'work-branch',
     tests: 999,
     pass: 999,
     fail: 0,
@@ -516,7 +516,7 @@ test('Mulberry32 fuzz: 150 prototype-polluting/Unicode/huge/extreme-value histor
   for (const limit of [0, 1, 25, rowCount + 1]) {
     const md = formatMarkdownSummary(parsed, {
       limit,
-      guard: { status: 'no_push', ok: true, remotesOk: true, branch: 'hd-remaster-64bit' },
+      guard: { status: 'no_push', ok: true, remotesOk: true, branch: 'work-branch' },
     });
     assert.ok(md.startsWith('## Flywheel Summary\n'));
     assert.ok(md.endsWith('\n') && !md.endsWith('\n\n'));
@@ -571,7 +571,7 @@ test('Adversarial latest.json payloads inside .local/flywheel/ never crash, muta
     timestamp: '2026-12-21T18:10:00.000Z',
     ok: true,
     head: 'abc1234',
-    branch: 'hd-remaster-64bit',
+    branch: 'work-branch',
     tests: 10,
     pass: 10,
     fail: 0,
@@ -876,7 +876,7 @@ test('Non-git, nonexistent, corrupt .git, and empty repos fail gracefully withou
   // 6. Empty initialized repo (zero commits, no remotes, no files)
   const emptyRepo = join(dir, 'empty-repo');
   mkdirSync(emptyRepo);
-  execFileSync(REAL_GIT, ['-C', emptyRepo, 'init', '-q', '-b', 'hd-remaster-64bit'], { env });
+  execFileSync(REAL_GIT, ['-C', emptyRepo, 'init', '-q', '-b', 'work-branch'], { env });
   scenarios.push({ name: 'empty-repo', path: emptyRepo, expectOrigin: 'missing' });
 
   // 7. Truncated index inside otherwise valid repo
@@ -918,7 +918,7 @@ test('Deterministic JSON/Markdown ordering across key permutations, line endings
     timestamp: `2026-12-21T18:${String(i).padStart(2, '0')}:00.000Z`,
     ok: i % 3 !== 0,
     head: `${i.toString(16).padStart(7, 'a')}`,
-    branch: 'hd-remaster-64bit',
+    branch: 'work-branch',
     tests: 100 + i * 2,
     pass: 98 + i * 2,
     fail: i % 3 === 0 ? 1 : 0,

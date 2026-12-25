@@ -1,20 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { visualProfile, chaseStops, nextChase } from '../public/visual-profile.js';
+import { chaseStops, nextChase, sceneProfile } from '../public/visual-profile.js';
 
 
-test('Historical is the safe default and does not inherit remaster state',()=>{
-  const stock=visualProfile();
-  for(const unknown of ['historical',undefined,null,{hd:true},'Ultra','HD','__proto__'])
-    assert.strictEqual(visualProfile(unknown),stock);
-  assert(Object.isFrozen(stock));
-  for(const key of ['hd','antialias','contactShadow']){
-    assert.equal(stock[key],false,key);
-    assert.equal(visualProfile('hd')[key],true,key);
-    assert.throws(()=>{stock[key]=true;});
-  }
-  assert.equal(stock.maxAnisotropy,1);
-  assert.strictEqual(visualProfile('historical'),stock);
+test('the scene is drawn as the original client draws it, and nothing can change that',()=>{
+  assert(Object.isFrozen(sceneProfile));
+  assert.deepEqual({...sceneProfile},{antialias:false,simpleCamera:false,contactShadow:false,horizontalFov:60});
 });
 
 test('the stock chase camera uses the authored zoom stops, not a lab multiplier',()=>{

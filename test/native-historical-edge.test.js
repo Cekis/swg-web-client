@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { historicalFiles } from '../lib/native-historical.js';
-import { buildCatalog, validateLoose } from '../lib/native-app.js';
+import { buildCatalog } from '../lib/native-app.js';
 import { gateway } from '../server.js';
 
 const sha = b => createHash('sha256').update(b).digest('hex');
@@ -359,10 +359,6 @@ test('integration: zero overlay/loose leakage and symlink/directory/missing cfg 
   assert.deepEqual(manifest.files.map(row => row.name), ['sku0_client.toc']);
   assert.equal('loose' in manifest, false);
 
-  // validateLoose rejects any non-undefined list in historical mode.
-  assert.deepEqual(validateLoose(undefined, 'historical'), []);
-  assert.throws(() => validateLoose(f.loosePins, 'historical'), /invalid loose/);
-  assert.throws(() => validateLoose([], 'historical'), /invalid loose/);
 });
 
 test('integration: symlinked or directory stock archives and symlinked loose.json fail closed in historical mode', async t => {

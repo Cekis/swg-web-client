@@ -11,7 +11,6 @@ import {
   resolveParityShortcut,
 } from '../public/parity-shortcuts.js';
 import { createParityShell } from '../public/parity-shell.js';
-import { looseRootSizes } from '../lib/native-app.js';
 import { runGateRemotes } from '../tools/flywheel-remotes.mjs';
 import {
   SYNTAX_TARGETS,
@@ -23,7 +22,6 @@ import { loadTerrain } from '../lib/terrain/index.js';
 import { loadSurface } from '../lib/terrain/surface.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
-const GEN_PINS_SCRIPT = join(REPO_ROOT, 'tools', 'generate-native-pins.mjs');
 const SHIP_SCRIPT = join(REPO_ROOT, 'tools', 'flywheel-ship.mjs');
 
 const VALID_FORK = 'https://github.com/Akilleez-QA/swg-web-client.git';
@@ -352,37 +350,6 @@ test('RT-17-07: parity-shell renders orchestrator stats and clears leftover DOM 
   assert.equal(panel0.children[0].className, 'fresh-child');
 
   shell.destroy();
-});
-
-// ---------------------------------------------------------------------------
-// RT-16-06: generate-native-pins --base-loose preserves custom size pin
-// ---------------------------------------------------------------------------
-test('RT-16-06 (contract 0bd15d4f): generate-native-pins --base-loose retains approved custom loose name and rehashes updated size', (t) => {
-  const dir = makeTempDir(t, 'swg-rt1606-');
-  const looseDir = join(dir, 'loose');
-  mkdirSync(join(looseDir, 'texture'), { recursive: true });
-  const baseLoose = join(dir, 'base-loose.json');
-  const outLoose = join(dir, 'out-loose.json');
-
-  const rootRows = [];
-  for (const [rootName, size] of looseRootSizes) {
-    writeFileSync(join(looseDir, rootName), Buffer.alloc(size, 0x20));
-    rootRows.push({ name: rootName, bytes: size });
-  }
-
-  // Non-root, non-program approved name may update bytes during HD refresh per 0bd15d4f.
-  const name = 'texture/custom_rt1606.dds';
-  const updatedData = Buffer.alloc(96, 0x62);
-  writeFileSync(join(looseDir, name), updatedData);
-  writeFileSync(baseLoose, JSON.stringify([...rootRows, { name, bytes: 64 }]), 'utf8');
-
-  const okRun = spawnSync(process.execPath, [
-    GEN_PINS_SCRIPT,
-    '--base-loose', baseLoose,
-    '--loose-dir', looseDir,
-    '--out-loose', outLoose,
-  ], { encoding: 'utf8' });
-  assert.equal(okRun.status, 0, okRun.stderr || okRun.stdout);
 });
 
 // ---------------------------------------------------------------------------

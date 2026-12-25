@@ -1,34 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createArtworkFeed } from '../lib/native-artwork-feed.js';
-import { clearArtwork, stageArtwork } from '../lib/native-artwork-store.js';
+import { pathToFileURL } from 'node:url';
 import { coverageCLI, nativeCoverage } from '../lib/native-coverage.js';
-import { environmentProfiles, MAX_PROFILE_BYTES } from '../lib/native-environment.js';
 import { importsSharedMemory64, WIDTH_PREFIX } from '../lib/native-width.js';
-import { both } from '../tools/native-environment-fixture.mjs';
 
 const HEADER = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
-const STORE_URL = new URL('../lib/native-artwork-store.js', import.meta.url).href;
 const COVERAGE_URL = new URL('../lib/native-coverage.js', import.meta.url).href;
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-
 function uleb(value) {
   let v = BigInt(value);
   const out = [];
@@ -139,192 +120,6 @@ test('native-width: accepts table imports (0|1|4|5) and exnref globals, rejects 
   assert.equal(importsSharedMemory64(exact, WIDTH_PREFIX + 1), false);
 });
 
-test('native-artwork-feed: safeErrorText redacts destination/Windows/file paths, secrets, control chars, and handles unserializable errors', async t => {
-  const app = makeTemp(t, 'w8-feed-');
-  const warnings = [];
-  t.mock.method(console, 'warn', msg => warnings.push(String(msg)));
-
-  const cases = [
-    [
-      Object.assign(new Error("EACCES, rename '/srv/a/secret.dds' -> '/srv/b/target.dds'"), { code: 'EACCES' }),
-      ['secret.dds', 'target.dds', '/srv/a', '/srv/b'],
-      ["-> '[PATH]'"],
-    ],
-    [
-      new Error("link 'C:/Users/alice/in.dds' -> 'D:/Users/bob/out.dds'"),
-      ['alice', 'bob', 'in.dds', 'out.dds'],
-      ["-> '[PATH]'"],
-    ],
-    [
-      new Error('failed reading C:/Users/alice/config.json and file:///opt/private/active.json'),
-      ['alice', 'config.json', '/opt/private', 'active.json'],
-      ['[PATH]', 'file://[PATH]'],
-    ],
-    [
-      new Error('Authorization: Bearer super_secret_jwt Cookie: sid=abc123; csrf=xyz X-Api-Key: k999 token=tok_secret'),
-      ['super_secret_jwt', 'abc123', 'csrf=xyz', 'k999', 'tok_secret'],
-      ['[REDACTED]'],
-    ],
-    [
-      new Error('bad\x00line\x1b[31m\x7f\x85\x9bctrl'),
-      ['\x00', '\x1b', '\x7f', '\x85', '\x9b'],
-      ['bad line'],
-    ],
-    [
-      Object.create(null),
-      [],
-      ['[unserializable]'],
-    ],
-    [
-      { toString() { throw new Error('boom-secret'); } },
-      ['boom-secret'],
-      ['[unserializable]'],
-    ],
-  ];
-
-  for (const [err, forbidden, expected] of cases) {
-    warnings.length = 0;
-    const update = createArtworkFeed(app, 'https://art.example.test/', async () => { throw err; });
-    const res = await update(() => {});
-    assert.equal(res.status, 'offline');
-    assert.equal(warnings.length, 1);
-    const msg = warnings[0];
-    for (const s of forbidden) assert.ok(!msg.includes(s), `leaked ${JSON.stringify(s)} in ${msg}`);
-    for (const s of expected) assert.ok(msg.includes(s), `missing ${JSON.stringify(s)} in ${msg}`);
-  }
-});
-
-test('native-artwork-store: releaseLock handles ENOENT/ENOTEMPTY/EBUSY, stale rollback never clobbers live lock, and isProcessAlive bounds PID and checks ESRCH', async t => {
-  const app = makeTemp(t, 'w8-store-');
-  const artDir = join(app, '.swg-artwork');
-  const lockDir = join(artDir, 'publish.lock');
-  mkdirSync(lockDir, { recursive: true });
-
-  // PID > 0x7fffffff is treated as not alive by isProcessAlive -> stale lock recovered.
-  writeFileSync(join(lockDir, 'owner.json'), JSON.stringify({
-    pid: 0x80000000, startedAt: Date.now(), token: 't1',
-  }));
-  const warnings = [];
-  t.mock.method(console, 'warn', msg => warnings.push(String(msg)));
-  const cleared = clearArtwork({ app });
-  assert.deepEqual(cleared, { version: 1, files: [] });
-  assert.ok(warnings.some(w => w.includes('recovered stale publish.lock')));
-  assert.equal(existsSync(lockDir), false);
-
-  // Unexpected kill error (EINVAL) fails safe (treats process as alive -> does not break lock).
-  mkdirSync(lockDir);
-  writeFileSync(join(lockDir, 'owner.json'), JSON.stringify({
-    pid: 4242, startedAt: Date.now(), token: 't2',
-  }));
-  const killMock = t.mock.method(process, 'kill', () => {
-    throw Object.assign(new Error('invalid'), { code: 'EINVAL' });
-  });
-  assert.throws(() => clearArtwork({ app }), /locked/);
-  assert.equal(killMock.mock.callCount(), 1);
-  // Explicit ESRCH marks the process dead and allows recovery.
-  killMock.mock.mockImplementation(() => {
-    throw Object.assign(new Error('missing'), { code: 'ESRCH' });
-  });
-  assert.deepEqual(clearArtwork({ app }), { version: 1, files: [] });
-  killMock.mock.restore();
-
-  // Backdated empty lock: verify releaseLock ENOENT/ENOTEMPTY/EBUSY and no rollback overwrite in isolated child.
-  const childScript = `
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
-import { join } from 'node:path';
-
-const app = process.argv[1];
-const lockDir = join(app, '.swg-artwork', 'publish.lock');
-const origRmdir = fs.rmdirSync;
-const origRename = fs.renameSync;
-const origStat = fs.lstatSync;
-const warnings = [];
-console.warn = msg => warnings.push(String(msg));
-
-let rmdirMode = null;
-fs.rmdirSync = function(p, ...rest) {
-  if (p === lockDir && rmdirMode) {
-    const code = rmdirMode;
-    rmdirMode = null;
-    throw Object.assign(new Error(code), { code });
-  }
-  return origRmdir.call(this, p, ...rest);
-};
-
-let rollbackAttempted = false;
-let injectFreshLock = false;
-fs.renameSync = function(src, dst) {
-  if (dst === lockDir && String(src).includes('.stale-')) {
-    rollbackAttempted = true;
-    throw new Error('rollback renameSync(tombstone, lock) must never execute');
-  }
-  const res = origRename.call(this, src, dst);
-  if (injectFreshLock && src === lockDir && String(dst).includes('.stale-')) {
-    injectFreshLock = false;
-    fs.mkdirSync(lockDir, { mode: 0o700 });
-    fs.writeFileSync(join(dst, 'owner.json'), JSON.stringify({ pid: 999999, startedAt: Date.now(), token: 'tampered' }));
-  }
-  return res;
-};
-syncBuiltinESMExports();
-
-const { clearArtwork } = await import(${JSON.stringify(STORE_URL)});
-
-// ENOENT ignored silently; ENOTEMPTY and EBUSY warn instead of throwing out of finally.
-for (const code of ['ENOENT', 'ENOTEMPTY', 'EBUSY']) {
-  warnings.length = 0;
-  rmdirMode = code;
-  const out = clearArtwork({ app });
-  assert.deepEqual(out, { version: 1, files: [] });
-  if (code === 'ENOENT') assert.equal(warnings.length, 0);
-  else assert.ok(warnings.some(w => w.includes(code)), 'expected warning for ' + code);
-  if (fs.existsSync(lockDir)) fs.rmSync(lockDir, { recursive: true, force: true });
-}
-
-// Stale-lock owner mismatch must leave tombstone and never overwrite a newly created live empty lock.
-fs.mkdirSync(lockDir, { mode: 0o700 });
-const ownerPath = join(lockDir, 'owner.json');
-fs.writeFileSync(ownerPath, JSON.stringify({ pid: 999999, startedAt: Date.now(), token: 'orig' }));
-const old = new Date(Date.now() - 20 * 60 * 1000);
-fs.utimesSync(lockDir, old, old);
-warnings.length = 0;
-injectFreshLock = true;
-const origKill = process.kill;
-process.kill = () => { throw Object.assign(new Error('missing'), { code: 'ESRCH' }); };
-try {
-  assert.throws(() => clearArtwork({ app }), /locked/);
-} finally {
-  process.kill = origKill;
-}
-assert.equal(rollbackAttempted, false);
-assert.equal(fs.existsSync(lockDir), true);
-assert.ok(fs.readdirSync(lockDir).length === 0, 'fresh live empty lock must remain untouched');
-assert.ok(warnings.some(w => w.includes('leaving publish.lock tombstone')));
-assert.ok(fs.readdirSync(join(app, '.swg-artwork')).some(n => n.startsWith('publish.lock.stale-')));
-`;
-  const res = spawnSync(process.execPath, ['--input-type=module', '-e', childScript, app], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    timeout: 10000,
-  });
-  assert.equal(res.status, 0, res.stderr || res.stdout);
-  assert.ok(readdirSync(artDir).some(n => n.startsWith('publish.lock.stale-')));
-  // Sanity: source contains no rollback renameSync(tombstone, lock).
-  const storeSrc = readFileSync(new URL('../lib/native-artwork-store.js', import.meta.url), 'utf8');
-  assert.equal(storeSrc.includes('renameSync(tombstone, lock)'), false);
-  // Suppress unused import lint if stageArtwork isn't called above.
-  assert.equal(typeof stageArtwork, 'function');
-});
-
-test('native-environment: exports MAX_PROFILE_BYTES = 1024 and enforces byte limit on materials profile', () => {
-  assert.equal(MAX_PROFILE_BYTES, 1024);
-  const { terrain, materials } = environmentProfiles(both());
-  assert.ok(typeof terrain === 'string' && typeof materials === 'string');
-  assert.ok(Buffer.byteLength(materials) <= MAX_PROFILE_BYTES);
-});
-
 test('native-coverage: rejects duplicate JSON keys and single/double BOM, and deduplicates loose entries', t => {
   const dir = makeTemp(t, 'w8-cov-');
 
@@ -370,9 +165,9 @@ test('native-coverage: rejects duplicate JSON keys and single/double BOM, and de
     { name: 'stock.tre', role: 'stock', priority: null, bytes: 128, head: 36, sha256: sha256(Buffer.alloc(36)) },
   ];
 
-  const dupManifest = `{"files":${JSON.stringify(files)},"loose":[],"loose":[]}`;
+  const dupManifest = `{"files":${JSON.stringify(files)},"playerFiles":[],"playerFiles":[]}`;
   const badCap = nativeCoverage([key]);
-  badCap.start({ edition: 'hd', files, lookup, manifest: dupManifest }, rows);
+  badCap.start({ edition: 'source', files, lookup, manifest: dupManifest }, rows);
   assert.equal(badCap.report(), 'Coverage unavailable: incomplete or changed archive index');
 
   // 5. Duplicate identical { role: 'loose', state } entries deduplicate cleanly.
@@ -380,13 +175,13 @@ test('native-coverage: rejects duplicate JSON keys and single/double BOM, and de
     { name: key, id: looseId, bytes: 32 },
     { name: key, id: looseId, bytes: 32 },
   ];
-  const dedupManifest = JSON.stringify({ files, loose: looseDup });
+  const dedupManifest = JSON.stringify({ files, playerFiles: looseDup });
   const okCap = nativeCoverage([key]);
-  okCap.start({ edition: 'hd', files, lookup, manifest: dedupManifest }, rows);
+  okCap.start({ edition: 'source', files, lookup, manifest: dedupManifest }, rows);
   okCap.read(lookup.get(looseId), 0, 32);
   assert.equal(
     okCap.report(),
-    'Native coverage hd, completed ranges 1\nTarget 1 loose stock#1=none loose=bounded',
+    'Native coverage source, completed ranges 1\nTarget 1 loose stock#1=none loose=bounded',
   );
   // Suppress unused helper lint.
   assert.equal(typeof pathToFileURL, 'function');

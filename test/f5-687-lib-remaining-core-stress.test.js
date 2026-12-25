@@ -31,18 +31,9 @@ import {
   skeleton,
   skinParts,
 } from '../lib/characters.js';
-import { normalName, propFrame, skinFrame, staticFrame } from '../lib/tangent-frame.js';
+import { propFrame, skinFrame } from '../lib/tangent-frame.js';
 import { displayProp } from '../lib/display-props.js';
-import {
-  monCalCornea,
-  opaqueEye,
-  originalActorBasis,
-  originalActorInfo,
-  originalEnvironmentNormals,
-} from '../lib/original-actor.js';
-import {
-  originalPunchout,
-} from '../lib/original-fixture.js';
+import { originalActorBasis, originalActorInfo, originalEnvironmentNormals } from '../lib/original-actor.js';
 import { bakedSubset } from '../lib/original-wall.js';
 
 function detachedUint8(size = 64) {
@@ -317,24 +308,15 @@ test('remaining lib binary helpers safely handle detached Uint8Array and Buffer 
     assert.deepEqual(skinParts(d, () => 'x'), []);
     assert.equal(characterModel(() => d, () => 'x', 'object/creature/player/shared_human_male.iff'), undefined);
 
-    // tangent-frame.js
-    assert.equal(normalName(d, 1, true), undefined);
-    assert.equal(staticFrame(d, 1, 0xd20d, () => 'n'), undefined);
     assert.equal(skinFrame({ NORM: d, DOT3: d }, { NIDX: d, DOT3: d, TXCI: d }, 1), undefined);
     assert.equal(propFrame(d, 1, false), undefined);
 
     // display-props.js
     assert.equal(displayProp(() => d, () => 'k', 'shader/ksk_metl_decal_asb14.sht', d, 1, 0xd205), undefined);
 
-    // original-actor.js
-    assert.equal(monCalCornea(d, () => d), undefined);
-    assert.equal(opaqueEye('shader/rod_m_eye.sht', d, () => d), undefined);
     assert.equal(originalActorInfo(d, () => d, () => 'k'), undefined);
     assert.equal(originalEnvironmentNormals({ NORM: d }, { NIDX: d }, 1), undefined);
     assert.equal(originalActorBasis({ NORM: d, DOT3: d }, { NIDX: d, DOT3: d, TXCI: d }, 1), undefined);
-
-    // original-fixture.js
-    assert.equal(originalPunchout(d, () => d, true), undefined);
 
     // original-wall.js
     assert.equal(bakedSubset(d, d, 1, 0x110d, () => d, () => 'k'), undefined);

@@ -520,5 +520,4 @@ test('viewport lifecycle hardening contracts are present', () => {
   assert.match(src, /mesh\.userData\.floorOnly=true;/);
   assert.match(src, /if\(obj\.userData\?\.floorOnly\)dispose\(obj\);/);
   assert.match(src, /const settled=await Promise\.allSettled\(parts\.map/);
-  assert.match(src, /const propMat=propMaterial\(THREE,part,map,detail,environment\);\s*if\(propMat\)return new THREE\.Mesh\(geo,propMat\);/);
 });

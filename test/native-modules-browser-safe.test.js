@@ -13,7 +13,6 @@ const REQUIRED_HELPERS = Object.freeze([
   'audio-zones.mjs',
   'haptics.mjs',
   'screenshots.mjs',
-  'pbr-profile.mjs',
   'render-graph-slots.mjs',
   'frustum-hiz-cull.mjs',
   'stock.mjs',

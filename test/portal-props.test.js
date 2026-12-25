@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {readInteriorFog} from '../lib/interior-fog.js';
 import {createOriginalActorLighting} from '../public/original-actor.js';
-import {applyBasis,textureCache} from '../public/materials.js';
+import {applyBasis} from '../public/materials.js';
 
 const room={lights:[{kind:'ambient',diffuse:[.1,.2,.3],specular:[0,0,0]}],environment:'first'};
 function build(family){
@@ -17,7 +17,7 @@ function build(family){
  return [part,new THREE.Texture(),terminal?new THREE.Texture():null,geo];
 }
 
-test('cell props use verified normal streams and mask modes without HD or actor leakage',()=>{
+test('cell props use verified normal streams and mask modes without actor leakage',()=>{
  const lights=createOriginalActorLighting(THREE);
  const data=build('a_specmap_bump');
  assert.equal(lights.prop(...data),null);
@@ -25,7 +25,6 @@ test('cell props use verified normal streams and mask modes without HD or actor 
  const [p,map,detail,geo]=data;
  assert.equal(lights.prop(p,map,null,geo),null);
  assert.equal(lights.prop({...p,blend:true},map,detail,geo),null);
- assert.equal(lights.prop({...p,prop:{}},map,detail,geo),null);
  assert.equal(lights.prop({...p,actor:{}},map,detail,geo),null);
  assert.equal(lights.prop(...build('unknown')),null);
  const a=lights.prop(...data);
@@ -37,8 +36,6 @@ test('cell props use verified normal streams and mask modes without HD or actor 
  assert.equal(b.defines.AK_UNMASKED_SHINE,1);
  assert.equal(c.defines.AK_UNMASKED_SHINE,undefined);
  for(const m of [b,c]){assert.equal(m.defines.AK_ENV_MASK,1);assert.equal(m.transparent,false)}
- const cache=textureCache(THREE,()=>assert.fail('Requested a stock environment in HD'),true,1);
- assert.equal(cache.stockEnvironment('x',0),null);cache.dispose();
 });
 
 function table(path){

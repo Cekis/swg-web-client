@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
-  symlinkSync, unlinkSync, utimesSync, writeFileSync,
+  mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, utimesSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,19 +11,14 @@ import { gunzipSync } from 'node:zlib';
 import { Assets } from '../lib/assets.js';
 import { buildoutNodes } from '../lib/buildout.js';
 import { createNativeApp } from '../lib/native-app.js';
-import { createArtworkFeed } from '../lib/native-artwork-feed.js';
-import { stageArtwork } from '../lib/native-artwork-store.js';
 import { nativeCoverage } from '../lib/native-coverage.js';
 import { historicalFiles } from '../lib/native-historical.js';
-import { readBody } from '../lib/native-release-artwork.js';
 import { worldEnvironment } from '../lib/terrain/environment.js';
 import { clearance } from '../lib/terrain/flora.js';
 import { Generator, iffTree } from '../lib/terrain/generator.js';
 import { Terrain } from '../lib/terrain/index.js';
 import { chunkHeights, lodConfig, selectChunks } from '../lib/terrain/lod.js';
 import { loadSurface } from '../lib/terrain/surface.js';
-
-const sha256 = data => createHash('sha256').update(data).digest('hex');
 
 function makeTemp(t, prefix = 'w4-rt45-') {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
@@ -104,57 +98,6 @@ function buildArchiveFixture(dir, members) {
   writeFileSync(join(dir, 'sku0_client.toc'), tocBuf);
   return { archiveName, tocBuf };
 }
-
-// ---------------------------------------------------------------------------
-// 1. native-artwork-store: lock token & inode verification
-// ---------------------------------------------------------------------------
-test('artwork-store: live lock token is preserved and stale recovery verifies token/inode', t => {
-  const root = makeTemp(t, 'rt45-store-');
-  const app = join(root, 'app');
-  const from = join(root, 'from');
-  mkdirSync(join(from, 'texture'), { recursive: true });
-  mkdirSync(app);
-  writeFileSync(join(from, 'texture/one.dds'), dds(1));
-
-  // Initial publish leaves no lock behind.
-  const first = stageArtwork({ app, from });
-  assert.equal(first.files.length, 1);
-
-  const lockDir = join(app, '.swg-artwork', 'publish.lock');
-  const old = new Date(Date.now() - 15 * 60 * 1000);
-
-  // Live lock with token is never stolen even when mtime is old.
-  mkdirSync(lockDir, { mode: 0o700 });
-  writeFileSync(join(lockDir, 'owner.json'), JSON.stringify({
-    pid: process.pid,
-    startedAt: old.getTime(),
-    token: 'live-token-abc',
-  }));
-  utimesSync(lockDir, old, old);
-  assert.throws(() => stageArtwork({ app, from }), /locked/);
-  assert.equal(JSON.parse(readFileSync(join(lockDir, 'owner.json'), 'utf8')).token, 'live-token-abc');
-  rmSync(lockDir, { recursive: true });
-
-  // Dead PID lock WITH token is cleanly recovered.
-  mkdirSync(lockDir, { mode: 0o700 });
-  writeFileSync(join(lockDir, 'owner.json'), JSON.stringify({
-    pid: 99999999,
-    startedAt: Date.now() - 1000,
-    token: 'dead-token-xyz',
-  }));
-  const warnings = [];
-  const origWarn = console.warn;
-  console.warn = (...args) => warnings.push(args.join(' '));
-  try {
-    writeFileSync(join(from, 'texture/one.dds'), dds(2));
-    const second = stageArtwork({ app, from });
-    assert.equal(second.files.length, 1);
-    assert.equal(existsSync(lockDir), false);
-    assert.ok(warnings.some(w => w.includes('recovered stale publish.lock')));
-  } finally {
-    console.warn = origWarn;
-  }
-});
 
 // ---------------------------------------------------------------------------
 // 2. assets: bounded #names/#characters caches, cloned values, TXM reset,
@@ -239,75 +182,25 @@ test('assets: bounds caches, clones character values, resets TXM tag, guards fro
 test('native-coverage: start() accepts optional manifest snapshot without breaking 2-arg callers', () => {
   const looseRec = { path: '/dev/null', length: 10, stamp: '0:0:0:0:0' };
   const catalog = {
-    edition: 'hd',
+    edition: 'historical',
     files: [],
     lookup: new Map([['id1', looseRec]]),
-    manifest: JSON.stringify({ loose: [{ name: 'texture/a.dds', id: 'id1', bytes: 10 }] }),
+    manifest: JSON.stringify({ playerFiles: [{ name: 'texture/a.dds', id: 'id1', bytes: 10 }] }),
   };
-  const snap = JSON.stringify({ loose: [{ name: 'texture/a.dds', id: 'id1', bytes: 10 }] });
+  const snap = JSON.stringify({ playerFiles: [{ name: 'texture/a.dds', id: 'id1', bytes: 10 }] });
   const cov1 = nativeCoverage(['texture/a.dds']);
   cov1.start(catalog, [], snap);
   // Mutate catalog.manifest after start; snapshot must remain intact.
   catalog.manifest = 'not valid json';
   cov1.read(looseRec, 0, 10);
-  assert.match(cov1.report(), /^Native coverage hd, completed ranges 1\nTarget 1 loose loose=bounded$/);
+  assert.match(cov1.report(), /^Native coverage historical, completed ranges 1\nTarget 1 loose loose=bounded$/);
 
   // 2-arg call remains backwards compatible.
   catalog.manifest = snap;
   const cov2 = nativeCoverage(['texture/a.dds']);
   cov2.start(catalog, []);
   cov2.read(looseRec, 0, 10);
-  assert.match(cov2.report(), /^Native coverage hd, completed ranges 1\nTarget 1 loose loose=bounded$/);
-});
-
-// ---------------------------------------------------------------------------
-// 5. native-release-artwork: releaseLock() exception is swallowed in finally
-// ---------------------------------------------------------------------------
-test('native-release-artwork: readBody swallows errors thrown by reader.releaseLock()', async () => {
-  const payload = Buffer.from('ok-data');
-  let readDone = false;
-  const response = {
-    headers: new Headers({ 'content-length': String(payload.length) }),
-    body: {
-      getReader() {
-        return {
-          async read() {
-            if (!readDone) { readDone = true; return { done: false, value: payload }; }
-            return { done: true, value: undefined };
-          },
-          async cancel() {},
-          releaseLock() { throw Error('already released'); },
-        };
-      },
-    },
-  };
-  const got = await readBody(response, payload.length);
-  assert.deepEqual(got, payload);
-});
-
-// ---------------------------------------------------------------------------
-// 6. native-artwork-feed: member download failure reports fetch-member stage
-// ---------------------------------------------------------------------------
-test('native-artwork-feed: member download failure logs fetch-member stage instead of persist', async t => {
-  const app = makeTemp(t, 'rt45-feed-');
-  const tex = dds(9);
-  const validIndex = JSON.stringify({
-    version: 1,
-    files: [{ name: 'texture/panel.dds', bytes: tex.length, sha256: sha256(tex) }],
-  });
-  const warnings = [];
-  const origWarn = console.warn;
-  console.warn = (...args) => warnings.push(args.join(' '));
-  t.after(() => { console.warn = origWarn; });
-
-  const feed = createArtworkFeed(app, 'https://art.example.test/', async url => {
-    if (url.pathname === '/active.json') return new Response(validIndex);
-    return new Response(null, { status: 503 });
-  });
-  const res = await feed(() => {});
-  assert.equal(res.status, 'offline');
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /network error during fetch-member/);
+  assert.match(cov2.report(), /^Native coverage historical, completed ranges 1\nTarget 1 loose loose=bounded$/);
 });
 
 // ---------------------------------------------------------------------------

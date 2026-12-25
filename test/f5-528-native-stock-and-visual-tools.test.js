@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as stockMod from '../public/native/stock.mjs';
@@ -152,37 +150,3 @@ test('F5-528 ACTIVITY-1: activityGraphic rejects sparse/holey bins arrays cleanl
   assert.ok(svg.includes('Code &amp; other'));
 });
 
-test('F5-528 STAGE-1: stageReleaseArtwork rejects non-Uint8Array hit.bytes without raw TypeError', async t => {
-  const tmp = mkdtempSync(join(tmpdir(), 'f5-528-stage-'));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
-  const app = join(tmp, 'app');
-  mkdirSync(app);
-
-  const stubUrl = 'data:text/javascript,' + encodeURIComponent(`
-    export function openLibrary() {
-      return {
-        memberInfo: () => ({ archive: 'test.tre', length: 128, packed: 64 }),
-        read: () => ({ archive: 'test.tre', bytes: null }),
-        check: () => null,
-      };
-    }
-  `);
-  const hdLibPath = fileURLToPath(new URL('../lib/hd-library.js', import.meta.url));
-  const hook = registerHooks({
-    resolve(specifier, ctx, next) {
-      if (specifier === '../lib/hd-library.js' && ctx.parentURL?.includes('stage-release-artwork.mjs')) {
-        return { shortCircuit: true, url: stubUrl };
-      }
-      return next(specifier, ctx);
-    },
-  });
-  t.after(() => hook.deregister());
-  assert.ok(existsSync(hdLibPath));
-
-  const stageUrl = new URL('../tools/stage-release-artwork.mjs?f5-528=' + createHash('sha256').update(tmp).digest('hex').slice(0, 8), import.meta.url);
-  const { stageReleaseArtwork } = await import(stageUrl.href);
-  await assert.rejects(
-    () => stageReleaseArtwork({ app, library: join(tmp, 'library.json'), names: ['texture/panel.dds'] }),
-    /^Error: The HD library changed while staging\.$/,
-  );
-});

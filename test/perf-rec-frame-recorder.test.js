@@ -172,8 +172,8 @@ test('PERF-REC session fields: browser and renderer strings, picture options fro
   assert.equal(rendererString(() => ({ getContext: () => gl })), 'ANGLE (NVIDIA GeForce RTX 4080)');
   assert.equal(lost, true);
   assert.equal(rendererString(() => ({ getContext: () => null })), null);
-  assert.deepEqual(pictureOptions('?perf=1&render=window&water=low&user=Some%20Name&present=draw%20now', { edition: 'hd' }),
-    { render: 'window', water: 'low', edition: 'hd' });
+  assert.deepEqual(pictureOptions('?perf=1&quality=window&water=low&user=Some%20Name&present=draw%20now', { edition: 'source' }),
+    { water: 'low', quality: 'window', edition: 'source' });
 });
 
 test('PERF-REC gateway schema: free text and unknown record types are never stored', () => {

@@ -598,7 +598,7 @@ test('F5-747 BOOT-INTEGRATION: older builds fall back cleanly, edition isolation
         return null;
       },
     };
-    const ns = `swg-v1-${edition}-0123456789ab`;
+    const ns = `swg-v1-${edition === 'source' ? 'hd' : edition}-0123456789ab`;
     const cfg = {
       ready: true,
       bootId: '0'.repeat(32),
@@ -610,14 +610,14 @@ test('F5-747 BOOT-INTEGRATION: older builds fall back cleanly, edition isolation
       archives: true,
       memory64: true,
       cfgs: ['client.cfg'],
-      args: edition === 'hd' ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--'],
+      args: ['--'],
     };
     const files = manifestFiles ?? [{
       id: 'a'.repeat(32),
-      name: edition === 'hd' ? 'hd_only.tre' : 'sku0_client.toc',
+      name: edition === 'source' ? 'hd_only.tre' : 'sku0_client.toc',
       priority: 0,
       bytes: 64,
-      sha256: (edition === 'hd' ? 'd' : 'e').repeat(64),
+      sha256: (edition === 'source' ? 'd' : 'e').repeat(64),
     }];
     return { doc, status, cfg, files };
   };
@@ -696,7 +696,7 @@ test('F5-747 BOOT-INTEGRATION: older builds fall back cleanly, edition isolation
 
   // 3. Full boot() with ?opfs=fit when edition flips during confirmSelection() before pin/enable.
   {
-    const h = makeBootHarness({ edition: 'hd', entry: 'f5-747-entry-flip.mjs' });
+    const h = makeBootHarness({ edition: 'source', entry: 'f5-747-entry-flip.mjs' });
     let configCalls = 0;
     let pinCalls = 0;
     let enableCalls = 0;
@@ -733,7 +733,7 @@ test('F5-747 BOOT-INTEGRATION: older builds fall back cleanly, edition isolation
         return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
       }
       if (s.endsWith('archive/manifest')) {
-        return new Response(JSON.stringify({ version: 1, edition: 'hd', files: h.files }), {
+        return new Response(JSON.stringify({ version: 1, edition: 'source', files: h.files }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
@@ -786,7 +786,7 @@ test('F5-747 BOOT-INTEGRATION: older builds fall back cleanly, edition isolation
         return new Response(JSON.stringify(h.cfg), { status: 200, headers: { 'content-type': 'application/json' } });
       }
       if (String(url).endsWith('archive/manifest')) {
-        return new Response(JSON.stringify({ version: 1, edition: 'hd', files: h.files }), {
+        return new Response(JSON.stringify({ version: 1, edition: 'source', files: h.files }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });

@@ -19,14 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gateway } from '../server.js';
 import { LoginError } from '../lib/login.js';
-import {
-  MAX_RANGE,
-  nativeHeaders,
-  parsePins,
-  parseRange,
-  readConfinedFile,
-  validateLoose,
-} from '../lib/native-app.js';
+import { MAX_RANGE, nativeHeaders, parsePins, parseRange, readConfinedFile } from '../lib/native-app.js';
 import {
   FrameReader,
   attachUdpRelay,
@@ -352,7 +345,6 @@ test('F5-725: lib/native-app.js guards nativeHeaders(port) and readAt() safe-int
   assert.equal(okSlice.body.toString('ascii'), 'TOCS');
   assert.equal(parseRange('bytes=9007199254740990-9007199254740995', f.toc.length), null);
   assert.ok(parsePins(JSON.stringify([f.pin])).length === 1);
-  assert.throws(() => validateLoose([{ name: 'ui/a\u200b.ui', bytes: 40 }], 'hd'));
   assert.ok(MAX_RANGE > 0);
 });
 

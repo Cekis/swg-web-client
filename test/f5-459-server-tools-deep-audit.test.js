@@ -21,6 +21,7 @@ import { destination } from '../lib/destination.js';
 import { createNativeApp, parsePins, readConfinedFile } from '../lib/native-app.js';
 import { coverageCLI } from '../lib/native-coverage.js';
 import { controller } from '../tools/native-browser.mjs';
+import { smallGame } from './fixtures/small-game.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const PINS_TOOL = join(REPO_ROOT, 'tools/generate-native-pins.mjs');
@@ -298,19 +299,18 @@ test('tools/native-browser.mjs controller handles malformed JSON, null/array fra
 
 test('tools/generate-native-pins.mjs rejects non-regular FIFO inputs cleanly', t => {
   const root = makeTempDir(t, 'f5-459-pins-');
-  const hd = join(root, 'hd');
-  mkdirSync(hd);
-  makeFifo(join(hd, 'akilleez_hd_core_tex_01.tre'));
+  const game = smallGame(join(root, 'game'), { 'pipe.tre': null });
+  makeFifo(join(game, 'pipe.tre'));
   const res = spawnSync(
     process.execPath,
-    [PINS_TOOL, '--hd-dir', hd, '--out-indices', join(root, 'indices.json')],
+    [PINS_TOOL, '--stock-dir', game, '--out-indices', join(root, 'indices.json')],
     { encoding: 'utf8', timeout: 10000 },
   );
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /Not a regular file: akilleez_hd_core_tex_01\.tre/);
+  assert.match(res.stderr, /Not a regular file: pipe\.tre/);
 });
 
-test('docs/ byte sizes and HTTP materials/terrain endpoints match current source', () => {
+test('docs/ byte sizes and HTTP endpoints match current source', () => {
   const bootBytes = readFileSync(join(REPO_ROOT, 'public/native/boot.mjs')).byteLength;
   const formattedBoot = bootBytes.toLocaleString('en-US');
   const arch = readFileSync(join(REPO_ROOT, 'docs/ARCHITECTURE-64BIT.md'), 'utf8');
@@ -318,8 +318,8 @@ test('docs/ byte sizes and HTTP materials/terrain endpoints match current source
   assert.doesNotMatch(arch, /Run all `168` unit and integration test suites\./);
 
   const api = readFileSync(join(REPO_ROOT, 'docs/NATIVE-HTTP-API.md'), 'utf8');
-  assert.match(api, /GET \/native\/terrain\.cfg/);
-  assert.match(api, /GET \/native\/materials\.cfg/);
+  assert.match(api, /GET \/native\/cfg\//);
+  assert.doesNotMatch(api, /\/native\/(?:terrain|materials)\.cfg/);
 
   const benchDoc = readFileSync(join(REPO_ROOT, 'docs/TESTING-AND-BENCH.md'), 'utf8');
   assert.doesNotMatch(benchDoc, /\b296\b/);

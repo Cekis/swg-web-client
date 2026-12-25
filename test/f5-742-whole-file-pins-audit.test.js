@@ -94,13 +94,13 @@ test('F5-742 rejects symlink, FIFO, hardlink, directory, NUL, and traversal edge
   writeFileSync(base, JSON.stringify([row]));
   writeFileSync(out, 'SENTINEL_ORIGINAL\n');
 
-  // --hash-dir requires --out-indices (prints Usage without either --out-*, specific error with --out-loose).
+  // --hash-dir requires --out-indices.
   const noOut = runPins(['--base-indices', base, '--hash-dir', game]);
   assert.notEqual(noOut.status, 0);
   assert.match(noOut.stderr, /Usage:/);
-  const onlyLooseOut = runPins(['--base-indices', base, '--hash-dir', game, '--out-loose', out]);
-  assert.notEqual(onlyLooseOut.status, 0);
-  assert.match(onlyLooseOut.stderr, /--hash-dir requires --out-indices/);
+  const oldOption = runPins(['--base-indices', base, '--hash-dir', game, '--out-loose', out]);
+  assert.notEqual(oldOption.status, 0);
+  assert.match(oldOption.stderr, /Unknown pin option: --out-loose/);
 
   // NUL bytes rejected in CLI option values (injected into process.argv since execve forbids NUL).
   for (const flag of ['--hash-dir', '--base-indices', '--out-indices']) {
@@ -204,12 +204,12 @@ test('F5-742 handles TOCTOU mid-hash mutation, size mismatch, and short partial 
   mkdirSync(game);
 
   const tre = makeTre5({ indexOffset: CHUNK_BYTES - 12, sizeA: 64, sizeB: 64, totalBytes: CHUNK_BYTES + 4096, seed: 11 });
-  const name = 'akilleez_hd_core_tex_01.tre';
+  const name = 'extra_01.tre';
   const file = join(game, name);
   const base = join(root, 'base.json');
   const out = join(root, 'out.json');
   writeFileSync(file, tre.buf);
-  writeFileSync(base, JSON.stringify([makePinRow(name, tre, { role: 'hd', priority: 60 })]));
+  writeFileSync(base, JSON.stringify([makePinRow(name, tre, { role: 'source', priority: 60 })]));
   writeFileSync(out, 'ORIGINAL_SENTINEL\n');
 
   // Short partial reads (max 1999 bytes per readSync) across >1 MiB must produce identical digest.
@@ -382,15 +382,15 @@ test('F5-742 verifies multi-chunk boundary hashing (3-chunk index, multi-chunk h
 
   const toc = Buffer.alloc(64, 0x33);
   writeFileSync(join(game, 'sku0_client.toc'), toc);
-  writeFileSync(join(game, 'akilleez_hd_core_tex_01.tre'), tre3.buf);
-  writeFileSync(join(game, 'akilleez_hd_core_tex_02.tre'), treExact.buf);
-  writeFileSync(join(game, 'akilleez_hd_pbr_orm_01.tre'), treBigHead.buf);
+  writeFileSync(join(game, 'extra_01.tre'), tre3.buf);
+  writeFileSync(join(game, 'extra_02.tre'), treExact.buf);
+  writeFileSync(join(game, 'extra_03.tre'), treBigHead.buf);
 
   const rows = [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha256(toc) },
-    makePinRow('akilleez_hd_core_tex_01.tre', tre3, { role: 'hd', priority: 60 }),
-    makePinRow('akilleez_hd_core_tex_02.tre', treExact, { role: 'hd', priority: 61 }),
-    makePinRow('akilleez_hd_pbr_orm_01.tre', treBigHead, { role: 'hd', priority: 85, head: CHUNK_BYTES + 19 }),
+    makePinRow('extra_01.tre', tre3, { role: 'source', priority: 60 }),
+    makePinRow('extra_02.tre', treExact, { role: 'source', priority: 61 }),
+    makePinRow('extra_03.tre', treBigHead, { role: 'source', priority: 85, head: CHUNK_BYTES + 19 }),
   ];
   const base = join(root, 'base.json');
   const out = join(root, 'indices.json');
@@ -401,11 +401,11 @@ test('F5-742 verifies multi-chunk boundary hashing (3-chunk index, multi-chunk h
   const pinned = parsePins(readFileSync(out, 'utf8'));
   const byName = new Map(pinned.map(r => [r.name, r]));
   assert.equal(byName.get('sku0_client.toc').fileSha256, sha256(toc));
-  assert.equal(byName.get('akilleez_hd_core_tex_01.tre').fileSha256, tre3.fileHash);
-  assert.equal(byName.get('akilleez_hd_core_tex_02.tre').fileSha256, treExact.fileHash);
-  assert.equal(byName.get('akilleez_hd_pbr_orm_01.tre').fileSha256, treBigHead.fileHash);
+  assert.equal(byName.get('extra_01.tre').fileSha256, tre3.fileHash);
+  assert.equal(byName.get('extra_02.tre').fileSha256, treExact.fileHash);
+  assert.equal(byName.get('extra_03.tre').fileSha256, treBigHead.fileHash);
 
-  // Edition isolation: historical and source manifests contain zero HD entries or digests.
+  // Edition isolation: historical and source manifests contain no entry of the other and no digest.
   const hist = JSON.parse(buildCatalog(game, 'historical', pinned).manifest);
   assert.equal(hist.files.length, 1);
   assert.equal(hist.files[0].name, 'sku0_client.toc');
@@ -413,12 +413,8 @@ test('F5-742 verifies multi-chunk boundary hashing (3-chunk index, multi-chunk h
   assert.equal('fileSha256' in hist.files[0], false);
 
   const src = JSON.parse(buildCatalog(game, 'source', pinned).manifest);
-  assert.equal(src.files.length, 1);
-  assert.equal(src.files[0].name, 'sku0_client.toc');
-
-  const hd = JSON.parse(buildCatalog(game, 'hd', pinned).manifest);
-  assert.equal(hd.files.length, 4);
-  for (const entry of hd.files) {
+  assert.equal(src.files.length, 4);
+  for (const entry of src.files) {
     assert.equal(entry.sha256, byName.get(entry.name).fileSha256);
     assert.equal('fileSha256' in entry, false);
   }
@@ -430,23 +426,10 @@ test('F5-742 verifies multi-chunk boundary hashing (3-chunk index, multi-chunk h
   assert.notEqual(runPins(['--base-indices', dupRowBase, '--hash-dir', game, '--out-indices', out]).status, 0);
   assert.equal(readFileSync(out, 'utf8'), beforeText);
 
-  // Invalid --loose-dir fails BEFORE replacing existing --out-indices even when indices hash succeeds.
-  const badLooseDir = join(root, 'empty-loose');
-  mkdirSync(badLooseDir);
-  const outLoose = join(root, 'loose.json');
-  writeFileSync(outLoose, 'LOOSE_SENTINEL\n');
-  const combined = runPins([
-    '--base-indices', base, '--hash-dir', game, '--out-indices', out,
-    '--loose-dir', badLooseDir, '--out-loose', outLoose,
-  ]);
-  assert.notEqual(combined.status, 0);
-  assert.equal(readFileSync(out, 'utf8'), beforeText);
-  assert.equal(readFileSync(outLoose, 'utf8'), 'LOOSE_SENTINEL\n');
-
   // Invalid index offset/size bounds in TRE header rejected when indexHash is pinned.
   const badIdxTre = Buffer.from(treExact.buf);
   badIdxTre.writeUInt32LE(8 * 1024 * 1024 + 1, 20);
-  writeFileSync(join(game, 'akilleez_hd_core_tex_02.tre'), badIdxTre);
+  writeFileSync(join(game, 'extra_02.tre'), badIdxTre);
   const badIdxRes = runPins(['--base-indices', base, '--hash-dir', game, '--out-indices', out]);
   assert.notEqual(badIdxRes.status, 0);
   assert.match(badIdxRes.stderr, /Invalid archive index for whole-file pin/);

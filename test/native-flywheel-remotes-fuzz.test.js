@@ -124,7 +124,7 @@ function withHermeticEnv(emptyCfg, fn, extra = {}) {
   }
 }
 
-function createRepo(t, { branch = 'hd-remaster-64bit', commit = true } = {}) {
+function createRepo(t, { branch = 'work-branch', commit = true } = {}) {
   const { dir, emptyCfg } = makeTempWorkspace(t);
   const root = join(dir, 'repo');
   mkdirSync(root, { recursive: true });
@@ -320,7 +320,7 @@ test('contract matrix: valid fork pins, non-canonical origin rejections, and git
   assertStrictSchema(detachedRes, 'detached HEAD');
   assert.equal(detachedRes.ok, false);
   assert.equal(detachedRes.branch, '');
-  fx.git('checkout', '-q', 'hd-remaster-64bit');
+  fx.git('checkout', '-q', 'work-branch');
   vectors++;
 
   const nonGit = makeTempWorkspace(t, 'swg-rem-nongit-');
@@ -938,7 +938,7 @@ test('hardened fixes & remaining policy divergence in tools/flywheel-remotes.mjs
   fx.git('config', '--unset-all', 'remote.pushDefault');
 
   // BUG-F5-296-3 (fixed): branch.<current>.pushRemote set to a raw path/URL fails closed.
-  fx.git('config', 'branch.hd-remaster-64bit.pushRemote', bareEvil);
+  fx.git('config', 'branch.work-branch.pushRemote', bareEvil);
   const brPushRes = fx.callGate();
   assertStrictSchema(brPushRes, 'BUG-F5-296-3 branch.pushRemote');
   assertNoLeak(brPushRes, [bareEvil], 'BUG-F5-296-3 branch.pushRemote');
@@ -946,20 +946,20 @@ test('hardened fixes & remaining policy divergence in tools/flywheel-remotes.mjs
   assert.ok(brPushRes.targets.includes('invalid'));
   const brPushDry = spawnSync(REAL_GIT, ['-C', fx.root, 'push', '--dry-run'], { encoding: 'utf8', env: fx.env });
   assert.equal(brPushDry.status, 0, 'git push --dry-run honors branch.<name>.pushRemote raw path');
-  fx.git('config', 'branch.hd-remaster-64bit.pushRemote', 'fork');
+  fx.git('config', 'branch.work-branch.pushRemote', 'fork');
   assert.equal(fx.callGate().ok, true, 'branch.<name>.pushRemote=fork must pass');
-  fx.git('config', '--unset', 'branch.hd-remaster-64bit.pushRemote');
+  fx.git('config', '--unset', 'branch.work-branch.pushRemote');
 
   // BUG-F5-296-4 (fixed): branch.<current>.remote set to a raw path/URL fails closed.
-  fx.git('config', 'branch.hd-remaster-64bit.remote', bareEvil);
+  fx.git('config', 'branch.work-branch.remote', bareEvil);
   const brRemRes = fx.callGate();
   assertStrictSchema(brRemRes, 'BUG-F5-296-4 branch.remote');
   assertNoLeak(brRemRes, [bareEvil], 'BUG-F5-296-4 branch.remote');
   assert.equal(brRemRes.ok, false, 'BUG-F5-296-4: branch.<name>.remote raw URL must fail closed');
   assert.ok(brRemRes.targets.includes('invalid'));
-  fx.git('config', 'branch.hd-remaster-64bit.remote', 'origin');
+  fx.git('config', 'branch.work-branch.remote', 'origin');
   assert.equal(fx.callGate().ok, true, 'branch.<name>.remote=origin (disabled) must pass');
-  fx.git('config', '--unset', 'branch.hd-remaster-64bit.remote');
+  fx.git('config', '--unset', 'branch.work-branch.remote');
 
   // BUG-F5-296-5 (fixed): legacy .git/remotes/<name> fails closed.
   const remotesDir = join(fx.root, '.git', 'remotes');

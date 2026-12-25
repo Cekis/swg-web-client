@@ -733,8 +733,6 @@ test('flywheel-eval.mjs: isolated parse and corrupt-pin errors exit 1 with zero 
   const badIndicesJson = writeRel(work, 'bad-indices.json', '{corrupt');
   const emptyIndices = writeRel(work, 'empty-indices.json', '');
   const objIndices = writeRel(work, 'obj-indices.json', '{}');
-  const badLooseJson = writeRel(work, 'bad-loose.json', '[not-json');
-  const wrongLooseShape = writeRel(work, 'wrong-loose.json', '[]');
   const dirAsPin = join(work, 'pin-dir');
   mkdirSync(dirAsPin);
   const brokenPinLink = join(work, 'broken-pin.json');
@@ -744,7 +742,6 @@ test('flywheel-eval.mjs: isolated parse and corrupt-pin errors exit 1 with zero 
   const cases = [
     { args: ['--report', 'a', '--report', 'b'], match: /Duplicate option --report/ },
     { args: ['--indices', 'a', '--indices', 'b'], match: /Duplicate option --indices/ },
-    { args: ['--loose', 'a', '--loose', 'b'], match: /Duplicate option --loose/ },
     { args: ['--counts', 'a', '--counts', 'b'], match: /Duplicate option --counts/ },
     { args: ['--reports', 'a', '--reports', 'b'], match: /Duplicate option --reports/ },
     { args: ['--report=x'], match: /Missing value for --report=x/ },
@@ -754,16 +751,11 @@ test('flywheel-eval.mjs: isolated parse and corrupt-pin errors exit 1 with zero 
     { args: ['--root', work], match: /Unknown option --root/ },
     { args: ['-h'], match: /Unexpected positional argument/ },
     { args: ['--report', reportOut, '--indices', join(work, 'missing.json')], match: /Missing --indices file/ },
-    { args: ['--report', reportOut, '--loose', join(work, 'missing-loose.json')], match: /Missing --loose file/ },
     { args: ['--report', reportOut, '--indices', brokenPinLink], match: /Missing --indices file/ },
-    { args: ['--report', reportOut, '--loose', brokenPinLink], match: /Missing --loose file/ },
     { args: ['--report', reportOut, '--indices', dirAsPin], match: /EISDIR/ },
-    { args: ['--report', reportOut, '--loose', dirAsPin], match: /EISDIR/ },
     { args: ['--report', reportOut, '--indices', badIndicesJson], match: /JSON|SyntaxError/i },
     { args: ['--report', reportOut, '--indices', emptyIndices], match: /JSON|SyntaxError/i },
     { args: ['--report', reportOut, '--indices', objIndices], match: /array|pins/i },
-    { args: ['--report', reportOut, '--loose', badLooseJson], match: /JSON|SyntaxError/i },
-    { args: ['--report', reportOut, '--loose', wrongLooseShape], match: /loose/i },
   ];
 
   const snapBefore = snapshotTree(work);

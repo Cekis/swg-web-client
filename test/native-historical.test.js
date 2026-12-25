@@ -8,7 +8,7 @@ const pins = [
   { role: 'stock', name: 'sku0_client.toc', priority: 0 },
   { role: 'stock', name: 'payload.tre', priority: null },
   { role: 'source', name: 'extra.tre', priority: 1 },
-  { role: 'hd', name: 'detail.tre', priority: 9 },
+  { role: 'source', name: 'detail.tre', priority: 9 },
 ];
 
 function files(entries) {
@@ -96,7 +96,7 @@ test('the generated launch file is exclusive to Historical and must match the ar
   checkLaunch(c);
   assert.throws(() => checkLaunch({ ...c, args: ['--'] }), /selection/);
   assert.throws(() => checkLaunch({ ...c, cfgs: [] }), /selection/);
-  assert.throws(() => checkLaunch({ ...c, profileNamespace: 'swg-v1-hd-123456789abc', edition: 'hd' }), /selection/);
+  assert.throws(() => checkLaunch({ ...c, profileNamespace: 'swg-v1-hd-123456789abc', edition: 'source' }), /selection/);
 });
 
 test('legacy mounts require an explicit SKU and the pinned type and priority', () => {

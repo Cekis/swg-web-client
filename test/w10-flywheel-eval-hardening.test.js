@@ -69,7 +69,7 @@ function makeFakeRepo(t, { testSrc, testName = 'smoke.test.js' } = {}) {
     'utf8',
   );
 
-  runGit(repo, ['init', '-b', 'hd-remaster-64bit']);
+  runGit(repo, ['init', '-b', 'work-branch']);
   runGit(repo, ['config', 'user.name', 'Test User']);
   runGit(repo, ['config', 'user.email', 'test@example.invalid']);
   runGit(repo, ['commit', '--allow-empty', '-m', 'init synthetic repo']);
@@ -192,15 +192,8 @@ test('W9 #13: main() uses process.exitCode while preserving double-signal proces
   assert.equal(res.status, 0, res.stderr || res.stdout);
 });
 
-test('W9 #14: --loose and --counts use parseUniqueJson and reject duplicate keys', (t) => {
+test('W9 #14: --counts uses parseUniqueJson and reject duplicate keys', (t) => {
   const { root, repo, script, reportPath } = makeFakeRepo(t);
-
-  const dupLoose = join(root, 'dup-loose.json');
-  writeFileSync(dupLoose, '[{"name":"a","name":"b","bytes":1,"sha256":"' + '0'.repeat(64) + '"}]', 'utf8');
-  const rLoose = runEval(repo, script, ['--loose', dupLoose, '--report', reportPath]);
-  assert.equal(rLoose.status, 1);
-  assert.match(rLoose.stderr, /flywheel error:/);
-  assert.equal(existsSync(reportPath), false);
 
   const dupCounts = join(root, 'dup-counts.json');
   writeFileSync(dupCounts, '{"owned":1,"owned":2}', 'utf8');
@@ -236,7 +229,7 @@ test('W9 #15: readRegularFileUtf8 enforces size cap, chunked readSync, and fatal
   const bigFile = join(root, 'big.json');
   writeFileSync(bigFile, '', 'utf8');
   truncateSync(bigFile, MAX_INPUT_FILE_BYTES + 1);
-  for (const flag of ['--indices', '--loose', '--counts']) {
+  for (const flag of ['--indices', '--counts']) {
     const res = runEval(repo, script, [flag, bigFile, '--report', reportPath]);
     assert.equal(res.status, 1, `${flag} should reject oversized file`);
     assert.match(res.stderr, new RegExp(`${flag} file exceeds ${MAX_INPUT_FILE_BYTES} bytes`));
@@ -246,7 +239,7 @@ test('W9 #15: readRegularFileUtf8 enforces size cap, chunked readSync, and fatal
   // Invalid UTF-8 bytes are rejected via fatal TextDecoder.
   const badUtf8 = join(root, 'bad-utf8.json');
   writeFileSync(badUtf8, Buffer.from([0x7b, 0xff, 0xfe, 0x7d]));
-  for (const flag of ['--indices', '--loose', '--counts']) {
+  for (const flag of ['--indices', '--counts']) {
     const res = runEval(repo, script, [flag, badUtf8, '--report', reportPath]);
     assert.equal(res.status, 1, `${flag} should reject invalid UTF-8`);
     assert.match(res.stderr, new RegExp(`${flag} file contains invalid UTF-8`));
@@ -398,7 +391,7 @@ test('W10-EVAL #2: --indices uses parseUniqueJson before parsePins and rejects d
   const rOk = runEval(repo, script, ['--indices', okIndices, '--report', reportPath]);
   assert.equal(rOk.status, 0, rOk.stderr || rOk.stdout);
   const sc = JSON.parse(readFileSync(reportPath, 'utf8'));
-  assert.deepEqual(sc.gates.pins.indices, { path: okIndices, count: 1, hdCount: 0 });
+  assert.deepEqual(sc.gates.pins.indices, { path: okIndices, count: 1 });
 });
 
 test('W10-EVAL #3: runGateNativeProbe returns ok:false cleanly on null srv, non-200 HTTP, malformed JSON, and missing fields', async () => {
@@ -418,13 +411,6 @@ test('W10-EVAL #3: runGateNativeProbe returns ok:false cleanly on null srv, non-
       Buffer,
       process: Object.assign(new EventEmitter(), { exit: () => {} }),
       sha256: (b) => createHash('sha256').update(b).digest('hex'),
-      looseRootSizes: new Map([
-        ['a.cfg', 1],
-        ['b.cfg', 1],
-        ['c.cfg', 1],
-        ['d.cfg', 1],
-      ]),
-      validateLoose: () => {},
       gateway: gatewayImpl,
       httpGet: httpGetImpl,
     });
@@ -472,9 +458,9 @@ test('W10-EVAL #3: runGateNativeProbe returns ok:false cleanly on null srv, non-
       assert.equal(res.ok, false);
       assert.equal(res.checks.cfg200, false);
       assert.equal(res.checks.manifest200, false);
-      assert.equal(res.checks.stockArgs, false);
-      assert.equal(res.checks.stockOnly, false);
-      assert.equal(res.checks.hdRestored, false);
+      assert.equal(res.checks.args, false);
+      assert.equal(res.checks.otherManifest, false);
+      assert.equal(res.checks.restored, false);
     } finally { cleanup(); }
   }
 
@@ -483,9 +469,9 @@ test('W10-EVAL #3: runGateNativeProbe returns ok:false cleanly on null srv, non-
     let n = 0;
     const responses = [
       { status: 200, headers: {}, body: Buffer.from('{not-json') }, // cfg
-      { status: 200, headers: {}, body: Buffer.from('{"edition":"hd"}') }, // manifest missing files
-      { status: 200, headers: {}, body: Buffer.from('{"edition":"historical"}') }, // stock missing args
-      { status: 200, headers: {}, body: Buffer.from('{"edition":"historical"}') }, // stockMan missing files
+      { status: 200, headers: {}, body: Buffer.from('{"edition":"source"}') }, // manifest missing files
+      { status: 200, headers: {}, body: Buffer.from('{"edition":"historical"}') }, // second folder
+      { status: 200, headers: {}, body: Buffer.from('{"edition":"historical"}') }, // its manifest, files missing
     ];
     const { probe, cleanup } = makeStubProbe(
       () => makeMockServer({ port: 12345 }),
@@ -499,10 +485,10 @@ test('W10-EVAL #3: runGateNativeProbe returns ok:false cleanly on null srv, non-
     try {
       const res = await probe();
       assert.equal(res.ok, false);
-      assert.equal(res.checks.editionHd, false);
-      assert.equal(res.checks.stockArgs, false);
-      assert.equal(res.checks.stockOnly, false);
-      assert.equal(res.checks.hdRestored, false);
+      assert.equal(res.checks.edition, false);
+      assert.equal(res.checks.args, false);
+      assert.equal(res.checks.otherManifest, false);
+      assert.equal(res.checks.restored, false);
     } finally { cleanup(); }
   }
 });

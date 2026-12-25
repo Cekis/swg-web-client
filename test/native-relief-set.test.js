@@ -2,7 +2,6 @@
 // taken from the source; mesh and material are small stand-ins.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { source, definition, needsCompiler, run } from './native-cpp-unit.mjs';
 
 const text = source('source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSet.cpp');
@@ -61,9 +60,7 @@ test('the right set is found, and doubtful meshes are left alone', needsCompiler
   assert.equal(run(code(true), ['-fsanitize=address,undefined'])[0].trim(), '2/2 2/2 1/2 -1/2 -1/0 -1/0 -1/0 -1/0 -1/0 -1/0');
 });
 
-test('switched off nothing is touched; only the HD settings switch it on', needsCompiler, () => {
+test('switched off nothing is touched; off unless the settings say otherwise', needsCompiler, () => {
   assert.equal(run(code(false))[0].trim(), '-1/1 -1/1 -1/1 -1/1 -1/0 -1/0 -1/0 -1/0 -1/0 -1/0');
   assert.match(text, /getKeyBool\("NextGen\/Materials", "reliefFromMeshLayout", false\)/);
-  const settings = readFileSync(new URL('../hd/remaster_gfx.cfg', import.meta.url), 'utf8');
-  assert.match(settings.slice(settings.indexOf('[NextGen/Materials]')).split('\n[')[0], /^reliefFromMeshLayout=1$/m);
 });

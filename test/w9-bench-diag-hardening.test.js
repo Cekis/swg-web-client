@@ -13,7 +13,6 @@ import { summarizeSamples } from '../tools/native-bench.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS_DIR = join(ROOT, 'tools');
-const REFRESH_SCRIPT = join(TOOLS_DIR, 'check-native-refresh.mjs');
 const VIEWPORT_SCRIPT = join(TOOLS_DIR, 'check-native-viewport.mjs');
 const BENCH_SCRIPT = join(TOOLS_DIR, 'native-bench.mjs');
 const DIAG_SCRIPT = join(TOOLS_DIR, 'native-diag.mjs');
@@ -275,13 +274,12 @@ test('native-bench and native-diag redactSecrets strip C0/C1/ANSI control chars 
   assert.match(diagRes.stderr, /\[PATH\]/);
 });
 
-// --- 4. tools/check-native-refresh.mjs & tools/check-native-viewport.mjs ---
+// --- 4. tools/check-native-viewport.mjs ---
 
-test('check-native-refresh and check-native-viewport spawn detached and kill process group with safe cleanup', () => {
-  const refreshSrc = readFileSync(REFRESH_SCRIPT, 'utf8');
+test('check-native-viewport spawns detached and kills process group with safe cleanup', () => {
   const viewportSrc = readFileSync(VIEWPORT_SCRIPT, 'utf8');
 
-  for (const [name, src] of [['check-native-refresh.mjs', refreshSrc], ['check-native-viewport.mjs', viewportSrc]]) {
+  for (const [name, src] of [['check-native-viewport.mjs', viewportSrc]]) {
     assert.match(src, /detached: process\.platform !== 'win32'/, `${name} missing detached spawn`);
     assert.match(src, /process\.kill\(-browser\.pid, sig\)/, `${name} missing process group kill`);
     assert.match(src, /browser\.kill\('SIGTERM'\)/, `${name} missing SIGTERM fallback`);
@@ -290,13 +288,9 @@ test('check-native-refresh and check-native-viewport spawn detached and kill pro
     assert.match(src, /if \(!immediate && send\) await send\('Browser\.close'\)/, `${name} missing Browser.close`);
   }
 
-  assert.match(refreshSrc, /try \{ await cleanup\(\); \}\s*finally \{ for \(const signal of \['SIGINT', 'SIGTERM'\]\) process\.off\(signal, onSignal\); process\.off\('exit', onExit\); \}/);
-  assert.match(refreshSrc, /evaluate\('document\.querySelector\("#status"\)\?\.textContent'\)\.catch\(\(\) => ''\)/);
-  assert.match(refreshSrc, /\\x1b\\\[|\\x9b/);
 });
 
 for (const [name, script] of [
-  ['check-native-refresh.mjs', REFRESH_SCRIPT],
   ['check-native-viewport.mjs', VIEWPORT_SCRIPT],
 ]) {
   test(`${name} kills grandchild in Chromium process group on SIGTERM+SIGKILL escalation`, async t => {

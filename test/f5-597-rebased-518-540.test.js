@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   mkdirSync,
@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { deflateSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 
 import { Assets, indexToc } from '../lib/assets.js';
 import { clientTarget, dockerTarget } from '../lib/deployment.js';
@@ -22,8 +22,7 @@ import { dialogueText } from '../lib/dialogue-text.js';
 import { Dialogues } from '../lib/dialogues.js';
 import { exchange } from '../lib/exchange.js';
 import { GamePeer } from '../lib/game-peer.js';
-import { selection, verifyArchive } from '../lib/hd-library.js';
-import { buildCatalog, parsePins, validateLoose } from '../lib/native-app.js';
+import { buildCatalog, parsePins } from '../lib/native-app.js';
 import { historicalFiles } from '../lib/native-historical.js';
 import { mergePool, readPool, statusOf } from '../lib/status.js';
 import { Strings } from '../lib/strings.js';
@@ -31,11 +30,8 @@ import { buildPage, pageValues } from '../lib/sui.js';
 import { VisualAssets } from '../lib/visual-assets.js';
 import { filterStockConfig, mapStockRestore, stockLines } from '../public/native/stock.mjs';
 import { activityGraphic } from '../tools/activity-graphic.mjs';
-import { checkConfiguredFeed, checkReleaseArtwork } from '../tools/check-release-artwork.mjs';
 import { measure, parseChanges, summarize } from '../tools/flywheel-activity.mjs';
-import { stageReleaseArtwork } from '../tools/stage-release-artwork.mjs';
 
-const artworkTool = fileURLToPath(new URL('../tools/native-artwork.mjs', import.meta.url));
 const stockModulePath = fileURLToPath(new URL('../public/native/stock.mjs', import.meta.url));
 const hasMkfifo = process.platform !== 'win32';
 const sha256 = b => createHash('sha256').update(b).digest('hex');
@@ -250,59 +246,7 @@ test('F5-597 status, dialogue-text, dialogues, and sui: handle null shapes, bad 
   assert.throws(() => pageValues(page, []), { code: 'invalidResponse' });
 });
 
-test('F5-597 tools: check-release-artwork, stage-release-artwork, native-artwork, flywheel-activity, and activity-graphic', async t => {
-  await assert.rejects(() => checkReleaseArtwork(null), /handler/);
-  await assert.rejects(() => checkReleaseArtwork(async () => new Response(), null), /handler/);
-  await assert.rejects(() => checkConfiguredFeed('https://publisher.example.test/', null), /handler/);
-  await assert.rejects(() => checkReleaseArtwork(async () => ({ status: 206 }), () => {}));
-
-  const dir = makeTmp(t, 'f5-597-tools-');
-  const app = join(dir, 'app');
-  const library = join(dir, 'library.json');
-  mkdirSync(app);
-  const dds = Buffer.alloc(136);
-  dds.write('DDS ');
-  for (const [p, x] of [[4, 124], [12, 4], [16, 4], [76, 32]]) dds.writeUInt32LE(x, p);
-  const packed = deflateSync(dds);
-  const name = 'texture/panel.dds\0';
-  const words = (...args) => {
-    const b = Buffer.alloc(4 * args.length);
-    args.forEach((x, i) => b.writeUInt32LE(x, 4 * i));
-    return b;
-  };
-  const archiveData = Buffer.concat([
-    Buffer.from('EERT5000'),
-    words(1, 36 + packed.length, 0, 24, 0, name.length, name.length),
-    packed,
-    words(0, dds.length, 36, 2, packed.length, 0),
-    Buffer.from(name),
-  ]);
-  const row = {
-    name: 'akilleez_hd_web_starter.tre',
-    files: 1,
-    bytes: archiveData.length,
-    sha256: sha256(archiveData),
-  };
-  const catalog = { tag: 'test', starter: [row] };
-  const packPath = join(dir, row.name);
-  writeFileSync(packPath, archiveData);
-  writeFileSync(
-    library,
-    JSON.stringify({ version: 1, tier: 'starter', root: dir, stamps: [verifyArchive(packPath, row)], id: selection('starter', catalog).id }),
-  );
-  for (const bad of [null, undefined, [], { app: Symbol('a'), library, names: ['texture/panel.dds'] }, { app: dir + '\0x', library, names: ['texture/panel.dds'] }, { app, library: library + '\0x', names: ['texture/panel.dds'] }]) {
-    await assert.rejects(() => stageReleaseArtwork(bad, catalog));
-  }
-  const ok = await stageReleaseArtwork({ app, library, names: ['texture/panel.dds'] }, catalog);
-  assert.equal(ok.files.length, 1);
-
-  const badAction = spawnSync(process.execPath, [artworkTool, '__proto__', '--app', dir], { encoding: 'utf8', timeout: 10000 });
-  assert.equal(badAction.status, 1);
-  assert.match(badAction.stderr, /Use stage/);
-
-  const emptyAction = spawnSync(process.execPath, [artworkTool], { encoding: 'utf8', timeout: 10000 });
-  assert.equal(emptyAction.status, 1);
-  assert.match(emptyAction.stderr, /Use stage/);
+test('F5-597 tools: flywheel-activity and activity-graphic', async t => {
 
   assert.throws(() => measure(null), /Invalid report options/);
   assert.throws(() => measure([]), /Invalid report options/);
@@ -459,5 +403,4 @@ test('F5-597 historical end-to-end: indexToc, Assets, historicalFiles, and nativ
   const manifest = JSON.parse(catalog.manifest.toString('utf8'));
   assert.deepEqual(manifest.files.map(r => r.name), ['sku0_client.toc']);
   assert.equal('loose' in manifest, false);
-  assert.throws(() => validateLoose([{ name: 'shader/hd.sht', bytes: 40 }], 'historical'), /invalid loose/);
 });

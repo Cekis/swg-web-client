@@ -88,7 +88,7 @@ function initGitRepo(dir, env) {
   git('remote', 'set-url', '--push', 'origin', 'no_push');
   git('remote', 'add', 'fork', VALID_FORK_URL);
   git('update-ref', 'refs/remotes/fork/main', 'HEAD');
-  git('update-ref', 'refs/remotes/fork/hd-remaster-64bit', 'HEAD');
+  git('update-ref', 'refs/remotes/fork/work-branch', 'HEAD');
   return git;
 }
 
@@ -137,7 +137,7 @@ process.exit(r.status ?? 1);
   git('add', 'tools');
   git('commit', '-q', '-m', 'add harness tools');
   git('update-ref', 'refs/remotes/fork/main', 'HEAD');
-  git('update-ref', 'refs/remotes/fork/hd-remaster-64bit', 'HEAD');
+  git('update-ref', 'refs/remotes/fork/work-branch', 'HEAD');
   const env = { ...baseEnv, PATH: `${binDir}:${process.env.PATH || ''}` };
   const runShip = (args = []) =>
     spawnSync(process.execPath, [join(repo, 'tools', 'flywheel-ship.mjs'), ...args], {
@@ -332,7 +332,6 @@ test('ignores signals', async () => {
 });
 
 for (const [script, prefix] of [
-  ['check-native-refresh.mjs', 'native-art-test-'],
   ['check-native-viewport.mjs', 'native-viewport-'],
 ]) {
   for (const [sig1, sig2, expectedCode] of [
@@ -390,12 +389,10 @@ setInterval(() => {}, 1000);
 }
 
 test('check-native-viewport preserves process.once registration contract while re-arming and guarding cleanup', () => {
-  const refreshSrc = readFileSync(join(repoRoot, 'tools', 'check-native-refresh.mjs'), 'utf8');
   const viewportSrc = readFileSync(join(repoRoot, 'tools', 'check-native-viewport.mjs'), 'utf8');
-  assert.match(refreshSrc, /for \(const signal of \['SIGINT', 'SIGTERM'\]\) process\.on\(signal, onSignal\);/);
   assert.match(viewportSrc, /for \(const signal of \['SIGINT', 'SIGTERM'\]\) process\.once\(signal, onSignal\);/);
   assert.match(viewportSrc, /process\.once\(signal, onSignal\);\n\s*const first = !exitSignal;/);
-  for (const src of [refreshSrc, viewportSrc]) {
+  for (const src of [viewportSrc]) {
     assert.match(src, /once\(browser, 'exit'\)\.catch\(\(\) => \{\}\)/);
     assert.match(src, /finally \{\s*server\.closeAllConnections\(\);/);
   }

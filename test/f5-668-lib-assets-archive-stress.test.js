@@ -2,40 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { registerHooks } from 'node:module';
-import {
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  truncateSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { Assets, indexToc, meshParts } from '../lib/assets.js';
-import { isOrmSheet, openLibrary, selection } from '../lib/hd-library.js';
-import { artworkReader, parseArtwork, parseUniqueJson } from '../lib/native-artwork.js';
-import {
-  ENVIRONMENT_TAIL,
-  environmentPreset,
-  environmentProfiles,
-} from '../lib/native-environment.js';
+import { parseUniqueJson } from '../lib/unique-json.js';
 import {
   buildCatalog,
-  createNativeApp,
   parsePins,
-  readConfinedFile,
-} from '../lib/native-app.js';
-import {
-  parseReleaseIndex,
-  readBody,
-  readReleaseMember,
-} from '../lib/native-release-artwork.js';
-import { release } from '../lib/hd-release.js';
+  readConfinedFile } from '../lib/native-app.js';
 
 const MAX_HEAD = 16 * 1024 * 1024;
 const INT_MAX = 2147483647;
@@ -111,39 +87,6 @@ function makeBc3Orm() {
     buf.writeUInt32LE(val, at);
   }
   return buf;
-}
-
-function invokeRoute(route, { url, port = 8787, headers = {} }) {
-  return new Promise(resolve => {
-    let status = 0;
-    let resHeaders = {};
-    const chunks = [];
-    const req = {
-      url,
-      method: 'GET',
-      complete: true,
-      socket: { remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', localPort: port },
-      headers: { host: `127.0.0.1:${port}`, ...headers },
-    };
-    const res = {
-      writeHead(code, h = {}) {
-        status = code;
-        resHeaders = Object.fromEntries(
-          Object.entries(h).map(([k, v]) => [k.toLowerCase(), String(v)]),
-        );
-      },
-      end(data) {
-        if (data !== undefined) chunks.push(Buffer.isBuffer(data) ? data : Buffer.from(data));
-        const body = Buffer.concat(chunks);
-        resolve({ status, headers: resHeaders, body, json: () => JSON.parse(body.toString('utf8')) });
-      },
-      once() {},
-      destroy() {
-        resolve({ status, headers: resHeaders, body: Buffer.concat(chunks), destroyed: true });
-      },
-    };
-    Promise.resolve(route(req, res)).catch(err => resolve({ status: 0, error: err }));
-  });
 }
 
 test('F5-668 indexToc preserves { set } coverage contract, guards invalid targets, and bounds NUL archive tables', () => {
@@ -295,9 +238,6 @@ test('F5-668 Assets constructor stamps TOC from verified fd and handles corrupt/
   };
   const badShapeCatalog = { ...catalog, aliases: { models: { 'shader/bad_shape.sht': { path: 123, sha256: null } } } };
   const nullAliasCatalog = { ...catalog, aliases: { models: { 'shader/null_alias.sht': null } } };
-  assert.throws(() => selection('full', badShapeCatalog), /HD library changed or incomplete/);
-  assert.throws(() => selection('full', nullAliasCatalog), /HD library changed or incomplete/);
-  const libSel = selection('full', catalog);
   const receiptFile = join(hdDir, 'hd-library.json');
   const statStamp = s => [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':');
   // Restore valid sku0_client.toc for HD Assets load.
@@ -307,8 +247,6 @@ test('F5-668 Assets constructor stamps TOC from verified fd and handles corrupt/
       { name: 'shader/corrupt.sht', method: 2, offset: validCstb.length, length: 128, packed: 32 },
     ],
   }));
-  const opened1 = openLibrary;
-  assert.equal(typeof opened1, 'function');
   // Use SWG_HD_LIBRARY env temporarily to point Assets at the fixture receipt.
   const prevEnv = process.env.SWG_HD_LIBRARY;
   t.after(() => {
@@ -317,17 +255,6 @@ test('F5-668 Assets constructor stamps TOC from verified fd and handles corrupt/
   });
   const s1 = realpathSync.native(join(hdDir, starterRow.name));
   const s2 = realpathSync.native(join(hdDir, matRow.name));
-  writeFileSync(receiptFile, JSON.stringify({
-    version: 1,
-    root: hdDir,
-    tier: 'full',
-    id: libSel.id,
-    stamps: [statStamp(lstatSync(s1, { bigint: true })), statStamp(lstatSync(s2, { bigint: true }))],
-  }));
-  // Directly exercise openLibrary with custom catalog and bad ORM.
-  const lib = openLibrary(receiptFile, catalog);
-  assert.equal(lib.hasCompanion('texture/pbr/orm/panel_orm.dds'), true);
-  assert.equal(isOrmSheet(Buffer.alloc(144)), false);
   // Exercise Assets HD alias fallback directly via module hook for hd-release.js.
   const hook = registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -368,7 +295,7 @@ test('F5-668 Assets constructor stamps TOC from verified fd and handles corrupt/
   assert.equal(badAliasAssets.file('shader/null_alias.sht'), undefined);
 });
 
-test('F5-668 native-app hardens parsePins, loadLoosePins duplicate keys, readConfinedFile ceilings, and buildCatalog bounds', async t => {
+test('F5-668 native-app hardens parsePins, readConfinedFile ceilings, and buildCatalog bounds', async t => {
   const root = makeTempDir(t, 'f5-668-native-');
   const appDir = join(root, 'app');
   const gameDir = join(root, 'game');
@@ -430,38 +357,9 @@ test('F5-668 native-app hardens parsePins, loadLoosePins duplicate keys, readCon
     );
   }
 
-  // loadLoosePins rejects duplicate JSON keys in loose.json.
-  writeFileSync(join(appDir, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
-  writeFileSync(join(appDir, 'indices.json'), JSON.stringify([{
-    name: 'sku0_client.tre',
-    role: 'stock',
-    priority: 0,
-    bytes: tre.length,
-    head: 36,
-    sha256: sha256(tre.subarray(0, 36)),
-  }]));
-  mkdirSync(join(gameDir, 'ui'));
-  const uiData = Buffer.alloc(64, 0x11);
-  writeFileSync(join(gameDir, 'ui/a.ui'), uiData);
-  writeFileSync(
-    join(appDir, 'loose.json'),
-    `[{"name":"ui/a.ui","name":"ui/a.ui","bytes":64,"sha256":"${sha256(uiData)}"}]`,
-  );
-  const route = createNativeApp({
-    appDir,
-    game: { status: async () => ({ ready: true, folder: gameDir, edition: 'hd' }) },
-  });
-  const res = await invokeRoute(route, {
-    url: '/native/archive/manifest',
-    headers: { 'x-swg-archive': 'range-v1' },
-  });
-  assert.equal(res.status, 409);
-  assert.deepEqual(res.json(), { error: 'archives' });
 });
 
-test('F5-668 native-artwork parseUniqueJson, artworkReader coalescing, and native-release-artwork bounds', async t => {
-  const root = makeTempDir(t, 'f5-668-art-');
-
+test('F5-668 parseUniqueJson refuses every kind of repeated key', () => {
   // Duplicate keys including escaped, __proto__, constructor, and nested array object.
   for (const dup of [
     '{"a":1,"a":2}',
@@ -470,110 +368,7 @@ test('F5-668 native-artwork parseUniqueJson, artworkReader coalescing, and nativ
     '{"constructor":1,"constructor":2}',
     '{"a":[1,{"x":1,"x":2}]}',
   ]) {
-    assert.throws(() => parseUniqueJson(dup), /Invalid native artwork update/);
+    assert.throws(() => parseUniqueJson(dup), /Invalid JSON/);
   }
-  assert.throws(() => parseArtwork('{"version":1,"files":[{"name":"texture/a.dds","bytes":132,"sha256":"' + 'a'.repeat(64) + '","bytes":132}]}'));
-
-  // artworkReader coalesces concurrent calls and leaves base.lookup untouched on corrupt blob.
-  const artDir = join(root, '.swg-artwork');
-  const blobDir = join(artDir, 'blobs');
-  mkdirSync(blobDir, { recursive: true });
-  const badBlob = Buffer.alloc(132, 0x99);
-  const goodHash = sha256(Buffer.alloc(132, 0x22));
-  writeFileSync(join(blobDir, goodHash), badBlob);
-  writeFileSync(join(artDir, 'active.json'), JSON.stringify({
-    version: 1,
-    files: [{ name: 'texture/t.dds', bytes: 132, sha256: goodHash }],
-  }));
-  const base = { edition: 'hd', manifest: Buffer.from('{"version":1,"files":[]}'), lookup: new Map() };
-  let feedCalls = 0;
-  const reader = artworkReader(root, base, {
-    identity: s => [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':'),
-    readAt: async ({ path }, off, len) => readFileSync(path).subarray(off, off + len),
-    validateLoose: () => {},
-    feed: async () => {
-      feedCalls++;
-      await new Promise(r => setTimeout(r, 20));
-      return { directory: root, status: 'current' };
-    },
-  });
-  const [r1, r2] = await Promise.all([reader(), reader()]);
-  assert.equal(feedCalls, 1);
-  assert.equal(r1.status, 'offline');
-  assert.equal(r2.status, 'offline');
-  assert.equal(base.lookup.size, 0);
-
-  // parseReleaseIndex rejects unsorted/duplicate/overflowing entries.
-  const pack = release.core[0];
-  assert.throws(() => parseReleaseIndex({
-    version: 2,
-    tag: release.tag,
-    files: [{
-      name: 'texture/a.dds',
-      bytes: 132,
-      sha256: 'a'.repeat(64),
-      archive: pack.name,
-      offset: pack.bytes - 10,
-      packed: 20,
-      method: 2,
-    }],
-  }));
-
-  // readBody rejects truncated body and aborts cleanly via async-iterable body too.
-  const truncated = new Response(new ReadableStream({
-    start(ctrl) { ctrl.enqueue(new Uint8Array(5)); ctrl.close(); },
-  }), { headers: { 'content-length': '10' } });
-  await assert.rejects(() => readBody(truncated, 10));
-
-  const ac = new AbortController();
-  const asyncBody = {
-    async *[Symbol.asyncIterator]() {
-      yield new Uint8Array(2);
-      await new Promise(r => setTimeout(r, 50));
-      yield new Uint8Array(2);
-    },
-    cancel: async () => {},
-  };
-  const p = readBody({ headers: new Headers({ 'content-length': '4' }), redirected: false, body: asyncBody }, 4, ac.signal);
-  setTimeout(() => ac.abort(new Error('stop')), 10);
-  await assert.rejects(() => p, /stop/);
-
-  // readReleaseMember rejects trailing zlib garbage after valid compressed payload.
-  const plain = Buffer.alloc(132, 0x41);
-  const z = deflateSync(plain);
-  const padded = Buffer.concat([z, Buffer.from('junk')]);
-  await assert.rejects(
-    () => readReleaseMember(
-      async () => new Response(padded, {
-        status: 206,
-        headers: {
-          'content-range': `bytes 36-${36 + padded.length - 1}/1000`,
-          'content-length': String(padded.length),
-        },
-      }),
-      {
-        url: 'https://github.com/Akilleez-QA/swg-web-client/releases/download/v0/a.tre',
-        total: 1000,
-        offset: 36,
-        packed: padded.length,
-        method: 2,
-        bytes: plain.length,
-        sha256: sha256(plain),
-      },
-    ),
-    /Invalid artwork release index or member/,
-  );
 });
 
-test('F5-668 native-environment enforces Buffer check, size ceiling, same-string locality, and linear worst-case time', () => {
-  assert.equal(environmentPreset('not a buffer'), null);
-  assert.equal(environmentPreset(new Uint8Array(16)), null);
-  assert.equal(environmentPreset(Buffer.alloc(ENVIRONMENT_TAIL + 1)), null);
-
-  // Adversarial 4 MiB buffer with repeated prefix markers stays fast and returns null.
-  const adv = Buffer.from('vec2 tileOffset(\0'.repeat(200_000));
-  assert.ok(adv.length <= ENVIRONMENT_TAIL);
-  const t0 = performance.now();
-  assert.deepEqual(environmentProfiles(adv), { terrain: null, materials: null });
-  assert.ok(performance.now() - t0 < 500, 'environmentProfiles exceeded linear time budget');
-});

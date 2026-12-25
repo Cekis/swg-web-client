@@ -224,7 +224,7 @@ before(() => {
   writeFileSync(join(conflictTemplateRepo, 'tools', 'flywheel-eval.mjs'), STUB_EVAL_SOURCE, 'utf8');
   writeFileSync(join(conflictTemplateRepo, 'README.md'), 'line 1\nline 2\n', 'utf8');
 
-  runTplGit(conflictTemplateRepo, ['init', '-q', '-b', 'hd-remaster-64bit']);
+  runTplGit(conflictTemplateRepo, ['init', '-q', '-b', 'work-branch']);
   runTplGit(conflictTemplateRepo, ['config', 'user.name', 'Conflict Test']);
   runTplGit(conflictTemplateRepo, ['config', 'user.email', 'conflict-test@example.invalid']);
   runTplGit(conflictTemplateRepo, ['config', 'commit.gpgSign', 'false']);
@@ -235,7 +235,7 @@ before(() => {
   conflictTemplateHead = runTplGit(conflictTemplateRepo, ['rev-parse', 'HEAD']);
   runTplGit(conflictTemplateRepo, ['push', '-q', conflictTemplateOrigin, `${conflictTemplateHead}:refs/heads/main`]);
   runTplGit(conflictTemplateRepo, ['push', '-q', conflictTemplateFork, `${conflictTemplateHead}:refs/heads/main`]);
-  runTplGit(conflictTemplateRepo, ['push', '-q', conflictTemplateFork, `${conflictTemplateHead}:refs/heads/hd-remaster-64bit`]);
+  runTplGit(conflictTemplateRepo, ['push', '-q', conflictTemplateFork, `${conflictTemplateHead}:refs/heads/work-branch`]);
   conflictTemplateRepoConfig = readFileSync(join(conflictTemplateRepo, '.git', 'config'), 'utf8');
 
   runTplGit(conflictTemplateRoot, ['clone', '-q', '--branch', 'main', conflictTemplateFork, conflictTemplateSibling]);
@@ -319,7 +319,7 @@ function createConflictHarness(t, {
       const forkRefsDir = join(repo, '.git', 'refs', 'remotes', 'fork');
       mkdirSync(forkRefsDir, { recursive: true });
       writeFileSync(join(forkRefsDir, 'main'), `${initialHead}\n`, 'utf8');
-      writeFileSync(join(forkRefsDir, 'hd-remaster-64bit'), `${initialHead}\n`, 'utf8');
+      writeFileSync(join(forkRefsDir, 'work-branch'), `${initialHead}\n`, 'utf8');
     }
     writeFileSync(join(repo, '.git', 'config'), `${blocks.join('\n')}\n`, 'utf8');
   } else {
@@ -338,7 +338,7 @@ function createConflictHarness(t, {
         runGit(repo, ['remote', 'set-url', '--push', 'fork', forkPushUrl]);
       }
       runGit(repo, ['update-ref', 'refs/remotes/fork/main', initialHead]);
-      runGit(repo, ['update-ref', 'refs/remotes/fork/hd-remaster-64bit', initialHead]);
+      runGit(repo, ['update-ref', 'refs/remotes/fork/work-branch', initialHead]);
     }
   }
 
@@ -436,10 +436,9 @@ test('real non-fast-forward race against bare fork succeeds on attempt 2 with ze
 
   assert.match(
     res.stdout,
-    new RegExp(`flywheel:ship: PUSHED ${shippedHead.slice(0, 7)} -> fork/main & fork/hd-remaster-64bit \\(rebased=true, attempts=2, origin=no_push\\)`),
+    new RegExp(`flywheel:ship: PUSHED ${shippedHead.slice(0, 7)} -> fork/main \\(rebased=true, attempts=2, origin=no_push\\)`),
   );
   assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/main']), shippedHead);
-  assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/hd-remaster-64bit']), shippedHead);
   assert.equal(h.runGit(h.repo, ['rev-parse', 'refs/heads/local/akilleez-flywheel']), shippedHead);
   // Real rebase incorporated the peer commit as an ancestor of shippedHead.
   h.runGit(h.repo, ['merge-base', '--is-ancestor', peers[0].sha, shippedHead]);
@@ -462,10 +461,6 @@ test('real non-fast-forward race against bare fork succeeds on attempt 2 with ze
   assertNoOriginPush(gitCalls, h.bareOrigin, h.initialHead, h.runGit);
   const pushCalls = gitCalls.filter(c => c.args[0] === 'push');
   assert.equal(pushCalls.filter(c => (c.args[2] || '').endsWith(':refs/heads/main')).length, 2);
-  assert.equal(
-    pushCalls.filter(c => c.args[2] === `${shippedHead}:refs/heads/hd-remaster-64bit`).length,
-    1,
-  );
 });
 
 test('two consecutive real non-fast-forward races succeed on attempt 3 with zero push to origin', t => {
@@ -489,14 +484,12 @@ test('two consecutive real non-fast-forward races succeed on attempt 3 with zero
   }
   assert.match(res.stdout, /rebased=true, attempts=3, origin=no_push/);
   assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/main']), shippedHead);
-  assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/hd-remaster-64bit']), shippedHead);
   assert.equal(readJsonLines(h.evalLog).length, 3);
   assertCleanRepoState(h.runGit, h.repo);
 
   const gitCalls = readJsonLines(h.gitLog);
   assertNoOriginPush(gitCalls, h.bareOrigin, h.initialHead, h.runGit);
   assert.equal(gitCalls.filter(c => c.args[0] === 'push' && (c.args[2] || '').endsWith(':refs/heads/main')).length, 3);
-  assert.equal(gitCalls.filter(c => c.args[0] === 'push' && (c.args[2] || '').endsWith(':refs/heads/hd-remaster-64bit')).length, 1);
 });
 
 test('retry-path rebase conflict after real non-fast-forward aborts cleanly and leaves origin untouched', t => {
@@ -517,7 +510,7 @@ test('retry-path rebase conflict after real non-fast-forward aborts cleanly and 
   assert.equal(peers.length, 1);
 
   assertCleanRepoState(h.runGit, h.repo);
-  assert.equal(h.runGit(h.repo, ['branch', '--show-current']), 'hd-remaster-64bit');
+  assert.equal(h.runGit(h.repo, ['branch', '--show-current']), 'work-branch');
   const localContent = readFileSync(join(h.repo, 'README.md'), 'utf8');
   assert.equal(localContent, 'LOCAL RETRY EDIT\nline 2\n');
   assert.doesNotMatch(localContent, /<<<<<<<|=======|>>>>>>>/);
@@ -528,13 +521,12 @@ test('retry-path rebase conflict after real non-fast-forward aborts cleanly and 
   const gitCalls = readJsonLines(h.gitLog);
   assertNoOriginPush(gitCalls, h.bareOrigin, h.initialHead, h.runGit);
   assert.equal(gitCalls.some(c => c.args[0] === 'rebase' && c.args[1] === '--abort'), true);
-  // Exactly one push attempted (the rejected fork/main push on attempt 1); no hd-remaster-64bit push.
+  // Exactly one push attempted (the rejected fork/main push on attempt 1); no work-branch push.
   const pushCalls = gitCalls.filter(c => c.args[0] === 'push');
   assert.equal(pushCalls.length, 1);
   assert.match(pushCalls[0].args[2], /:refs\/heads\/main$/);
 
   assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/main']), peers[0].sha);
-  assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/hd-remaster-64bit']), h.initialHead);
 });
 
 test('initial rebase conflict aborts cleanly, preserves local commit without markers, and never pushes', t => {
@@ -550,7 +542,7 @@ test('initial rebase conflict aborts cleanly, preserves local commit without mar
   assert.match(res.stderr, /CONFLICT \(content\): Merge conflict in README\.md/);
 
   assertCleanRepoState(h.runGit, h.repo);
-  assert.equal(h.runGit(h.repo, ['branch', '--show-current']), 'hd-remaster-64bit');
+  assert.equal(h.runGit(h.repo, ['branch', '--show-current']), 'work-branch');
   const localContent = readFileSync(join(h.repo, 'README.md'), 'utf8');
   assert.equal(localContent, 'LOCAL INITIAL EDIT\nline 2\n');
   assert.doesNotMatch(localContent, /<<<<<<<|=======|>>>>>>>/);
@@ -563,7 +555,6 @@ test('initial rebase conflict aborts cleanly, preserves local commit without mar
   assertNoOriginPush(gitCalls, h.bareOrigin, h.initialHead, h.runGit);
 
   assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/main']), peerHead);
-  assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/hd-remaster-64bit']), h.initialHead);
 });
 
 test('retry-path eval failure after clean race rebase stops without pushing again', t => {
@@ -592,7 +583,6 @@ test('retry-path eval failure after clean race rebase stops without pushing agai
   const pushCalls = gitCalls.filter(c => c.args[0] === 'push');
   assert.equal(pushCalls.length, 1, 'must not push again after retry eval fails');
   assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/main']), peers[0].sha);
-  assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/hd-remaster-64bit']), h.initialHead);
 });
 
 test('remote-guard refusals (initial and pre-push TOCTOU) never invoke git push', t => {
@@ -676,6 +666,5 @@ test('remote-guard refusals (initial and pre-push TOCTOU) never invoke git push'
     assert.equal(gitCalls.filter(g => g.args[0] === 'push').length, 0, `${c.label}: TOCTOU guard must block git push`);
     assert.equal(h.runGit(h.bareOrigin, ['rev-parse', 'refs/heads/main']), h.initialHead);
     assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/main']), h.initialHead);
-    assert.equal(h.runGit(h.bareFork, ['rev-parse', 'refs/heads/hd-remaster-64bit']), h.initialHead);
   }
 });

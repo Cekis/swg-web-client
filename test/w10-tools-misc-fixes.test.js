@@ -256,37 +256,18 @@ test('w10 render-graph-summary: scrubs realRoot/resolvedRoot, redacts apostrophe
   assert.match(src, /return \{ buf: buf\.subarray\(0, total\), stamp \}/);
 });
 
-// --- 2. tools/check-native-refresh.mjs & tools/check-native-viewport.mjs ---
+// --- 2. tools/check-native-viewport.mjs ---
 
-test('w10 check-native-refresh and check-native-viewport: ReDoS-safe OSC strip, 512 cap, deadlines, and .catch before .finally', () => {
-  const refreshSrc = readFileSync(join(TOOLS_DIR, 'check-native-refresh.mjs'), 'utf8');
+test('w10 check-native-viewport: deadline, and .catch before .finally', () => {
   const viewportSrc = readFileSync(join(TOOLS_DIR, 'check-native-viewport.mjs'), 'utf8');
 
-  // Exclude \x9d from OSC body and cap statusText to 512 before stripping.
-  assert.ok(refreshSrc.includes('[^\\x07\\x1b\\x9c\\x9d]*'), 'OSC regex must exclude \\x9d');
-  assert.ok(refreshSrc.includes('.slice(0, 512)'), 'statusText must be capped to 512');
-  assert.ok(refreshSrc.indexOf('.slice(0, 512)') < refreshSrc.indexOf('[^\\x07\\x1b\\x9c\\x9d]*'));
-
-  // Wall-clock deadline (15_000 ms) on polling loops and .catch(() => {}) before .finally().
-  assert.match(refreshSrc, /const deadline = Date\.now\(\) \+ 15_000;/);
-  assert.match(refreshSrc, /for \(let i = 0; i < 200 && Date\.now\(\) < deadline; i\+\+\)/);
-  assert.match(refreshSrc, /cleanup\(true, !first\)\.catch\(\(\) => \{\}\)\.finally\(\(\) => process\.exit/);
-
+  // Wall-clock deadline (15_000 ms) on the polling loop and .catch(() => {}) before .finally().
   assert.match(viewportSrc, /const deadline = Date\.now\(\) \+ 15_000;/);
   assert.match(viewportSrc, /for \(let i = 0; i < 100 && Date\.now\(\) < deadline; i\+\+\)/);
   assert.match(viewportSrc, /cleanup\(true, !first\)\.catch\(\(\) => \{\}\)\.finally\(\(\) => process\.exit/);
 
-  // ReDoS runtime check on the OSC regex with 50k \x9d characters.
-  const oscRe = /(?:\x1b\]|\x9d)[^\x07\x1b\x9c\x9d]*(?:\x07|\x1b\\|\x9c)/g;
-  const evil = '\x9d'.repeat(50_000);
-  const t0 = performance.now();
-  const stripped = evil.replace(oscRe, '');
-  const dt = performance.now() - t0;
-  assert.equal(stripped.length, 50_000);
-  assert.ok(dt < 15, `OSC regex took ${dt.toFixed(2)} ms on 50k \\x9d`);
-
   // Linear context-error helper replaces quadratic /context.*(destroyed|found)/i ReDoS.
-  for (const [name, src] of [['refresh', refreshSrc], ['viewport', viewportSrc]]) {
+  for (const [name, src] of [['viewport', viewportSrc]]) {
     assert.doesNotMatch(src, /\/context\.\*\(destroyed\|found\)\/i/, `${name} must not use quadratic context regex`);
     assert.match(src, /function isTransientContextError\(error\)/, `${name} must define isTransientContextError`);
   }
@@ -354,7 +335,7 @@ test('w10 native-coverage: enforces MAX_TOC_BYTES (32 MiB) before readFileSync a
   const lookup = new Map([['0'.repeat(32), record]]);
   const files = [{ name: 'huge.toc', id: '0'.repeat(32), bytes: hugeLen }];
   const rows = [{ name: 'huge.toc', role: 'stock', priority: 0, bytes: hugeLen, head: hugeLen, sha256: '0'.repeat(64) }];
-  const catalog = { edition: 'hd', files, lookup, manifest: JSON.stringify({ files, loose: [] }) };
+  const catalog = { edition: 'source', files, lookup, manifest: JSON.stringify({ files, playerFiles: [] }) };
 
   const cap = nativeCoverage(['texture/surface.dds']);
   cap.start(catalog, rows);
@@ -473,7 +454,7 @@ test('d64bd026 flywheel-doctor: scrubs symlinked & relative host paths in nodeSy
   }
 });
 
-test('d64bd026 render-graph-summary formatMarkdown null-proto code, CLI null-proto guards, and export-native-artwork write() primaryError', async (t) => {
+test('d64bd026 render-graph-summary formatMarkdown null-proto code, and CLI null-proto guards', async () => {
   const { pathToFileURL } = await import('node:url');
   const { formatMarkdown } = await import('../tools/native-render-graph-summary.mjs');
 
@@ -496,39 +477,4 @@ test('d64bd026 render-graph-summary formatMarkdown null-proto code, CLI null-pro
 
   const actSrc = readFileSync(join(TOOLS_DIR, 'flywheel-activity.mjs'), 'utf8');
   assert.match(actSrc, /redactSecrets\(error\?\.message \?\? error\)/);
-
-  // 3. export-native-artwork write() preserves primaryError when finally unlinkSync fails.
-  const work = makeTmp(t, 'd64-exp-write-');
-  const hookKey = '__d64ExportWriteHook';
-  let expSrc = readFileSync(join(TOOLS_DIR, 'export-native-artwork.mjs'), 'utf8')
-    .replace("'../lib/native-artwork.js'", JSON.stringify(pathToFileURL(join(LIB_DIR, 'native-artwork.js')).href))
-    .replace("'./native-artwork.mjs'", JSON.stringify(pathToFileURL(join(TOOLS_DIR, 'native-artwork.mjs')).href))
-    .replace(
-      'renameSync, rmdirSync, unlinkSync, writeFileSync,',
-      `renameSync as _renameSync, rmdirSync, unlinkSync as _unlinkSync, writeFileSync,`,
-    );
-  expSrc = expSrc.replace(
-    "import { isDeepStrictEqual } from 'node:util';",
-    `import { isDeepStrictEqual } from 'node:util';
-const renameSync = (...a) => globalThis.${hookKey}?.renameSync ? globalThis.${hookKey}.renameSync(_renameSync, ...a) : _renameSync(...a);
-const unlinkSync = (...a) => globalThis.${hookKey}?.unlinkSync ? globalThis.${hookKey}.unlinkSync(_unlinkSync, ...a) : _unlinkSync(...a);`,
-  );
-  expSrc += '\nexport { write };\n';
-  const modFile = join(work, 'exp-write-mod.mjs');
-  writeFileSync(modFile, expSrc, 'utf8');
-  const expMod = await import(pathToFileURL(modFile).href + `?t=${Date.now()}`);
-
-  const targetFile = join(work, 'active.json');
-  globalThis[hookKey] = {
-    renameSync: () => { const e = new Error('disk full'); e.code = 'ENOSPC'; throw e; },
-    unlinkSync: () => { const e = new Error('cleanup denied'); e.code = 'EACCES'; throw e; },
-  };
-  try {
-    assert.throws(
-      () => expMod.write(targetFile, '{"ok":true}', true),
-      err => err?.code === 'ENOSPC' && err.message === 'disk full',
-    );
-  } finally {
-    delete globalThis[hookKey];
-  }
 });

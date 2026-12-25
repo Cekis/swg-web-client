@@ -9,7 +9,7 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 export function bareGateway() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'swg-bare-gateway-')));
   process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
-  for (const name of ['server.js', 'package.json', 'lib', 'public', 'hd']) cpSync(join(ROOT, name), join(dir, name), { recursive: true });
+  for (const name of ['server.js', 'package.json', 'lib', 'public']) cpSync(join(ROOT, name), join(dir, name), { recursive: true });
   // Packages are linked, not copied; a gateway that needs none has no such folder.
   if (existsSync(join(ROOT, 'node_modules'))) symlinkSync(realpathSync(join(ROOT, 'node_modules')), join(dir, 'node_modules'), 'junction');
   return join(dir, 'server.js');

@@ -4,9 +4,6 @@ import { createHash } from 'node:crypto';
 import { filterStockConfig, mapStockRestore } from '../public/native/stock.mjs';
 import { projectAabbToScreenRect, mat4Create, mat4OrthoGL } from '../public/native/frustum-hiz-cull.mjs';
 import { importArchives } from '../public/native/opfs-import.mjs';
-import { environmentPreset, environmentProfiles } from '../lib/native-environment.js';
-import { createPbrProfileResolver, validateSidecar } from '../public/native/pbr-profile.mjs';
-import { names, terrain, keys, shaderParts } from '../tools/native-environment-fixture.mjs';
 
 const sha256 = buf => createHash('sha256').update(buf).digest('hex');
 
@@ -229,71 +226,3 @@ test('RT-08-05: importArchives truncates and removes .part on QuotaExceededError
   assert.deepEqual(netStore.removed, []);
 });
 
-test('RT-16-11: environmentPreset and environmentProfiles enforce NUL/start boundaries before markers', () => {
-  const validTerrain = Buffer.from([...names, terrain, ''].join('\0'));
-  assert.ok(environmentPreset(validTerrain) !== null);
-
-  // Prefixing any terrain marker with junk (e.g. FooClientTerrain\0) must NOT match
-  for (const target of ['ClientTerrain', 'distanceFogPercent', 'NextGen/Renderer', 'groundFilterMode']) {
-    const spoofed = names.map(n => (n === target ? 'Foo' + n : n));
-    const buf = Buffer.from([...spoofed, terrain, ''].join('\0'));
-    assert.equal(environmentPreset(buf), null, `should reject spoofed prefix for ${target}`);
-  }
-
-  // A spoofed marker appearing BEFORE the real NUL-bounded marker must still allow matching
-  const withDecoyFirst = Buffer.concat([Buffer.from('FooClientTerrain\0'), validTerrain]);
-  assert.ok(environmentPreset(withDecoyFirst) !== null);
-
-  // Material settings also require NUL/start boundary
-  const validBoth = Buffer.concat([validTerrain, Buffer.from([...keys, shaderParts.join(' '), ''].join('\0'))]);
-  assert.ok(environmentProfiles(validBoth).materials !== null);
-
-  const spoofedKeys = keys.map(k => (k === 'remasterBump' ? 'X' + k : k));
-  const spoofedBoth = Buffer.concat([validTerrain, Buffer.from([...spoofedKeys, shaderParts.join(' '), ''].join('\0'))]);
-  const res = environmentProfiles(spoofedBoth);
-  assert.ok(res.terrain !== null);
-  assert.equal(res.materials, null);
-});
-
-test('RT-16-12: dual-bias pixel_program_rules preserve anisotropy_bias and unsafe regexes are rejected', () => {
-  const sidecar = {
-    schema_version: 1,
-    format: 'swg_nextgen_pbr_materials_sidecar',
-    families: {
-      default_dielectric: {
-        id: 0, display_name: 'default_dielectric', roughness: 0.5, metallic: 0.0, F0: 0.04,
-        F0_from_albedo: false, sss: 0.0, sss_radius_rgb: [0, 0, 0], coat: 0.0, clearCoatRoughness: 0.25,
-        sheen: 0.0, sheenRoughness: 0.5, anisotropy: 0.0, ior: 1.5, thinFilmWeight: 0.0,
-        thinFilmThicknessNm: 0.0, thinFilmIOR: 1.45, emissiveScale: 0.0,
-        specMapInvertToRoughness: true, alphaCutout: false, blendModeHint: 'opaque',
-      },
-    },
-    family_aliases: {},
-    pattern_rules: [
-      { priority: 1, family: 'default_dielectric', regex: '(a+)+' },
-      { priority: 2, family: 'default_dielectric', regex: '(a|aa)+' },
-      { priority: 3, family: 'default_dielectric', regex: '([a-z]+){2,}' },
-      { priority: 4, family: 'default_dielectric', regex: '((a+)){2}' },
-      { priority: 5, family: 'default_dielectric', regex: 'a'.repeat(513) },
-      { priority: 6, family: 'default_dielectric', regex: 'foo[+]*' },
-      { priority: 7, family: 'default_dielectric', regex: '\\(a+\\)+' },
-    ],
-    pixel_program_rules: [
-      { contains: 'envmask_spec', coat_bias: 0.3, anisotropy_bias: 0.4, roughness_delta: -0.1 },
-    ],
-    curated_overrides: {},
-  };
-
-  // Dual-bias rule applies coat_bias, anisotropy_bias, and roughness_delta once
-  const resolver = createPbrProfileResolver(sidecar);
-  const out = resolver.resolve('some_prop', { pixelProgram: 'shader/a_envmask_spec_ps20.psh' });
-  assert.ok(Math.abs(out.coat - 0.3) < 1e-12);
-  assert.ok(Math.abs(out.anisotropy - 0.4) < 1e-12);
-  assert.ok(Math.abs(out.roughness - 0.4) < 1e-12);
-
-  // All 5 unsafe regexes rejected; the 2 safe regexes accepted
-  assert.equal(resolver.compileErrors.length, 5);
-  const report = validateSidecar(sidecar);
-  assert.equal(report.ok, false);
-  assert.equal(report.errors.length, 5);
-});

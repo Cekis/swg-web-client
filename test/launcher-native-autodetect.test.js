@@ -56,7 +56,7 @@ test('THIRD-PARTY-NOTICES.txt covers required components and stays hygiene-clean
     'compiler-rt', 'zlib', 'Three.js', 'miniaudio', 'dr_wav', 'dr_mp3',
     'Boost', 'config.hpp', 'smart_ptr.hpp', 'static_assert.hpp', 'utility.hpp',
     'Crypto++', 'Wei Dai', 'Colin Plumb', 'Blat', 'gensock', 'Heron',
-    'SWG-Source/client-tools', 'https://github.com/Akilleez-QA/swg-web-client',
+    'SWG-Source/client-tools', 'native/third_party/fetch-third-party.sh',
   ]) {
     assert.ok(notices.includes(name), `missing notice for ${name}`);
   }

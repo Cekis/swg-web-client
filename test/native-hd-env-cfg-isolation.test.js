@@ -11,7 +11,7 @@ import vm from 'node:vm';
 import { historicalFiles } from '../lib/native-historical.js';
 import { filterStockConfig, mapStockRestore, stockLines } from '../public/native/stock.mjs';
 import { attachUserProfile, boot, checkLaunch, sameLaunch } from '../public/native/boot.mjs';
-import { CFG_NAMES, HD_CFG_NAMES, STOCK_CFG_NAMES, createNativeApp } from '../lib/native-app.js';
+import { CFG_NAMES, STOCK_CFG_NAMES, createNativeApp } from '../lib/native-app.js';
 
 const USERFS_PATH = fileURLToPath(new URL('../native/platform/wasm/userfs/library_swg_userfs.js', import.meta.url));
 const BOOT_PATH = fileURLToPath(new URL('../public/native/boot.mjs', import.meta.url));
@@ -61,7 +61,6 @@ function makeFakeUserFsAttach(clean, initialRows) {
 
 test('hd_environment.cfg is absent from gateway CFG allowlists and rejected by checkLaunch/sameLaunch', () => {
   assert.equal(STOCK_CFG_NAMES.includes('hd_environment.cfg'), false);
-  assert.equal(HD_CFG_NAMES.includes('hd_environment.cfg'), false);
   assert.equal(CFG_NAMES.includes('hd_environment.cfg'), false);
   assert.equal(CFG_NAMES.includes('terrain.cfg'), false);
 
@@ -71,8 +70,8 @@ test('hd_environment.cfg is absent from gateway CFG allowlists and rejected by c
     { ready: true, bootId, edition: 'historical', profileNamespace: 'swg-v1-historical-0123456789ab', cfgs: ['HD_ENVIRONMENT.CFG'], args: ['--'] },
     { ready: true, bootId, edition: 'historical', profileNamespace: 'swg-v1-historical-0123456789ab', cfgs: [], args: ['--', '@hd_environment.cfg'] },
     { ready: true, bootId, edition: 'historical', profileNamespace: 'swg-v1-historical-0123456789ab', cfgs: ['historical.cfg'], args: ['--', '@historical.cfg', '@hd_environment.cfg'] },
-    { ready: true, bootId, edition: 'hd', profileNamespace: 'swg-v1-hd-0123456789ab', cfgs: ['hd_environment.cfg'], args: ['--', '@custom.cfg', '@remaster_gfx.cfg'] },
-    { ready: true, bootId, edition: 'hd', profileNamespace: 'swg-v1-hd-0123456789ab', cfgs: [], args: ['--', '@custom.cfg', '@remaster_gfx.cfg', '@hd_environment.cfg'] },
+    { ready: true, bootId, edition: 'historical', profileNamespace: 'swg-v1-historical-0123456789ab', cfgs: ['hd_environment.cfg'], args: ['--'] },
+    { ready: true, bootId, edition: 'historical', profileNamespace: 'swg-v1-historical-0123456789ab', cfgs: [], args: ['--', '@hd_environment.cfg'] },
   ];
   for (const cfg of badConfigs) {
     assert.throws(() => checkLaunch(cfg), /Invalid native selection/);

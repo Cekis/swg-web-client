@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import test from 'node:test';
 import vm from 'node:vm';
 
-import { displayProp } from '../lib/display-props.js';
-import { exteriorParts, staticExteriorDecoder } from '../lib/exterior-assembly.js';
+import { displayProp, ownEffect } from './fixtures/display-props-own-effect.mjs';
 import {  bakedSubset,   } from '../lib/original-wall.js';
 import { LOT, Lots, footprintFor, footprintLots, readFootprint, rotationOf, templateParams } from '../lib/placement.js';
-import {  treeMaterial,   windsweptSurface } from '../lib/tree-model.js';
 
 function chunk(tag, ...parts) {
   const body = Buffer.concat(parts.map(p => Buffer.isBuffer(p) ? p : Buffer.from(p)));
@@ -18,8 +15,6 @@ function chunk(tag, ...parts) {
 }
 const form = (tag, ...parts) => chunk('FORM', Buffer.from(tag, 'latin1'), ...parts);
 const cstr = s => Buffer.from(s + '\0', 'latin1');
-const sha256 = b => createHash('sha256').update(b).digest('hex');
-
 // Wrap a Buffer inside a larger ArrayBuffer with sentinel padding before & after
 // to catch any reader that ignores byteOffset / byteLength.
 function offsetView(buf, before = 13, after = 17) {
@@ -129,126 +124,6 @@ function makeFootprint(width = 2, height = 2, rows = ['FF', 'H.'], pivotX = 0, p
   return form('FOOT', form('0000', chunk('INFO', info), chunk('PRNT', prnt)));
 }
 
-function makeTreeLod(name = 'decd_windswept') {
-  const sphr = Buffer.alloc(16);
-  sphr.writeFloatLE(0, 0);
-  sphr.writeFloatLE(2, 4);
-  sphr.writeFloatLE(0, 8);
-  sphr.writeFloatLE(5, 12);
-  const info = Buffer.alloc(12);
-  info.writeInt32LE(0, 0);
-  info.writeFloatLE(0, 4);
-  info.writeFloatLE(40, 8);
-  const chld = Buffer.alloc(4);
-  chld.writeInt32LE(0, 0);
-  return form('DTLA', form('0007',
-    form('EXSP', chunk('SPHR', sphr)),
-    chunk('PIVT', [1]),
-    chunk('INFO', info),
-    form('DATA', chunk('CHLD', chld, cstr(`mesh/${name}_l0.msh`))),
-  ));
-}
-
-function makeTreeShader(main = 'texture/decd_windswept_leaf2.dds', blend = true) {
-  return form('SSHT', form('0000',
-    chunk('NAME', cstr(blend ? 'effect/a_alpha_bump.eft' : 'effect/a_simple_bump.eft')),
-    form('TXM ', chunk('DATA', cstr('NIAM')), chunk('NAME', cstr(main))),
-  ));
-}
-
-function makeExteriorFixture() {
-  const mesh = form('MESH', chunk('DATA', Buffer.from([1, 2, 3, 4])));
-  const meshHash = sha256(mesh);
-  const part = Buffer.alloc(48);
-  [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0].forEach((v, i) => part.writeFloatLE(v, i * 4));
-  const cmp = form('CMPA', form('0005', chunk('PART', cstr('mesh/part_l0.msh'), part)));
-  const info = Buffer.alloc(12);
-  info.writeUInt32LE(0, 0);
-  info.writeFloatLE(0, 4);
-  info.writeFloatLE(0, 8);
-  const chld = Buffer.alloc(4);
-  chld.writeUInt32LE(0, 0);
-  const lod = form('DTLA', form('0007',
-    chunk('INFO', info),
-    form('DATA', chunk('CHLD', chld, cstr('component/hull.cmp'))),
-  ));
-  const layoutHash = sha256(Buffer.alloc(0));
-  const membersHash = sha256(meshHash);
-  const assemblies = new Map([
-    ['appearance/lod/test.lod', [sha256(lod), sha256(cmp), layoutHash, 1, membersHash]],
-  ]);
-  const collisions = new Map([
-    ['appearance/mesh/col.msh', [[meshHash], [[0, 'shader/col.sht', sha256(Buffer.from('sht'))]]]],
-  ]);
-  const effectBuf = Buffer.from('eft');
-  return {
-    mesh, cmp, lod, effectBuf,
-    decoder: staticExteriorDecoder(assemblies, collisions, sha256(effectBuf)),
-    files: new Map([
-      ['appearance/component/hull.cmp', cmp],
-      ['appearance/mesh/part_l0.msh', mesh],
-      ['effect/e_invisible_collidable.eft', effectBuf],
-      ['shader/col.sht', Buffer.from('sht')],
-    ]),
-  };
-}
-
-// 1. exterior-assembly.js
-test('exterior-assembly accepts plain and cross-realm Uint8Array views and rejects impostors and bad decode', () => {
-  const fx = makeExteriorFixture();
-  const readOffset = k => {
-    const b = fx.files.get(k);
-    return b && offsetView(b, 11, 5);
-  };
-  const readCross = k => {
-    const b = fx.files.get(k);
-    return b && crossRealmView(b, 5, 7);
-  };
-
-  assert.deepEqual(
-    fx.decoder('appearance/lod/test.lod', offsetView(fx.lod, 9, 6), readOffset, () => [{ texture: 't0' }]),
-    [{ texture: 't0' }],
-  );
-  assert.deepEqual(
-    fx.decoder('appearance/lod/test.lod', crossRealmView(fx.lod, 3, 4), readCross, () => [{ texture: 't1' }]),
-    [{ texture: 't1' }],
-  );
-  assert.deepEqual(
-    fx.decoder('appearance/mesh/col.msh', offsetView(fx.mesh), readOffset, () => [{ texture: null }, { texture: 'keep' }]),
-    [{ texture: 'keep' }],
-  );
-
-  for (const fake of fakeByteInputs(fx.lod)) {
-    assert.equal(fx.decoder('appearance/lod/test.lod', fake, readOffset, () => [{ texture: 't0' }]), undefined);
-  }
-  // Reject impostor bytes returned by read() in removeCollision path
-  assert.equal(
-    fx.decoder('appearance/mesh/col.msh', fx.mesh, k => k === 'effect/e_invisible_collidable.eft' ? 'eft' : fx.files.get(k), () => [{ texture: null }, { texture: 'keep' }]),
-    undefined,
-  );
-  // Reject non-array or null-element decode() returns
-  assert.equal(fx.decoder('appearance/lod/test.lod', fx.lod, readOffset, () => 'not-array'), undefined);
-  assert.equal(fx.decoder('appearance/lod/test.lod', fx.lod, readOffset, () => [null]), undefined);
-  assert.equal(fx.decoder('appearance/mesh/col.msh', fx.mesh, readOffset, () => ({ length: 2 })), undefined);
-  // Non-string path / Symbol / non-function callbacks
-  for (const badPath of [null, undefined, 123, Symbol('p'), '__proto__', 'constructor', 'toString']) {
-    assert.equal(fx.decoder(badPath, fx.lod, readOffset, () => [{ texture: 't0' }]), undefined);
-    assert.equal(exteriorParts(badPath, fx.lod, readOffset, () => [{ texture: 't0' }]), undefined);
-  }
-  assert.equal(fx.decoder('appearance/lod/test.lod', fx.lod, null, () => [{ texture: 't0' }]), undefined);
-  assert.equal(fx.decoder('appearance/lod/test.lod', fx.lod, readOffset, null), undefined);
-  // Mesh missing FORM header / bad BE length
-  const badMesh = Buffer.from(fx.mesh);
-  badMesh.write('XXXX', 0, 4, 'latin1');
-  const badAssemblies = new Map([['appearance/lod/test.lod', [sha256(fx.lod), sha256(fx.cmp), sha256(Buffer.alloc(0)), 1, sha256(badMesh)]]]);
-  const badDec = staticExteriorDecoder(badAssemblies, new Map(), sha256(fx.effectBuf));
-  assert.equal(badDec('appearance/lod/test.lod', fx.lod, k => k === 'appearance/mesh/part_l0.msh' ? badMesh : fx.files.get(k), () => [{ texture: 't0' }]), undefined);
-  // Short CHLD/DATA chunk in DTLA must fail closed
-  const badLod = form('DTLA', form('0007', chunk('INFO', Buffer.alloc(12)), form('DATA', chunk('CHLD', Buffer.from([1, 2])))));
-  const shortDec = staticExteriorDecoder(new Map([['appearance/lod/test.lod', [sha256(badLod), sha256(fx.cmp), sha256(Buffer.alloc(0)), 1, sha256(fx.mesh)]]]), new Map(), sha256(fx.effectBuf));
-  assert.equal(shortDec('appearance/lod/test.lod', badLod, readOffset, () => [{ texture: 't0' }]), undefined);
-});
-
 // 2. original-wall.js
 test('original-wall handles offset Uint8Array views and guards counts, Symbols, circular rooms and impostors', () => {
   const { shader, effect, vertices } = makeWallInputs();
@@ -305,7 +180,7 @@ test('display-props accepts offset Uint8Array views and rejects impostors, bad c
   const { swts, base } = makeDisplayShader();
   const verts = Buffer.alloc(32 * 3);
   const res = displayProp(
-    n => n === 'shader/anim_bank_terminal.sht' ? offsetView(swts, 12, 7) : offsetView(base, 5, 9),
+    n => n === 'effect/a_emis_full.eft' ? ownEffect : n === 'shader/anim_bank_terminal.sht' ? offsetView(swts, 12, 7) : offsetView(base, 5, 9),
     n => `reg:${n}`,
     'shader/anim_bank_terminal.sht',
     offsetView(verts, 4, 8),
@@ -335,7 +210,7 @@ test('display-props accepts offset Uint8Array views and rejects impostors, bad c
   dtst.writeInt32LE(8, 0);
   dtst.writeFloatLE(0.1, 4);
   const flood = form('SWTS', form('0000', chunk('NAME', cstr('shader/defaultemis.sht')), form('DTST', chunk('0000', dtst)), ...floodFrames));
-  assert.equal(displayProp(n => n === 'shader/anim_bank_terminal.sht' ? flood : base, n => n, 'shader/anim_bank_terminal.sht', verts, 3, 0x1105), undefined);
+  assert.equal(displayProp(n => n === 'effect/a_emis_full.eft' ? ownEffect : n === 'shader/anim_bank_terminal.sht' ? flood : base, n => n, 'shader/anim_bank_terminal.sht', verts, 3, 0x1105), undefined);
 
   // Short TXM DATA chunk must fail closed
   const shortSht = form('SSHT', form('0000',
@@ -417,42 +292,6 @@ test('placement handles offset/cross-realm views, blocks NaN/negative recursion,
   assert.equal(lots.evaluate(null, 0, 0, 0, {}).ok, false);
 });
 
-// 5. tree-model.js
-test('tree-model handles offset/cross-realm Uint8Array views and rejects short chunks, Symbols and impostors', () => {
-  const lod = makeTreeLod('decd_windswept');
-  const reg = [];
-  const makeAssets = wrap => ({
-    file: p => p === 'appearance/lod/decd_windswept.lod' ? wrap(lod) : undefined,
-    register: k => { reg.push(k); return k; },
-  });
-
-  // Short SPHR / PIVT / CHLD chunks
-  const badLod = form('DTLA', form('0007',
-    form('EXSP', chunk('SPHR', Buffer.alloc(4))),
-    chunk('PIVT', Buffer.alloc(0)),
-    form('DATA', chunk('CHLD', Buffer.from([0]))),
-  ));
-
-  // treeMaterial with offset & cross-realm views + duplicate/orphan NAME
-  const mat = makeTreeShader('texture/decd_windswept_leaf2.dds', true);
-  assert.deepEqual(treeMaterial(offsetView(mat, 6, 4), 'texture/decd_windswept_leaf2.dds'), { blend: true, cutout: false });
-  assert.deepEqual(treeMaterial(crossRealmView(mat), 'texture/decd_windswept_leaf2.dds'), { blend: true, cutout: false });
-  for (const fake of fakeByteInputs(mat)) {
-    assert.equal(treeMaterial(fake, 'texture/decd_windswept_leaf2.dds'), undefined);
-  }
-  const orphanMat = form('SSHT', form('0000',
-    chunk('NAME', cstr('effect/a_alpha_bump.eft')),
-    form('TXM ', chunk('NAME', cstr('texture/decd_windswept_leaf2.dds'))),
-  ));
-  assert.equal(treeMaterial(orphanMat, 'texture/decd_windswept_leaf2.dds'), undefined);
-
-  assert.equal(windsweptSurface('appearance/decd_windswept.apt', Symbol('n'), mat, 'texture/decd_windswept_leaf2.dds', 0xd205), undefined);
-  assert.deepEqual(
-    windsweptSurface('appearance/decd_windswept.apt', 'shader/w2a_decd_windswept_leaf2_aa7_ab_t1.sht', offsetView(mat), 'texture/decd_windswept_leaf2.dds', 0xd205),
-    { blend: true, neutralFoliage: true },
-  );
-});
-
 // Deterministic randomized fuzzing across all 10 modules (no uncaught throws / hangs)
 test('deterministic fuzz sweep across all 10 loaders never throws unexpectedly or hangs', () => {
   let state = 0x534F555A;
@@ -473,10 +312,8 @@ test('deterministic fuzz sweep across all 10 loaders never throws unexpectedly o
     const count = (next() % 5) - 1;
     const flags = [0, 0x1105, 0x110d, 0x5205, 0x520d, 0xd205, 0xd20d][next() % 7];
 
-    exteriorParts('appearance/lod/mun_tato_garage_s01_u01.lod', b1, () => b2, () => [{ texture: 't' }]);
     bakedSubset(b1, b2, count, flags, () => b2, () => 'd', (next() & 1) === 1, (next() & 2) === 2, (next() & 4) === 4);
     displayProp(() => b1, n => n, 'shader/anim_bank_terminal.sht', b2, count, flags, (next() & 1) === 1);
-    treeMaterial(b1, 'texture/decd_windswept_leaf2.dds');
     try {
       readFootprint(b1);
     } catch (err) {

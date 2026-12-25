@@ -13,9 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   CFG_NAMES,
-  HD_CFG_NAMES,
   NATIVE_ARGS,
-  NATIVE_ARGS_HISTORICAL,
   STOCK_CFG_NAMES,
   createNativeApp,
 } from '../lib/native-app.js';
@@ -54,7 +52,7 @@ const sha256 = value => createHash('sha256').update(value).digest('hex');
 
 function expectedNamespace(folder, edition) {
   const canonical = realpathSync.native(folder);
-  const normalizedEdition = edition === 'hd' ? 'hd' : 'historical';
+  const normalizedEdition = edition === 'source' ? 'hd' : 'historical';
   return `swg-v1-${normalizedEdition}-${sha256(Buffer.from(canonical)).slice(0, 12)}`;
 }
 
@@ -84,7 +82,7 @@ function makeWorkspace(t, { withPins = true, entry = 'SwgClient.mjs' } = {}) {
 
 function makeHarness({ appDir, folder, edition = 'historical', ready = true, present, entry, pins }) {
   const state = { ready, folder, edition };
-  const opts = { appDir, game: { status: async () => state } };
+  const opts = { appDir, game: { status: async () => state }, followGame: edition === 'source' };
   if (present !== undefined) opts.present = present;
   if (entry !== undefined) opts.entry = entry;
   if (pins !== undefined) opts.pins = pins;
@@ -185,15 +183,13 @@ test('createNativeApp validates present option and defaults to draw (BH-01)', t 
 
 test('constant cfg lists and default args have expected order and disjointness', () => {
   assert.deepEqual(STOCK_CFG_NAMES, ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg']);
-  assert.deepEqual(HD_CFG_NAMES, ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
-  assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, ...HD_CFG_NAMES]);
+  assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, 'custom.cfg', 'remaster_gfx.cfg']);
   assert.equal(new Set(CFG_NAMES).size, CFG_NAMES.length);
-  assert.deepEqual(NATIVE_ARGS_HISTORICAL, ['--']);
-  assert.deepEqual(NATIVE_ARGS, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
+  assert.deepEqual(NATIVE_ARGS, ['--']);
 });
 
 test('full edition x present x archives matrix maintains config.json and status.json parity', async t => {
-  const editions = ['historical', 'hd'];
+  const editions = ['historical', 'source'];
   const presents = [undefined, 'canvas', 'draw'];
   const archiveModes = [true, false];
 
@@ -219,8 +215,8 @@ test('full edition x present x archives matrix maintains config.json and status.
         assertNoPathLeaks(cfgRes.raw, [ws.root, ws.appDir, ws.gameDir]);
         assertNoPathLeaks(statusRes.raw, [ws.root, ws.appDir, ws.gameDir]);
 
-        const expectedCfgs = edition === 'hd' ? [...CFG_NAMES] : [...STOCK_CFG_NAMES];
-        const expectedArgs = edition === 'hd' ? [...NATIVE_ARGS] : [...NATIVE_ARGS_HISTORICAL];
+        const expectedCfgs = edition === 'historical' ? [...STOCK_CFG_NAMES] : ['client.cfg'];
+        const expectedArgs = [...NATIVE_ARGS];
         if (edition === 'historical' && withPins) {
           expectedCfgs.push('historical.cfg');
           expectedArgs.push('@historical.cfg');
@@ -232,19 +228,19 @@ test('full edition x present x archives matrix maintains config.json and status.
           cfgs: expectedCfgs,
           args: expectedArgs,
           profileNamespace: expectedNamespace(ws.gameDir, edition),
-          archives: withPins,
+          archives: withPins || edition === 'source',
         });
       }
     }
   }
 });
 
-test('non-hd edition values normalize to historical for config, args, namespace, and cfg access', async t => {
+test('any edition value normalizes to historical for config, args, namespace, and cfg access', async t => {
   const ws = makeWorkspace(t);
   resetCfgs(ws.gameDir, CFG_NAMES);
   const nsHist = expectedNamespace(ws.gameDir, 'historical');
 
-  for (const rawEdition of ['historical', 'source', 'other', '', null, undefined]) {
+  for (const rawEdition of ['historical', 'hd', 'other', '', null, undefined]) {
     const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: rawEdition });
     const cfg = await h.getJson('config.json');
     const status = await h.getJson('status.json');
@@ -253,17 +249,17 @@ test('non-hd edition values normalize to historical for config, args, namespace,
       entry: 'SwgClient.mjs',
       present: 'draw',
       cfgs: [...STOCK_CFG_NAMES, 'historical.cfg'],
-      args: [...NATIVE_ARGS_HISTORICAL, '@historical.cfg'],
+      args: [...NATIVE_ARGS, '@historical.cfg'],
       profileNamespace: nsHist,
       archives: true,
     });
-    for (const hdCfg of HD_CFG_NAMES) {
-      assert.equal((await h.request(`cfg/${hdCfg}`)).status, 404, `${String(rawEdition)} must block ${hdCfg}`);
+    for (const added of ['custom.cfg', 'remaster_gfx.cfg']) {
+      assert.equal((await h.request(`cfg/${added}`)).status, 404, `${String(rawEdition)} must block ${added}`);
     }
   }
 });
 
-test('leave-one-in and leave-one-out matrix covers every cfg in STOCK_CFG_NAMES and HD_CFG_NAMES', async t => {
+test('leave-one-in and leave-one-out matrix covers every cfg in CFG_NAMES', async t => {
   const ws = makeWorkspace(t);
   const cases = [
     { label: 'none', present: [] },
@@ -272,17 +268,15 @@ test('leave-one-in and leave-one-out matrix covers every cfg in STOCK_CFG_NAMES 
     ...CFG_NAMES.map(name => ({ label: `without:${name}`, present: CFG_NAMES.filter(n => n !== name) })),
   ];
 
-  for (const edition of ['historical', 'hd']) {
+  for (const edition of ['historical', 'source']) {
     for (const present of ['canvas', 'draw']) {
       const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition, present });
       const ns = expectedNamespace(ws.gameDir, edition);
 
       for (const tc of cases) {
         resetCfgs(ws.gameDir, [...tc.present, 'other.cfg']);
-        const expectedCfgs = (edition === 'hd' ? CFG_NAMES : STOCK_CFG_NAMES).filter(n => tc.present.includes(n));
-        const expectedArgs = edition === 'hd'
-          ? (tc.present.includes('nextgen.cfg') ? [...NATIVE_ARGS] : [...NATIVE_ARGS])
-          : [...NATIVE_ARGS_HISTORICAL, '@historical.cfg'];
+        const expectedCfgs = (edition === 'historical' ? STOCK_CFG_NAMES : ['client.cfg']).filter(n => tc.present.includes(n));
+        const expectedArgs = edition === 'historical' ? [...NATIVE_ARGS, '@historical.cfg'] : [...NATIVE_ARGS];
         if (edition === 'historical') expectedCfgs.push('historical.cfg');
 
         const cfg = await h.getJson('config.json');
@@ -317,67 +311,6 @@ test('leave-one-in and leave-one-out matrix covers every cfg in STOCK_CFG_NAMES 
   }
 });
 
-test('@nextgen.cfg inclusion rules depend strictly on hd edition and valid regular nextgen.cfg <= MAX_CFG', async t => {
-  const ws = makeWorkspace(t);
-  const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'hd' });
-  const secret = join(ws.root, 'secret.cfg');
-  writeFileSync(secret, '[Secret]\n');
-
-  // Empty HD folder: base HD args still omit @nextgen.cfg.
-  resetCfgs(ws.gameDir, []);
-  const empty = (await h.getJson('config.json')).json;
-  assert.deepEqual(empty.cfgs, []);
-  assert.deepEqual(empty.args, NATIVE_ARGS);
-
-  // Zero-byte regular nextgen.cfg counts as present and enables @nextgen.cfg even without custom/remaster_gfx.
-  writeFileSync(join(ws.gameDir, 'nextgen.cfg'), Buffer.alloc(0));
-  const zeroByte = (await h.getJson('config.json')).json;
-  assert.notEqual(zeroByte.bootId, empty.bootId);
-  assert.deepEqual(zeroByte.cfgs, ['nextgen.cfg']);
-  assert.deepEqual(zeroByte.args, [...NATIVE_ARGS]);
-  assert.deepEqual((await h.getJson('status.json')).json.args, zeroByte.args);
-
-  // Exact MAX_CFG boundary is accepted.
-  writeFileSync(join(ws.gameDir, 'nextgen.cfg'), Buffer.alloc(MAX_CFG_BYTES, 0x20));
-  const exactMax = (await h.getJson('config.json')).json;
-  assert.notEqual(exactMax.bootId, zeroByte.bootId);
-  assert.deepEqual(exactMax.cfgs, ['nextgen.cfg']);
-  assert.deepEqual(exactMax.args, [...NATIVE_ARGS]);
-
-  // One byte over MAX_CFG is excluded from cfgs and @nextgen.cfg args.
-  writeFileSync(join(ws.gameDir, 'nextgen.cfg'), Buffer.alloc(MAX_CFG_BYTES + 1, 0x20));
-  const overMax = (await h.getJson('config.json')).json;
-  assert.notEqual(overMax.bootId, exactMax.bootId);
-  assert.deepEqual(overMax.cfgs, []);
-  assert.deepEqual(overMax.args, NATIVE_ARGS);
-  assert.equal((await h.request('cfg/nextgen.cfg', { 'X-SWG-Boot': overMax.bootId })).status, 404);
-
-  // Symlinked nextgen.cfg is excluded.
-  rmSync(join(ws.gameDir, 'nextgen.cfg'));
-  symlinkSync(secret, join(ws.gameDir, 'nextgen.cfg'));
-  const linked = (await h.getJson('config.json')).json;
-  assert.deepEqual(linked.cfgs, []);
-  assert.deepEqual(linked.args, NATIVE_ARGS);
-  assert.equal((await h.request('cfg/nextgen.cfg', { 'X-SWG-Boot': linked.bootId })).status, 404);
-
-  // Directory named nextgen.cfg is excluded.
-  rmSync(join(ws.gameDir, 'nextgen.cfg'));
-  mkdirSync(join(ws.gameDir, 'nextgen.cfg'));
-  const dirEntry = (await h.getJson('config.json')).json;
-  assert.deepEqual(dirEntry.cfgs, []);
-  assert.deepEqual(dirEntry.args, NATIVE_ARGS);
-  assert.equal((await h.request('cfg/nextgen.cfg', { 'X-SWG-Boot': dirEntry.bootId })).status, 404);
-
-  // Valid nextgen.cfg in historical edition is never included in cfgs or args.
-  rmSync(join(ws.gameDir, 'nextgen.cfg'), { recursive: true });
-  writeFileSync(join(ws.gameDir, 'nextgen.cfg'), '[NextGen]\n');
-  h.state.edition = 'historical';
-  const hist = (await h.getJson('config.json')).json;
-  assert.deepEqual(hist.cfgs, ['historical.cfg']);
-  assert.deepEqual(hist.args, [...NATIVE_ARGS_HISTORICAL, '@historical.cfg']);
-  assert.deepEqual((await h.getJson('status.json')).json.args, [...NATIVE_ARGS_HISTORICAL, '@historical.cfg']);
-});
-
 test('non-regular or oversized stock cfg is omitted while regular siblings remain served', async t => {
   const ws = makeWorkspace(t);
   resetCfgs(ws.gameDir, ['client.cfg', 'live.cfg']);
@@ -396,7 +329,7 @@ test('non-regular or oversized stock cfg is omitted while regular siblings remai
     entry: 'SwgClient.mjs',
     present: 'draw',
     cfgs: ['client.cfg', 'login.cfg', 'live.cfg', 'historical.cfg'],
-    args: [...NATIVE_ARGS_HISTORICAL, '@historical.cfg'],
+    args: [...NATIVE_ARGS, '@historical.cfg'],
     profileNamespace: expectedNamespace(ws.gameDir, 'historical'),
     archives: true,
   });
@@ -418,30 +351,30 @@ test('profileNamespace is deterministic, canonicalized across symlinks, and isol
   const histA2 = makeHarness({ appDir: ws.appDir, folder: folderA, edition: 'historical', present: 'draw' });
   const histLink = makeHarness({ appDir: ws.appDir, folder: linkToA, edition: 'historical', present: 'canvas' });
   const histB = makeHarness({ appDir: ws.appDir, folder: folderB, edition: 'historical', present: 'canvas' });
-  const hdA = makeHarness({ appDir: ws.appDir, folder: folderA, edition: 'hd', present: 'canvas' });
-  const hdB = makeHarness({ appDir: ws.appDir, folder: folderB, edition: 'hd', present: 'canvas' });
+  const ownA = makeHarness({ appDir: ws.appDir, folder: folderA, edition: 'source', present: 'canvas' });
+  const ownB = makeHarness({ appDir: ws.appDir, folder: folderB, edition: 'source', present: 'canvas' });
 
   const nsHistA1 = (await histA1.getJson('config.json')).json.profileNamespace;
   const nsHistA2 = (await histA2.getJson('status.json')).json.profileNamespace;
   const nsHistLink = (await histLink.getJson('config.json')).json.profileNamespace;
   const nsHistB = (await histB.getJson('config.json')).json.profileNamespace;
-  const nsHdA = (await hdA.getJson('config.json')).json.profileNamespace;
-  const nsHdB = (await hdB.getJson('config.json')).json.profileNamespace;
+  const nsOwnA = (await ownA.getJson('config.json')).json.profileNamespace;
+  const nsOwnB = (await ownB.getJson('config.json')).json.profileNamespace;
 
   // Determinism across instances, present modes, endpoints, and symlink aliases.
   assert.equal(nsHistA1, expectedNamespace(folderA, 'historical'));
   assert.equal(nsHistA2, nsHistA1);
   assert.equal(nsHistLink, nsHistA1);
-  assert.equal(nsHdA, expectedNamespace(folderA, 'hd'));
+  assert.equal(nsOwnA, expectedNamespace(folderA, 'source'));
 
   // Mutating cfgs does not change profileNamespace.
   writeFileSync(join(folderA, 'client.cfg'), 'changed');
   assert.equal((await histA1.getJson('config.json')).json.profileNamespace, nsHistA1);
 
   // Isolation across all folder x edition pairs.
-  assert.equal(new Set([nsHistA1, nsHistB, nsHdA, nsHdB]).size, 4);
+  assert.equal(new Set([nsHistA1, nsHistB, nsOwnA, nsOwnB]).size, 4);
   for (const ns of [nsHistA1, nsHistB]) assert.match(ns, /^swg-v1-historical-[0-9a-f]{12}$/);
-  for (const ns of [nsHdA, nsHdB]) assert.match(ns, /^swg-v1-hd-[0-9a-f]{12}$/);
+  for (const ns of [nsOwnA, nsOwnB]) assert.match(ns, /^swg-v1-hd-[0-9a-f]{12}$/);
 
   // Unready state clears profileNamespace to null.
   histA1.state.ready = false;
@@ -453,7 +386,7 @@ test('status.json vs config.json contract in unready, missing-folder, and read-o
   for (const withPins of [true, false]) {
     const ws = makeWorkspace(t, { withPins });
     for (const present of ['canvas', 'draw']) {
-      const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'hd', present, ready: false });
+      const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'historical', present, ready: false });
       const cfg = await h.getJson('config.json');
       const status = await h.getJson('status.json');
       assert.equal(cfg.status, 200);
@@ -490,7 +423,7 @@ test('status.json vs config.json contract in unready, missing-folder, and read-o
 
   // Disappeared folder returns 409 { error: 'selection' } on both endpoints.
   const ws = makeWorkspace(t);
-  const h = makeHarness({ appDir: ws.appDir, folder: join(ws.root, 'gone'), edition: 'hd' });
+  const h = makeHarness({ appDir: ws.appDir, folder: join(ws.root, 'gone'), edition: 'historical' });
   const cfg409 = await h.getJson('config.json');
   const status409 = await h.getJson('status.json');
   assert.equal(cfg409.status, 409);
@@ -502,7 +435,7 @@ test('status.json vs config.json contract in unready, missing-folder, and read-o
   h.state.folder = ws.gameDir;
   writeFileSync(join(ws.gameDir, 'client.cfg'), 'v1');
   const preStatus = await h.getJson('status.json');
-  assert.deepEqual(preStatus.json.cfgs, ['client.cfg']);
+  assert.deepEqual(preStatus.json.cfgs, ['client.cfg', 'historical.cfg']);
   assert.equal((await h.request('cfg/client.cfg', { 'X-SWG-Boot': '0'.repeat(32) })).status, 409);
 
   const boot1 = (await h.getJson('config.json')).json;
@@ -510,10 +443,10 @@ test('status.json vs config.json contract in unready, missing-folder, and read-o
   assert.equal(boot1Repeat.bootId, boot1.bootId);
 
   writeFileSync(join(ws.gameDir, 'client.cfg'), 'v2');
-  writeFileSync(join(ws.gameDir, 'nextgen.cfg'), '[NextGen]\n');
+  writeFileSync(join(ws.gameDir, 'user.cfg'), '[ClientGame]\n');
   const liveStatus = (await h.getJson('status.json')).json;
-  assert.deepEqual(liveStatus.cfgs, ['client.cfg', 'nextgen.cfg']);
-  assert.deepEqual(liveStatus.args, [...NATIVE_ARGS]);
+  assert.deepEqual(liveStatus.cfgs, ['client.cfg', 'user.cfg', 'historical.cfg']);
+  assert.deepEqual(liveStatus.args, [...NATIVE_ARGS, '@historical.cfg']);
   assert.equal((await h.request('cfg/client.cfg', { 'X-SWG-Boot': boot1.bootId })).body, 'v1');
 
   const boot2 = (await h.getJson('config.json')).json;

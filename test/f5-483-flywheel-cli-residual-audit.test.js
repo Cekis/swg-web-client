@@ -66,7 +66,7 @@ function makeTempDir(t, prefix = 'f5-483-') {
   return dir;
 }
 
-function makeGitRepo(t, { branch = 'hd-remaster-64bit', prefix = 'f5-483-repo-' } = {}) {
+function makeGitRepo(t, { branch = 'work-branch', prefix = 'f5-483-repo-' } = {}) {
   const dir = makeTempDir(t, prefix);
   const env = cleanEnv({
     GIT_CONFIG_NOSYSTEM: '1',
@@ -283,7 +283,7 @@ process.exit(r.status ?? 1);
     join(repo, 'test', 'ok.test.js'),
     "import test from 'node:test'; import assert from 'node:assert/strict'; test('ok', () => assert.ok(true));\n",
   );
-  realGit(repo, ['init', '-q', '-b', 'hd-remaster-64bit']);
+  realGit(repo, ['init', '-q', '-b', 'work-branch']);
   realGit(repo, ['config', 'user.name', 'Test User']);
   realGit(repo, ['config', 'user.email', 'test@example.invalid']);
   writeFileSync(join(repo, '.git', 'info', 'exclude'), 'package.json\nserver.js\nlib\npublic\n.local/\n', 'utf8');
@@ -292,7 +292,7 @@ process.exit(r.status ?? 1);
   realGit(repo, ['remote', 'add', 'origin', 'https://example.invalid/upstream.git']);
   realGit(repo, ['remote', 'set-url', '--push', 'origin', 'no_push']);
   realGit(repo, ['remote', 'add', 'fork', VALID_FORK_URL]);
-  spawnSync(env.SWG_REAL_GIT, ['-C', repo, 'push', '-q', bare, 'HEAD:refs/heads/main', 'HEAD:refs/heads/hd-remaster-64bit'], { env });
+  spawnSync(env.SWG_REAL_GIT, ['-C', repo, 'push', '-q', bare, 'HEAD:refs/heads/main', 'HEAD:refs/heads/work-branch'], { env });
 
   // 1. Trailing CR on fork pushurl must abort before running eval or pushing.
   realGit(repo, ['config', 'remote.fork.pushurl', `${VALID_FORK_URL}\r`]);
@@ -301,7 +301,7 @@ process.exit(r.status ?? 1);
   assert.match(crRes.stderr, /fork push URL is missing or unexpected/);
   realGit(repo, ['config', 'remote.fork.pushurl', VALID_FORK_URL]);
 
-  // 2. Linked worktree holding local/akilleez-flywheel must not prevent fork/hd-remaster-64bit from updating.
+  // 2. Linked worktree holding local/akilleez-flywheel must not prevent fork/main from updating.
   realGit(repo, ['branch', 'local/akilleez-flywheel']);
   realGit(repo, ['worktree', 'add', '-q', wt2, 'local/akilleez-flywheel']);
   writeFileSync(join(repo, 'change.txt'), 'ship me\n', 'utf8');
@@ -314,9 +314,8 @@ process.exit(r.status ?? 1);
   });
   const head = realGit(repo, ['rev-parse', 'HEAD']);
   assert.notEqual(shipRes.status, 0);
-  assert.match(shipRes.stderr, /Remote push complete.*fork\/main & fork\/hd-remaster-64bit/);
+  assert.match(shipRes.stderr, /Remote push complete.*fork\/main\)/);
   assert.equal(realGit(bare, ['rev-parse', 'refs/heads/main']), head);
-  assert.equal(realGit(bare, ['rev-parse', 'refs/heads/hd-remaster-64bit']), head);
 });
 
 test('flywheel-eval guards FIFOs, directory *.test.js entries, output overflow (ENOBUFS), and Infinity counts', t => {
@@ -338,7 +337,7 @@ test('flywheel-eval guards FIFOs, directory *.test.js entries, output overflow (
     const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', env });
     assert.equal(r.status, 0, r.stderr || r.stdout);
   };
-  git(['init', '-q', '-b', 'hd-remaster-64bit']);
+  git(['init', '-q', '-b', 'work-branch']);
   git(['config', 'user.name', 'Test User']);
   git(['config', 'user.email', 'test@example.invalid']);
   writeFileSync(join(repo, 'test', 'ok.test.js'), "import test from 'node:test'; test('ok', () => {});\n");
@@ -360,7 +359,7 @@ test('flywheel-eval guards FIFOs, directory *.test.js entries, output overflow (
   // FIFO sidecar inputs & history.jsonl must fail promptly instead of hanging.
   const fifoPath = join(dir, 'sidecar.fifo');
   if (makeFifo(fifoPath)) {
-    for (const flag of ['--indices', '--loose', '--counts']) {
+    for (const flag of ['--indices', '--counts']) {
       const r = spawnSync(process.execPath, ['tools/flywheel-eval.mjs', flag, fifoPath, '--report', report], {
         cwd: repo,
         encoding: 'utf8',
@@ -498,7 +497,7 @@ test('native-coverage snapshots watch targets against post-validation mutation a
       ['0'.repeat(32), tocRec],
       ['1'.padStart(32, '0'), archRec],
     ]),
-    manifest: JSON.stringify({ files: [], loose: [] }),
+    manifest: JSON.stringify({ files: [], playerFiles: [] }),
   };
   const rows = [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },

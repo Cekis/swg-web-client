@@ -42,6 +42,16 @@ function makeDeterministicBuffer(length, seed) {
   return buf;
 }
 
+// The header of an archive table with one member, over the first bytes of made-up data.
+function tableHeader(buf, member) {
+  buf.fill(0, 0, 36);
+  buf.write(' COT1000', 0, 'latin1');
+  buf.writeUInt32LE(1, 28);
+  buf.writeUInt32LE(member.length + 1, 32);
+  buf.write(member + '\0', 36, 'latin1');
+  return buf;
+}
+
 function makeFixture(t, { withLoose = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'swg-native-concurrency-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -53,12 +63,15 @@ function makeFixture(t, { withLoose = false } = {}) {
   writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(app, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
-  const toc = makeDeterministicBuffer(2048, 0x10203041);
+  const toc = tableHeader(makeDeterministicBuffer(2048, 0x10203041), 'data_load_00.tre');
   const tre = makeDeterministicBuffer(4096 + MAX_RANGE, 0x51a7b3c9);
-  tre.writeUInt32LE(4096, 12);
-  tre.writeUInt32LE(100, 20);
-  tre.writeUInt32LE(28, 28);
   const srcTre = makeDeterministicBuffer(4096, 0x22446688);
+  for (const [data, start] of [[tre, 4096], [srcTre, 1024]]) {
+    data.write('EERT5000', 0, 'latin1');
+    data.writeUInt32LE(start, 12);
+    data.writeUInt32LE(100, 20);
+    data.writeUInt32LE(28, 28);
+  }
   const hdTre = makeDeterministicBuffer(8192, 0x99aabbcc);
 
   const archives = new Map([
@@ -70,7 +83,7 @@ function makeFixture(t, { withLoose = false } = {}) {
   for (const [name, buf] of archives) writeFileSync(join(game, name), buf);
 
   const cfgs = new Map([
-    ['client.cfg', Buffer.from('.include "login.cfg"\n')],
+    ['client.cfg', Buffer.from('.include "login.cfg"\n[SharedFile]\nmaxSearchPriority=20\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=data_load_00.tre\nsearchTree_00_20=source_load_00.tre\n')],
     ['login.cfg', Buffer.from('[ClientGame]\nloginServerAddress0=127.0.0.1\n')],
     ['custom.cfg', Buffer.from('[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n')],
     ['remaster_gfx.cfg', Buffer.from('[ClientGraphics]\nscreenWidth=1280\nscreenHeight=720\n')],
@@ -102,10 +115,6 @@ function makeFixture(t, { withLoose = false } = {}) {
     writeFileSync(join(game, 'ui/ui_load_test.ui'), uiFile);
     archives.set('defaultLights.iff', defaultLights);
     archives.set('ui/ui_load_test.ui', uiFile);
-    writeFileSync(join(app, 'loose.json'), JSON.stringify([
-      { name: 'defaultLights.iff', bytes: defaultLights.length, sha256: sha(defaultLights) },
-      { name: 'ui/ui_load_test.ui', bytes: uiFile.length, sha256: sha(uiFile) },
-    ]));
   }
 
   return { root, app, game, archives, cfgs };
@@ -122,7 +131,7 @@ function assertNativeHeaders(headers) {
 async function startGateway(t, f, { edition = 'historical' } = {}) {
   const state = { ready: true, folder: f.game, edition };
   const game = { requireAssets: async () => ({ edition: state.edition }), status: async () => state };
-  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir: f.app } });
+  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir: f.app, followGame: edition === 'source' } });
   let closed = false;
   server.once('close', () => { closed = true; });
   server.listen(0, '127.0.0.1');
@@ -211,7 +220,7 @@ function assertExactBytes(label, actual, expected) {
 }
 
 function buildArchiveJobs(manifest, archives) {
-  const rows = [...manifest.files, ...(manifest.loose ?? [])];
+  const rows = [...manifest.files, ...(manifest.playerFiles ?? [])];
   const jobs = [];
   for (const row of rows) {
     const src = archives.get(row.name);
@@ -339,25 +348,25 @@ test('historical: parallel storm across all native routes preserves bytes, bootI
   await closeCleanly(server);
 });
 
-test('hd with loose pins: parallel multi-wave storm keeps bytes, bootId, and server.close() clean', async t => {
+test('with separate game files: parallel multi-wave storm keeps bytes, bootId, and server.close() clean', async t => {
   const f = makeFixture(t, { withLoose: true });
-  const { server, reqFetch } = await startGateway(t, f, { edition: 'hd' });
+  const { server, reqFetch } = await startGateway(t, f, { edition: 'source' });
 
   const cfgRes = await reqFetch('/native/config.json');
   assert.equal(cfgRes.status, 200);
   const cfg = JSON.parse(cfgRes.body.toString('utf8'));
-  assert.equal(cfg.edition, 'hd');
+  assert.equal(cfg.edition, 'source');
   assert.match(cfg.bootId, HEX32);
   const { bootId, cfgs: cfgNames } = cfg;
-  for (const name of ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']) {
-    assert.ok(cfgNames.includes(name), `expected ${name} in HD cfgs`);
+  for (const name of ['client.cfg', 'login.cfg']) {
+    assert.ok(cfgNames.includes(name), `expected ${name} in cfgs`);
   }
 
   const manifestRes = await reqFetch('/native/archive/manifest', { 'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': bootId });
   assert.equal(manifestRes.status, 200);
   const manifest = JSON.parse(manifestRes.body.toString('utf8'));
-  assert.equal(manifest.edition, 'hd');
-  assert.equal(manifest.loose?.length, 2);
+  assert.equal(manifest.edition, 'source');
+  assert.equal(manifest.playerFiles?.length, 2);
   const archiveJobs = buildArchiveJobs(manifest, f.archives);
 
   for (let wave = 0; wave < 2; wave++) {
@@ -370,7 +379,7 @@ test('hd with loose pins: parallel multi-wave storm keeps bytes, bootId, and ser
       ...Array.from({ length: 8 }, () => async () => {
         const r = await reqFetch('/native/status.json');
         assert.equal(r.status, 200);
-        assert.equal(JSON.parse(r.body.toString('utf8')).edition, 'hd');
+        assert.equal(JSON.parse(r.body.toString('utf8')).edition, 'source');
       }),
       ...Array.from({ length: 8 }, () => async () => {
         const r = await reqFetch('/native/udp-stats.json');

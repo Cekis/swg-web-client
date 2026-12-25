@@ -1,12 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { performance } from 'node:perf_hooks';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { activityGraphic } from '../tools/activity-graphic.mjs';
-import { sanitizeFailureReason } from '../tools/check-release-artwork.mjs';
-
-const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 
 function baseActivityReport() {
   const bin = {
@@ -121,69 +115,3 @@ test('activityGraphic enforces per-bin invariants and reconciles bin sums agains
   assert.match(svg2, /2 commits/);
 });
 
-test('check-release-artwork sanitizeFailureReason preserves safe reason without leaking paths/secrets', () => {
-  assert.equal(sanitizeFailureReason(null), 'Unknown error');
-  assert.equal(sanitizeFailureReason(undefined), 'Unknown error');
-  assert.equal(sanitizeFailureReason(new Error('Missing artwork directory.')), 'Missing artwork directory.');
-
-  const causeErr = new TypeError('fetch failed', { cause: Object.assign(new Error('dns'), { code: 'ENOTFOUND' }) });
-  assert.equal(sanitizeFailureReason(causeErr), 'fetch failed (ENOTFOUND)');
-
-  const leaky = new Error(
-    "Failed https://bob:pwSecret@priv.example.test/dir/file?token=tokSecret Authorization: Bearer hdrSecret " +
-    "open '/home/alice/secret.json' C:\\Users\\bob\\key.pem\n    at Object.secretFrame (/home/alice/app.mjs:1:2)",
-  );
-  const cleaned = sanitizeFailureReason(leaky);
-  assert.doesNotMatch(cleaned, /pwSecret|priv\.example\.test|tokSecret|hdrSecret|alice|bob|secret\.json|key\.pem|secretFrame|app\.mjs/);
-  assert.match(cleaned, /\[URL\]/);
-  assert.match(cleaned, /\[REDACTED\]/);
-
-  const pathErr = new Error("ENOENT: no such file or directory, open '/home/alice/secret.json' C:\\Users\\bob\\key.pem");
-  const cleanedPath = sanitizeFailureReason(pathErr);
-  assert.doesNotMatch(cleanedPath, /alice|bob|secret\.json|key\.pem/);
-  assert.match(cleanedPath, /ENOENT: no such file or directory, open '\[PATH\]' \[PATH\]/);
-
-  const cookieErr = new Error('Set-Cookie: sid=cookSecret; HttpOnly X-Api-Key: keySecret api_key=paramSecret');
-  const cleanedCookie = sanitizeFailureReason(cookieErr);
-  assert.doesNotMatch(cleanedCookie, /cookSecret|keySecret|paramSecret/);
-
-  // AssertionError with generatedMessage hides expected/actual dumps.
-  try {
-    assert.strictEqual('/home/secret/actual', '/home/secret/expected');
-    assert.fail('should throw');
-  } catch (err) {
-    const msg = sanitizeFailureReason(err);
-    assert.equal(msg, 'Assertion failed (strictEqual)');
-    assert.doesNotMatch(msg, /secret|actual|expected/);
-  }
-
-  // AssertionError with custom message keeps sanitized message.
-  try {
-    assert.ok(false, 'Unexpected redirect to https://evil.example.test/a?sig=sigSecret');
-    assert.fail('should throw');
-  } catch (err) {
-    const msg = sanitizeFailureReason(err);
-    assert.equal(msg, 'Unexpected redirect to [URL]');
-    assert.doesNotMatch(msg, /evil\.example\.test|sigSecret/);
-  }
-
-  // Linear-time guard on 50k adversarial inputs.
-  for (const adv of ['a'.repeat(50000), 'a:'.repeat(25000), 'https://'.repeat(6250), '/'.repeat(50000)]) {
-    const t0 = performance.now();
-    const out = sanitizeFailureReason(adv);
-    const dt = performance.now() - t0;
-    assert.ok(out.length <= 200);
-    assert.ok(dt < 100, `sanitizeFailureReason took ${dt.toFixed(1)} ms`);
-  }
-
-  // CLI --configured reports sanitized reason without leaking URL/query/host.
-  const cli = spawnSync(process.execPath, ['tools/check-release-artwork.mjs', '--configured'], {
-    cwd: REPO_ROOT,
-    encoding: 'utf8',
-    env: { ...process.env, SWG_NATIVE_ARTWORK_URL: 'https://user:pw@secret.example.test/updates?token=qSecret' },
-    timeout: 10000,
-  });
-  assert.equal(cli.status, 1);
-  assert.match(cli.stderr, /^Check SWG_NATIVE_ARTWORK_URL, .*\([^)]+\)\n$/);
-  assert.doesNotMatch(cli.stderr, /user|pw|secret\.example\.test|qSecret|updates/);
-});

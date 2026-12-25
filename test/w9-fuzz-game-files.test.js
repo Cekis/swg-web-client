@@ -20,7 +20,7 @@ import { Assets, indexToc } from '../lib/assets.js';
 import { destination } from '../lib/destination.js';
 import { GameFiles, installationFolder, listFolders } from '../lib/game-files.js';
 import { historicalFiles } from '../lib/native-historical.js';
-import { archiveKey, readTree, VisualMounts } from '../lib/visual-mounts.js';
+import { archiveKey, readTree } from '../lib/visual-mounts.js';
 
 // Deterministic Mulberry32 PRNG. Never use Math.random().
 function mulberry32(seed) {
@@ -716,74 +716,8 @@ test('W9 fuzz: historical stockMounts slash, bidi, trailing invisible, and prior
   );
 });
 
-test('W9 fuzz: VisualMounts hardlink rejection, hasLooseArt directory checks, and archiveKey', t => {
+test('W9 fuzz: archiveKey', () => {
   const rng = mulberry32(0x9a000007);
-  const root = makeTemp(t);
-  const client = makeInstall(join(root, 'client'));
-  const pack = join(client, 'pack');
-  const nestedDir = join(pack, 'texture', 'sub', 'deep');
-  mkdirSync(nestedDir, { recursive: true });
-  const nestedArt = join(nestedDir, 'tile.dds');
-  writeFileSync(nestedArt, makeDds(88));
-  writeFileSync(join(client, 'custom.cfg'), '[SharedFile]\nmaxSearchPriority=20\nsearchPath_00_5=pack\n');
-
-  // Nested real directories have nlink >= 2 and must be traversed properly.
-  const vmNested = new VisualMounts(client, 32 * 1024 * 1024);
-  assert.equal(vmNested.status.loose, 1);
-  assert.ok(vmNested.resolve('texture/sub/deep/tile.dds'));
-
-  // Hardlinked nested art file (nlink === 2n) must be rejected by hasLooseArt and resolve.
-  const hardNested = join(root, 'nested-hardlink.dds');
-  linkSync(nestedArt, hardNested);
-  const vmHard = new VisualMounts(client, 32 * 1024 * 1024);
-  assert.equal(vmHard.status.loose, 0);
-  assert.equal(vmHard.resolve('texture/sub/deep/tile.dds'), undefined);
-  rmSync(hardNested);
-
-  // Regular file named 'appearance' instead of directory must not crash hasLooseArt.
-  writeFileSync(join(pack, 'appearance'), 'not-a-dir');
-  assert.equal(new VisualMounts(client, 32 * 1024 * 1024).status.loose, 1);
-  rmSync(join(pack, 'appearance'));
-
-  // Zero-byte and oversized (> maxFile) art files are ignored by hasLooseArt.
-  rmSync(nestedArt);
-  writeFileSync(join(nestedDir, 'empty.dds'), Buffer.alloc(0));
-  writeFileSync(join(nestedDir, 'huge.dds'), Buffer.alloc(512));
-  assert.equal(new VisualMounts(client, 256).status.loose, 0);
-
-  // Non-art extension is ignored by hasLooseArt.
-  rmSync(join(nestedDir, 'huge.dds'));
-  writeFileSync(join(nestedDir, 'readme.txt'), 'hello');
-  assert.equal(new VisualMounts(client, 1024).status.loose, 0);
-
-  // Symlinked file inside texture/ is ignored by hasLooseArt and resolve.
-  const secretFile = join(root, 'secret.dds');
-  writeFileSync(secretFile, makeDds(19));
-  symlinkSync(secretFile, join(pack, 'texture', 'sym.dds'));
-  assert.equal(new VisualMounts(client, 32 * 1024 * 1024).status.loose, 0);
-
-  // Symlinked nested subdirectory inside texture/ is never followed.
-  const outsideDir = join(root, 'out-sub');
-  mkdirSync(outsideDir);
-  writeFileSync(join(outsideDir, 'out.dds'), makeDds(21));
-  symlinkSync(outsideDir, join(pack, 'texture', 'symdir'));
-  assert.equal(new VisualMounts(client, 32 * 1024 * 1024).status.loose, 0);
-
-  // Post-construction hardlink on a mounted TRE is caught by VisualMounts.check().
-  const trePath = join(client, 'mod.tre');
-  const treBuf = makeTree({ entries: [{ name: 'texture/mod.dds', data: makeDds(66), method: 2 }] });
-  writeFileSync(trePath, treBuf);
-  writeFileSync(join(client, 'custom.cfg'), '[SharedFile]\nmaxSearchPriority=20\nsearchTree_00_5=mod.tre\n');
-  const vmTre = new VisualMounts(client, 32 * 1024 * 1024);
-  assert.equal(vmTre.status.mounted, 1);
-  assert.equal(vmTre.check(), undefined);
-  const treHard = join(root, 'mod-hardlink.tre');
-  linkSync(trePath, treHard);
-  assert.deepEqual(vmTre.check(), { issue: 'index', detail: 'mod.tre' });
-  const vmTreHard = new VisualMounts(client, 32 * 1024 * 1024);
-  assert.equal(vmTreHard.status.mounted, 0);
-  assert.equal(vmTreHard.status.missing, 1);
-  rmSync(treHard);
 
   // archiveKey fuzz: reject traversal/control/leading-slash/backslash/colon, allow exact two stock double-dot exceptions.
   assert.equal(archiveKey('texture/echo_base_signs..dds'), true);

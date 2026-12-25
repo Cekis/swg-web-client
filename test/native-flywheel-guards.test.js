@@ -121,7 +121,7 @@ function readJsonLines(path) {
 
 function createRepo(t, {
   prefix = 'swg-guards-',
-  branch = 'hd-remaster-64bit',
+  branch = 'work-branch',
   originUrl = VALID_ORIGIN,
   originPush = 'no_push',
   forkUrl = VALID_FORK,
@@ -222,9 +222,9 @@ function createBareForkHarness(t, opts = {}) {
 
   runGit(bareFork, 'init', '--bare', '-b', 'main');
   fx.git('push', bareFork, `${fx.initialHead}:refs/heads/main`);
-  fx.git('push', bareFork, `${fx.initialHead}:refs/heads/hd-remaster-64bit`);
+  fx.git('push', bareFork, `${fx.initialHead}:refs/heads/work-branch`);
   fx.git('update-ref', 'refs/remotes/fork/main', fx.initialHead);
-  fx.git('update-ref', 'refs/remotes/fork/hd-remaster-64bit', fx.initialHead);
+  fx.git('update-ref', 'refs/remotes/fork/work-branch', fx.initialHead);
 
   runGit(fx.dir, 'clone', '--branch', 'main', bareFork, sibling);
   runGit(sibling, 'config', 'user.name', 'Peer');
@@ -257,7 +257,7 @@ function sampleHistory() {
       timestamp: '2026-12-21T17:00:00.000Z',
       ok: true,
       head: '1111111',
-      branch: 'hd-remaster-64bit',
+      branch: 'work-branch',
       tests: 100,
       pass: 98,
       fail: 0,
@@ -270,7 +270,7 @@ function sampleHistory() {
       timestamp: '2026-12-21T17:05:00.000Z',
       ok: true,
       head: '2222222',
-      branch: 'hd-remaster-64bit',
+      branch: 'work-branch',
       tests: 105,
       pass: 103,
       fail: 0,
@@ -283,7 +283,7 @@ function sampleHistory() {
       timestamp: '2026-12-21T17:10:00.000Z',
       ok: false,
       head: '3333333',
-      branch: 'hd-remaster-64bit',
+      branch: 'work-branch',
       tests: 104,
       pass: 101,
       fail: 1,
@@ -587,7 +587,7 @@ test('flywheel-ship ignores .gitignored files during clean-tree check', t => {
 
   const res = h.runShipShimmed([]);
   assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
-  assert.match(res.stdout, /PUSHED [0-9a-f]{7} -> fork\/main & fork\/hd-remaster-64bit/);
+  assert.match(res.stdout, /PUSHED [0-9a-f]{7} -> fork\/main/);
   assert.equal(h.runGit(h.bareFork, 'rev-parse', 'refs/heads/main'), head);
   assert.equal(readFileSync(join(h.root, 'ignored.log'), 'utf8'), 'ephemeral runtime artifact\n');
 });
@@ -648,7 +648,7 @@ test('detached HEAD: doctor passes 7/7, summary reports remotesOk=false and bran
   assert.match(noBranchMd, /branch `—`/);
 
   const withBranchMd = formatMarkdownSummary(sampleHistory().slice(0, 1), { guard });
-  assert.match(withBranchMd, /branch `hd-remaster-64bit`/);
+  assert.match(withBranchMd, /branch `work-branch`/);
 });
 
 test('detached HEAD in flywheel-ship: refuses dirty/bad-origin and ships clean rebased detached commit', t => {
@@ -688,7 +688,6 @@ test('detached HEAD in flywheel-ship: refuses dirty/bad-origin and ships clean r
   assert.equal(h.git('branch', '--show-current').trim(), '');
   assert.equal(h.git('rev-parse', 'refs/heads/local/akilleez-flywheel').trim(), shippedHead);
   assert.equal(h.runGit(h.bareFork, 'rev-parse', 'refs/heads/main'), shippedHead);
-  assert.equal(h.runGit(h.bareFork, 'rev-parse', 'refs/heads/hd-remaster-64bit'), shippedHead);
   h.git('merge-base', '--is-ancestor', peerHead, shippedHead);
   assert.match(res.stdout, /rebased=true, attempts=1, origin=no_push/);
   assert.equal(readJsonLines(h.gitLog).some(c => c.args[0] === 'push' && c.args.includes('origin')), false);

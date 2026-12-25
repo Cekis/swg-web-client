@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
-import { Assets } from '../lib/assets.js';
 import { Interactions, ownedItems } from '../lib/interactions.js';
-import { parseUniqueJson } from '../lib/native-artwork.js';
+import { parseUniqueJson } from '../lib/unique-json.js';
 import { decodeTable, Strings } from '../lib/strings.js';
 import { answerConversation, menuRequest, movement } from '../lib/world-messages.js';
 
@@ -137,7 +133,7 @@ test('RT-27-06: menuRequest validates u8 sequence and answerConversation validat
 
 test('RT-27-12: parseUniqueJson rejects non-finite numbers such as 1e309 and -1e309', () => {
   for (const bad of ['{"a":1e309}', '{"a":-1e309}', '[1e309]', '1e309', '{"x":{"y":1e309}}']) {
-    assert.throws(() => parseUniqueJson(bad), /Invalid native artwork update/, bad);
+    assert.throws(() => parseUniqueJson(bad), /Invalid JSON/, bad);
   }
   assert.deepEqual(parseUniqueJson('{"a":1,"b":1e308,"c":-0.5}'), { a: 1, b: 1e308, c: -0.5 });
 });
@@ -196,27 +192,4 @@ test('RT-25-06 & RT-25-07: Interactions.item checks action.kind and ownedItems r
   // Valid itemSelect still succeeds and consumes the menu.
   assert.deepEqual(ix.item({ kind: 'itemSelect', key: 'k1', menu: menu.menu, item: 1 }, 103), { status: 'sent' });
   assert.equal(sent.length, 2);
-});
-
-test('RT-25-05: Assets rejects loose override parent directory swapped to a symlink', t => {
-  const root = mkdtempSync(join(tmpdir(), 'l12-assets-'));
-  const outside = mkdtempSync(join(tmpdir(), 'l12-outside-'));
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-    rmSync(outside, { recursive: true, force: true });
-  });
-
-  const rel = 'texture/panel.dds';
-  const payload = Buffer.from('DDS TEST PAYLOAD');
-  writeFileSync(join(outside, 'panel.dds'), payload);
-  mkdirSync(join(root, 'texture'), { recursive: true });
-  writeFileSync(join(root, 'texture', 'panel.dds'), payload);
-
-  const assets = new Assets(undefined, root, 'hd');
-  assert.deepEqual(assets.file(rel), payload);
-
-  // Swap parent directory to a symlink after VisualMounts construction.
-  rmSync(join(root, 'texture'), { recursive: true, force: true });
-  symlinkSync(outside, join(root, 'texture'));
-  assert.equal(assets.file(rel), undefined);
 });

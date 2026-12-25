@@ -340,19 +340,19 @@ test('F5-554: nativeCoverage rejects invalid loose bytes and missing archive row
   const cov = nativeCoverage(['texture/test.dds']);
   const fileObj = { length: 100 };
   cov.start({
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'pack.tre', id: 'f1' }],
     lookup: new Map([['f1', fileObj]]),
-    manifest: JSON.stringify({ loose: [{ name: 'texture/test.dds', id: 'f1', bytes: -1 }] }),
-  }, [{ name: 'pack.tre', role: 'hd', priority: null, head: 0 }]);
+    manifest: JSON.stringify({ playerFiles: [{ name: 'texture/test.dds', id: 'f1', bytes: -1 }] }),
+  }, [{ name: 'pack.tre', role: 'source', priority: null, head: 0 }]);
   assert.equal(cov.report(), 'Coverage unavailable: incomplete or changed archive index');
 
   const cov2 = nativeCoverage(['texture/test.dds']);
   cov2.start({
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'missing.tre', id: 'f1' }],
     lookup: new Map([['f1', fileObj]]),
-    manifest: JSON.stringify({ loose: [] }),
+    manifest: JSON.stringify({ playerFiles: [] }),
   }, []);
   assert.equal(cov2.report(), 'Coverage unavailable: incomplete or changed archive index');
 });

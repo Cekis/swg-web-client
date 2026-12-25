@@ -34,9 +34,9 @@ test('F5-726: gateway maps unknown preview scenes and malformed room triangles t
   });
 
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const post = (route, body = {}, edition = 'historical') => fetch(`${origin}/api/${route}`, {
+  const post = (route, body = {}) => fetch(`${origin}/api/${route}`, {
     method: 'POST',
-    headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Visual-Edition': edition },
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Visual-Edition': 'historical' },
     body: JSON.stringify(body),
   });
 
@@ -50,11 +50,6 @@ test('F5-726: gateway maps unknown preview scenes and malformed room triangles t
   const badRoomRes = await post('preview', { room: 1 });
   assert.equal(badRoomRes.status, 400);
   assert.deepEqual(await badRoomRes.json(), { error: 'noScene' });
-
-  // Edition mismatch must fail closed with 409 gameFiles.
-  const mismatch = await post('preview', { room: 1 }, 'hd');
-  assert.equal(mismatch.status, 409);
-  assert.deepEqual(await mismatch.json(), { error: 'gameFiles' });
 });
 
 test('F5-726: VisualAssets.prepare handles corrupt/empty model payloads cleanly and preserves decompression-bomb rejection', async () => {

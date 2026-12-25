@@ -93,14 +93,6 @@ test('--stock-dir builds the stock and source rows the gateway accepts', t => {
   assert.equal(buildCatalog(game, 'source', rows()).files.length, 7);
 });
 
-test('--stock-dir can be combined with --hd-dir in one run', t => {
-  const { game, run, rows } = fixture(t);
-  const result = run('--hd-dir', game, '--skip-non-hd');
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(rows().filter(row => row.role === 'hd').map(row => [row.name, row.priority]), [['akilleez_hd_core_tex_01.tre', 60]]);
-  assert.equal(rows().length, 8);
-});
-
 test('--stock-dir names every missing archive', t => {
   const { game, refused } = fixture(t);
   unlinkSync(join(game, 'patch_a.tre'));
@@ -148,14 +140,14 @@ test('--stock-dir refuses ambiguous, unreachable and unsafe mounts', t => {
   refused(/No client\.cfg/);
 });
 
-test('--stock-dir keeps HD mounts out of the stock list and says so', t => {
+test('--stock-dir keeps mounts that a player added out of the list and says so', t => {
   const { game, run, rows } = fixture(t);
   writeFileSync(join(game, 'custom.cfg'), '[SharedFile]\nsearchTree_00_9=unused.tre\n');
   writeFileSync(join(game, 'live.cfg'), LIVE + 'searchTree_00_10=akilleez_hd_core_tex_01.tre\n.include "custom.cfg"\n.include "absent.cfg"\n');
   const result = run();
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /skipped HD configuration custom\.cfg/);
-  assert.match(result.stderr, /skipped HD archive akilleez_hd_core_tex_01\.tre/);
+  assert.match(result.stderr, /skipped added settings custom\.cfg/);
+  assert.match(result.stderr, /skipped added archive akilleez_hd_core_tex_01\.tre/);
   assert.match(result.stderr, /live\.cfg includes absent\.cfg, which does not exist/);
   assert.equal(rows().length, 7);
 });
@@ -215,7 +207,9 @@ test('--stock-dir never writes over its own inputs and rejects unclear options',
   writeFileSync(join(root, 'base.json'), '[]');
   for (const [args, pattern] of [
     [['--stock-dir', game], /Usage: /],
-    [['--stock-dir', game, '--out-loose', out], /--stock-dir requires --out-indices/],
+    [['--stock-dir', game, '--out-loose', out], /Unknown pin option: --out-loose/],
+    [['--hd-dir', game, '--out-indices', out], /Unknown pin option: --hd-dir/],
+    [['--out-indices', out], /Give the game folder with --stock-dir/],
     [['--stock-dir', game, '--base-indices', join(root, 'base.json'), '--out-indices', out], /not both/],
     [['--stock-dir', join(root, 'none'), '--out-indices', out], /not a readable game folder/],
   ]) {

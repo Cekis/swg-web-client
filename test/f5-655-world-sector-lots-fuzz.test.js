@@ -5,7 +5,6 @@ import { chunks } from '../lib/iff.js';
 import { Lots, footprintLots, footprintFor, readFootprint, rotationOf, templateParams } from '../lib/placement.js';
 import { StructurePlacement } from '../lib/structure-placement.js';
 import { Terrain, waterLots } from '../lib/terrain/index.js';
-import { treeMaterial } from '../lib/tree-model.js';
 import { outsideFloor } from '../lib/world-floor.js';
 
 function detachedUint8(size = 32) {
@@ -66,7 +65,6 @@ test('lib/iff, lib/placement, lib/portal-surfaces, lib/tree-model reject detache
   assert.throws(() => readFootprint(detached), /Invalid structure footprint/);
   assert.deepEqual(templateParams(() => detached, 'object/building/test.iff'), {});
   assert.equal(footprintFor(() => detached, 'object/building/test.iff'), undefined);
-  assert.equal(treeMaterial(detached, 'texture/x.dds'), undefined);
 });
 
 test('lib/placement guards short fp.cells, non-number lot(), noBuild r*r overflow, and infinite rise', () => {

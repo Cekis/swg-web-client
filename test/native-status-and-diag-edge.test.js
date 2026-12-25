@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createServer, request } from 'node:http';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -175,7 +175,7 @@ async function startCustomServer(t, handler) {
   return { server, port, origin: `http://127.0.0.1:${port}` };
 }
 
-test('full lifecycle: pre-boot -> edition switch -> cfg rotation -> no native client, with bootId stability and zero leaks', async t => {
+test('full lifecycle: pre-boot -> folder switch -> cfg rotation -> no native client, with bootId stability and zero leaks', async t => {
   const f = fixture(t, { withPins: true });
   const { state, port, origin, get } = await startGateway(t, {
     native: { appDir: f.app, present: 'canvas' },
@@ -260,45 +260,47 @@ test('full lifecycle: pre-boot -> edition switch -> cfg rotation -> no native cl
   const launchAAgain = await (await get('/native/config.json')).json();
   assert.equal(launchAAgain.bootId, launchA.bootId);
 
-  // 3) EDITION SWITCH: historical -> hd -> historical.
+  // 3) FOLDER SWITCH: there and back. The saved edition of the other folder says something else; it changes nothing.
+  const second = f.game + '-2';
+  cpSync(f.game, second, { recursive: true });
+  state.folder = second;
   state.edition = 'hd';
-  const hdStatusRaw = await (await get('/native/status.json')).text();
-  assertNoLeaks(hdStatusRaw, f, [launchA.bootId]);
-  const hdStatus = JSON.parse(hdStatusRaw);
-  assert.equal(hdStatus.edition, 'hd');
-  assert.match(hdStatus.profileNamespace, /^swg-v1-hd-[0-9a-f]{12}$/);
-  assert.notEqual(hdStatus.profileNamespace, histNamespace);
-  assert.deepEqual(hdStatus.cfgs, ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
-  assert.deepEqual(hdStatus.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
+  const secondStatusRaw = await (await get('/native/status.json')).text();
+  assertNoLeaks(secondStatusRaw, f, [launchA.bootId]);
+  const secondStatus = JSON.parse(secondStatusRaw);
+  assert.equal(secondStatus.edition, 'historical');
+  assert.match(secondStatus.profileNamespace, /^swg-v1-historical-[0-9a-f]{12}$/);
+  assert.notEqual(secondStatus.profileNamespace, histNamespace);
+  assert.deepEqual(secondStatus.cfgs, ['client.cfg', 'historical.cfg']);
+  assert.deepEqual(secondStatus.args, ['--', '@historical.cfg']);
 
-  // Calling status.json already reset packet on edition change; old bootA is now rejected.
+  // Calling status.json already reset packet on a folder change; old bootA is now rejected.
   assert.equal((await get('/native/cfg/client.cfg', { 'X-SWG-Boot': launchA.bootId })).status, 409);
 
   const launchB = await (await get('/native/config.json')).json();
   assert.match(launchB.bootId, /^[0-9a-f]{32}$/);
   assert.notEqual(launchB.bootId, launchA.bootId);
-  assert.equal(launchB.profileNamespace, hdStatus.profileNamespace);
-  assert.deepEqual(launchB.args, hdStatus.args);
+  assert.equal(launchB.profileNamespace, secondStatus.profileNamespace);
+  assert.deepEqual(launchB.args, secondStatus.args);
 
-  const hdCli = await runCli(['--url', origin, '--json']);
-  assert.equal(hdCli.status, 0, hdCli.stderr);
-  assertNoLeaks(hdCli.stdout, f, [launchA.bootId, launchB.bootId]);
-  assert.equal(JSON.parse(hdCli.stdout).status.data.edition, 'hd');
+  const secondCli = await runCli(['--url', origin, '--json']);
+  assert.equal(secondCli.status, 0, secondCli.stderr);
+  assertNoLeaks(secondCli.stdout, f, [launchA.bootId, launchB.bootId]);
+  assert.equal(JSON.parse(secondCli.stdout).status.data.edition, 'historical');
   assert.equal((await get('/native/config.json')).headers.get('content-type'), 'application/json');
   assert.equal((await (await get('/native/config.json')).json()).bootId, launchB.bootId);
 
-  // 4) CFG ROTATION while HD bootB is active: status.json & diag show pending state without rotating bootB.
-  writeFileSync(join(f.game, 'client.cfg'), `stage4-rotated\n# ${CANARY_CFG_SECRET}\n`);
-  writeFileSync(join(f.game, 'user.cfg'), `user-rotated\n# ${CANARY_CFG_SECRET}\n`);
-  rmSync(join(f.game, 'nextgen.cfg'));
+  // 4) CFG ROTATION while bootB is active: status.json & diag show pending state without rotating bootB.
+  writeFileSync(join(second, 'client.cfg'), `stage4-rotated\n# ${CANARY_CFG_SECRET}\n`);
+  writeFileSync(join(second, 'user.cfg'), `user-rotated\n# ${CANARY_CFG_SECRET}\n`);
 
   const rotatedStatusRes = await get('/native/status.json');
   assert.equal(rotatedStatusRes.status, 200);
   const rotatedStatusRaw = await rotatedStatusRes.text();
   assertNoLeaks(rotatedStatusRaw, f, [launchB.bootId]);
   const rotatedStatus = JSON.parse(rotatedStatusRaw);
-  assert.deepEqual(rotatedStatus.cfgs, ['client.cfg', 'user.cfg', 'custom.cfg', 'remaster_gfx.cfg']);
-  assert.deepEqual(rotatedStatus.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
+  assert.deepEqual(rotatedStatus.cfgs, ['client.cfg', 'user.cfg', 'historical.cfg']);
+  assert.deepEqual(rotatedStatus.args, ['--', '@historical.cfg']);
 
   const rotatedCli = await runCli(['--url', origin, '--json']);
   assert.equal(rotatedCli.status, 0, rotatedCli.stderr);
@@ -309,8 +311,6 @@ test('full lifecycle: pre-boot -> edition switch -> cfg rotation -> no native cl
   const snapClient = await get('/native/cfg/client.cfg', { 'X-SWG-Boot': launchB.bootId });
   assert.equal(snapClient.status, 200);
   assert.match(await snapClient.text(), /^stage2-hist/);
-  const snapNextgen = await get('/native/cfg/nextgen.cfg', { 'X-SWG-Boot': launchB.bootId });
-  assert.equal(snapNextgen.status, 200);
   assert.equal((await get('/native/cfg/user.cfg', { 'X-SWG-Boot': launchB.bootId })).status, 404);
 
   // Committing via config.json rotates bootB -> bootC and invalidates bootB.
@@ -321,23 +321,22 @@ test('full lifecycle: pre-boot -> edition switch -> cfg rotation -> no native cl
   const nextClient = await get('/native/cfg/client.cfg', { 'X-SWG-Boot': launchC.bootId });
   assert.equal(nextClient.status, 200);
   assert.match(await nextClient.text(), /^stage4-rotated/);
-  assert.equal((await get('/native/cfg/nextgen.cfg', { 'X-SWG-Boot': launchC.bootId })).status, 404);
   const nextUser = await get('/native/cfg/user.cfg', { 'X-SWG-Boot': launchC.bootId });
   assert.equal(nextUser.status, 200);
   assert.match(await nextUser.text(), /^user-rotated/);
 
-  // Switching back to historical restores the deterministic historical profileNamespace.
-  state.edition = 'historical';
+  // Switching back to the first folder restores its profileNamespace.
+  state.folder = f.game;
   const backStatus = await (await get('/native/status.json')).json();
   assert.equal(backStatus.edition, 'historical');
   assert.equal(backStatus.profileNamespace, histNamespace);
-  assert.deepEqual(backStatus.cfgs, ['client.cfg', 'user.cfg', 'historical.cfg']);
+  assert.deepEqual(backStatus.cfgs, ['client.cfg', 'historical.cfg']);
   assert.equal((await get('/native/cfg/client.cfg', { 'X-SWG-Boot': launchC.bootId })).status, 409);
 
   // 5) No native client: both telemetry endpoints and config.json return 404, native-diag exits 1 with zero leaks.
   const preview = await startGateway(t, {
     folder: f.game,
-    edition: 'hd',
+    edition: 'historical',
     ready: true,
   });
   for (const path of ['/native/status.json', '/native/udp-stats.json', '/native/config.json']) {
@@ -738,7 +737,7 @@ test('native-diag strips extra fields, sanitizes unsafe tokens, enforces size/ty
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         ready: true,
-        edition: 'hd',
+        edition: 'historical',
         entry: 'SwgClient.mjs',
         present: 'canvas',
         cfgs: Array.from({ length: 65 }, (_, i) => `c${i}.cfg`),

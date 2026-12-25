@@ -47,7 +47,6 @@ function fixture(t) {
 test('Historical accepts only archival scene data and artwork, including on missing files',t=>{
   const {install,data}=fixture(t);
   const a=new Assets(data,install);
-  assert.equal(a.edition,'historical');
   for (const path of names) {
     assert.equal(a.file(path).toString(),'stock '+path);
     assert.equal(a.sourceInfo(path).archive,'older_patch_00.tre');
@@ -58,7 +57,7 @@ test('Historical accepts only archival scene data and artwork, including on miss
   assert.equal(a.file(names[0]),undefined);
   assert.equal(a.file('clientdata/test.cdf'),undefined);
   assert.equal(new Assets(data,null).file(names[0]),undefined);
-  assert.equal(new Assets(data,null,'hd').file(names[0]).toString(),'extracted');
+  assert.equal(new Assets(data,null,'hd').file(names[0]),undefined);
 });
 test('A later SKU cannot inject known replacement packs into Historical',t=>{
   const {install,data}=fixture(t);

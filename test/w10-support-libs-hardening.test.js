@@ -1,45 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
-import { deflateSync } from 'node:zlib';
 import { clientTarget, dockerTarget } from '../lib/deployment.js';
-import { openLibrary, sameRealPath, selection, verifyArchive } from '../lib/hd-library.js';
-
-const sha = data => createHash('sha256').update(data).digest('hex');
-const u32 = (...vals) => {
-  const b = Buffer.alloc(vals.length * 4);
-  vals.forEach((v, i) => b.writeUInt32LE(v >>> 0, i * 4));
-  return b;
-};
-
-function makeTre(entries) {
-  const packed = [];
-  const table = [];
-  const names = [];
-  let offset = 36;
-  let pos = 0;
-  for (const [name, raw, opts = {}] of entries) {
-    const method = opts.method ?? 2;
-    const baseData = method === 2 ? deflateSync(raw) : raw;
-    const data = opts.extraTail ? Buffer.concat([baseData, opts.extraTail]) : baseData;
-    const key = Buffer.from(name + '\0');
-    packed.push(data);
-    names.push(key);
-    table.push(u32(0, raw.length, offset, method, method ? data.length : 0, pos));
-    offset += data.length;
-    pos += key.length;
-  }
-  return Buffer.concat([
-    Buffer.from('EERT5000'),
-    u32(table.length, offset, 0, table.length * 24, 0, pos, pos),
-    ...packed,
-    ...table,
-    ...names,
-  ]);
-}
+import { sameRealPath } from '../lib/native-cfg-includes.js';
 
 function makeTemp(t, prefix = 'w10-hardening-') {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
@@ -158,81 +123,7 @@ test('W10 deployment: parseUniqueJson, BOM stripping, absolute dir, realpath, nl
   }
 });
 
-test('W10 hd-library: verifyArchive own-property checks, string alias values, and post-read realpathSync.native', async t => {
-  const root = makeTemp(t, 'w10-hd-');
-  const data = makeTre([['texture/panel.dds', Buffer.from('pixels')]]);
-  const row = { name: 'akilleez_hd_web_starter.tre', bytes: data.length, files: 1, sha256: sha(data) };
-  const archive = join(root, row.name);
-  writeFileSync(archive, data);
-
-  // Prototype-inherited row fields rejected by Object.hasOwn.
-  for (const field of ['name', 'bytes', 'sha256']) {
-    const own = { ...row };
-    delete own[field];
-    const proto = { [field]: row[field] };
-    const inherited = Object.assign(Object.create(proto), own);
-    assert.throws(() => verifyArchive(archive, inherited), /HD library changed or incomplete/);
-  }
-
-  // Valid row still verifies.
-  assert.equal(typeof verifyArchive(archive, row), 'string');
-
-  // Non-string / malformed alias values rejected in selection(); string and {path, sha256} accepted.
-  for (const badVal of [42, null, [], {}, { path: 'shader/b.sht' }, { path: 'shader/b.sht', sha256: 'bad' }]) {
-    const badCatalog = {
-      tag: 'test',
-      starter: [row],
-      aliases: { starter: { 'shader/a.sht': badVal } },
-    };
-    assert.throws(() => selection('starter', badCatalog), /HD library changed or incomplete/);
-  }
-  const objAlias = { path: 'shader/b.sht', sha256: 'a'.repeat(64) };
-  assert.deepEqual(selection('starter', {
-    tag: 'test',
-    starter: [row],
-    aliases: { starter: { 'shader/a.sht': objAlias } },
-  }).aliases['shader/a.sht'], objAlias);
-
-  const okCatalog = {
-    tag: 'test',
-    starter: [row],
-    aliases: { starter: { 'shader/a.sht': 'shader/b.sht' } },
-  };
-  assert.equal(selection('starter', okCatalog).aliases['shader/a.sht'], 'shader/b.sht');
-
-  // Post-read realpathSync.native drift inside opened() must fail verification.
-  const origNative = realpathSync.native;
-  const receiptPath = join(root, 'receipt.json');
-  writeFileSync(receiptPath, JSON.stringify({
-    version: 1,
-    root,
-    tier: 'starter',
-    id: selection('starter', okCatalog).id,
-    stamps: [verifyArchive(archive, row)],
-  }));
-  let seen = 0;
-  Object.defineProperty(realpathSync, 'native', {
-    value(p) {
-      if (p === archive) {
-        seen++;
-        if (seen >= 2) return join(root, 'swapped.tre');
-      }
-      return origNative.call(this, p);
-    },
-    configurable: true,
-  });
-  try {
-    assert.throws(() => verifyArchive(archive, row), /HD library changed or incomplete/);
-    assert.ok(seen >= 2);
-    seen = 0;
-    assert.throws(() => openLibrary(receiptPath, okCatalog), /HD library changed or incomplete/);
-    assert.ok(seen >= 2);
-  } finally {
-    Object.defineProperty(realpathSync, 'native', { value: origNative, configurable: true });
-  }
-});
-
-test('W10 sameRealPath: POSIX exact match and win32 NTFS case-safe non-symlink verification across deployment and hd-library', async t => {
+test('W10 sameRealPath: POSIX exact match and win32 NTFS case-safe non-symlink verification across deployment', async t => {
   const root = makeTemp(t, 'w10-same-rp-');
   const realSub = join(root, 'realSub');
   mkdirSync(realSub);
@@ -293,33 +184,6 @@ test('W10 sameRealPath: POSIX exact match and win32 NTFS case-safe non-symlink v
     driftPorts = true;
     portsCalls = 0;
     await assert.rejects(() => dockerTarget(depDir), /Invalid local deployment file/);
-
-    // hd-library.js: verifyArchive, openLibrary, read, check accept NTFS case diff and reject symlinked dirs.
-    const hdRoot = join(root, 'hdWin');
-    mkdirSync(hdRoot);
-    const hdSym = join(root, 'hdSym');
-    symlinkSync(hdRoot, hdSym, 'dir');
-    const treData = makeTre([['texture/panel.dds', Buffer.from('pixels')]]);
-    const row = { name: 'akilleez_hd_web_starter.tre', bytes: treData.length, files: 1, sha256: sha(treData) };
-    const trePath = join(hdRoot, row.name);
-    writeFileSync(trePath, treData);
-    const cat = { tag: 'win', starter: [row] };
-    const receipt = join(hdRoot, 'receipt.json');
-    Object.defineProperty(realpathSync, 'native', {
-      value(p) {
-        if (p === hdRoot || p === hdSym || p === trePath || p === receipt ||
-            p === join(hdSym, row.name) || p === join(hdSym, 'receipt.json')) return upperBase(p);
-        return origNative.call(this, p);
-      },
-      configurable: true,
-    });
-    const idStamp = verifyArchive(trePath, row);
-    writeFileSync(receipt, JSON.stringify({ version: 1, root: hdRoot, tier: 'starter', id: selection('starter', cat).id, stamps: [idStamp] }));
-    const lib = openLibrary(receipt, cat);
-    assert.equal(lib.check(), undefined);
-    assert.deepEqual(lib.read('texture/panel.dds').bytes, Buffer.from('pixels'));
-    assert.throws(() => verifyArchive(join(hdSym, row.name), row), /HD library changed or incomplete/);
-    assert.throws(() => openLibrary(join(hdSym, 'receipt.json'), cat), /HD library changed or incomplete/);
   } finally {
     Object.defineProperty(realpathSync, 'native', { value: origNative, configurable: true });
     Object.defineProperty(process, 'platform', origPlatform);

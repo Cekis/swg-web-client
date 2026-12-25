@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  closeSync,
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
+  closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +11,7 @@ import { deflateSync } from 'node:zlib';
 import { Assets, crcNames, indexToc } from '../lib/assets.js';
 import { GameFiles, listFolders } from '../lib/game-files.js';
 import { VisualAssets } from '../lib/visual-assets.js';
-import { readTree, VisualMounts } from '../lib/visual-mounts.js';
+import { readTree } from '../lib/visual-mounts.js';
 
 const cat = (...parts) => Buffer.concat(parts.map(p => (typeof p === 'string' ? Buffer.from(p) : p)));
 const word = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
@@ -168,7 +160,7 @@ test('W10 Assets: archiveFile blocks Windows reserved names while allowing valid
   }
 });
 
-test('W10 Assets: constructor handles lstatSync throwing ENOTDIR and read() validates root/segments', t => {
+test('W10 Assets: constructor handles lstatSync throwing ENOTDIR', t => {
   const root = makeTemp(t);
   const notADir = join(root, 'regular-file');
   writeFileSync(notADir, 'not a directory');
@@ -177,32 +169,11 @@ test('W10 Assets: constructor handles lstatSync throwing ENOTDIR and read() vali
   const badAssets = new Assets(undefined, notADir, 'historical');
   assert.equal(badAssets.archiveReady, false);
   assert.deepEqual(badAssets.verifyInstallation(), { issue: 'index', detail: 'sku0_client.toc' });
-
-  // read() rejects control chars, backslashes, colons, trailing dot/space, and Windows reserved segments in HD loose data.
-  const devData = join(root, 'devdata');
-  mkdirSync(join(devData, 'texture'), { recursive: true });
-  writeFileSync(join(devData, 'texture', 'ok.dds'), makeDds(17));
-  writeFileSync(join(devData, 'texture', 'bad '), makeDds(18));
-  writeFileSync(join(devData, 'texture', 'bad.'), makeDds(19));
-  writeFileSync(join(devData, 'texture', 'con.dds'), makeDds(20));
-  writeFileSync(join(devData, 'texture', 'a:b.dds'), makeDds(21));
-
-  const hd = new Assets(devData, undefined, 'hd');
-  assert.equal(hd.file('texture/ok.dds')?.[128], 17);
-  assert.equal(hd.file('texture/bad '), undefined);
-  assert.equal(hd.file('texture/bad.'), undefined);
-  assert.equal(hd.file('texture/con.dds'), undefined);
-  assert.equal(hd.file('texture/a:b.dds'), undefined);
-
-  // Null byte in root must not throw.
-  const nullRoot = new Assets(devData + '\x00ignored', undefined, 'hd');
-  assert.equal(nullRoot.file('texture/ok.dds'), undefined);
 });
 
-test('W10 Assets: fromArchive rejects unsafe offset + packed and #original catches unreadable archives', t => {
+test('W10 Assets: fromArchive rejects unsafe offset + packed and a missing archive is no file', t => {
   const src = readFileSync(new URL('../lib/assets.js', import.meta.url), 'utf8');
   assert.match(src, /!Number\.isSafeInteger\(offset \+ packed\)/);
-  assert.match(src, /#original\(path\)\s*\{\s*try\s*\{\s*return fromArchive/);
 
   const root = makeTemp(t);
   const client = makeInstall(join(root, 'client'));
@@ -212,34 +183,6 @@ test('W10 Assets: fromArchive rejects unsafe offset + packed and #original catch
   rmSync(join(client, 'demo.tre'));
   assert.equal(assets.file('texture/demo.dds'), undefined);
   assert.equal(assets.environmentTable('tatooine'), undefined);
-});
-
-test('W10 VisualMounts: uses /proc/self/fd on Linux, re-checks fstat after reads, and verifies folder with lstatSync', t => {
-  const src = readFileSync(new URL('../lib/visual-mounts.js', import.meta.url), 'utf8');
-  assert.match(src, /\/proc\/self\/fd\/'\s*\+\s*fd/);
-  const postFstatMatches = src.match(/const after\s*=\s*fstatSync\(h,\s*\{\s*bigint:\s*true\s*\}\)/g) || [];
-  assert.equal(postFstatMatches.length, 2, 'both config and tree reads must re-run fstatSync after reading');
-  assert.match(src, /dirStat\.isDirectory\(\)\s*&&\s*!dirStat\.isSymbolicLink\(\)/);
-
-  const root = makeTemp(t);
-  const client = makeInstall(join(root, 'client'));
-  const packDir = join(client, 'pack');
-  mkdirSync(join(packDir, 'texture'), { recursive: true });
-  writeFileSync(join(packDir, 'texture', 'art.dds'), makeDds(55));
-  writeFileSync(join(client, 'custom.cfg'), '[SharedFile]\nmaxSearchPriority=20\nsearchPath_00_5=pack\n');
-
-  const mounts = new VisualMounts(client, 32 * 1024 * 1024);
-  assert.equal(mounts.status.loose, 1);
-
-  // Symlinked folder passed to VisualMounts must not follow symlink during auto-discovery readdirSync.
-  const outside = join(root, 'outside');
-  mkdirSync(outside);
-  writeFileSync(join(outside, 'akilleez_hd_core_tex_01.tre'), Buffer.alloc(64));
-  const symFolder = join(root, 'sym-client');
-  symlinkSync(outside, symFolder);
-  const symMounts = new VisualMounts(symFolder, 32 * 1024 * 1024);
-  assert.equal(symMounts.status.mounted, 0);
-  assert.equal(symMounts.status.missing, 0);
 });
 
 test('W10 GameFiles: listFolders rejects backslash on POSIX, #open rejects controls/oversize, reload rejects explicit null', async t => {
@@ -418,30 +361,25 @@ test('W10 GameFiles: #open rejects UNC and win32 drive-relative paths and isMain
 });
 
 test('W10 Assets: resource() refreshes LRU order on cache hit without inflating total byte accounting', t => {
-  const root = makeTemp(t);
-  const devData = join(root, 'devdata');
-  const texDir = join(devData, 'texture');
-  mkdirSync(texDir, { recursive: true });
-
+  const client = makeTemp(t);
   const bigSize = 20 * 1024 * 1024;
-  const buf = Buffer.alloc(bigSize);
-  buf.write('DDS ');
-  buf.writeUInt32LE(124, 4);
-  buf.writeUInt32LE(4, 12);
-  buf.writeUInt32LE(4, 16);
-  buf.writeUInt32LE(32, 76);
-  buf.write('DXT1', 84);
+  const big = value => {
+    const buf = Buffer.alloc(bigSize);
+    makeDds(value).copy(buf);
+    return buf;
+  };
+  const files = { hot: big(11), cold: big(22), third: big(33), tiny: makeDds(44) };
+  let offset = 0;
+  const entries = Object.entries(files).map(([name, data]) => {
+    const entry = { name: `texture/${name}.dds`, archiveIndex: 0, method: 0, offset, length: data.length, packed: data.length };
+    offset += data.length;
+    return entry;
+  });
+  const archive = join(client, 'demo.tre');
+  writeFileSync(archive, Buffer.concat(Object.values(files)));
+  writeFileSync(join(client, 'sku0_client.toc'), makeToc({ archives: ['demo.tre'], entries }));
 
-  const hotPath = join(texDir, 'hot.dds');
-  const coldPath = join(texDir, 'cold.dds');
-  const thirdPath = join(texDir, 'third.dds');
-  const tinyPath = join(texDir, 'tiny.dds');
-  buf[128] = 11; writeFileSync(hotPath, buf);
-  buf[128] = 22; writeFileSync(coldPath, buf);
-  buf[128] = 33; writeFileSync(thirdPath, buf);
-  writeFileSync(tinyPath, makeDds(44));
-
-  const assets = new Assets(devData, undefined, 'hd');
+  const assets = new Assets(undefined, client);
   const hotKey = assets.register('texture/hot.dds');
   const coldKey = assets.register('texture/cold.dds');
   const thirdKey = assets.register('texture/third.dds');
@@ -464,10 +402,8 @@ test('W10 Assets: resource() refreshes LRU order on cache hit without inflating 
   const thirdRes = assets.resource(thirdKey);
   assert.equal(thirdRes?.bytes?.[128], 33);
 
-  // Remove backing files so only surviving cache entries can return a hit.
-  rmSync(hotPath);
-  rmSync(coldPath);
-  rmSync(tinyPath);
+  // Remove the archive so only surviving cache entries can return a hit.
+  rmSync(archive);
 
   assert.equal(assets.resource(hotKey), hotRes, 'hot texture must remain cached after LRU refresh');
   assert.equal(assets.resource(tinyKey), tinyRes, 'tiny texture must remain cached alongside hot');
@@ -584,10 +520,9 @@ assert.deepEqual(assets.checkFiles(true), { issue: 'archive', detail: 'demo.tre'
   assert.equal(res.status, 0, res.stderr || res.stdout);
 });
 
-test('W10 VisualMounts dbab116e: readTree length/sku, auto-discovery localFile dedup, and hasLooseArt post-opendir check when fd is undefined', t => {
+test('W10 VisualMounts dbab116e: readTree length and sku', t => {
   const src = readFileSync(new URL('../lib/visual-mounts.js', import.meta.url), 'utf8');
   assert.equal(src.includes('{ ...entry, sku }'), false, 'VisualMounts must not spread-clone every tree entry');
-  assert.match(src, /if\s*\(\s*fd\s*===\s*undefined\s*\|\|\s*process\.platform\s*!==\s*'linux'\s*\)/);
 
   function makeTree(entries) {
     const payload = Buffer.alloc(16, 0x41);
@@ -637,98 +572,4 @@ test('W10 VisualMounts dbab116e: readTree length/sku, auto-discovery localFile d
   try {
     assert.throws(() => readTree(fd2, 'over512.tre', over512Buf.length, 5, 1024), /Tree name length/);
   } finally { closeSync(fd2); }
-
-  // Auto-discovery localFile dedup (31-file extended set) + hasLooseArt post-opendirSync check when fd === undefined.
-  const autoDir = join(root, 'auto');
-  mkdirSync(autoDir, { recursive: true });
-  for (let i = 1; i <= 26; i++) writeFileSync(join(autoDir, `akilleez_hd_core_tex_${String(i).padStart(2, '0')}.tre`), Buffer.alloc(64));
-  for (let i = 1; i <= 4; i++) writeFileSync(join(autoDir, `akilleez_hd_wave2_geom_${String(i).padStart(2, '0')}.tre`), Buffer.alloc(64));
-  writeFileSync(join(autoDir, 'akilleez_hd_compat_source.tre'), Buffer.alloc(64));
-
-  const looseClient = join(root, 'loose-client');
-  mkdirSync(join(looseClient, 'pack', 'texture'), { recursive: true });
-  writeFileSync(join(looseClient, 'pack', 'texture', 'art.dds'), makeDds(55));
-  writeFileSync(join(looseClient, 'custom.cfg'), '[SharedFile]\nmaxSearchPriority=20\nsearchPath_00_5=pack\n');
-  const altTexDir = join(root, 'alt-texture');
-  mkdirSync(altTexDir, { recursive: true });
-  writeFileSync(join(altTexDir, 'art.dds'), makeDds(55));
-
-  const vmUrl = new URL('../lib/visual-mounts.js', import.meta.url).href;
-  const childScript = `
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
-import { basename, join, sep } from 'node:path';
-
-const autoDir = process.argv[1];
-const looseClient = process.argv[2];
-const altTexDir = process.argv[3];
-const textureDir = join(looseClient, 'pack', 'texture');
-
-const origLstat = fs.lstatSync;
-const origOpen = fs.openSync;
-const origFstat = fs.fstatSync;
-const origOpendir = fs.opendirSync;
-
-const autoLstats = new Map();
-let simulateNoDirFd = false;
-let pendingDirStat = null;
-let opendirDone = false;
-let postOpendirLstats = 0;
-
-fs.lstatSync = function(p, ...rest) {
-  if (typeof p === 'string' && p.startsWith(autoDir + sep)) {
-    const name = basename(p);
-    if (name.endsWith('.tre')) autoLstats.set(name, (autoLstats.get(name) || 0) + 1);
-  }
-  if (simulateNoDirFd && opendirDone && p === textureDir) postOpendirLstats++;
-  return origLstat.call(this, p, ...rest);
-};
-fs.openSync = function(p, flags, ...rest) {
-  if (simulateNoDirFd && p === textureDir) {
-    pendingDirStat = origLstat.call(fs, p, { bigint: true });
-    return undefined;
-  }
-  return origOpen.call(this, p, flags, ...rest);
-};
-fs.fstatSync = function(fd, ...rest) {
-  if (simulateNoDirFd && fd === undefined && pendingDirStat) {
-    const st = pendingDirStat;
-    pendingDirStat = null;
-    return st;
-  }
-  return origFstat.call(this, fd, ...rest);
-};
-fs.opendirSync = function(p, ...rest) {
-  if (simulateNoDirFd && p === textureDir) {
-    const stream = origOpendir.call(this, p, ...rest);
-    fs.rmSync(textureDir, { recursive: true, force: true });
-    fs.renameSync(altTexDir, textureDir);
-    opendirDone = true;
-    return stream;
-  }
-  return origOpendir.call(this, p, ...rest);
-};
-syncBuiltinESMExports();
-
-const { VisualMounts } = await import(${JSON.stringify(vmUrl)});
-
-// Each of the 31 auto-discovered files is statted once in auto-discovery + once in mount loop = 2 (never 3).
-new VisualMounts(autoDir, 32 * 1024 * 1024);
-assert.equal(autoLstats.size, 31);
-for (const [name, count] of autoLstats) {
-  assert.equal(count, 2, 'expected deduplicated localFile count=2 for ' + name + ', got ' + count);
-}
-
-// When fd === undefined (Windows semantics without O_DIRECTORY), hasLooseArt must run post-opendirSync lstatSync.
-simulateNoDirFd = true;
-const vm = new VisualMounts(looseClient, 32 * 1024 * 1024);
-assert.ok(postOpendirLstats >= 1, 'post-opendirSync lstatSync must run when fd is undefined');
-assert.equal(vm.status.loose, 0, 'directory swapped during opendirSync must be rejected');
-`;
-  const res = spawnSync(process.execPath, ['--input-type=module', '-e', childScript, autoDir, looseClient, altTexDir], {
-    encoding: 'utf8',
-    timeout: 10000,
-  });
-  assert.equal(res.status, 0, res.stderr || res.stdout);
 });

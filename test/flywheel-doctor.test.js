@@ -71,7 +71,7 @@ export { OWN };
   writeRel(root, 'docs/.env.example', 'EXAMPLE=1\n');
   writeRel(root, 'docs/id_rsa.pub', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest\n');
 
-  git('init', '-q', '-b', 'hd-remaster-64bit');
+  git('init', '-q', '-b', 'work-branch');
   git('config', 'user.name', 'Test User');
   git('config', 'user.email', 'test@example.invalid');
   git('config', 'commit.gpgSign', 'false');

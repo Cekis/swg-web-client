@@ -4,17 +4,11 @@ import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import { connect } from 'node:net';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gateway } from '../server.js';
-import {
-  createNativeApp,
-  MAX_RANGE,
-  parsePins,
-  parseRange,
-  validateLoose,
-} from '../lib/native-app.js';
+import { createNativeApp, MAX_RANGE, parsePins, parseRange } from '../lib/native-app.js';
 
 const sha = b => createHash('sha256').update(b).digest('hex');
 const MAX_CFG = 1024 * 1024;
@@ -191,7 +185,7 @@ function mockNativeCall(route, {
 
 test('path traversal variants, double slashes, null bytes, backslashes, and mixed-case cfg names are blocked', async t => {
   const f = makeFixture(t, { withLoose: true });
-  const { port } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
+  const { port } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
 
   const traversalPaths = [
     '/native/..',
@@ -420,44 +414,11 @@ test('foreign Origin, foreign Host, cross-site Sec-Fetch-Site, non-loopback sock
 test('symlinked loose.json, game assets, cfgs, app files, and indices.json boundaries', async t => {
   const f = makeFixture(t, { withLoose: false, withIndices: true });
 
-  // Live symlinked loose.json -> rejected with 409 archives.
-  const extLoose = join(f.external, 'loose.json');
-  mkdirSync(join(f.game, 'ui'), { recursive: true });
-  const uiData = Buffer.alloc(128, 0x33);
-  writeFileSync(join(f.game, 'ui/ui_root.ui'), uiData);
-  writeFileSync(extLoose, JSON.stringify([{ name: 'ui/ui_root.ui', bytes: uiData.length, sha256: sha(uiData) }]));
-  symlinkSync(extLoose, join(f.app, 'loose.json'));
-
-  const { get, archive, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
-  const symLooseRes = await archive('manifest');
-  assert.equal(symLooseRes.status, 409);
-  assert.deepEqual(await symLooseRes.json(), { error: 'archives' });
-  assert.equal((await get('/native/loose.json')).status, 404);
-
-  // Dangling symlinked loose.json -> also rejected with 409.
-  rmSync(join(f.app, 'loose.json'));
+  // A loose.json of another version is neither read nor served, whatever stands in its place.
+  const { get, archive } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
   symlinkSync(join(f.external, 'does-not-exist.json'), join(f.app, 'loose.json'));
-  assert.equal((await archive('manifest')).status, 409);
-
-  // Empty and oversized (> 512 KiB) loose.json -> rejected with 409.
-  rmSync(join(f.app, 'loose.json'));
-  writeFileSync(join(f.app, 'loose.json'), '');
-  assert.equal((await archive('manifest')).status, 409);
-  writeFileSync(join(f.app, 'loose.json'), ' '.repeat(524289));
-  assert.equal((await archive('manifest')).status, 409);
-
-  // Directory named loose.json -> rejected with 409.
-  rmSync(join(f.app, 'loose.json'));
-  mkdirSync(join(f.app, 'loose.json'));
-  assert.equal((await archive('manifest')).status, 409);
-  rmSync(join(f.app, 'loose.json'), { recursive: true });
-
-  // Symlinked loose resource inside gameDir -> rejected with 409.
-  rmSync(join(f.game, 'ui/ui_root.ui'));
-  writeFileSync(join(f.external, 'ui_root.ui'), uiData);
-  symlinkSync(join(f.external, 'ui_root.ui'), join(f.game, 'ui/ui_root.ui'));
-  writeFileSync(join(f.app, 'loose.json'), JSON.stringify([{ name: 'ui/ui_root.ui', bytes: uiData.length, sha256: sha(uiData) }]));
-  assert.equal((await archive('manifest')).status, 409);
+  assert.equal((await archive('manifest')).status, 200);
+  assert.equal((await get('/native/loose.json')).status, 404);
   rmSync(join(f.app, 'loose.json'));
 
   // Symlinked cfg and directory-as-cfg in gameDir -> excluded from config and 404.
@@ -470,13 +431,12 @@ test('symlinked loose.json, game assets, cfgs, app files, and indices.json bound
   assert.equal((await get('/native/cfg/options.cfg')).status, 404);
 
   // Symlinked archive inside gameDir -> rejected with 409.
-  state.edition = 'historical';
-  const origHd = join(f.external, 'hd_test.tre');
-  writeFileSync(origHd, f.hd);
-  rmSync(join(f.game, 'hd_test.tre'));
-  symlinkSync(origHd, join(f.game, 'hd_test.tre'));
-  state.edition = 'hd';
-  assert.equal((await archive('manifest')).status, 409);
+  const target = join(f.external, 'sku0_client.toc');
+  cpSync(join(f.game, 'sku0_client.toc'), target);
+  rmSync(join(f.game, 'sku0_client.toc'));
+  symlinkSync(target, join(f.game, 'sku0_client.toc'));
+  const relinked = await start(t, { native: { appDir: f.app }, folder: f.game });
+  assert.equal((await relinked.archive('manifest')).status, 409);
 
   // Symlinked app file in appDir -> never admitted by scanApp.
   const appSym = makeFixture(t);
@@ -555,13 +515,13 @@ test('oversized cfgs (> 1 MiB) are excluded from config, args, and /native/cfg/'
   const f = makeFixture(t);
   writeFileSync(join(f.game, 'client.cfg'), Buffer.alloc(MAX_CFG, 0x61)); // exact 1 MiB: allowed
   writeFileSync(join(f.game, 'login.cfg'), Buffer.alloc(MAX_CFG + 1, 0x62)); // 1 MiB + 1: rejected
-  writeFileSync(join(f.game, 'custom.cfg'), Buffer.alloc(MAX_CFG + 16, 0x63)); // HD oversized: rejected
-  writeFileSync(join(f.game, 'nextgen.cfg'), Buffer.alloc(MAX_CFG + 1, 0x64)); // HD oversized: omitted from args
-  const { get } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
+  writeFileSync(join(f.game, 'custom.cfg'), Buffer.alloc(MAX_CFG + 16, 0x63)); // never served
+  writeFileSync(join(f.game, 'nextgen.cfg'), Buffer.alloc(MAX_CFG + 1, 0x64)); // never served
+  const { get } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
 
   const cfg = await (await get('/native/config.json')).json();
-  assert.deepEqual(cfg.cfgs, ['client.cfg']);
-  assert.deepEqual(cfg.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
+  assert.deepEqual(cfg.cfgs, ['client.cfg', 'historical.cfg']);
+  assert.deepEqual(cfg.args, ['--', '@historical.cfg']);
   assert.equal(cfg.args.includes('@nextgen.cfg'), false);
 
   const exact = await get('/native/cfg/client.cfg');
@@ -690,7 +650,7 @@ test('anti-shadowing: appDir copies of owned routes and sidecars are never serve
   writeFileSync(join(f.app, 'SwgClient.json'), sentinel);
   writeFileSync(join(f.app, '.hidden.js'), sentinel);
 
-  const { get, archive } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
+  const { get, archive } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
 
   for (const [route, publicFile, type] of [
     ['/native/native-boot.mjs', 'boot.mjs', 'text/javascript'],
@@ -752,11 +712,6 @@ test('parsePins, validateLoose, and parseRange reject malformed inputs', () => {
     assert.throws(() => parsePins(JSON.stringify(bad)));
   }
 
-  assert.throws(() => validateLoose([{ name: 'ui/a.ui', bytes: 64 }], 'historical'));
-  assert.throws(() => validateLoose([{ name: 'ui/../a.ui', bytes: 64 }], 'hd'));
-  assert.throws(() => validateLoose([{ name: 'ui\\a.ui', bytes: 64 }], 'hd'));
-  assert.throws(() => validateLoose([{ name: 'defaultLights.iff', bytes: 25 }], 'hd'));
-  assert.throws(() => validateLoose([{ name: 'ui/a.ui', bytes: 4194305 }], 'hd'));
 
   assert.equal(parseRange('bytes=10-5', 20), null);
   assert.equal(parseRange('bytes=0-1, 2-3', 20), null);

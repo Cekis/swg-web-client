@@ -1,17 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   linkSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   realpathSync,
   rmSync,
   statSync,
   symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+  writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -19,13 +15,10 @@ import { deflateSync } from 'node:zlib';
 import { Assets } from '../lib/assets.js';
 import { destination } from '../lib/destination.js';
 import { GameFiles, installationFolder, listFolders } from '../lib/game-files.js';
-import { artworkReader } from '../lib/native-artwork.js';
 import { historicalFiles } from '../lib/native-historical.js';
-import { VisualMounts } from '../lib/visual-mounts.js';
 
 const cat = (...parts) => Buffer.concat(parts.map(p => (typeof p === 'string' ? Buffer.from(p) : p)));
 const word = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
-const sha = data => createHash('sha256').update(data).digest('hex');
 
 function chunk(tag, ...parts) {
   const data = cat(...parts);
@@ -82,7 +75,7 @@ function makeTemp(t, prefix = 'w9-gf-') {
   return dir;
 }
 
-test('W9: Assets rejects hardlinked TOC index, archive, and loose files', t => {
+test('W9: Assets rejects a hardlinked TOC index and archive', t => {
   const root = makeTemp(t);
   const client = makeInstall(join(root, 'client'));
   const tocPath = join(client, 'sku0_client.toc');
@@ -112,59 +105,6 @@ test('W9: Assets rejects hardlinked TOC index, archive, and loose files', t => {
   assert.equal(badTocAssets.archiveReady, false);
   assert.deepEqual(badTocAssets.verifyInstallation(), { issue: 'index', detail: 'sku0_client.toc' });
   rmSync(tocLink);
-
-  // Hardlinked loose HD developer file is rejected by read().
-  const dataDir = join(root, 'devdata');
-  mkdirSync(join(dataDir, 'texture'), { recursive: true });
-  const loosePath = join(dataDir, 'texture', 'loose.dds');
-  writeFileSync(loosePath, makeDds(77));
-  const hdAssets = new Assets(dataDir, undefined, 'hd');
-  assert.equal(hdAssets.file('texture/loose.dds')?.[128], 77);
-  const looseLink = join(root, 'loose-hardlink.dds');
-  linkSync(loosePath, looseLink);
-  assert.equal(hdAssets.file('texture/loose.dds'), undefined);
-});
-
-test('W9: VisualMounts rejects hardlinked config/files and uses O_DIRECTORY/O_NOFOLLOW in hasLooseArt', t => {
-  const root = makeTemp(t);
-  const client = makeInstall(join(root, 'client'));
-  const packDir = join(client, 'pack');
-  mkdirSync(join(packDir, 'texture'), { recursive: true });
-  const artFile = join(packDir, 'texture', 'custom.dds');
-  writeFileSync(artFile, makeDds(55));
-  writeFileSync(join(client, 'custom.cfg'), '[SharedFile]\nmaxSearchPriority=20\nsearchPath_00_5=pack\n');
-
-  // Normal loose art pack is recognized (directories have nlink >= 2 and must still be allowed).
-  const vmOk = new VisualMounts(client, 32 * 1024 * 1024);
-  assert.equal(vmOk.status.loose, 1);
-  assert.equal(vmOk.check(), undefined);
-  assert.ok(vmOk.resolve('texture/custom.dds'));
-
-  // Hardlinked loose art file is ignored by hasLooseArt and resolve.
-  const artLink = join(root, 'art-hardlink.dds');
-  linkSync(artFile, artLink);
-  const vmHardArt = new VisualMounts(client, 32 * 1024 * 1024);
-  assert.equal(vmHardArt.status.loose, 0);
-  assert.equal(vmHardArt.resolve('texture/custom.dds'), undefined);
-  rmSync(artLink);
-
-  // Hardlinked custom.cfg is rejected by localFile.
-  const cfgLink = join(root, 'custom-hardlink.cfg');
-  linkSync(join(client, 'custom.cfg'), cfgLink);
-  const vmHardCfg = new VisualMounts(client, 32 * 1024 * 1024);
-  assert.equal(vmHardCfg.status.loose, 0);
-  assert.equal(vmHardCfg.status.paths, 0);
-  rmSync(cfgLink);
-
-  // Symlinked art subdirectory is never followed by hasLooseArt.
-  const outside = join(root, 'outside');
-  mkdirSync(outside);
-  writeFileSync(join(outside, 'secret.dds'), makeDds(99));
-  rmSync(join(packDir, 'texture'), { recursive: true });
-  symlinkSync(outside, join(packDir, 'texture'));
-  const vmSym = new VisualMounts(client, 32 * 1024 * 1024);
-  assert.equal(vmSym.status.loose, 0);
-  assert.equal(vmSym.resolve('texture/secret.dds'), undefined);
 });
 
 test('W9: GameFiles hardlink, duplicate JSON, mode 0o600, linked root, installationFolder, listFolders', async t => {
@@ -299,101 +239,4 @@ test('W9: destination destructures host and port once (no double-read getter TOC
   assert.equal(hostReads, 1);
   assert.equal(portReads, 1);
   assert.deepEqual(out, { host: '127.0.0.1', port: 44453 });
-});
-
-test('W9: native-artwork uses realpath.native and rejects symlinked active.json / blob', async t => {
-  const src = readFileSync(new URL('../lib/native-artwork.js', import.meta.url), 'utf8');
-  assert.match(src, /realpath\.native/);
-
-  const root = makeTemp(t);
-  const store = join(root, '.swg-artwork');
-  const blobs = join(store, 'blobs');
-  mkdirSync(blobs, { recursive: true });
-  const dds = makeDds(12);
-  const digest = sha(dds);
-  const realBlob = join(root, 'real-blob.dds');
-  writeFileSync(realBlob, dds);
-  symlinkSync(realBlob, join(blobs, digest));
-  writeFileSync(join(store, 'active.json'), JSON.stringify({
-    version: 1, files: [{ name: 'texture/panel.dds', bytes: dds.length, sha256: digest }],
-  }));
-
-  const reader = artworkReader(root, {
-    edition: 'hd', manifest: Buffer.from('{"loose":[]}'), lookup: new Map(),
-  }, {
-    identity: s => `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`,
-    readAt: async ({ path }) => readFileSync(path),
-    validateLoose: () => {},
-  });
-  await assert.rejects(reader, /Invalid native artwork update/);
-
-  // Replace symlink with regular file -> succeeds.
-  rmSync(join(blobs, digest));
-  writeFileSync(join(blobs, digest), dds);
-  const ok = await reader();
-  assert.equal(ok.count, 1);
-});
-
-test('W9 dbab116e: native-artwork uses sameRealPath for activeReal and blobReal while keeping realpath.native', t => {
-  const src = readFileSync(new URL('../lib/native-artwork.js', import.meta.url), 'utf8');
-  assert.match(src, /realpath\.native/);
-  assert.match(src, /sameRealPath\(active,\s*activeReal\)/);
-  assert.match(src, /sameRealPath\(path,\s*blobReal\)/);
-
-  const root = makeTemp(t, 'w9-same-real-');
-  const store = join(root, '.swg-artwork');
-  const blobs = join(store, 'blobs');
-  mkdirSync(blobs, { recursive: true });
-  const dds = makeDds(24);
-  const digest = sha(dds);
-  writeFileSync(join(blobs, digest), dds);
-  writeFileSync(join(store, 'active.json'), JSON.stringify({
-    version: 1, files: [{ name: 'texture/panel.dds', bytes: dds.length, sha256: digest }],
-  }));
-
-  const artworkUrl = new URL('../lib/native-artwork.js', import.meta.url).href;
-  const childScript = `
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
-import { join } from 'node:path';
-
-const root = process.argv[1];
-const digest = process.argv[2];
-const origNative = fs.realpath.native;
-fs.realpath.native = function(p, ...rest) {
-  const cb = rest.pop();
-  return origNative(p, ...rest, (err, resolved) => cb(err, resolved ? resolved.toUpperCase() : resolved));
-};
-syncBuiltinESMExports();
-
-const { artworkReader } = await import(${JSON.stringify(artworkUrl)});
-const makeReader = () => artworkReader(root, {
-  edition: 'hd', manifest: Buffer.from('{"loose":[]}'), lookup: new Map(),
-}, {
-  identity: s => [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':'),
-  readAt: async ({ path }) => fs.readFileSync(path),
-  validateLoose: () => {},
-});
-
-// On POSIX, case-differing realpath must still be rejected.
-Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
-await assert.rejects(makeReader(), /Invalid native artwork update/);
-
-// On win32, same-length NTFS case differences with zero symlink segments must succeed.
-Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
-const ok = await makeReader()();
-assert.equal(ok.count, 1);
-
-// Even on win32, a symlinked blob must still be rejected.
-const realBlob = join(root, 'outside.dds');
-fs.renameSync(join(root, '.swg-artwork', 'blobs', digest), realBlob);
-fs.symlinkSync(realBlob, join(root, '.swg-artwork', 'blobs', digest));
-await assert.rejects(makeReader(), /Invalid native artwork update/);
-`;
-  const res = spawnSync(process.execPath, ['--input-type=module', '-e', childScript, root, digest], {
-    encoding: 'utf8',
-    timeout: 10000,
-  });
-  assert.equal(res.status, 0, res.stderr || res.stdout);
 });

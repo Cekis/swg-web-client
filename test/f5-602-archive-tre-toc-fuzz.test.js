@@ -26,15 +26,8 @@ import {
   portalCells,
 } from '../lib/assets.js';
 import { GameFiles, installationFolder } from '../lib/game-files.js';
-import { VisualMounts, archiveKey, readTree } from '../lib/visual-mounts.js';
-import {
-  buildCatalog,
-  checkLooseProgram,
-  createNativeApp,
-  parsePins,
-  parseRange,
-  validateLoose,
-} from '../lib/native-app.js';
+import { archiveKey, readTree } from '../lib/visual-mounts.js';
+import { buildCatalog, checkLooseProgram, createNativeApp, parsePins, parseRange } from '../lib/native-app.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -225,7 +218,7 @@ test('F5-602 Assets detects sku1 dangling/loop symlinks and catches corrupt zlib
   assert.equal(envAssets.file('/etc/passwd'), undefined);
 });
 
-test('F5-602 readTree and VisualMounts handle sparse ~4GiB/5GiB files, traversal names, symlink loops, and fuzzed headers', t => {
+test('F5-602 readTree handles sparse ~4GiB/5GiB files, traversal names, symlink loops, and fuzzed headers', t => {
   const root = makeTempDir(t, 'f5-602-tre-');
 
   // Sparse TRE near 4 GiB offset with valid member entry.
@@ -346,16 +339,6 @@ test('F5-602 readTree and VisualMounts handle sparse ~4GiB/5GiB files, traversal
       closeSync(ffd);
     }
   }
-
-  // VisualMounts rejects symlink loops & dangling symlinks without hanging or crashing.
-  const vmDir = join(root, 'vm');
-  mkdirSync(join(vmDir, 'pack', 'texture'), { recursive: true });
-  symlinkSync(join(vmDir, 'pack', 'texture'), join(vmDir, 'pack', 'texture', 'loop'));
-  symlinkSync(join(vmDir, 'missing.tre'), join(vmDir, 'akilleez_hd_core_tex_01.tre'));
-  symlinkSync(join(vmDir, 'custom.cfg'), join(vmDir, 'custom.cfg'));
-  const vm = new VisualMounts(vmDir, 32 * 1024 * 1024);
-  assert.equal(vm.status.mounted, 0);
-  assert.equal(vm.status.missing, 1);
 });
 
 test('F5-602 IFF parsers tolerate deterministic binary fuzz, deep nesting, and zero-length FORM traps', () => {
@@ -473,8 +456,6 @@ test('F5-602 parsePins, buildCatalog, validateLoose, parseRange, and live HTTP R
   ]) {
     assert.throws(() => parsePins(badPin));
   }
-  assert.throws(() => validateLoose([{ name: 'texture/../a.dds', bytes: 100 }], 'hd'));
-  assert.throws(() => validateLoose([{ name: 'texture/b.dds', bytes: 100 }, { name: 'texture/a.dds', bytes: 100 }], 'hd'));
   const ab = new ArrayBuffer(344);
   const detachedView = new Uint8Array(ab);
   structuredClone(ab, { transfer: [ab] });

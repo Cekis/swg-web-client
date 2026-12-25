@@ -2,13 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const utf8Fatal = new TextDecoder('utf-8', { fatal: true });
 
 const readUtf8 = (rel) => utf8Fatal.decode(readFileSync(join(repoRoot, rel)));
-const importFromRepo = (rel) => import(pathToFileURL(join(repoRoot, rel)).href);
 
 const HYGIENE_PATTERNS = [
   ['host_path_home', /\/home\//],
@@ -44,7 +43,7 @@ test('host/PackageClient.ps1 packages lib/terrain, public/native, and .mjs files
   const src = readUtf8('host/PackageClient.ps1');
   const folderMatch = /foreach\s*\(\s*\$folder\s+in\s+([^)]+)\)/.exec(src);
   assert.ok(folderMatch, 'expected folder loop in PackageClient.ps1');
-  for (const required of ["'lib'", "'lib/terrain'", "'public'", "'public/hd-packs'", "'public/native'"]) {
+  for (const required of ["'lib'", "'lib/terrain'", "'public'", "'public/native'"]) {
     assert.ok(folderMatch[1].includes(required), `PackageClient.ps1 missing folder ${required}`);
   }
   assert.match(src, /\$item\.Extension\s+-c?in\s+[^\n]*'\.mjs'/);
@@ -55,7 +54,7 @@ test('host/PackageClient.ps1 packages lib/terrain, public/native, and .mjs files
   assert.doesNotMatch(src, /\bInvoke-Expression\b|\biex\b/i);
 
   // Confirm all static subdir imports from top-level server/lib/public files are covered.
-  const packagedDirs = new Set(['lib', 'lib/parity', 'lib/terrain', 'public', 'public/hd-packs', 'public/native']);
+  const packagedDirs = new Set(['lib', 'lib/parity', 'lib/terrain', 'public', 'public/native']);
   const topFiles = [
     'server.js',
     'check.js',
@@ -80,7 +79,7 @@ test('host/PackageClient.ps1 packages lib/terrain, public/native, and .mjs files
 });
 
 test('Windows launcher .cmd wrappers disable delayed expansion and propagate exit codes', () => {
-  for (const rel of ['Start Web Client.cmd', 'Start Web Client Direct.cmd', 'Stop Web Client.cmd', 'Set Game Folder.cmd', 'Install HD.cmd']) {
+  for (const rel of ['Start Web Client.cmd', 'Start Web Client Direct.cmd', 'Stop Web Client.cmd', 'Set Game Folder.cmd']) {
     const src = readUtf8(rel);
     assert.match(src, /setlocal\s+DisableDelayedExpansion/i, `${rel} missing DisableDelayedExpansion`);
     assert.match(src, /exit\s+\/b\s+%RESULT%/i, `${rel} missing exit code propagation`);
@@ -147,7 +146,7 @@ test('public/mark.svg contains no scripts, event handlers, foreignObject, or ext
   assert.deepEqual(urls, ['http://www.w3.org/2000/svg']);
 });
 
-test('package.json, package-lock.json, and examples/theed/active.json satisfy integrity and schema checks', async () => {
+test('package.json and package-lock.json satisfy integrity and schema checks', () => {
   const pkg = JSON.parse(readUtf8('package.json'));
   const lock = JSON.parse(readUtf8('package-lock.json'));
   assert.equal(lock.lockfileVersion, 3);
@@ -162,11 +161,6 @@ test('package.json, package-lock.json, and examples/theed/active.json satisfy in
       assert.ok(typeof entry.integrity === 'string' && entry.integrity.startsWith('sha512-'), `missing integrity for ${name}`);
     }
   }
-
-  const { parseReleaseIndex } = await importFromRepo('lib/native-release-artwork.js');
-  const active = JSON.parse(readUtf8('examples/theed/active.json'));
-  const parsed = parseReleaseIndex(active);
-  assert.equal(parsed.selection.files.length, 1);
 });
 
 test('TOOLS-CLI-REFERENCE.md, SECURITY-ISOLATION.md and TESTING-AND-BENCH.md reflect validators, flags, and OWN helpers', () => {
@@ -175,7 +169,7 @@ test('TOOLS-CLI-REFERENCE.md, SECURITY-ISOLATION.md and TESTING-AND-BENCH.md ref
 
   const cli = readUtf8('docs/TOOLS-CLI-REFERENCE.md');
   assert.match(cli, /`validateGraphV3\(\)`[\s\S]{0,20}`validateGraphV4\(\)`/);
-  assert.match(cli, /`--base-loose <file>`/);
+  assert.match(cli, /`--base-indices <file>`/);
 
   const sec = readUtf8('docs/SECURITY-ISOLATION.md');
   assert.ok(sec.includes('`/native/native-stock.mjs`'));
@@ -193,14 +187,12 @@ test('all audited non-JS repo assets contain zero host paths, emails, or credent
     'host/PackageClient.ps1',
     'host/Portable.txt',
     'Check Server.cmd',
-    'Install HD.cmd',
     'Set Game Folder.cmd',
     'Start Web Client.cmd',
     'Start Web Client Direct.cmd',
     'Stop Web Client.cmd',
     'THIRD-PARTY-NOTICES.txt',
     'package.json',
-    'examples/theed/active.json',
     'README.md',
     'IMPLEMENTATION-PLAN.md',
     'public/index.html',

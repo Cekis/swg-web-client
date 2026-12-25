@@ -7,9 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { environmentProfiles } from '../lib/native-environment.js';
 import { controller } from '../tools/native-browser.mjs';
-import { both, fixture, keys, names, shaderParts } from '../tools/native-environment-fixture.mjs';
+import { fixture } from '../tools/native-environment-fixture.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const VIEWPORT_SCRIPT = join(ROOT, 'tools', 'check-native-viewport.mjs');
@@ -383,14 +382,6 @@ test('native-browser controller preserves reuse after malformed JSON, non-object
 
 // --- tools/native-environment-fixture.mjs ---
 
-test('native-environment-fixture exports frozen arrays', () => {
-  for (const arr of [names, keys, shaderParts]) {
-    assert.equal(Object.isFrozen(arr), true);
-    assert.throws(() => { arr.push('mutated'); }, TypeError);
-    assert.throws(() => { arr[0] = 'mutated'; }, TypeError);
-  }
-});
-
 test('native-environment-fixture validates flags range 0..255', () => {
   // Valid boundary and standard values.
   for (const flags of [0, 3, 7, 255]) {
@@ -404,8 +395,4 @@ test('native-environment-fixture validates flags range 0..255', () => {
   for (const bad of [-1, 256, 1.5, NaN, Infinity, -Infinity, '7', null, true, 7n]) {
     assert.throws(() => fixture(bad), /0\.\.255/);
   }
-  // Default fixture(7, both()) still builds valid profiles.
-  const profiles = environmentProfiles(fixture(7, both()));
-  assert.ok(profiles.terrain && profiles.materials);
-  assert.notEqual(profiles.terrain, profiles.materials);
 });

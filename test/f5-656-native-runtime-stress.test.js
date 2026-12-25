@@ -23,12 +23,6 @@ import {
   FOOTSTEP_BUS_HEADROOM,
 } from '../public/native/audio-zones.mjs';
 
-import {
-  PBR_ROUGHNESS_MIN,
-  PBR_ROUGHNESS_MAX,
-  createPbrProfileResolver,
-  validateSidecar,
-} from '../public/native/pbr-profile.mjs';
 
 import {
   RENDER_GRAPH_V4,
@@ -308,51 +302,6 @@ test('audio-zones: non-string prefix_lookup, empty exclude_substrings, and extre
     assert.ok(Number.isFinite(mapped.lowpassHz) && mapped.lowpassHz >= 800 && mapped.lowpassHz <= 20000);
   }
   assert.equal(FOOTSTEP_BUS_HEADROOM, 0.8);
-});
-
-test('pbr-profile: extreme priority sorting, sparse shaderTags pollution safety, and invalid pixel_program blendModeHint', () => {
-  const sidecar = {
-    families: {
-      default_dielectric: { roughness: 0.5, metallic: 0, F0: 0.04, blendModeHint: 'opaque' },
-      metal: { roughness: 0.25, metallic: 1, F0: 0.04, F0_from_albedo: true, blendModeHint: 'opaque' },
-    },
-    pattern_rules: [
-      { priority: 1e308, family: 'default_dielectric', regex: '^sword' },
-      { priority: -1e308, family: 'metal', regex: '^sword' },
-    ],
-    swg_shader_tag_hints: {
-      EVIL: { roughness_delta: 0.4 },
-      VALID: { coat_bias: 0.5 },
-    },
-    pixel_program_rules: [
-      { contains: 'hair', blendModeHint: 'bogus_mode' },
-      { contains: 'hair', alphaCutout: true, blendModeHint: 'cutout' },
-    ],
-  };
-
-  assert.equal(validateSidecar(sidecar).ok, true);
-  const resolver = createPbrProfileResolver(sidecar);
-
-  // -1e308 must sort strictly ahead of +1e308 without subtraction overflow.
-  const sword = resolver.resolve('sword_blade.dds');
-  assert.equal(sword.family, 'metal');
-
-  // Invalid blendModeHint must not block a subsequent valid blend rule.
-  const hair = resolver.resolve('strand.dds', { pixelProgram: 'hair_psh' });
-  assert.equal(hair.alphaCutout, true);
-  assert.equal(hair.blendModeHint, 'cutout');
-  assert.equal(hair.effectiveBlendMode, 'cutout');
-
-  // Sparse shaderTags array must not pull polluted Array.prototype entries.
-  const sparseTags = new Array(2);
-  sparseTags[1] = 'VALID';
-  const res = withPollutedPrototype(Array.prototype, { 0: 'EVIL' }, () =>
-    resolver.resolve('plain.dds', { shaderTags: sparseTags }),
-  );
-  assert.deepEqual(res.appliedTags, ['VALID']);
-  assert.equal(res.roughness, 0.5);
-  assert.equal(res.coat, 0.5);
-  assert.ok(res.roughness >= PBR_ROUGHNESS_MIN && res.roughness <= PBR_ROUGHNESS_MAX);
 });
 
 test('render-graph-v4: sparse arrays, Array.prototype/Object.prototype pollution, and large DAG stress', () => {

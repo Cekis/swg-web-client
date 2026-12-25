@@ -240,7 +240,7 @@ test('collectDiagnostics reflects live UDP relay counters from in-process gatewa
   const { origin, port } = await startGateway(t, {
     native: { appDir: f.app },
     folder: f.game,
-    edition: 'hd',
+    edition: 'historical',
   });
 
   const ws = new WebSocket(`ws://127.0.0.1:${port}/udp`, { headers: { origin } });
@@ -264,7 +264,7 @@ test('collectDiagnostics reflects live UDP relay counters from in-process gatewa
 
   const cli = await runCli(['--url', origin]);
   assert.equal(cli.status, 0, cli.stderr);
-  assert.match(cli.stdout, /edition=hd/);
+  assert.match(cli.stdout, /edition=historical/);
   assert.match(cli.stdout, /sessions=1 in=1pkts\/9B out=1pkts\/12B dropped=1 rejectedOrigins=0/);
 });
 

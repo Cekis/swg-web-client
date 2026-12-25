@@ -18,10 +18,10 @@ function sample(stops=[0,.5,1.5],first=.5,extra=[]){
     part('DEFH',floats(0,1.5,0,.375,2)),part('FRST',floats(first)),...extra));
 }
 test('native FCHS camera is supplied by the selected stock install only',()=>{
-  const a={edition:'historical',file(name){assert.equal(name,'camera/freechasecamera.iff');return sample();}};
+  const a={file(name){assert.equal(name,'camera/freechasecamera.iff');return sample();}};
   const expected={stops:[0,.5,1.5],start:2,first:.5,anchor:[.375,1.5,0]};
   assert.deepEqual(chaseData(a),expected);
-  assert.equal(chaseData({...a,edition:'hd'}),undefined);
+  assert.equal(chaseData({}),undefined);
   assert.equal(nextChase(2,1,expected.stops),2);
 });
 test('incomplete, non-increasing, corrupt or ambiguous lens files use fallback',()=>{

@@ -2,11 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
-import * as THREE from 'three';
 import { landscapeGrid } from '../public/world-landscape.js';
 import { placementPanel } from '../public/placement.js';
 import { panels } from '../public/panels.js';
-import { hdActorMaterial } from '../public/hd-actor.js';
 import { createOriginalActorLighting } from '../public/original-actor.js';
 
 async function loadPublicWithThree() {
@@ -493,30 +491,6 @@ test('public/world.js getParity uses timeout signal and pollParity prevents over
       return new Response('{}', { status: 404 });
     },
   });
-});
-
-test('RT-14-08: hd-actor non-cell eye blends fog before colorspace_fragment', async () => {
-  const part = {
-    texture: 'iris', lit: true, color: 0, skin: 'fitted',
-    actor: {
-      hd: true, envmask: true, eye: true, family: 'h_envmask_specmap', mask: 'main',
-      specular: [2, 2, 2], power: 100, emissive: [0, 0, 0],
-    },
-    basis: Buffer.from([0, 0, 127, 0, 0, 127, 0, 0, 127]).toString('base64'),
-  };
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 0, 1, 0, 0], 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 0], 2));
-  g.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(new Uint8Array(12), 4));
-  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4));
-  g.setIndex([0, 1, 2]);
-  const m = await hdActorMaterial(THREE, part, g, async () => new THREE.DataTexture(new Uint8Array(4096), 32, 32), 1);
-  const frag = m.fragmentShader;
-  const fogPos = frag.indexOf('#ifdef USE_FOG');
-  const csPos = frag.indexOf('#include <colorspace_fragment>');
-  assert.ok(fogPos >= 0 && csPos >= 0 && fogPos < csPos, `expected USE_FOG (${fogPos}) before colorspace_fragment (${csPos})`);
-  m.dispose();
-  g.dispose();
 });
 
 test('world-landscape index() maps exact negative chunk boundaries to cx instead of cx-1', () => {

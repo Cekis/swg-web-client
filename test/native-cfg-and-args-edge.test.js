@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   mkdirSync,
@@ -13,9 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   CFG_NAMES,
-  HD_CFG_NAMES,
   NATIVE_ARGS,
-  NATIVE_ARGS_HISTORICAL,
   STOCK_CFG_NAMES,
   createNativeApp,
   nativeHeaders,
@@ -54,7 +51,7 @@ function makeWorkspace(t, { withPins = true, entry = 'SwgClient.mjs' } = {}) {
 
 function makeHarness({ appDir, folder, edition, ready = true, present = 'canvas', entry = 'SwgClient.mjs', pins }) {
   const state = { ready, folder, edition };
-  const opts = { appDir, game: { status: async () => state }, present, entry };
+  const opts = { appDir, game: { status: async () => state }, followGame: edition === 'source', present, entry };
   if (pins !== undefined) opts.pins = pins;
   const route = createNativeApp(opts);
 
@@ -116,35 +113,31 @@ function fillPattern(length, seedByte) {
 
 test('exported cfg lists and launch-arg constants remain canonical and unmutated across launches', async t => {
   const stockSnapshot = [...STOCK_CFG_NAMES];
-  const hdSnapshot = [...HD_CFG_NAMES];
   const cfgSnapshot = [...CFG_NAMES];
   const argsSnapshot = [...NATIVE_ARGS];
-  const histArgsSnapshot = [...NATIVE_ARGS_HISTORICAL];
 
   assert.deepEqual(stockSnapshot, ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg']);
-  assert.deepEqual(hdSnapshot, ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
-  assert.deepEqual(cfgSnapshot, [...stockSnapshot, ...hdSnapshot]);
+  assert.deepEqual(cfgSnapshot, [...stockSnapshot, 'custom.cfg', 'remaster_gfx.cfg']);
   assert.equal(new Set(cfgSnapshot).size, cfgSnapshot.length);
   assert.equal(cfgSnapshot.includes('historical.cfg'), false);
   for (const name of cfgSnapshot) {
     assert.match(name, /^[a-z0-9_]+\.cfg$/);
   }
-  assert.deepEqual(histArgsSnapshot, ['--']);
-  assert.deepEqual(argsSnapshot, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
+  assert.deepEqual(argsSnapshot, ['--']);
 
   const ws = makeWorkspace(t);
   for (const name of [...CFG_NAMES, 'historical.cfg']) {
     writeFileSync(join(ws.gameDir, name), `; disk ${name}\n`);
   }
 
-  // HD ignores disk historical.cfg and appends @nextgen.cfg without mutating NATIVE_ARGS.
-  const hd = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'hd' });
-  const hdCfg = (await hd.getJson('config.json')).json;
-  assert.deepEqual(hdCfg.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
-  assert.equal(hdCfg.cfgs.includes('historical.cfg'), false);
-  const hdHistRes = await hd.request('cfg/historical.cfg', { 'X-SWG-Boot': hdCfg.bootId });
-  assert.equal(hdHistRes.status, 404);
-  assertIsolationHeaders(hdHistRes.headers, 'hd cfg/historical.cfg 404');
+  // A start from the player's own settings ignores a historical.cfg on disk.
+  const own = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'source' });
+  const ownCfg = (await own.getJson('config.json')).json;
+  assert.deepEqual(ownCfg.args, ['--']);
+  assert.equal(ownCfg.cfgs.includes('historical.cfg'), false);
+  const ownHistRes = await own.request('cfg/historical.cfg', { 'X-SWG-Boot': ownCfg.bootId });
+  assert.equal(ownHistRes.status, 404);
+  assertIsolationHeaders(ownHistRes.headers, 'own cfg/historical.cfg 404');
 
   // Historical ignores disk historical.cfg and serves only generated historical.cfg when pins exist.
   const hist = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'historical' });
@@ -167,16 +160,14 @@ test('exported cfg lists and launch-arg constants remain canonical and unmutated
 
   // Verify module exports were never mutated.
   assert.deepEqual(STOCK_CFG_NAMES, stockSnapshot);
-  assert.deepEqual(HD_CFG_NAMES, hdSnapshot);
   assert.deepEqual(CFG_NAMES, cfgSnapshot);
   assert.deepEqual(NATIVE_ARGS, argsSnapshot);
-  assert.deepEqual(NATIVE_ARGS_HISTORICAL, histArgsSnapshot);
 });
 
-test('exact MAX_CFG (1048576 B) vs MAX_CFG + 1 (1048577 B) boundary on every stock and hd cfg', async t => {
-  await t.test('every STOCK_CFG_NAMES entry in historical and hd editions', async t2 => {
+test('exact MAX_CFG (1048576 B) vs MAX_CFG + 1 (1048577 B) boundary on every stock cfg', async t => {
+  await t.test('every STOCK_CFG_NAMES entry', async t2 => {
     const ws = makeWorkspace(t2);
-    for (const edition of ['historical', 'hd']) {
+    for (const edition of ['historical']) {
       const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition });
       for (let i = 0; i < STOCK_CFG_NAMES.length; i++) {
         const name = STOCK_CFG_NAMES[i];
@@ -214,40 +205,6 @@ test('exact MAX_CFG (1048576 B) vs MAX_CFG + 1 (1048577 B) boundary on every sto
     }
   });
 
-  await t.test('every HD_CFG_NAMES entry (custom.cfg, remaster_gfx.cfg, nextgen.cfg) in hd edition', async t2 => {
-    const ws = makeWorkspace(t2);
-    const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'hd' });
-
-    for (let i = 0; i < HD_CFG_NAMES.length; i++) {
-      const name = HD_CFG_NAMES[i];
-      resetDir(ws.gameDir);
-      writeFileSync(join(ws.gameDir, 'client.cfg'), '; sibling\n');
-
-      const exactBuf = fillPattern(MAX_CFG_BYTES, 40 + i);
-      writeFileSync(join(ws.gameDir, name), exactBuf);
-      const atMax = (await h.getJson('config.json')).json;
-      const expectedArgsAtMax = name === 'nextgen.cfg' ? [...NATIVE_ARGS] : [...NATIVE_ARGS];
-      assert.deepEqual(atMax.cfgs, ['client.cfg', name]);
-      assert.deepEqual(atMax.args, expectedArgsAtMax);
-      const resOk = await h.request(`cfg/${name}`, { 'X-SWG-Boot': atMax.bootId });
-      assert.equal(resOk.status, 200, `hd/${name} at MAX_CFG must serve 200`);
-      assert.equal(resOk.headers['Content-Length'], MAX_CFG_BYTES);
-      assert.equal(sha256(resOk.buf), sha256(exactBuf));
-      assertIsolationHeaders(resOk.headers, `hd/${name} at MAX_CFG`);
-
-      const overBuf = fillPattern(MAX_CFG_BYTES + 1, 40 + i);
-      writeFileSync(join(ws.gameDir, name), overBuf);
-      const overMax = (await h.getJson('config.json')).json;
-      assert.notEqual(overMax.bootId, atMax.bootId);
-      assert.deepEqual(overMax.cfgs, ['client.cfg']);
-      assert.deepEqual(overMax.args, NATIVE_ARGS, `hd/${name} at MAX_CFG+1 must yield base NATIVE_ARGS`);
-      const res404 = await h.request(`cfg/${name}`, { 'X-SWG-Boot': overMax.bootId });
-      assert.equal(res404.status, 404, `hd/${name} at MAX_CFG+1 must return 404`);
-      assertIsolationHeaders(res404.headers, `hd/${name} over MAX_CFG`);
-      assert.equal((await h.request('cfg/client.cfg', { 'X-SWG-Boot': overMax.bootId })).status, 200);
-    }
-  });
-
   await t.test('oversized custom.cfg and remaster_gfx.cfg in historical edition are skipped cleanly', async t2 => {
     const ws = makeWorkspace(t2);
     writeFileSync(join(ws.gameDir, 'client.cfg'), '; stock\n');
@@ -257,7 +214,7 @@ test('exact MAX_CFG (1048576 B) vs MAX_CFG + 1 (1048577 B) boundary on every sto
     const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'historical' });
     const cfg = (await h.getJson('config.json')).json;
     assert.deepEqual(cfg.cfgs, ['client.cfg', 'historical.cfg']);
-    assert.deepEqual(cfg.args, [...NATIVE_ARGS_HISTORICAL, '@historical.cfg']);
+    assert.deepEqual(cfg.args, [...NATIVE_ARGS, '@historical.cfg']);
     const histRes = await h.request('cfg/historical.cfg', { 'X-SWG-Boot': cfg.bootId });
     assert.equal(histRes.status, 200);
     assert.equal(histRes.body.includes('2560'), false);
@@ -265,114 +222,15 @@ test('exact MAX_CFG (1048576 B) vs MAX_CFG + 1 (1048577 B) boundary on every sto
   });
 });
 
-test('@nextgen.cfg gating rejects symlinks (external/internal/dangling), dirs, FIFOs, oversize, and non-hd editions', async t => {
-  const ws = makeWorkspace(t);
-  const external = join(ws.root, 'ext-nextgen.cfg');
-  writeFileSync(external, '[NextGen]\nexternal=1\n');
-  writeFileSync(join(ws.gameDir, 'client.cfg'), '; internal target\n');
-  writeFileSync(join(ws.gameDir, 'custom.cfg'), '; custom\n');
-  writeFileSync(join(ws.gameDir, 'remaster_gfx.cfg'), '; remaster\n');
-
-  const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'hd' });
-  const nextgenPath = join(ws.gameDir, 'nextgen.cfg');
-
-  // Absent
-  const absent = (await h.getJson('config.json')).json;
-  assert.deepEqual(absent.args, NATIVE_ARGS);
-  assert.equal((await h.request('cfg/nextgen.cfg', { 'X-SWG-Boot': absent.bootId })).status, 404);
-
-  // Regular file (empty, small, exact MAX_CFG) enables @nextgen.cfg exactly once at the end.
-  for (const [label, data] of [
-    ['0 B', Buffer.alloc(0)],
-    ['small', Buffer.from('[NextGen]\nenabled=1\n')],
-    ['MAX_CFG', Buffer.alloc(MAX_CFG_BYTES, 0x20)],
-  ]) {
-    rmSync(nextgenPath, { recursive: true, force: true });
-    writeFileSync(nextgenPath, data);
-    const cfg = (await h.getJson('config.json')).json;
-    const status = (await h.getJson('status.json')).json;
-    assert.deepEqual(cfg.args, [...NATIVE_ARGS], `hd ${label}`);
-    assert.deepEqual(status.args, cfg.args, `hd ${label} status parity`);
-    assert.equal(cfg.args.filter(a => a === '@nextgen.cfg').length, 0);
-    assert.equal(cfg.cfgs.includes('nextgen.cfg'), true);
-    assert.equal((await h.request('cfg/nextgen.cfg', { 'X-SWG-Boot': cfg.bootId })).status, 200);
-  }
-
-  // Non-regular / oversized forms never append @nextgen.cfg.
-  const disallowed = [
-    ['MAX_CFG+1', () => writeFileSync(nextgenPath, Buffer.alloc(MAX_CFG_BYTES + 1, 0x20))],
-    ['external symlink', () => symlinkSync(external, nextgenPath)],
-    ['internal symlink', () => symlinkSync(join(ws.gameDir, 'client.cfg'), nextgenPath)],
-    ['dangling symlink', () => symlinkSync(join(ws.root, 'does-not-exist.cfg'), nextgenPath)],
-    ['directory', () => mkdirSync(nextgenPath)],
-  ];
-  for (const [label, setup] of disallowed) {
-    rmSync(nextgenPath, { recursive: true, force: true });
-    setup();
-    const cfg = (await h.getJson('config.json')).json;
-    const status = (await h.getJson('status.json')).json;
-    assert.deepEqual(cfg.args, NATIVE_ARGS, `hd rejects ${label}`);
-    assert.deepEqual(status.args, NATIVE_ARGS, `hd status rejects ${label}`);
-    assert.equal(cfg.cfgs.includes('nextgen.cfg'), false, `hd omits ${label} from cfgs`);
-    assert.equal((await h.request('cfg/nextgen.cfg', { 'X-SWG-Boot': cfg.bootId })).status, 404, `hd 404 on ${label}`);
-  }
-
-  // FIFO (named pipe) is non-regular and must be skipped without blocking.
-  rmSync(nextgenPath, { recursive: true, force: true });
-  let fifoCreated = false;
-  try {
-    execFileSync('mkfifo', [nextgenPath]);
-    fifoCreated = true;
-  } catch {
-    fifoCreated = false;
-  }
-  if (fifoCreated) {
-    const fifoCfg = (await h.getJson('config.json')).json;
-    assert.deepEqual(fifoCfg.args, NATIVE_ARGS, 'hd rejects FIFO nextgen.cfg');
-    assert.equal(fifoCfg.cfgs.includes('nextgen.cfg'), false);
-    assert.equal((await h.request('cfg/nextgen.cfg', { 'X-SWG-Boot': fifoCfg.bootId })).status, 404);
-  }
-
-  // Removing nextgen.cfg rotates bootId and invalidates previous bootId.
-  rmSync(nextgenPath, { recursive: true, force: true });
-  writeFileSync(nextgenPath, '[NextGen]\n');
-  const active = (await h.getJson('config.json')).json;
-  assert.deepEqual(active.args, [...NATIVE_ARGS]);
-  rmSync(nextgenPath);
-  const afterRemove = (await h.getJson('config.json')).json;
-  assert.notEqual(afterRemove.bootId, active.bootId);
-  assert.deepEqual(afterRemove.args, NATIVE_ARGS);
-  assert.equal((await h.request('cfg/nextgen.cfg', { 'X-SWG-Boot': active.bootId })).status, 409);
-
-  // Valid and invalid nextgen.cfg are always ignored in historical / normalized non-hd editions.
-  for (const rawEdition of ['historical', 'source', 'legacy', '', null, undefined]) {
-    for (const setup of [
-      () => writeFileSync(nextgenPath, '[NextGen]\nenabled=1\n'),
-      () => symlinkSync(join(ws.root, 'missing.cfg'), nextgenPath),
-      () => mkdirSync(nextgenPath),
-      () => writeFileSync(nextgenPath, Buffer.alloc(MAX_CFG_BYTES + 1, 0x20)),
-    ]) {
-      rmSync(nextgenPath, { recursive: true, force: true });
-      setup();
-      const nh = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: rawEdition });
-      const cfg = (await nh.getJson('config.json')).json;
-      assert.equal(cfg.edition, 'historical');
-      assert.equal(cfg.cfgs.includes('nextgen.cfg'), false, `${String(rawEdition)} omits nextgen.cfg`);
-      assert.deepEqual(cfg.args, [...NATIVE_ARGS_HISTORICAL, '@historical.cfg']);
-      assert.equal((await nh.request('cfg/nextgen.cfg', { 'X-SWG-Boot': cfg.bootId })).status, 404);
-    }
-  }
-});
-
-test('symlinked cfg rejection covers every stock and hd cfg name and blocks display-override leaks', async t => {
+test('symlinked cfg rejection covers every stock cfg name and blocks display-override leaks', async t => {
   const ws = makeWorkspace(t);
   const external = join(ws.root, 'outside-secret.cfg');
   writeFileSync(external, '[ClientGraphics]\nscreenWidth=3840\nscreenHeight=2160\n');
   const internal = join(ws.gameDir, 'other.cfg');
   writeFileSync(internal, '[ClientGraphics]\nscreenWidth=1920\n');
 
-  for (const edition of ['historical', 'hd']) {
-    const allowed = edition === 'hd' ? CFG_NAMES : STOCK_CFG_NAMES;
+  for (const edition of ['historical']) {
+    const allowed = STOCK_CFG_NAMES;
     for (const name of allowed) {
       resetDir(ws.gameDir);
       const sibling = name === 'client.cfg' ? 'live.cfg' : 'client.cfg';
@@ -389,9 +247,6 @@ test('symlinked cfg rejection covers every stock and hd cfg name and blocks disp
         const cfg = (await h.getJson('config.json')).json;
         assert.equal(cfg.cfgs.includes(name), false, `${edition}/${name} (${kind} symlink) omitted`);
         assert.equal(cfg.cfgs.includes(sibling), true, `${edition}/${sibling} preserved`);
-        if (edition === 'hd' && name === 'nextgen.cfg') {
-          assert.deepEqual(cfg.args, NATIVE_ARGS);
-        }
         const res = await h.request(`cfg/${name}`, { 'X-SWG-Boot': cfg.bootId });
         assert.equal(res.status, 404, `${edition}/${name} (${kind} symlink) returns 404`);
         assert.equal(res.body.includes('3840'), false);
@@ -424,7 +279,7 @@ test('/native/cfg/<name> MIME, isolation headers, Range (206 & EOF clamp vs 416)
   const maxBuf = fillPattern(MAX_CFG_BYTES, 7);
   writeFileSync(join(ws.gameDir, 'user.cfg'), maxBuf);
 
-  const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'hd' });
+  const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'historical' });
   const { bootId } = (await h.getJson('config.json')).json;
   const hdr = { 'X-SWG-Boot': bootId };
 
@@ -533,7 +388,7 @@ test('/native/cfg/<name> rejects unknown, mixed-case, traversal, and encoded pat
   for (const name of CFG_NAMES) writeFileSync(join(ws.gameDir, name), `; ${name}\n`);
   writeFileSync(join(ws.gameDir, 'unknown.cfg'), '; nope\n');
 
-  const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'hd' });
+  const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'historical' });
   const { bootId } = (await h.getJson('config.json')).json;
   const hdr = { 'X-SWG-Boot': bootId };
 
@@ -595,22 +450,22 @@ test('config.json args determinism, creation-order invariance, and X-SWG-Boot sn
   for (const name of CFG_NAMES) writeFileSync(join(dirA, name), `; same ${name}\n`);
   for (const name of [...CFG_NAMES].reverse()) writeFileSync(join(dirB, name), `; same ${name}\n`);
 
-  const hA = makeHarness({ appDir: ws.appDir, folder: dirA, edition: 'hd' });
-  const hB = makeHarness({ appDir: ws.appDir, folder: dirB, edition: 'hd' });
+  const hA = makeHarness({ appDir: ws.appDir, folder: dirA, edition: 'historical' });
+  const hB = makeHarness({ appDir: ws.appDir, folder: dirB, edition: 'historical' });
   const cfgA1 = await hA.getJson('config.json');
   const cfgA2 = await hA.getJson('config.json');
   const cfgB = await hB.getJson('config.json');
 
   assert.equal(cfgA1.json.bootId, cfgA2.json.bootId);
-  assert.deepEqual(cfgA1.json.cfgs, CFG_NAMES);
-  assert.deepEqual(cfgB.json.cfgs, CFG_NAMES);
-  assert.deepEqual(cfgA1.json.args, [...NATIVE_ARGS]);
+  assert.deepEqual(cfgA1.json.cfgs, [...STOCK_CFG_NAMES, 'historical.cfg']);
+  assert.deepEqual(cfgB.json.cfgs, [...STOCK_CFG_NAMES, 'historical.cfg']);
+  assert.deepEqual(cfgA1.json.args, [...NATIVE_ARGS, '@historical.cfg']);
   assert.deepEqual(cfgA2.json.args, cfgA1.json.args);
   assert.deepEqual(cfgB.json.args, cfgA1.json.args);
   assert.equal(cfgA1.raw.includes(ws.root), false);
   assert.equal(cfgA1.raw.includes(dirA), false);
 
-  // Editing stock or custom/remaster_gfx content rotates bootId but preserves exact args.
+  // Editing stock or added settings rotates bootId but preserves exact args.
   writeFileSync(join(dirA, 'client.cfg'), '; updated client\n');
   writeFileSync(join(dirA, 'custom.cfg'), '; updated custom\n');
   writeFileSync(join(dirA, 'remaster_gfx.cfg'), '; updated remaster\n');
@@ -621,7 +476,7 @@ test('config.json args determinism, creation-order invariance, and X-SWG-Boot sn
 
   const cfgA3 = (await hA.getJson('config.json')).json;
   assert.notEqual(cfgA3.bootId, cfgA1.json.bootId);
-  assert.deepEqual(cfgA3.args, [...NATIVE_ARGS]);
+  assert.deepEqual(cfgA3.args, [...NATIVE_ARGS, '@historical.cfg']);
 
   // Stale, uppercase, short, and unknown bootIds return 409 with isolation headers.
   for (const badBoot of [cfgA1.json.bootId, cfgA3.bootId.toUpperCase(), cfgA3.bootId.slice(0, 16), 'f'.repeat(32)]) {

@@ -18,13 +18,6 @@ import {
   testSphereFrustum,
 } from '../public/native/frustum-hiz-cull.mjs';
 import {
-  EMISSIVE_SCALE_MAX,
-  PBR_ROUGHNESS_MAX,
-  PBR_ROUGHNESS_MIN,
-  createPbrProfileResolver,
-  validateSidecar,
-} from '../public/native/pbr-profile.mjs';
-import {
   HARDWARE_LIMITS_V3,
   RENDER_GRAPH_V3_PASSES,
   TEXTURE_UNITS_V3,
@@ -113,92 +106,6 @@ test('W8 frustum-hiz-cull: testDistanceCull uses Math.hypot on underflow and ove
   assert.equal(huge.distSq, Infinity);
   assert.equal(huge.distCenter, 1e200);
   assert.equal(huge.culled, true);
-});
-
-test('W8 pbr-profile: rejects ungrouped overlapping repeatable quantifiers while allowing valid rules', () => {
-  const baseFamilies = {
-    default_dielectric: { roughness: 0.6, metallic: 0.0, F0: 0.04, blendModeHint: 'opaque' },
-    metal: { roughness: 0.3, metallic: 0.9, F0: 0.04, blendModeHint: 'opaque' },
-  };
-  const unsafe = [
-    '^a*a*a*a*a*a*a*a*a*b$',
-    '^.*a.*a.*a.*a.*a.*a.*b$',
-    '^.*.*$',
-    '^[a-z]*[a-z]*b$',
-    '(?:.*a.*a|foo)(?:.*a.*a|bar)',
-  ];
-  const safe = [
-    '(?:^|[_\\-/])(eye|eyes|iris|cornea)(?:$|[_\\-/\\.]|\\d)',
-    '^(?:metal|armor)_',
-    '((?:x|y)z)$',
-    '^([a-z]+)_([a-z]+)_([a-z]+)$',
-    '.*',
-  ];
-
-  const report = validateSidecar({
-    families: baseFamilies,
-    pattern_rules: [
-      ...unsafe.map((regex, i) => ({ priority: i, family: 'metal', regex })),
-      ...safe.map((regex, i) => ({ priority: 100 + i, family: 'metal', regex })),
-    ],
-  });
-  assert.equal(report.ok, false);
-  const rejected = report.errors.filter((e) => e.includes('nested or alternating quantifier'));
-  assert.equal(rejected.length, unsafe.length);
-
-  const resolver = createPbrProfileResolver({
-    families: baseFamilies,
-    pattern_rules: [
-      ...unsafe.map((regex, i) => ({ priority: i, family: 'metal', regex })),
-      ...safe.map((regex, i) => ({ priority: 100 + i, family: 'metal', regex })),
-    ],
-  });
-  assert.equal(resolver.compileErrors.length, unsafe.length);
-  assert.equal(resolver.resolve('metal_plate').family, 'metal');
-});
-
-test('W8 pbr-profile: resolveFamily shares full scalar clamp helper including ior, thinFilmThicknessNm, and sss_radius_rgb', () => {
-  const resolver = createPbrProfileResolver({
-    families: {
-      default_dielectric: {
-        roughness: 0.001,
-        metallic: 5.0,
-        F0: -1.0,
-        sss: 2.0,
-        sss_radius_rgb: [-1.0, 25.0, 0.5],
-        coat: 3.0,
-        clearCoatRoughness: 9.0,
-        sheen: -0.2,
-        sheenRoughness: 0.01,
-        anisotropy: 4.0,
-        ior: 0.1,
-        thinFilmWeight: 2.0,
-        thinFilmThicknessNm: 99999.0,
-        thinFilmIOR: 99.0,
-        emissiveScale: 999.0,
-      },
-    },
-  });
-  const fam = resolver.resolveFamily('default_dielectric');
-  assert.equal(fam.roughness, PBR_ROUGHNESS_MIN);
-  assert.equal(fam.metallic, 1.0);
-  assert.equal(fam.F0, 0.0);
-  assert.equal(fam.sss, 1.0);
-  assert.deepEqual(fam.sss_radius_rgb, [0.0, 10.0, 0.5]);
-  assert.equal(fam.coat, 1.0);
-  assert.equal(fam.clearCoatRoughness, PBR_ROUGHNESS_MAX);
-  assert.equal(fam.sheen, 0.0);
-  assert.equal(fam.sheenRoughness, 0.05);
-  assert.equal(fam.anisotropy, 1.0);
-  assert.equal(fam.ior, 1.0);
-  assert.equal(fam.thinFilmWeight, 1.0);
-  assert.equal(fam.thinFilmThicknessNm, 2000.0);
-  assert.equal(fam.thinFilmIOR, 4.0);
-  assert.equal(fam.emissiveScale, EMISSIVE_SCALE_MAX);
-  assert.ok(fam.clampedFields.includes('emissiveScale'));
-  assert.ok(fam.clampedFields.includes('ior'));
-  assert.ok(fam.clampedFields.includes('thinFilmThicknessNm'));
-  assert.ok(fam.clampedFields.includes('sss_radius_rgb'));
 });
 
 test('W8 render-graph v3 & v4: stage_disjoint UBO entries require non-empty pass ID string arrays', () => {

@@ -13,7 +13,7 @@ const hash = b => createHash('sha256').update(b).digest('hex');
 const key = 'texture/surface.dds';
 const loose = 'texture/gear.dds';
 
-async function fixture(t, edition = 'hd') {
+async function fixture(t, edition = 'source') {
   const folder = mkdtempSync(join(tmpdir(), 'archive-check-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   writeFileSync(join(folder, 'SwgClient.mjs'), '');
@@ -35,31 +35,30 @@ async function fixture(t, edition = 'hd') {
   toc.writeUInt32LE(40, at + 16);
   names.copy(toc, at + 24);
   pin('sku0_client.toc', 'stock', 0, toc, toc.length);
-  pin(archive, 'stock', null, Buffer.alloc(76), 36);
+  pin(archive, 'stock', null, Buffer.concat([Buffer.from('EERT5000'), Buffer.alloc(68)]), 36);
   const tre = Buffer.alloc(76 + 24 + names.length);
   tre.write('EERT5000');
   [1, 76, 0, 24, 0, names.length, names.length].forEach((n, i) => tre.writeUInt32LE(n, 8 + i * 4));
   tre.writeUInt32LE(40, 80);
   tre.writeUInt32LE(36, 84);
   names.copy(tre, 100);
-  for (const [name, role, p] of [['middle.tre', 'source', 8], ['top.tre', 'hd', 60]])
+  for (const [name, role, p] of [['middle.tre', 'source', 8], ['top.tre', 'source', 60]])
     pin(name, role, p, tre, 36, tre.subarray(76));
   mkdirSync(join(folder, 'texture'));
   const data = Buffer.alloc(64);
   writeFileSync(join(folder, loose), data);
-  const loosePins = [{ name: loose, bytes: data.length, sha256: hash(data) }];
-  writeFileSync(join(folder, 'loose.json'), JSON.stringify(loosePins));
+  writeFileSync(join(folder, 'client.cfg'), '[SharedFile]\nmaxSearchPriority=60\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_8=middle.tre\nsearchTree_00_60=top.tre\n');
   const pins = JSON.stringify(rows);
-  const game = { status: () => ({ folder, edition, ready: true }) };
+  const game = { status: () => ({ folder, ready: true }) };
   const coverage = nativeCoverage([key, loose, 'shader/unknown.sht']);
-  const app = gateway(undefined, game, { native: { appDir: folder, pins, coverage } });
+  const app = gateway(undefined, game, { native: { appDir: folder, pins, coverage, followGame: edition === 'source' } });
   app.listen(0, '127.0.0.1');
   await once(app, 'listening');
   t.after(() => { app.closeAllConnections(); app.close(); });
   const get = (path, range) => fetch('http://127.0.0.1:' + app.address().port + '/native/' + path,
     { headers: { 'X-SWG-Archive': 'range-v1', ...(range && { Range: 'bytes=' + range }) } });
   const manifest = await (await get('archive/manifest')).json();
-  const files = [...manifest.files, ...(manifest.loose ?? [])];
+  const files = [...manifest.files, ...(manifest.playerFiles ?? [])];
   async function read(slot, range) {
     const response = await get('archive/' + files[slot].id, range);
     await response.arrayBuffer();
@@ -78,12 +77,12 @@ test('coverage counts successful transfers without affecting status or UDP stats
   assert.match(report(), /Target 1 unobserved/);
   assert.equal(await read(3, '56-75'), 206);
   assert.equal(await read(3, '56-75'), 206); // duplicate
-  assert.match(report(), /Target 1 ambiguous .*hd#3=partial/);
+  assert.match(report(), /Target 1 ambiguous .*source#3=partial/);
   assert.equal(await read(3, '36-55'), 206);
   assert.equal(await read(4, '0-63'), 206);
   assert.equal(report(), [
-    'Native coverage hd, completed ranges 5',
-    'Target 1 hd stock#1=none source#2=none hd#3=bounded',
+    'Native coverage source, completed ranges 5',
+    'Target 1 source stock#1=none source#2=none source#3=bounded',
     'Target 2 loose loose=bounded',
     'Target 3 unindexed',
   ].join('\n'));
@@ -94,20 +93,20 @@ test('coverage counts successful transfers without affecting status or UDP stats
   assert.match(report(), /multiple manifests/);
 });
 
-test('a lower transfer merits review but read-ahead and competing sources remain ambiguous', async t => {
+test('a lower transfer is named, and read-ahead and competing sources remain ambiguous', async t => {
   const { read, report } = await fixture(t);
   await read(1, '36-75');
-  assert.match(report(), /Target 1 stock review stock#1=bounded/);
+  assert.match(report(), /Target 1 stock stock#1=bounded source#2=none source#3=none/);
   await read(3, '35-75');
-  assert.match(report(), /Target 1 ambiguous .*hd#3=overlap/);
+  assert.match(report(), /Target 1 ambiguous .*source#3=overlap/);
   await read(3, '36-75');
-  assert.match(report(), /Target 1 ambiguous .*hd#3=bounded/);
+  assert.match(report(), /Target 1 ambiguous .*source#3=bounded/);
   const other = await fixture(t);
   await other.read(3, '35-75');
-  assert.match(other.report(), /Target 1 ambiguous .*hd#3=overlap/);
+  assert.match(other.report(), /Target 1 ambiguous .*source#3=overlap/);
 });
 
-test('Historical excludes HD candidates, modified inputs invalidate the report', async t => {
+test('Historical counts the original archives only, modified inputs invalidate the report', async t => {
   const { folder, read, files, report } = await fixture(t, 'historical');
   assert.equal(files.length, 2);
   await read(1, '36-75');

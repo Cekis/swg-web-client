@@ -44,15 +44,8 @@ test('native HTTP/WS and security docs stay aligned with lib/native-app.js and l
   assert.match(nativeApp, /error === 'noCatalog' \? 503 : 409/);
   assert.match(archDoc, /returns `503` when `indices\.json` is absent/);
 
-  assert.match(nativeApp, /if \(!preset\) return json\(404, \{ error: 'unavailable' \}\);/);
-  assert.match(nativeApp, /materials \? \{ 'X-SWG-Materials': '1' \} : \{\}/);
-  assert.match(apiDoc, /Both endpoints emit `X-SWG-Materials: 1`/);
-  assert.match(apiDoc, /`404` `\{ "error": "unavailable" \}`/);
-
   assert.match(nativeApp, /\.\.\.\(commit && launch\.memory64 && \{ memory64: true \}\)/);
   assert.match(apiDoc, /\| `memory64` \| optional `true` \|/);
-  assert.match(apiDoc, /`GET \/native\/terrain\.cfg` and `GET \/native\/materials\.cfg`/);
-  assert.match(secDoc, /\/native\/terrain\.cfg` and `\/native\/materials\.cfg`/);
 
   // lib/udp-relay.js contracts reflected in NATIVE-HTTP-API.md and SECURITY-ISOLATION.md.
   assert.match(udpRelay, /400:\s*'Bad Request'[\s\S]*?403:\s*'Forbidden'[\s\S]*?404:\s*'Not Found'/);

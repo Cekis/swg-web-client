@@ -673,7 +673,7 @@ test('file-identity cache invalidation, error paths, and zero leaked FDs', async
   writeFileSync(wasmPath, VALID_SHARED);
   assert.equal(VALID_SHARED.length, VALID_MEM32.length, 'fixture lengths must match for same-size overwrite');
 
-  const game = { status: async () => ({ ready: true, edition: 'hd', folder: root }) };
+  const game = { status: async () => ({ ready: true, edition: 'historical', folder: root }) };
   const route = createNativeApp({ appDir: root, game });
 
   // 1. Initial shared binary -> memory64: true on config.json, omitted on status.json.
@@ -793,7 +793,7 @@ test('file-identity cache invalidation, error paths, and zero leaked FDs', async
   t.after(() => rmSync(symDir, { recursive: true, force: true }));
   writeFileSync(join(symDir, 'SwgClient.mjs'), '');
   symlinkSync(extShared, join(symDir, 'SwgClient.wasm'));
-  const symRoute = createNativeApp({ appDir: symDir, game: { status: async () => ({ ready: true, edition: 'hd', folder: symDir }) } });
+  const symRoute = createNativeApp({ appDir: symDir, game: { status: async () => ({ ready: true, edition: 'historical', folder: symDir }) } });
   assert.equal('memory64' in await queryRoute(symRoute), false, 'symlink at startup must fail closed');
 
   const fdsAfter = countOpenFds();
@@ -806,13 +806,13 @@ test('sameLaunch treats only strict boolean true as memory64', () => {
   const base = {
     ready: true,
     bootId: 'f'.repeat(32),
-    edition: 'hd',
+    edition: 'historical',
     profileNamespace: 'swg-v1-hd-0123456789ab',
     entry: 'SwgClient.mjs',
     present: 'canvas',
     udp: 'ws://127.0.0.1:41121/udp',
     archives: true,
-    args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+    args: ['--'],
     cfgs: ['custom.cfg'],
   };
   const values = [true, false, undefined, null, 'true', 1, 0, {}, []];

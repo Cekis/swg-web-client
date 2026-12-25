@@ -14,18 +14,8 @@ import {
   skinParts,
 } from '../lib/characters.js';
 import { GameFiles, installationFolder, listFolders } from '../lib/game-files.js';
-import {
-  monCalCornea,
-  opaqueEye,
-  originalActorBasis,
-  originalActorInfo,
-  originalEnvironmentNormals,
-} from '../lib/original-actor.js';
-import {
-  exteriorAlpha,
-  originalPunchout,
-} from '../lib/original-fixture.js';
-import { normalName, propFrame, skinFrame, staticFrame } from '../lib/tangent-frame.js';
+import { originalActorBasis, originalActorInfo, originalEnvironmentNormals } from '../lib/original-actor.js';
+import { propFrame, skinFrame } from '../lib/tangent-frame.js';
 import { opcode } from '../lib/login.js';
 import {
   authenticate,
@@ -192,10 +182,6 @@ test('characters: truncated SKTM chunks, bad skin/zones, Symbol template, and pr
 // 2. lib/original-actor.js
 // ---------------------------------------------------------------------------
 test('original-actor: rejects fake buffers, null inputs, and supports Uint8Array views', () => {
-  assert.equal(monCalCornea(fakeBuf, () => undefined), undefined);
-  assert.equal(monCalCornea(Buffer.alloc(8), null), undefined);
-  assert.equal(opaqueEye('shader/rod_m_eye.sht', fakeBuf, () => undefined), undefined);
-  assert.equal(opaqueEye('shader/rod_m_eye.sht', Buffer.alloc(8), null), undefined);
   assert.equal(originalActorInfo(fakeBuf, () => undefined, () => 'k'), undefined);
   assert.equal(originalActorInfo(Buffer.alloc(8), null, () => 'k'), undefined);
   assert.equal(originalEnvironmentNormals(null, null, 1), undefined);
@@ -230,31 +216,11 @@ test('original-actor: rejects fake buffers, null inputs, and supports Uint8Array
 });
 
 // ---------------------------------------------------------------------------
-// 3. lib/original-fixture.js
-// ---------------------------------------------------------------------------
-test('original-fixture: guards Symbol, prototype flags, null state, and fake buffers', () => {
-
-  assert.equal(originalPunchout(fakeBuf, () => undefined, true), undefined);
-  assert.equal(originalPunchout(offsetView(Buffer.from('FORM\0\0\0\x04SSHT')), () => undefined, true), undefined);
-  assert.equal(exteriorAlpha('appearance/mun_nboo_bank_s01.apt', 'texture/thed_ivy_a4.dds', 0x1105, fakeBuf, () => undefined, true), false);
-
-});
-
-// ---------------------------------------------------------------------------
 // 6. lib/tangent-frame.js
 // ---------------------------------------------------------------------------
 test('tangent-frame: guards count=0/NaN/Inf/huge, fake buffers, null fields, and malformed IFF', () => {
-  assert.equal(normalName(Buffer.from('FORM\xff\xff\xff\xffBAD!'), 1, true), undefined);
-  assert.equal(normalName(fakeBuf, 1, true), undefined);
-  assert.equal(normalName(null, 1, true), undefined);
 
   const goodStatic = cat(f32le(0, 0, 0, 0, 0, 1), u32le(0xffffffff), f32le(0, 0, 1, 0, 0, 1));
-  assert.deepEqual(staticFrame(offsetView(goodStatic), 1, 0xd20d, () => 'n'), staticFrame(goodStatic, 1, 0xd20d, () => 'n'));
-  assert.equal(staticFrame(Buffer.alloc(0), 0, 0xd20d, () => 'n'), undefined);
-  assert.equal(staticFrame(goodStatic, 1, 0xd20d, 'not-a-fn'), undefined);
-  assert.equal(staticFrame(fakeBuf, 1, 0xd20d, () => 'n'), undefined);
-  assert.equal(staticFrame(goodStatic, NaN, 0xd20d, () => 'n'), undefined);
-  assert.equal(staticFrame(goodStatic, 1e9, 0xd20d, () => 'n'), undefined);
 
   assert.equal(skinFrame(null, null, 1), undefined);
   assert.equal(skinFrame({ NORM: Buffer.alloc(0), DOT3: u32le(0) }, { NIDX: Buffer.alloc(0), DOT3: Buffer.alloc(0), TXCI: cat(u32le(1), u32le(2)) }, 0), undefined);

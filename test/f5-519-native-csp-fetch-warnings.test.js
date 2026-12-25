@@ -14,18 +14,18 @@ const READ = rel => readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
 let fixtureSeq = 0;
 
 function makeConfig(overrides = {}) {
-  const edition = overrides.edition ?? 'hd';
-  const hd = edition === 'hd';
+  const edition = overrides.edition ?? 'source';
+  const source = edition === 'source';
   return {
     ready: true,
     bootId: 'a'.repeat(32),
     edition,
-    memory64: hd,
+    memory64: source,
     entry: `f5-519-fixture-${++fixtureSeq}.mjs`,
     present: 'canvas',
-    cfgs: hd ? ['client.cfg'] : ['client.cfg'],
-    args: hd ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--'],
-    profileNamespace: `swg-v1-${edition}-0123456789ab`,
+    cfgs: source ? ['client.cfg'] : ['client.cfg'],
+    args: ['--'],
+    profileNamespace: `swg-v1-${edition === 'source' ? 'hd' : edition}-0123456789ab`,
     udp: 'ws://127.0.0.1:41002/udp',
     archives: false,
     ...overrides,
@@ -187,73 +187,12 @@ test('boot.mjs getJson enforces AbortSignal, status === 200, Content-Type, body 
   }
 });
 
-test('boot.mjs terrain.cfg, materials.cfg, and cfg/* enforce AbortSignal, Content-Type, and body cancel', async t => {
+test('boot.mjs cfg/* enforces AbortSignal, Content-Type, and body cancel', async t => {
   installIsoEnv(t);
   t.mock.method(console, 'warn', () => {});
   const cfg = makeConfig({ archives: true });
   registerEntry(t, cfg.entry);
-  const manifest = {
-    version: 1,
-    edition: 'hd',
-    files: [{ name: 'sku0_client.toc', id: 'b'.repeat(32), bytes: 64, priority: 0 }],
-  };
-
-  // 1. terrain.cfg wrong MIME cancels body and fails closed
-  {
-    const badTerrain = makeCancelableResponse('<html>oops</html>', {
-      status: 200,
-      headers: { 'content-type': 'text/html', 'X-SWG-Materials': '1' },
-    });
-    const seenSignals = {};
-    const fetchMock = t.mock.method(globalThis, 'fetch', async (url, init) => {
-      seenSignals[url] = init?.signal instanceof AbortSignal;
-      if (url === '/native/config.json') return Response.json(cfg);
-      if (url === '/native/archive/manifest') return Response.json(manifest);
-      if (url === '/native/terrain.cfg') return badTerrain.res;
-      throw Error('unexpected ' + url);
-    });
-    try {
-      await assert.rejects(() => boot(makeDom({ hash: '#graphics' })), /Invalid native terrain profile\./);
-    } finally {
-      fetchMock.mock.restore();
-    }
-    assert.equal(seenSignals['/native/terrain.cfg'], true, 'terrain.cfg fetch must pass AbortSignal');
-    assert.equal(badTerrain.cancelled, true, 'bad MIME terrain.cfg body must be cancelled');
-  }
-
-  // 2. materials.cfg wrong MIME cancels body and fails closed
-  {
-    const badMaterials = makeCancelableResponse('<html>oops</html>', {
-      status: 200,
-      headers: { 'content-type': 'text/html', 'X-SWG-Materials': '1' },
-    });
-    const seenSignals = {};
-    const fetchMock = t.mock.method(globalThis, 'fetch', async (url, init) => {
-      seenSignals[url] = init?.signal instanceof AbortSignal;
-      if (url === '/native/config.json') return Response.json(cfg);
-      if (url === '/native/archive/manifest') return Response.json(manifest);
-      if (url === '/native/terrain.cfg') {
-        return new Response('[ClientTerrain]\n', {
-          status: 200,
-          headers: { 'content-type': 'text/plain; charset=utf-8', 'X-SWG-Materials': '1' },
-        });
-      }
-      if (url === '/native/materials.cfg') return badMaterials.res;
-      throw Error('unexpected ' + url);
-    });
-    try {
-      await assert.rejects(
-        () => boot(makeDom({ hash: '#graphics', onModal: ({ materials }) => materials.onclick() })),
-        /Invalid native materials profile/,
-      );
-    } finally {
-      fetchMock.mock.restore();
-    }
-    assert.equal(seenSignals['/native/materials.cfg'], true, 'materials.cfg fetch must pass AbortSignal');
-    assert.equal(badMaterials.cancelled, true, 'bad MIME materials.cfg body must be cancelled');
-  }
-
-  // 3. cfg/* wrong MIME cancels body and passes AbortSignal
+  // cfg/* wrong MIME cancels body and passes AbortSignal
   {
     const badCfg = makeCancelableResponse('{"not":"cfg"}', {
       status: 200,
@@ -359,7 +298,7 @@ test('world.js post() and viewport.js preview fetch enforce timeout, same-origin
   const worldSrc = READ('public/world.js');
   const postMatch = worldSrc.match(/async function post\(path, data, signal, key\)\s*\{[\s\S]*?\n\}/);
   assert.ok(postMatch, 'post() must exist in public/world.js');
-  const docStub = { documentElement: { dataset: { edition: 'hd' } } };
+  const docStub = { documentElement: { dataset: { edition: 'source' } } };
   const post = new Function('fetch', 'document', `return (${postMatch[0]});`)(
     async (url, init) => globalThis.__f5519WorldFetch(url, init),
     docStub,

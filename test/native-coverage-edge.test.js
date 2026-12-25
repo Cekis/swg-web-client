@@ -105,7 +105,7 @@ function buildTre(entries, payloadSize = 64) {
 }
 
 function makeSyntheticCatalog(folder, {
-  edition = 'hd',
+  edition = 'source',
   stockEntries = [{ key: 'texture/filler.dds', offset: 36, length: 40 }],
   sourceEntries = null,
   hdEntries = null,
@@ -181,18 +181,18 @@ function makeSyntheticCatalog(folder, {
     edition,
     files,
     lookup,
-    manifest: manifestRaw ?? JSON.stringify({ files, loose: looseManifest }),
+    manifest: manifestRaw ?? JSON.stringify({ files, playerFiles: looseManifest }),
   };
 
   return { catalog, rows, tocRef, stockRef, sourceRef, hdRef, looseManifest };
 }
 
 async function startGatewayFixture(t, {
-  edition = 'hd',
+  edition = 'source',
   key = 'texture/surface.dds',
   looseKey = 'texture/gear.dds',
   archiveName = 'original.tre',
-  hdArchiveName = 'top.tre',
+  topArchiveName = 'top.tre',
   sourceArchiveName = 'middle.tre',
   payloadCanary = '',
   dirPrefix = 'cov-gw-',
@@ -215,12 +215,13 @@ async function startGatewayFixture(t, {
   const toc = buildToc(archiveName, [{ key, offset: 36, length: 40 }]);
   pin('sku0_client.toc', 'stock', 0, toc, toc.length);
   const stockBuf = Buffer.alloc(76);
+  stockBuf.write('EERT5000', 0, 'latin1');
   if (payloadCanary) stockBuf.write(payloadCanary, 36, Math.min(payloadCanary.length, 40));
   pin(archiveName, 'stock', null, stockBuf, 36);
 
   const built = buildTre([{ key, offset: 36, length: 40 }], 40);
   if (payloadCanary) built.buf.write(payloadCanary, 36, Math.min(payloadCanary.length, 40));
-  for (const [name, role, p] of [[sourceArchiveName, 'source', 8], [hdArchiveName, 'hd', 60]]) {
+  for (const [name, role, p] of [[sourceArchiveName, 'source', 8], [topArchiveName, 'source', 60]]) {
     pin(name, role, p, built.buf, 36, built.index);
   }
 
@@ -229,15 +230,18 @@ async function startGatewayFixture(t, {
   const looseData = Buffer.alloc(64);
   if (payloadCanary) looseData.write(payloadCanary, 0, Math.min(payloadCanary.length, 64));
   writeFileSync(join(folder, looseKey), looseData);
-  writeFileSync(join(folder, 'loose.json'), JSON.stringify([
-    { name: looseKey, bytes: looseData.length, sha256: sha256(looseData) },
-  ]));
+  writeFileSync(join(folder, 'client.cfg'), `[SharedFile]
+maxSearchPriority=60
+searchTOC_00_0=sku0_client.toc
+searchTree_00_8=${sourceArchiveName}
+searchTree_00_60=${topArchiveName}
+`);
 
   const pins = JSON.stringify(rows);
-  const game = { status: () => ({ folder, edition, ready: true }) };
+  const game = { status: () => ({ folder, ready: true }) };
   const coverage = nativeCoverage([key, looseKey, 'shader/unknown.sht']);
   const server = gateway({ host: '', port: '' }, game, {
-    native: { appDir: folder, pins, coverage },
+    native: { appDir: folder, pins, coverage, followGame: edition === 'source' },
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -337,7 +341,7 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     cap.start(f.catalog, f.rows);
     cap.read(f.hdRef.record, 0, 36);   // ends exactly at offset
     cap.read(f.hdRef.record, 76, 100); // starts exactly at last
-    assert.equal(cap.report(), 'Native coverage hd, completed ranges 2\nTarget 1 unobserved hd#2=none');
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 unobserved hd#2=none');
   }
 
   // Unsorted contiguous chunks -> bounded.
@@ -347,7 +351,7 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     cap.start(f.catalog, f.rows);
     cap.read(f.hdRef.record, 56, 76);
     cap.read(f.hdRef.record, 36, 56);
-    assert.equal(cap.report(), 'Native coverage hd, completed ranges 2\nTarget 1 hd hd#2=bounded');
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 hd hd#2=bounded');
   }
 
   // Overlapping inner chunks -> bounded.
@@ -357,7 +361,7 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     cap.start(f.catalog, f.rows);
     cap.read(f.hdRef.record, 36, 60);
     cap.read(f.hdRef.record, 50, 76);
-    assert.equal(cap.report(), 'Native coverage hd, completed ranges 2\nTarget 1 hd hd#2=bounded');
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 hd hd#2=bounded');
   }
 
   // 1-byte inner gap -> partial (ambiguous).
@@ -367,7 +371,7 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     cap.start(f.catalog, f.rows);
     cap.read(f.hdRef.record, 36, 55);
     cap.read(f.hdRef.record, 56, 76);
-    assert.equal(cap.report(), 'Native coverage hd, completed ranges 2\nTarget 1 ambiguous hd#2=partial');
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 ambiguous hd#2=partial');
   }
 
   // 1-byte trailing overrun -> overlap (ambiguous).
@@ -376,7 +380,7 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
     cap.read(f.hdRef.record, 36, 77);
-    assert.equal(cap.report(), 'Native coverage hd, completed ranges 1\nTarget 1 ambiguous hd#2=overlap');
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 1\nTarget 1 ambiguous hd#2=overlap');
   }
 
   // 1-byte leading overrun -> overlap (ambiguous).
@@ -385,7 +389,7 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
     cap.read(f.hdRef.record, 35, 76);
-    assert.equal(cap.report(), 'Native coverage hd, completed ranges 1\nTarget 1 ambiguous hd#2=overlap');
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 1\nTarget 1 ambiguous hd#2=overlap');
   }
 
   // Overlap bridging inner boundary -> stays overlap (never bounded).
@@ -395,7 +399,7 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     cap.start(f.catalog, f.rows);
     cap.read(f.hdRef.record, 35, 56);
     cap.read(f.hdRef.record, 56, 76);
-    assert.equal(cap.report(), 'Native coverage hd, completed ranges 2\nTarget 1 ambiguous hd#2=overlap');
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 ambiguous hd#2=overlap');
   }
 
   // Outer overlap plus exact inner range -> bounded.
@@ -405,7 +409,7 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     cap.start(f.catalog, f.rows);
     cap.read(f.hdRef.record, 35, 77);
     cap.read(f.hdRef.record, 36, 76);
-    assert.equal(cap.report(), 'Native coverage hd, completed ranges 2\nTarget 1 hd hd#2=bounded');
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 hd hd#2=bounded');
   }
 
   // Single-byte member (packed === 1).
@@ -414,12 +418,12 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const exact = nativeCoverage([key]);
     exact.start(f.catalog, f.rows);
     exact.read(f.hdRef.record, 40, 41);
-    assert.equal(exact.report(), 'Native coverage hd, completed ranges 1\nTarget 1 hd hd#2=bounded');
+    assert.equal(exact.report(), 'Native coverage source, completed ranges 1\nTarget 1 hd hd#2=bounded');
 
     const over = nativeCoverage([key]);
     over.start(f.catalog, f.rows);
     over.read(f.hdRef.record, 40, 42);
-    assert.equal(over.report(), 'Native coverage hd, completed ranges 1\nTarget 1 ambiguous hd#2=overlap');
+    assert.equal(over.report(), 'Native coverage source, completed ranges 1\nTarget 1 ambiguous hd#2=overlap');
   }
 
   // Zero-byte loose file resolves as bounded immediately (inner === last === 0).
@@ -427,7 +431,7 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const f = makeCase([{ key: 'texture/filler_hd.dds', offset: 36, length: 40 }], [{ name: looseZero, bytes: 0 }]);
     const cap = nativeCoverage([looseZero]);
     cap.start(f.catalog, f.rows);
-    assert.equal(cap.report(), 'Native coverage hd, completed ranges 0\nTarget 1 loose loose=bounded');
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 0\nTarget 1 loose loose=bounded');
   }
 });
 
@@ -454,7 +458,7 @@ test('state machine enforces manifest-first, single manifest, 65536 range cap, a
   const capped = nativeCoverage([key]);
   capped.start(f.catalog, f.rows);
   for (let i = 0; i < 65536; i++) capped.read(f.hdRef.record, 36, 76);
-  assert.equal(capped.report(), 'Native coverage hd, completed ranges 65536\nTarget 1 hd hd#2=bounded');
+  assert.equal(capped.report(), 'Native coverage source, completed ranges 65536\nTarget 1 hd hd#2=bounded');
   capped.read(f.hdRef.record, 36, 76);
   assert.equal(capped.report(), 'Coverage unavailable: missing manifest or range limit');
   // Further reads remain ignored after invalidation.
@@ -485,7 +489,7 @@ test('tombstones suppress review, source bounded triggers review with HD, loose 
     cap.read(f.stockRef.record, 36, 76);
     assert.equal(
       cap.report(),
-      'Native coverage hd, completed ranges 1\nTarget 1 stock stock#1=bounded hd#2=deleted',
+      'Native coverage source, completed ranges 1\nTarget 1 stock stock#1=bounded hd#2=deleted',
     );
   }
 
@@ -502,7 +506,7 @@ test('tombstones suppress review, source bounded triggers review with HD, loose 
     cap.read(f.sourceRef.record, 36, 76);
     assert.equal(
       cap.report(),
-      'Native coverage hd, completed ranges 1\nTarget 1 source review stock#1=none source#2=bounded hd#3=none',
+      'Native coverage source, completed ranges 1\nTarget 1 source review stock#1=none source#2=bounded hd#3=none',
     );
   }
 
@@ -520,14 +524,14 @@ test('tombstones suppress review, source bounded triggers review with HD, loose 
     cap.read(looseRecord, 0, 32);
     assert.equal(
       cap.report(),
-      'Native coverage hd, completed ranges 1\nTarget 1 loose stock#1=none hd#2=none loose=bounded',
+      'Native coverage source, completed ranges 1\nTarget 1 loose stock#1=none hd#2=none loose=bounded',
     );
 
     // Touching HD alongside loose flips status to ambiguous.
     cap.read(f.hdRef.record, 36, 76);
     assert.equal(
       cap.report(),
-      'Native coverage hd, completed ranges 2\nTarget 1 ambiguous stock#1=none hd#2=bounded loose=bounded',
+      'Native coverage source, completed ranges 2\nTarget 1 ambiguous stock#1=none hd#2=bounded loose=bounded',
     );
   }
 
@@ -545,7 +549,7 @@ test('tombstones suppress review, source bounded triggers review with HD, loose 
     cap.read(f.stockRef.record, 36, 76);
     assert.equal(
       cap.report(),
-      'Native coverage hd, completed ranges 1\nTarget 1 stock stock#1=bounded',
+      'Native coverage source, completed ranges 1\nTarget 1 stock stock#1=bounded',
     );
   }
 });
@@ -569,8 +573,8 @@ test('non-206 HTTP archive responses do not increment coverage counts or alter t
   assert.equal((await getNative('archive/' + hdId, 'abc-def')).status, 416);
 
   assert.equal(report(), [
-    'Native coverage hd, completed ranges 0',
-    'Target 1 unobserved stock#1=none source#2=none hd#3=none',
+    'Native coverage source, completed ranges 0',
+    'Target 1 unobserved stock#1=none source#2=none source#3=none',
     'Target 2 unobserved loose=none',
     'Target 3 unindexed',
   ].join('\n'));
@@ -579,7 +583,7 @@ test('non-206 HTTP archive responses do not increment coverage counts or alter t
   const ok = await getNative('archive/' + hdId, '36-75');
   assert.equal(ok.status, 206);
   await ok.arrayBuffer();
-  assert.match(report(), /^Native coverage hd, completed ranges 1\nTarget 1 hd /);
+  assert.match(report(), /^Native coverage source, completed ranges 1\nTarget 1 source /);
 });
 
 test('symlink replacement, stamp tampering, unpinned index, corrupt TOC/TRE, and malformed manifest fail closed without leaks', async t => {
@@ -773,7 +777,7 @@ test('positive and failure reports never leak watch keys, archive names, paths, 
   const key = 'texture/canary_key_771.dds';
   const looseKey = 'texture/canary_loose_882.dds';
   const archiveName = 'canary_archive_553.tre';
-  const hdArchiveName = 'canary_hd_554.tre';
+  const topArchiveName = 'canary_top_554.tre';
   const sourceArchiveName = 'canary_source_555.tre';
   const dirCanary = 'canary_dir_444';
   const payloadCanary = 'CANARY_PAYLOAD_665';
@@ -782,7 +786,7 @@ test('positive and failure reports never leak watch keys, archive names, paths, 
     key,
     looseKey,
     archiveName,
-    hdArchiveName,
+    topArchiveName,
     sourceArchiveName,
     dirPrefix: dirCanary + '-',
     payloadCanary,
@@ -791,7 +795,7 @@ test('positive and failure reports never leak watch keys, archive names, paths, 
   const manifestRes = await fx.getNative('archive/manifest');
   assert.equal(manifestRes.status, 200);
   const manifest = await manifestRes.json();
-  const ids = [...manifest.files.map(f => f.id), ...manifest.loose.map(f => f.id)];
+  const ids = [...manifest.files.map(f => f.id), ...manifest.playerFiles.map(f => f.id)];
 
   const readId = async (id, range) => {
     const r = await fx.getNative('archive/' + id, range);
@@ -799,12 +803,12 @@ test('positive and failure reports never leak watch keys, archive names, paths, 
     await r.arrayBuffer();
   };
   await readId(manifest.files[3].id, '36-75');
-  await readId(manifest.loose[0].id, '0-63');
+  await readId(manifest.playerFiles[0].id, '0-63');
 
   const okReport = fx.report();
   assert.equal(okReport, [
-    'Native coverage hd, completed ranges 2',
-    'Target 1 hd stock#1=none source#2=none hd#3=bounded',
+    'Native coverage source, completed ranges 2',
+    'Target 1 source stock#1=none source#2=none source#3=bounded',
     'Target 2 loose loose=bounded',
     'Target 3 unindexed',
   ].join('\n'));
@@ -815,7 +819,7 @@ test('positive and failure reports never leak watch keys, archive names, paths, 
     'canary_key_771',
     'canary_loose_882',
     archiveName,
-    hdArchiveName,
+    topArchiveName,
     sourceArchiveName,
     dirCanary,
     fx.folder,
@@ -827,8 +831,8 @@ test('positive and failure reports never leak watch keys, archive names, paths, 
   }
 
   // After tampering, failure report remains generic and leak-free.
-  unlinkSync(join(fx.folder, hdArchiveName));
-  symlinkSync(join(fx.folder, sourceArchiveName), join(fx.folder, hdArchiveName));
+  unlinkSync(join(fx.folder, topArchiveName));
+  symlinkSync(join(fx.folder, sourceArchiveName), join(fx.folder, topArchiveName));
   const badReport = fx.report();
   assert.equal(badReport, INDEX_ERR);
   for (const token of forbidden) {

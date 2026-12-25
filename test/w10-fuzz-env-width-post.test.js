@@ -13,22 +13,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  ENVIRONMENT_TAIL,
-  environmentPreset,
-  environmentProfiles,
-  MAX_PROFILE_BYTES,
-} from '../lib/native-environment.js';
 import { importsSharedMemory64, WIDTH_PREFIX } from '../lib/native-width.js';
 import { coverageCLI, nativeCoverage } from '../lib/native-coverage.js';
-import {
-  both,
-  bytes as terrainBytes,
-  keys as materialKeys,
-  names as terrainNames,
-  shaderParts,
-  terrain as terrainShaderStr,
-} from '../tools/native-environment-fixture.mjs';
 
 const COVERAGE_URL = new URL('../lib/native-coverage.js', import.meta.url).href;
 const CLI_ERR = '--native-coverage requires a local JSON watch list (up to 256 KiB).';
@@ -52,15 +38,6 @@ function randInt(rng, min, maxInclusive) {
 
 function pick(rng, arr) {
   return arr[Math.floor(rng() * arr.length)];
-}
-
-function shuffle(rng, items) {
-  const out = items.slice();
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
 }
 
 const sha256 = buf => createHash('sha256').update(buf).digest('hex');
@@ -291,33 +268,12 @@ function makeCatalog(folder, {
   }
 
   const catalog = {
-    edition: 'hd',
+    edition: 'source',
     files,
     lookup,
-    manifest: manifestRaw !== null ? manifestRaw : JSON.stringify({ files, loose }),
+    manifest: manifestRaw !== null ? manifestRaw : JSON.stringify({ files, playerFiles: loose }),
   };
   return { catalog, rows, tocRef, stockRef, hdRef, loose };
-}
-
-function parseIniKeys(text) {
-  const seen = new Map();
-  let section = null;
-  for (const line of text.split('\n')) {
-    if (!line) continue;
-    if (line.startsWith('[') && line.endsWith(']')) {
-      section = line.slice(1, -1);
-      assert.equal(seen.has(section), false, `duplicate INI section [${section}]`);
-      seen.set(section, new Set());
-    } else {
-      const eq = line.indexOf('=');
-      assert.ok(eq > 0 && section !== null, `malformed INI line: ${line}`);
-      const k = line.slice(0, eq);
-      const set = seen.get(section);
-      assert.equal(set.has(k), false, `duplicate INI key ${section}.${k}`);
-      set.add(k);
-    }
-  }
-  return seen;
 }
 
 function oracleCoverage(ranges, offset, packed, allowEmpty = false) {
@@ -342,214 +298,6 @@ function oracleCoverage(ranges, offset, packed, allowEmpty = false) {
 // ============================================================================
 // 1. lib/native-environment.js
 // ============================================================================
-
-test('native-environment: tail-boundary marker prefix false-positive check (4 MiB slice boundary)', () => {
-  const expectedTerrain = environmentPreset(both());
-  const expectedProfiles = environmentProfiles(both());
-
-  // Tail-boundary check (lib/native-environment.js):
-  // When a >4 MiB file is sliced to its trailing ENVIRONMENT_TAIL bytes and a
-  // non-NUL prefix byte falls immediately before the slice boundary, e.g.
-  // `xClientTerrain\0`, offset 0 has no preceding NUL and must be rejected.
-  for (const marker of terrainNames) {
-    const rest = terrainNames.filter(k => k !== marker);
-    const body = Buffer.from([...rest, terrainShaderStr, ''].join('\0'));
-    const prefix = Buffer.from('x'); // sits outside the 4 MiB tail window
-    const padLen = ENVIRONMENT_TAIL - (marker.length + 1 + body.length);
-    const fullFile = Buffer.concat([prefix, Buffer.from(marker + '\0'), body, Buffer.alloc(padLen, 0)]);
-    assert.equal(fullFile.length, ENVIRONMENT_TAIL + 1);
-
-    const tailSlice = fullFile.subarray(fullFile.length - ENVIRONMENT_TAIL);
-    assert.equal(tailSlice.length, ENVIRONMENT_TAIL);
-    assert.ok(tailSlice.subarray(0, marker.length + 1).equals(Buffer.from(marker + '\0')));
-
-    // Truncated ENVIRONMENT_TAIL slice without leading NUL must be rejected.
-    assert.equal(
-      environmentPreset(tailSlice),
-      null,
-      `terrain marker ${marker} at offset 0 of ENVIRONMENT_TAIL slice must be rejected`,
-    );
-
-    // Control: when the prefix byte IS visible inside the tail window, it is rejected.
-    const visiblePrefix = Buffer.concat([Buffer.from('x' + marker + '\0'), body]);
-    assert.equal(
-      environmentPreset(visiblePrefix),
-      null,
-      `terrain marker ${marker} with visible non-NUL prefix must be rejected`,
-    );
-  }
-
-  for (const marker of materialKeys) {
-    const rest = materialKeys.filter(k => k !== marker);
-    const body = Buffer.concat([terrainBytes, Buffer.from([...rest, shaderParts.join(' '), ''].join('\0'))]);
-    const prefix = Buffer.from('z');
-    const padLen = ENVIRONMENT_TAIL - (marker.length + 1 + body.length);
-    const fullFile = Buffer.concat([prefix, Buffer.from(marker + '\0'), body, Buffer.alloc(padLen, 0)]);
-    assert.equal(fullFile.length, ENVIRONMENT_TAIL + 1);
-
-    const tailSlice = fullFile.subarray(fullFile.length - ENVIRONMENT_TAIL);
-    assert.equal(
-      environmentProfiles(tailSlice).materials,
-      null,
-      `material marker ${marker} at offset 0 of ENVIRONMENT_TAIL slice must be rejected`,
-    );
-
-    // Control: visible prefix byte breaks NUL framing and degrades to terrain-only.
-    const visiblePrefix = Buffer.concat([Buffer.from('z' + marker + '\0'), body]);
-    assert.deepEqual(environmentProfiles(visiblePrefix), { terrain: expectedTerrain, materials: null });
-  }
-
-  // Same offset-0 slice guard applies to terrainShader[0] and materialShader[0].
-  {
-    const markersOnly = Buffer.from([...terrainNames, ''].join('\0'));
-    const s = Buffer.from(terrainShaderStr + '\0');
-    const padLen = ENVIRONMENT_TAIL - (s.length + markersOnly.length);
-    const full = Buffer.concat([Buffer.from('NO_NUL_'), s, markersOnly, Buffer.alloc(padLen, 0)]);
-    const tailSlice = full.subarray(full.length - ENVIRONMENT_TAIL);
-    assert.equal(environmentPreset(tailSlice), null);
-  }
-  {
-    const markersOnly = Buffer.concat([terrainBytes, Buffer.from([...materialKeys, ''].join('\0'))]);
-    const s = Buffer.from(shaderParts.join(' ') + '\0');
-    const padLen = ENVIRONMENT_TAIL - (s.length + markersOnly.length);
-    const full = Buffer.concat([Buffer.from('NO_NUL_'), s, markersOnly, Buffer.alloc(padLen, 0)]);
-    const tailSlice = full.subarray(full.length - ENVIRONMENT_TAIL);
-    assert.deepEqual(environmentProfiles(tailSlice), { terrain: expectedTerrain, materials: null });
-  }
-
-  // Explicit { truncated: true } option also rejects offset-0 markers/shaders on shorter buffers.
-  assert.equal(environmentPreset(both(), { truncated: true }), null);
-  assert.equal(environmentPreset(Buffer.concat([Buffer.from([0]), both()]), { truncated: true }), expectedTerrain);
-  assert.deepEqual(environmentProfiles(Buffer.concat([Buffer.from([0]), terrainBytes, Buffer.from(shaderParts.join(' ') + '\0'), Buffer.from([...materialKeys, ''].join('\0'))]), { truncated: true }), { terrain: expectedTerrain, materials: expectedProfiles.materials });
-  assert.equal(environmentPreset(Buffer.concat([Buffer.from(terrainShaderStr + '\0'), Buffer.from([...terrainNames, ''].join('\0'))]), { truncated: true }), null);
-  assert.deepEqual(environmentProfiles(Buffer.concat([Buffer.from(shaderParts.join(' ') + '\0'), Buffer.from([...materialKeys, ''].join('\0')), Buffer.from([0]), terrainBytes]), { truncated: true }), { terrain: expectedTerrain, materials: null });
-
-  // Crucial security property: even a 1-byte non-NUL prefix BEFORE the slice
-  // on a buffer < ENVIRONMENT_TAIL is unaffected by outer bytes if shifted by 1.
-  const shifted = Buffer.concat([Buffer.from('ClientTerrain\0'), both().subarray('ClientTerrain\0'.length)]);
-  assert.equal(environmentPreset(shifted.subarray('ClientTerrain\0'.length)), null);
-});
-
-test('native-environment: size caps, invalid UTF-8, duplicate keys, and deterministic fuzz', () => {
-  const sample = both();
-  const terrain = environmentPreset(sample);
-  const profiles = environmentProfiles(sample);
-
-  // Exact profile size caps and INI key uniqueness invariants.
-  assert.equal(MAX_PROFILE_BYTES, 1024);
-  assert.equal(Buffer.byteLength(terrain, 'utf8'), 416);
-  assert.equal(Buffer.byteLength(profiles.materials, 'utf8'), 848);
-  assert.ok(Buffer.byteLength(terrain, 'utf8') <= MAX_PROFILE_BYTES);
-  assert.ok(Buffer.byteLength(profiles.materials, 'utf8') <= MAX_PROFILE_BYTES);
-
-  const terrainSections = parseIniKeys(terrain);
-  const materialSections = parseIniKeys(profiles.materials);
-  assert.deepEqual([...terrainSections.keys()], ['ClientTerrain', 'NextGen/Renderer', 'NextGen/Materials']);
-  assert.deepEqual([...materialSections.keys()], ['ClientTerrain', 'NextGen/Renderer', 'NextGen/Materials']);
-  assert.equal(terrainSections.get('ClientTerrain').size, 13);
-  assert.equal(terrainSections.get('NextGen/Renderer').size, 1);
-  assert.equal(terrainSections.get('NextGen/Materials').size, 3);
-  assert.equal(materialSections.get('NextGen/Materials').size, 3 + materialKeys.length);
-
-  // Exact ENVIRONMENT_TAIL size cap enforcement.
-  const exactTail = Buffer.concat([Buffer.alloc(ENVIRONMENT_TAIL - sample.length, 0), sample]);
-  assert.equal(environmentPreset(exactTail), terrain);
-  assert.deepEqual(environmentProfiles(exactTail), profiles);
-  const overTail = Buffer.concat([Buffer.alloc(1, 0), exactTail]);
-  assert.equal(environmentPreset(overTail), null);
-  assert.deepEqual(environmentProfiles(overTail), { terrain: null, materials: null });
-
-  // Invalid UTF-8 adjacent to markers breaks NUL framing; elsewhere in binary tail it is harmless.
-  for (const [label, bad] of INVALID_UTF8_SAMPLES) {
-    const restTerrain = Buffer.from([...terrainNames.filter(k => k !== 'ClientTerrain'), terrainShaderStr, ''].join('\0'));
-    // Invalid UTF-8 immediately before marker (no NUL) -> must reject.
-    const beforeMarker = Buffer.concat([bad, Buffer.from('ClientTerrain\0'), restTerrain]);
-    assert.equal(environmentPreset(beforeMarker), null, `bad UTF-8 before marker (${label})`);
-    // Invalid UTF-8 immediately after marker (no NUL) -> must reject.
-    const afterMarker = Buffer.concat([Buffer.from('\0ClientTerrain'), bad, Buffer.from('\0'), restTerrain]);
-    assert.equal(environmentPreset(afterMarker), null, `bad UTF-8 after marker (${label})`);
-    // Invalid UTF-8 in separate NUL-framed segment -> must NOT crash and still match valid markers.
-    const separate = Buffer.concat([Buffer.from('\0'), bad, Buffer.from('\0'), sample]);
-    assert.equal(environmentPreset(separate), terrain, `bad UTF-8 separate segment (${label})`);
-    assert.deepEqual(environmentProfiles(separate), profiles, `bad UTF-8 separate mat (${label})`);
-  }
-
-  // Invalid UTF-8 inside the shader string segment between the two markers does not crash.
-  {
-    const markersOnly = Buffer.from([...terrainNames, ''].join('\0'));
-    const rawShader = Buffer.concat([
-      Buffer.from('vec2 tileOffset('),
-      Buffer.from([0xff, 0xfe, 0xc0, 0xaf, 0xed, 0xa0, 0x80]),
-      Buffer.from('vec4 terrainValue(\0'),
-    ]);
-    assert.equal(environmentPreset(Buffer.concat([markersOnly, rawShader])), terrain);
-  }
-
-  // Duplicate keys and conflicting value assignments in tail never duplicate keys or mutate output.
-  const dupTail = Buffer.concat([
-    sample,
-    sample,
-    Buffer.from('\0ClientTerrain\0distanceFogPercent=0\0distanceFogPercent=99999\0'),
-    Buffer.from('\0NextGen/Materials\0remasterBump=0\0remasterBump=false\0anisotropyLevel=1\0'),
-    Buffer.from('\0' + terrainNames.join('\0') + '\0'),
-    Buffer.from('\0' + materialKeys.join('\0') + '\0'),
-  ]);
-  const dupOut = environmentProfiles(dupTail);
-  assert.equal(dupOut.terrain, terrain);
-  assert.equal(dupOut.materials, profiles.materials);
-  parseIniKeys(dupOut.terrain);
-  parseIniKeys(dupOut.materials);
-
-  // Mulberry32 fuzz: 160 randomized tails with duplicate markers, bad UTF-8, and boundary NUL drops.
-  const rng = makeRng(0xe170a901);
-  for (let i = 0; i < 160; i++) {
-    const dropTerrain = rng() < 0.25;
-    const dropMat = rng() < 0.35;
-    const dupCount = randInt(rng, 0, 3);
-    const dropTIdx = dropTerrain ? randInt(rng, 0, terrainNames.length - 1) : -1;
-    const dropMIdx = dropMat ? randInt(rng, 0, materialKeys.length - 1) : -1;
-    const tList = dropTerrain
-      ? terrainNames.filter((_, idx) => idx !== dropTIdx)
-      : terrainNames.slice();
-    const mList = dropMat
-      ? materialKeys.filter((_, idx) => idx !== dropMIdx)
-      : materialKeys.slice();
-    for (let d = 0; d < dupCount; d++) {
-      if (tList.length) tList.push(pick(rng, tList));
-      if (mList.length) mList.push(pick(rng, mList));
-    }
-
-    const parts = [];
-    for (const key of shuffle(rng, [...tList, ...mList])) {
-      if (rng() < 0.3) {
-        const [, bad] = pick(rng, INVALID_UTF8_SAMPLES);
-        parts.push(Buffer.from([0]), bad, Buffer.from([0]));
-      }
-      parts.push(Buffer.from('\0' + key + '\0'));
-    }
-    const tParts = shuffle(rng, terrainShaderStr.split('\n')).join(' ');
-    const mParts = shuffle(rng, shaderParts).join(' ');
-    const splitTerrain = rng() < 0.15;
-    const splitMat = rng() < 0.15;
-    parts.push(Buffer.from('\0' + (splitTerrain ? tParts.replace('tileOffset(', 'tile\0Offset(') : tParts) + '\0'));
-    parts.push(Buffer.from('\0' + (splitMat ? mParts.replace('AK_MIP_ROUGHNESS', 'AK_MIP_\0ROUGHNESS') : mParts) + '\0'));
-
-    const buf = Buffer.concat(parts);
-    const expectT = !dropTerrain && !splitTerrain;
-    const expectM = expectT && !dropMat && !splitMat;
-    const out = environmentProfiles(buf);
-    assert.equal(out.terrain, expectT ? terrain : null, `env fuzz #${i} terrain`);
-    assert.equal(out.materials, expectM ? profiles.materials : null, `env fuzz #${i} materials`);
-    if (out.terrain !== null) {
-      assert.ok(Buffer.byteLength(out.terrain, 'utf8') <= MAX_PROFILE_BYTES);
-      parseIniKeys(out.terrain);
-    }
-    if (out.materials !== null) {
-      assert.ok(Buffer.byteLength(out.materials, 'utf8') <= MAX_PROFILE_BYTES);
-      parseIniKeys(out.materials);
-    }
-  }
-});
 
 // ============================================================================
 // 2. lib/native-width.js
@@ -913,7 +661,7 @@ test('native-coverage: invalid UTF-8, BOM asymmetry, oversized reports, duplicat
 
     // Invalid UTF-8 Uint8Array manifest is rejected cleanly by report().
     const sub = mkdtempSync(join(dir, 'matf-'));
-    const fx = makeCatalog(sub, { manifestRaw: Buffer.concat([Buffer.from('{"files":[],"loose":[]}'), bad]) });
+    const fx = makeCatalog(sub, { manifestRaw: Buffer.concat([Buffer.from('{"files":[],"playerFiles":[]}'), bad]) });
     const cap = nativeCoverage(['texture/surface.dds']);
     cap.start(fx.catalog, fx.rows);
     assert.equal(cap.report(), INDEX_ERR, `manifest invalid UTF-8: ${label}`);
@@ -932,7 +680,7 @@ test('native-coverage: invalid UTF-8, BOM asymmetry, oversized reports, duplicat
     assert.match(res.stderr, /--native-coverage requires a local JSON watch list/);
 
     const sub = mkdtempSync(join(dir, 'bom-man-'));
-    const bomManifest = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"files":[],"loose":[]}')]);
+    const bomManifest = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"files":[],"playerFiles":[]}')]);
     const fx = makeCatalog(sub, { manifestRaw: bomManifest });
     const cap = nativeCoverage(['texture/surface.dds']);
     cap.start(fx.catalog, fx.rows);
@@ -942,9 +690,9 @@ test('native-coverage: invalid UTF-8, BOM asymmetry, oversized reports, duplicat
   // Duplicate keys & non-finite numbers rejected in both CLI watch lists and manifests.
   const badJsonPayloads = [
     ['dup root key', '{"files":[],"files":[]}'],
-    ['unicode-escaped dup key', '{"loose":[],"\\u006coose":[]}'],
+    ['unicode-escaped dup key', '{"playerFiles":[],"\\u0070layerFiles":[]}'],
     ['dup __proto__ key', '{"__proto__":1,"__proto__":2}'],
-    ['dup loose item key', '{"files":[],"loose":[{"name":"texture/a.dds","id":"0","bytes":0,"bytes":1}]}'],
+    ['dup loose item key', '{"files":[],"playerFiles":[{"name":"texture/a.dds","id":"0","bytes":0,"bytes":1}]}'],
     ['number overflow 1e309', '[1e309]'],
     ['number underflow? no -1e309', '{"x":-1e309}'],
     ['empty file', ''],
@@ -1016,7 +764,7 @@ test('native-coverage: invalid UTF-8, BOM asymmetry, oversized reports, duplicat
     cap.start(fx.catalog, fx.rows);
     for (let i = 0; i < 65536; i++) cap.read(fx.hdRef.record, 36, 76);
     const report = cap.report();
-    assert.ok(report.startsWith('Native coverage hd, completed ranges 65536\n'));
+    assert.ok(report.startsWith('Native coverage source, completed ranges 65536\n'));
     assert.equal(report.split('\n').length, 513);
     cap.read(fx.hdRef.record, 36, 76);
     assert.equal(cap.report(), 'Coverage unavailable: missing manifest or range limit');
@@ -1081,7 +829,7 @@ test('native-coverage: Mulberry32 range-algebra fuzz matches reference interval 
   fx.hdRef.row.sha256 = sha256(built.buf.subarray(0, 36));
   fx.hdRef.row.indexHash = sha256(built.index);
   fx.catalog.files[2].bytes = built.buf.length;
-  fx.catalog.manifest = JSON.stringify({ files: fx.catalog.files, loose: [] });
+  fx.catalog.manifest = JSON.stringify({ files: fx.catalog.files, playerFiles: [] });
 
   const rng = makeRng(0xc07e9a6e);
   for (let i = 0; i < 120; i++) {
@@ -1100,7 +848,7 @@ test('native-coverage: Mulberry32 range-algebra fuzz matches reference interval 
     const report = cap.report();
     assert.equal(
       report,
-      `Native coverage hd, completed ranges ${n}\nTarget 1 ${expectedStatus} stock#1=none hd#2=${expectedState}`,
+      `Native coverage source, completed ranges ${n}\nTarget 1 ${expectedStatus} stock#1=none hd#2=${expectedState}`,
       `range fuzz #${i} ranges=${JSON.stringify(ranges)}`,
     );
   }

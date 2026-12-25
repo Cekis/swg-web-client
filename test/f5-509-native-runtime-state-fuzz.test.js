@@ -22,62 +22,6 @@ globalThis.SWG_TEST_BOOT_WITHOUT_ARCHIVES = true;
 const BOOT_ID = '0123456789abcdef0123456789abcdef';
 const NS = 'swg-v1-historical-0123456789ab';
 
-function makeElement(id) {
-  return {
-    id,
-    textContent: '',
-    hidden: false,
-    disabled: false,
-    returnValue: '',
-    onclick: null,
-    listeners: new Map(),
-    classList: {
-      classes: new Set(),
-      toggle(name, on) {
-        if (on) this.classes.add(name);
-        else this.classes.delete(name);
-      },
-    },
-    addEventListener(type, fn) {
-      if (!this.listeners.has(type)) this.listeners.set(type, []);
-      this.listeners.get(type).push(fn);
-    },
-    removeEventListener(type, fn) {
-      const list = this.listeners.get(type);
-      if (!list) return;
-      const idx = list.indexOf(fn);
-      if (idx >= 0) list.splice(idx, 1);
-    },
-    focus() {},
-    showModal() {},
-    close(val) {
-      this.returnValue = val;
-      for (const fn of [...(this.listeners.get('close') ?? [])]) fn();
-    },
-  };
-}
-
-function makeBootDoc({ hash = '', panelOverrides = {} } = {}) {
-  const els = {
-    status: makeElement('status'),
-    canvas: makeElement('canvas'),
-    draw: makeElement('draw'),
-    graphics: { ...makeElement('graphics'), ...panelOverrides },
-    'terrain-current': makeElement('terrain-current'),
-    'terrain-hd': makeElement('terrain-hd'),
-    'materials-hd': makeElement('materials-hd'),
-    'graphics-note': makeElement('graphics-note'),
-  };
-  return {
-    title: '',
-    location: { hash },
-    getElementById(id) {
-      return els[id] ?? null;
-    },
-    _els: els,
-  };
-}
-
 function withBootGlobals(t, { fetchImpl, clientFactory }) {
   const saved = {
     crossOriginIsolated: Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated'),
@@ -111,39 +55,6 @@ function withBootGlobals(t, { fetchImpl, clientFactory }) {
   });
   return { listeners, clientFactory };
 }
-
-test('boot.mjs: chooseEnvironment cleans up onclick handlers if panel.addEventListener throws', async t => {
-  const config = {
-    ready: true,
-    bootId: BOOT_ID,
-    edition: 'historical',
-    profileNamespace: NS,
-    entry: 'SwgClient.mjs',
-    present: 'canvas',
-    cfgs: [],
-    args: ['--'],
-    udp: 'ws://127.0.0.1:0/udp',
-    archives: false,
-  };
-  withBootGlobals(t, {
-    fetchImpl: async () => new Response(JSON.stringify(config), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    }),
-  });
-  const doc = makeBootDoc({
-    hash: '#graphics',
-    panelOverrides: {
-      addEventListener() {
-        throw new Error('listener-fail');
-      },
-    },
-  });
-  await assert.rejects(() => boot(doc), /listener-fail/);
-  assert.equal(doc._els['terrain-current'].onclick, null);
-  assert.equal(doc._els['terrain-hd'].onclick, null);
-  assert.equal(doc._els['materials-hd'].onclick, null);
-});
 
 test('boot.mjs: readProfileBytes rejects negative and NaN Uint8Array byteLength proxies', () => {
   const src = readFileSync(new URL('../public/native/boot.mjs', import.meta.url), 'utf8');

@@ -20,7 +20,7 @@ test('Row 3: host/PackageClient.ps1 supports optional -NativeAppDir and bundles 
   assert.match(src, /\$PSBoundParameters\.ContainsKey\('NativeAppDir'\)/);
   assert.match(src, /Assert-NotReparsePoint \$NativeAppDir 'NativeAppDir'/);
   assert.match(src, /'SwgClient\.mjs','SwgClient\.wasm'/);
-  assert.match(src, /'indices\.json','loose\.json'/);
+  assert.match(src, /Join-Path \$nativeRoot 'indices\.json'/);
   assert.match(src, /'THIRD-PARTY-NOTICES\.txt'/);
   assert.match(src, /'COPYING\.LGPLv2\.1'/);
   assert.ok(existsSync('THIRD-PARTY-NOTICES.txt'), 'THIRD-PARTY-NOTICES.txt must exist');

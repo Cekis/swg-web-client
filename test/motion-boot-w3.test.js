@@ -75,12 +75,12 @@ function makeConfig(overrides = {}) {
   return {
     ready: true,
     bootId: 'a'.repeat(32),
-    edition: 'hd',
+    edition: 'source',
     memory64: false,
     entry: `w3-client-${++seq}.mjs`,
     present: 'canvas',
     cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
-    args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+    args: ['--'],
     profileNamespace: 'swg-v1-hd-0123456789ab',
     udp: 'ws://127.0.0.1:41002/udp',
     archives: false,
@@ -299,7 +299,7 @@ test('boot() and attachUserProfile() log warnings with safeErrorText on swallowe
   await assert.rejects(
     () => attachUserProfile(
       { SWGUSERFS: { attach: async () => {}, flush: async () => {} }, IDBFS: {}, FS: badFs },
-      { edition: 'hd', profileNamespace: 'swg-v1-hd-0123456789ab' },
+      { edition: 'source', profileNamespace: 'swg-v1-hd-0123456789ab' },
       {},
       { screenshots: { attachToUserFs: () => () => { throw new Error('detach-ss-boom'); } } },
     ),
@@ -418,7 +418,7 @@ test('boot() warns on archive cache failure and keeps assertCurrent() first when
   const cfg = makeConfig({ archives: true });
   const manifest = {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'patch_00.tre', id: '0'.repeat(32), bytes: 1024, priority: 0, sha256: 'a'.repeat(64) }],
   };
   const clientKey = `__w3_opfs_${++seq}`;

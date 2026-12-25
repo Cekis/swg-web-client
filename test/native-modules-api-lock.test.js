@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const NATIVE_DIR = fileURLToPath(new URL('../public/native/', import.meta.url));
 const BOOT_PATH = join(NATIVE_DIR, 'boot.mjs');
 
-// Locked public-API snapshot for all 13 helper modules in public/native/*.mjs.
+// Locked public-API snapshot for all 12 helper modules in public/native/*.mjs.
 // Keys are strictly sorted (Object.keys(mod).sort()); values record exact JS
 // typeof ('function' vs constant 'number' | 'object' | 'string').
 const EXPECTED_HELPER_APIS = Object.freeze({
@@ -66,10 +66,6 @@ const EXPECTED_HELPER_APIS = Object.freeze({
     testSphereHiZ: 'function',
     transformPoint4: 'function',
   }),
-  'hd-files': Object.freeze({
-    bindHdFiles: 'function',
-    runHdFiles: 'function',
-  }),
   'opfs-import': Object.freeze({
     attachArchiveCache: 'function',
     importArchives: 'function',
@@ -77,25 +73,6 @@ const EXPECTED_HELPER_APIS = Object.freeze({
   haptics: Object.freeze({
     MAX_HAPTIC_DURATION_MS: 'number',
     createHapticsController: 'function',
-  }),
-  'pbr-profile': Object.freeze({
-    CHAR_CLASS_IDS: 'object',
-    E510_SPEC_F0_SCALE: 'number',
-    EMISSIVE_SCALE_MAX: 'number',
-    FAMILY_TO_CHAR_CLASS: 'object',
-    OVERRIDE_CHAR_CLASS_OVERRIDES: 'object',
-    PBR_ROUGHNESS_MAX: 'number',
-    PBR_ROUGHNESS_MIN: 'number',
-    SWG_CANOPY_MARKER: 'number',
-    SWG_LEAF_MARKER: 'number',
-    VALID_BLEND_MODES: 'object',
-    clampRoughness: 'function',
-    computeEffectiveF0: 'function',
-    createPbrProfileResolver: 'function',
-    matchShaderFoliageMarker: 'function',
-    normalizeTextureStem: 'function',
-    resolveAlphaState: 'function',
-    validateSidecar: 'function',
   }),
   'profile-import': Object.freeze({
     ALLOWED_MAIL_EXTENSIONS: 'object',
@@ -245,7 +222,6 @@ const ALLOWED_BOOT_DYNAMIC_IMPORTS = Object.freeze([
   'BASE + config.entry',
   "BASE + 'native-screenshots.mjs'",
   "import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-haptics.mjs' : './haptics.mjs'",
-  "import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-hd-files.mjs' : './hd-files.mjs'",
   "import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-opfs-import.mjs' : './opfs-import.mjs'",
 ]);
 
@@ -321,7 +297,7 @@ function snapshotExports(mod) {
   return out;
 }
 
-test('public/native helper module set matches the 14 locked modules plus boot.mjs', () => {
+test('public/native helper module set matches the 12 locked modules plus boot.mjs', () => {
   const files = readdirSync(NATIVE_DIR, { withFileTypes: true })
     .filter(entry => entry.isFile() && entry.name.endsWith('.mjs'))
     .map(entry => entry.name)

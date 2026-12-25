@@ -379,13 +379,13 @@ test('rejects unborn repos, detached HEAD, and non-git directories; accepts feat
   }
 
   {
-    const { git, check } = createFixture(t, { branch: 'hd-remaster-64bit' });
+    const { git, check } = createFixture(t, { branch: 'work-branch' });
     git('remote', 'add', 'origin', UPSTREAM_HTTPS);
     git('remote', 'set-url', '--push', 'origin', 'no_push');
     git('remote', 'add', 'fork', FORK_HTTPS);
     const result = check();
     assert.equal(result.ok, true);
-    assert.equal(result.branch, 'hd-remaster-64bit');
+    assert.equal(result.branch, 'work-branch');
     assert.match(result.head, /^[0-9a-f]{7,}$/);
     assert.deepEqual(result.targets, ['fork', 'disabled']);
     assertRedacted(result);

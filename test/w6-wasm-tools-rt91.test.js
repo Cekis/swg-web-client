@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
+import { existsSync,
   chmodSync,
   copyFileSync,
   mkdirSync,
@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { evaluatePresentation } from '../tools/check-native-presentation.mjs';
 import { parseHistory } from '../tools/flywheel-summary.mjs';
 import { buildSummaryFromModule, summarizeRenderGraph } from '../tools/native-render-graph-summary.mjs';
+import { smallGame } from './fixtures/small-game.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TOOL = name => join(REPO_ROOT, 'tools', name);
@@ -153,57 +154,31 @@ function makeGitRepo(t) {
 // 1. tools/generate-native-pins.mjs
 // ---------------------------------------------------------------------------
 
-test('RT-91 generate-native-pins rejects .tre symlinks and uses deterministic code-unit sort', t => {
+test('RT-91 generate-native-pins rejects .tre symlinks and keeps the order of the mounts', t => {
   const root = makeTemp(t, 'w6-rt91-pins-');
-  const outside = makeTemp(t, 'w6-rt91-pins-out-');
-  const hdDir = join(root, 'hd');
-  mkdirSync(hdDir);
-
-  const outsideTre = join(outside, 'secret_01.tre');
+  const outsideTre = join(makeTemp(t, 'w6-rt91-pins-out-'), 'secret_01.tre');
   writeFileSync(outsideTre, makeTre5({ seed: 9 }));
+  const game = smallGame(join(root, 'game'), { 'a_1.tre': makeTre5({ seed: 1 }), 'a-1.tre': makeTre5({ seed: 2 }), 'sym.tre': null });
+  const outPath = join(root, 'indices.json'), env = { ...CPU_ENV, LC_ALL: 'en_US.UTF-8', LANG: 'en_US.UTF-8' };
+  const scan = () => spawnSync(process.execPath, [TOOL('generate-native-pins.mjs'), '--stock-dir', game, '--out-indices', outPath], { encoding: 'utf8', env });
 
-  // Only a symlink in hdDir -> must fail (never followed or pinned).
-  symlinkSync(outsideTre, join(hdDir, 'full_hd_sym.tre'));
-  const onlySym = spawnSync(
-    process.execPath,
-    [TOOL('generate-native-pins.mjs'), '--hd-dir', hdDir, '--out-indices', join(root, 'only.json')],
-    { encoding: 'utf8', env: CPU_ENV },
-  );
-  assert.equal(onlySym.status, 1);
+  // A symlink among regular archives is refused loudly instead of silently followed or left out.
+  symlinkSync(outsideTre, join(game, 'sym.tre'));
+  const linked = scan();
+  assert.equal(linked.status, 1);
+  assert.match(linked.stderr, /Not a regular file: sym\.tre/);
+  assert.equal(existsSync(outPath), false);
 
-  // Regular archives mixed with symlink: symlink is rejected loudly instead of silently omitted.
-  writeFileSync(join(hdDir, 'full_hd_a_1.tre'), makeTre5({ seed: 1 }));
-  writeFileSync(join(hdDir, 'full_hd_a-1.tre'), makeTre5({ seed: 2 }));
-  const outPath = join(root, 'indices.json');
-  const mixed = spawnSync(
-    process.execPath,
-    [TOOL('generate-native-pins.mjs'), '--hd-dir', hdDir, '--out-indices', outPath],
-    { encoding: 'utf8', env: { ...CPU_ENV, LC_ALL: 'en_US.UTF-8', LANG: 'en_US.UTF-8' } },
-  );
-  assert.equal(mixed.status, 1);
-  assert.match(mixed.stderr, /Not a regular file: full_hd_sym\.tre/);
-
-  // Removing the symlink allows regular files to pin, sorted by UTF-16 code unit ('-' < '_').
-  rmSync(join(hdDir, 'full_hd_sym.tre'));
-  const clean = spawnSync(
-    process.execPath,
-    [TOOL('generate-native-pins.mjs'), '--hd-dir', hdDir, '--out-indices', outPath],
-    { encoding: 'utf8', env: { ...CPU_ENV, LC_ALL: 'en_US.UTF-8', LANG: 'en_US.UTF-8' } },
-  );
+  rmSync(join(game, 'sym.tre'));
+  writeFileSync(join(game, 'sym.tre'), makeTre5({ seed: 3 }));
+  const clean = scan();
   assert.equal(clean.status, 0, clean.stderr);
-  const rows = JSON.parse(readFileSync(outPath, 'utf8'));
-  assert.deepEqual(
-    rows.map(r => [r.name, r.priority]),
-    [
-      ['full_hd_a-1.tre', 60],
-      ['full_hd_a_1.tre', 61],
-    ],
-  );
+  assert.deepEqual(JSON.parse(readFileSync(outPath, 'utf8')).filter(r => r.role === 'source').map(r => [r.name, r.priority]),
+    [['sym.tre', 3], ['a-1.tre', 2], ['a_1.tre', 1]]);
 
   // Confirm source no longer uses localeCompare or includes isSymbolicLink() in scanTreDir filter.
   const src = readFileSync(TOOL('generate-native-pins.mjs'), 'utf8');
   assert.doesNotMatch(src, /localeCompare/);
-  assert.match(src, /filter\(e => e\.name\.toLowerCase\(\)\.endsWith\('\.tre'\)\)/);
   assert.match(src, /!stat\.isFile\(\) \|\| !sameRealPath\(full, realpathSync\.native\(full\)\)/);
 });
 

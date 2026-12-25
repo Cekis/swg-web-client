@@ -7,7 +7,6 @@ import * as bootMod from '../public/native/boot.mjs';
 import * as frustumCull from '../public/native/frustum-hiz-cull.mjs';
 import * as hapticsMod from '../public/native/haptics.mjs';
 import * as opfsImportMod from '../public/native/opfs-import.mjs';
-import * as pbrProfile from '../public/native/pbr-profile.mjs';
 import * as profileImportMod from '../public/native/profile-import.mjs';
 import * as rgSlots from '../public/native/render-graph-slots.mjs';
 import * as rgV3 from '../public/native/render-graph-v3.mjs';
@@ -49,17 +48,17 @@ function fromLatin1Bytes(bytes) {
 
 function makeConfig(overrides = {}) {
   const edition = overrides.edition ?? 'historical';
-  const hd = edition === 'hd';
+  const source = edition === 'source';
   return {
     ready: true,
-    bootId: (hd ? 'b' : 'a').repeat(32),
+    bootId: (source ? 'b' : 'a').repeat(32),
     edition,
-    memory64: hd,
+    memory64: source,
     entry: `f5-546-client-${++clientSeq}.mjs`,
-    present: hd ? 'draw' : 'canvas',
-    cfgs: hd ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg', 'historical.cfg'],
-    args: hd ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--', '@historical.cfg'],
-    profileNamespace: `swg-v1-${edition}-${hd ? '22222222bbbb' : '11111111aaaa'}`,
+    present: source ? 'draw' : 'canvas',
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg', 'historical.cfg'],
+    args: source ? ['--'] : ['--', '@historical.cfg'],
+    profileNamespace: `swg-v1-${edition === 'source' ? 'hd' : edition}-${source ? '22222222bbbb' : '11111111aaaa'}`,
     udp: 'ws://127.0.0.1:41002/udp',
     archives: false,
     ...overrides,
@@ -358,24 +357,14 @@ function makePad(log) {
   };
 }
 
-const MATERIALS_SUFFIX = [
-  'remasterBump', 'remasterBrdf', 'remasterLighting', 'sceneRadiance',
-  'farProgramLighting', 'leafTransmission', 'leafContinuity', 'surfaceResponse',
-  'canopyLighting', 'leafProjectedLobe', 'stockMaterialFeatures', 'mipRoughness',
-  'surfaceMaskFiltering', 'masonryIrradiance', 'masonryFilter', 'masonryInteriors',
-  'windowIrradiance', 'signedMasonrySky', 'masonryRelief', 'masonryLedgeGuard',
-  'masonryDistrictTrim', 'masonryDistricts', 'lampEmissionShoulder',
-].map(key => `${key}=1\n`).join('');
-
-test('full 13-module public/native graph exports cleanly with zero timers or listeners on import', () => {
+test('full 12-module public/native graph exports cleanly with zero timers or listeners on import', () => {
   const modules = [
-    audioZones, bootMod, frustumCull, hapticsMod, opfsImportMod, pbrProfile,
-    profileImportMod, rgSlots, rgV3, rgV4, screenshotsMod, stockMod, userFilesMod,
+    audioZones, bootMod, frustumCull, hapticsMod, opfsImportMod, profileImportMod, rgSlots, rgV3, rgV4, screenshotsMod, stockMod, userFilesMod,
   ];
   for (const mod of modules) {
     assert.ok(Object.keys(mod).length > 0);
   }
-  assert.equal(Object.keys(bootMod).length, 14);
+  assert.equal(Object.keys(bootMod).length, 10);
   assert.equal(rgV3.validateGraphV3().ok, true);
   assert.equal(rgV3.validateGraphV3().errors.length, 0);
   assert.equal(rgV3.validateGraphV3().warnings.length, 1);
@@ -387,20 +376,20 @@ test('full 13-module public/native graph exports cleanly with zero timers or lis
   }
 });
 
-test('combined lifecycle: Historical -> HD (draw/mem64/loose/materials) -> fetch failures -> pagehide/visibilitychange -> reboot -> dispose', async t => {
+test('combined lifecycle: Historical -> source (draw/mem64/player files) -> fetch failures -> pagehide/visibilitychange -> reboot -> dispose', async t => {
   const hapticLog = [];
   const env = installRuntimeEnv(t, { pads: [makePad(hapticLog)] });
   t.mock.method(console, 'warn', () => {});
 
   const histCfg = makeConfig({ edition: 'historical' });
   const hdCfg = makeConfig({
-    edition: 'hd',
+    edition: 'source',
     memory64: true,
     present: 'draw',
     archives: true,
   });
   const hdRebootCfg = makeConfig({
-    edition: 'hd',
+    edition: 'source',
     memory64: true,
     present: 'draw',
     archives: false,
@@ -437,8 +426,7 @@ test('combined lifecycle: Historical -> HD (draw/mem64/loose/materials) -> fetch
     ['/native/' + hdRebootCfg.entry, '__f546_hd_reboot'],
   ]));
 
-  // 1. Boot Historical (with #graphics hash to prove HD profiles are never fetched)
-  const terrainPreset = new TextEncoder().encode('[ClientTerrain]\nradialFlora=1\n');
+  // 1. Boot Historical (with the hash of the former HD choice: nothing answers to it)
   const histFetches = [];
   const { doc: histDoc, els: histEls } = makeDom({ hash: '#graphics', modalChoice: 'installed' });
   const revoked = env.setMockDownloadGlobals(histDoc);
@@ -453,9 +441,6 @@ test('combined lifecycle: Historical -> HD (draw/mem64/loose/materials) -> fetch
 
   const histMod = await boot(histDoc);
   assert.equal(histFetches.some(u => u.includes('terrain.cfg') || u.includes('materials.cfg')), false);
-  assert.equal(histEls.get('terrain-hd').disabled, true);
-  assert.equal(histEls.get('materials-hd').disabled, true);
-  assert.equal(histEls.get('terrain-current').onclick, null);
   assert.equal(histEls.get('graphics').listenerCount('close'), 0);
   assert.equal(globalThis.__swgScreenSnapshot(), null);
   assert.equal(env.listenerCount('pagehide'), 1);
@@ -469,19 +454,18 @@ test('combined lifecycle: Historical -> HD (draw/mem64/loose/materials) -> fetch
   assert.equal(cleaned.includes('outdoorSkyFillPercent'), false);
   assert.equal(cleaned.includes('host=bad'), false);
   assert.equal(cleaned.includes('keep=1'), true);
-  assert.equal(artworkNotice(histCfg, new Headers({ 'X-SWG-Artwork': 'local', 'X-SWG-Artwork-Count': '3' })), '');
 
   // Trigger screenshot capture through attached SWGUSERFS wrapper
   histMod.SWGUSERFS.onFileWritten('/swg/screenshots/shot_hist.tga', new Uint8Array([1, 2, 3, 4]));
   assert.equal(histDoc.downloads.length, 1);
   assert.equal(histDoc.downloads[0].download, 'shot_hist.tga');
 
-  // 2. Switch to HD (present: draw, Memory64 BigInt pointers, loose files, materials modal)
+  // 2. Switch to HD (present: draw, Memory64 BigInt pointers, loose files, player files)
   const hdCatalog = {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'patch_00.tre', id: '0'.repeat(32), bytes: 1024, priority: 0 }],
-    loose: [
+    playerFiles: [
       { name: 'defaultLights.iff', id: '1'.repeat(32), bytes: 24 },
       { name: 'footstep_surface_map.json', id: '3'.repeat(32), bytes: 22926 },
       { name: 'pbr_materials.json', id: '2'.repeat(32), bytes: 27316 },
@@ -494,19 +478,7 @@ test('combined lifecycle: Historical -> HD (draw/mem64/loose/materials) -> fetch
   t.mock.method(globalThis, 'fetch', async url => {
     if (url === '/native/config.json') return Response.json(hdCfg);
     if (url === '/native/archive/manifest') {
-      return Response.json(hdCatalog, {
-        headers: { 'X-SWG-Artwork': 'local', 'X-SWG-Artwork-Count': '4' },
-      });
-    }
-    if (url === '/native/terrain.cfg') {
-      return new Response(terrainPreset, {
-        headers: { 'content-type': 'text/plain', 'X-SWG-Materials': '1' },
-      });
-    }
-    if (url === '/native/materials.cfg') {
-      return new Response(new Uint8Array([...terrainPreset, ...new TextEncoder().encode(MATERIALS_SUFFIX)]), {
-        headers: { 'content-type': 'text/plain', 'X-SWG-Materials': '1' },
-      });
+      return Response.json(hdCatalog);
     }
     if (String(url).startsWith('/native/cfg/')) {
       return new Response('[ClientGame]\nhd=1\n', { headers: { 'content-type': 'text/plain' } });
@@ -516,13 +488,12 @@ test('combined lifecycle: Historical -> HD (draw/mem64/loose/materials) -> fetch
 
   const hdMod = await boot(hdDoc);
   assert.equal(env.listenerCount('pagehide'), 1, 'HD boot must replace Historical pagehide listener');
-  assert.equal(hdEls.get('terrain-hd').disabled, false);
-  assert.equal(hdEls.get('materials-hd').disabled, false);
+  assert.equal(hdEls.get('graphics').listenerCount('close'), 0);
   assert.equal(hdState.archiveAdds.length, 5);
   assert.equal(typeof hdState.archiveAdds[0].namePtr, 'bigint');
   assert.equal(typeof hdState.archiveAdds[0].idPtr, 'bigint');
   assert.equal(hdState.freed.length, 1);
-  assert.equal(hdState.callMainArgs.includes('@hd_environment.cfg'), true);
+  assert.equal(hdState.callMainArgs.includes('@hd_environment.cfg'), false);
   assert.equal(globalThis.__swgBootTelemetry.memory64, true);
   assert.equal(globalThis.__swgBootTelemetry.archiveCount, 5);
   const hdSnap = globalThis.__swgScreenSnapshot();
@@ -644,7 +615,7 @@ test('REGRESSION DEFECT-2: attachUserProfile and boot detach screenshot wrapper 
   await assert.rejects(
     () => attachUserProfile(
       { SWGUSERFS: sharedUserFs, IDBFS: {}, FS: badFs },
-      { edition: 'hd', profileNamespace: 'swg-v1-hd-aabbccddeeff' },
+      { edition: 'source', profileNamespace: 'swg-v1-hd-aabbccddeeff' },
       {},
       { screenshots: exporter },
     ),
@@ -653,7 +624,7 @@ test('REGRESSION DEFECT-2: attachUserProfile and boot detach screenshot wrapper 
   assert.equal(sharedUserFs.onFileWritten, undefined, 'onFileWritten wrapper must be detached on attachUserProfile error');
 
   // Case B: boot() fails after attachUserProfile (callMain throws) -> wrapper detached
-  const cfg = makeConfig({ edition: 'hd', archives: false, present: 'canvas' });
+  const cfg = makeConfig({ edition: 'source', archives: false, present: 'canvas' });
   const reusableUserFs = { attach: async () => {}, flush: async () => {} };
   const state = { events: [], attachOpts: [], archiveAdds: [], freed: [] };
   globalThis.__f546_d2 = () => makeFakeModule(state, {
@@ -693,7 +664,7 @@ test('REGRESSION DEFECT-3: stopHaptics runs when bindArchives throws after hapti
   const env = installRuntimeEnv(t, { pads: [makePad(hapticLog)] });
   t.mock.method(console, 'warn', () => {});
 
-  const cfg = makeConfig({ edition: 'hd', memory64: true, present: 'draw', archives: true });
+  const cfg = makeConfig({ edition: 'source', memory64: true, present: 'draw', archives: true });
   const state = { events: [], attachOpts: [], archiveAdds: [], freed: [] };
   globalThis.__f546_d3 = () => makeFakeModule(state, {
     memory64: true,
@@ -710,7 +681,7 @@ test('REGRESSION DEFECT-3: stopHaptics runs when bindArchives throws after hapti
     if (url === '/native/archive/manifest') {
       return Response.json({
         version: 1,
-        edition: 'hd',
+        edition: 'source',
         files: [{ name: 'patch_00.tre', id: '0'.repeat(32), bytes: 1024, priority: 0 }],
       });
     }
@@ -725,7 +696,7 @@ test('REGRESSION DEFECT-3: stopHaptics runs when bindArchives throws after hapti
   globalThis.fetch.mock.restore();
 });
 
-test('strict Historical isolation: loose rows, edition mismatch, and HD launch overrides rejected', () => {
+test('strict Historical isolation: player files and launch overrides rejected', () => {
   const mockMod = {
     _swg_archive_count: () => 0,
     _malloc: () => 32,
@@ -734,14 +705,12 @@ test('strict Historical isolation: loose rows, edition mismatch, and HD launch o
     _swg_archive_add: () => 1,
     _swg_archive_seal: () => 1,
   };
-  for (const edition of ['historical', 'source']) {
-    assert.throws(() => bindArchives(mockMod, {
-      version: 1,
-      edition,
-      files: [{ name: 'patch_00.tre', id: '0'.repeat(32), bytes: 1024, priority: 0 }],
-      loose: [{ name: 'pbr_materials.json', id: '1'.repeat(32), bytes: 27316 }],
-    }), /invalid loose file selection/);
-  }
+  assert.throws(() => bindArchives(mockMod, {
+    version: 1,
+    edition: 'historical',
+    files: [{ name: 'patch_00.tre', id: '0'.repeat(32), bytes: 1024, priority: 0 }],
+    playerFiles: [{ name: 'pbr_materials.json', id: '1'.repeat(32), bytes: 27316 }],
+  }), /invalid game file list/);
   assert.throws(() => checkLaunch(makeConfig({
     edition: 'historical',
     cfgs: ['client.cfg', 'custom.cfg'],
@@ -855,20 +824,6 @@ test('deterministic cross-module fuzz: stock + audio-zones + haptics + pbr + fru
   assert.equal(haptics.stopAll().stopped, 1);
   assert.equal(resets, 1);
 
-  // 3. pbr-profile -> frustum-hiz-cull: sort-key & cull pipeline
-  const pbr = pbrProfile.createPbrProfileResolver({
-    families: {
-      default_dielectric: { id: 1, roughness: 0.6, metallic: 0, F0: 0.04, blendModeHint: 'opaque' },
-      foliage: { id: 2, roughness: 0.7, metallic: 0, F0: 0.04, alphaCutout: true, blendModeHint: 'cutout' },
-      glass: { id: 3, roughness: 0.08, metallic: 0, F0: 0.04, blendModeHint: 'translucent' },
-      emissive: { id: 4, roughness: 0.4, metallic: 0, F0: 0.04, blendModeHint: 'additive' },
-    },
-    pattern_rules: [
-      { priority: 10, regex: 'glass', family: 'glass' },
-      { priority: 20, regex: 'leaf', family: 'foliage' },
-      { priority: 30, regex: 'glow', family: 'emissive' },
-    ],
-  });
   const passMap = {
     opaque: [frustumCull.RENDER_PASS.OPAQUE, frustumCull.BLEND_MODE.OPAQUE],
     cutout: [frustumCull.RENDER_PASS.ALPHA_TEST, frustumCull.BLEND_MODE.ALPHA_CUTOUT],
@@ -881,20 +836,6 @@ test('deterministic cross-module fuzz: stock + audio-zones + haptics + pbr + fru
   const textures = ['wall_stone.dds', 'naboo_leaf.dds', 'tower_glass.dds', 'lamp_glow.dds'];
   const objects = [];
   for (let i = 0; i < 40; i++) {
-    const mat = pbr.resolve(textures[i % textures.length]);
-    const [renderPass, blendMode] = passMap[mat.blendModeHint];
-    objects.push({
-      id: `obj_${i}`,
-      cx: (rng() - 0.5) * 40,
-      cy: (rng() - 0.5) * 20,
-      cz: -(5 + rng() * 120),
-      radius: 1 + rng() * 2,
-      renderPass,
-      blendMode,
-      shaderId: mat.familyId,
-      materialId: i,
-      lodLevel: i % 4,
-    });
   }
   const culled = frustumCull.cullSceneBatch(objects, { pos: [0, 0, 0], viewProj, near: 0.5, far: 500 });
   assert.ok(culled.sortKeys instanceof BigUint64Array);

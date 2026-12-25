@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { looseRootSizes, validateLoose } from '../lib/native-app.js';
+import { smallGame } from './fixtures/small-game.mjs';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const toolsDir = join(repoRoot, 'tools');
@@ -91,7 +91,7 @@ function initTempGitRepo(t, prefix, { originUrl = VALID_ORIGIN, originPush = 'no
       env: CPU_ENV,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-  git('init', '-q', '-b', 'hd-remaster-64bit');
+  git('init', '-q', '-b', 'work-branch');
   git('config', 'user.name', 'CLI Smoke Test');
   git('config', 'user.email', 'smoke@example.invalid');
   git('config', 'commit.gpgSign', 'false');
@@ -315,8 +315,8 @@ test('flywheel-summary.mjs: --help, read-only markdown report, and error exits w
   const { root } = initTempGitRepo(t, 'swg-cli-summary-');
   const historyPath = join(root, 'history.jsonl');
   const lines = [
-    { timestamp: '2026-12-21T17:00:00.000Z', ok: true, head: 'aaaaaaa', branch: 'hd-remaster-64bit', tests: 10, pass: 10, fail: 0, skipped: 0, durationMs: 500, remotesOk: true },
-    { timestamp: '2026-12-21T17:05:00.000Z', ok: true, head: 'bbbbbbb', branch: 'hd-remaster-64bit', tests: 12, pass: 12, fail: 0, skipped: 0, durationMs: 650, remotesOk: true },
+    { timestamp: '2026-12-21T17:00:00.000Z', ok: true, head: 'aaaaaaa', branch: 'work-branch', tests: 10, pass: 10, fail: 0, skipped: 0, durationMs: 500, remotesOk: true },
+    { timestamp: '2026-12-21T17:05:00.000Z', ok: true, head: 'bbbbbbb', branch: 'work-branch', tests: 12, pass: 12, fail: 0, skipped: 0, durationMs: 650, remotesOk: true },
   ];
   writeFileSync(historyPath, lines.map(l => JSON.stringify(l)).join('\n') + '\n', 'utf8');
   const historyBefore = readFileSync(historyPath, 'utf8');
@@ -370,26 +370,21 @@ test('flywheel-summary.mjs: --help, read-only markdown report, and error exits w
   assert.deepEqual(snapshotGitRepo(repoRoot), repoBefore, 'repo mutated by flywheel-summary CLI checks');
 });
 
-test('generate-native-pins.mjs: usage/error exits and temp loose.json generation without repo mutations', needsClone, t => {
+test('generate-native-pins.mjs: usage/error exits and temp indices.json generation without repo mutations', needsClone, t => {
   const repoBefore = snapshotGitRepo(repoRoot);
   const work = mkdtempSync(join(tmpdir(), 'swg-cli-pins-'));
   t.after(() => rmSync(work, { recursive: true, force: true }));
 
-  const outLooseMissing = join(work, 'should-not-exist-loose.json');
   const outIndicesMissing = join(work, 'should-not-exist-indices.json');
-  const emptyDir = join(work, 'empty-tre');
-  mkdirSync(emptyDir);
 
   const errorCases = [
     { args: [], match: /Usage: generate-native-pins\.mjs/ },
     { args: ['--help'], match: /Unknown pin option: --help/ },
     { args: ['--out-indices'], match: /Missing value for --out-indices/ },
-    { args: ['--out-loose'], match: /Missing value for --out-loose/ },
-    { args: ['--hd-dir', '--out-indices'], match: /Missing value for --hd-dir/ },
-    { args: ['--mount-cfg', join(work, 'custom.cfg')], match: /Usage: generate-native-pins\.mjs/ },
-    { args: ['--mount-cfg', join(work, 'custom.cfg'), '--out-loose', outLooseMissing], match: /--mount-cfg requires --out-indices/ },
-    { args: ['--out-loose', outLooseMissing], match: /--out-loose requires --loose-dir/ },
-    { args: ['--out-indices', outIndicesMissing, '--hd-dir', emptyDir], match: /No new TRE archives found/ },
+    { args: ['--stock-dir', '--out-indices'], match: /Missing value for --stock-dir/ },
+    { args: ['--stock-dir', work], match: /Usage: generate-native-pins\.mjs/ },
+    { args: ['--out-indices', outIndicesMissing], match: /Give the game folder with --stock-dir/ },
+    { args: ['--out-indices', outIndicesMissing, '--stock-dir', work], match: /No client\.cfg in --stock-dir/ },
   ];
   for (const { args, match } of errorCases) {
     const label = `generate-native-pins ${args.join(' ')}`;
@@ -398,23 +393,15 @@ test('generate-native-pins.mjs: usage/error exits and temp loose.json generation
     assert.equal(res.status, 1, `${label}: expected exit 1, got ${res.status}`);
     assert.match(res.stderr, match, `${label}: unexpected stderr ${res.stderr}`);
   }
-  assert.equal(existsSync(outLooseMissing), false);
   assert.equal(existsSync(outIndicesMissing), false);
 
-  // Positive read-only-on-repo smoke: write validated loose.json into temp dir.
-  const looseDir = join(work, 'loose-src');
-  const outLoose = join(work, 'loose.json');
-  mkdirSync(looseDir);
-  for (const [name, size] of looseRootSizes.entries()) {
-    writeFileSync(join(looseDir, name), Buffer.alloc(size, 7));
-  }
-  const okRes = runCli(SCRIPTS.pins, ['--loose-dir', looseDir, '--out-loose', outLoose]);
-  assertNoUnhandled(okRes, 'generate-native-pins valid --out-loose');
+  // Positive read-only-on-repo smoke: write a checked list into the temp dir.
+  const out = join(work, 'indices.json');
+  const okRes = runCli(SCRIPTS.pins, ['--stock-dir', smallGame(join(work, 'game')), '--out-indices', out]);
+  assertNoUnhandled(okRes, 'generate-native-pins valid --out-indices');
   assert.equal(okRes.status, 0, okRes.stderr);
-  assert.match(okRes.stdout, /loose: wrote 4 validated rows/);
-  const rows = JSON.parse(readFileSync(outLoose, 'utf8'));
-  const validated = validateLoose(rows, 'hd');
-  assert.equal(validated.length, looseRootSizes.size);
+  assert.match(okRes.stdout, /indices: wrote 2 validated rows/);
+  assert.equal(JSON.parse(readFileSync(out, 'utf8')).length, 2);
 
   assert.deepEqual(snapshotGitRepo(repoRoot), repoBefore, 'repo mutated by generate-native-pins CLI checks');
 });

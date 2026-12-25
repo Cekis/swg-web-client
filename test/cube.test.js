@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { decodeDDS, decodeDDSMipmaps, decodeDDSCube } from '../public/dds.js';
-import { propMaterial, textureCache } from '../public/materials.js';
+import { textureCache } from '../public/materials.js';
 
 // A single DXT3 block contains 16 texels. Give every face, quadrant and
 // mip a different endpoint, including the compressed 2x2 and 1x1 tails.
@@ -57,13 +57,11 @@ test('flat, partial, oversized, non-square and malformed cube data never become 
 test('one linear-light cube lookup role, no automatic face flipping and no fallback into a flat image',async()=>{
   const data=cubeDDS(),calls=[];
   const get=async key=>{calls.push(key);return key==='missing'?data.subarray(0,-1):data;};
-  const stock=textureCache(THREE,get,false,4);
-  assert.equal(await stock.environment('cube',1),null);assert.equal(calls.length,0);
-  const cache=textureCache(THREE,get,true,4);
+  const cache=textureCache(THREE,get);
   assert.equal(await cache.texture('cube',1),null);
-  assert.equal(await cache.environment('missing',1),null);
-  const first=cache.environment('cube',1);
-  assert.equal(first,cache.environment('cube',2));
+  assert.equal(await cache.stockEnvironment('missing',1),null);
+  const first=cache.stockEnvironment('cube',1);
+  assert.equal(first,cache.stockEnvironment('cube',2));
   const map=await first;
   assert.equal(calls.length,3);assert(map.isCubeTexture);
   assert.equal(map.flipY,false);assert.equal(map.generateMipmaps,false);
@@ -81,28 +79,7 @@ test('one linear-light cube lookup role, no automatic face flipping and no fallb
   map.addEventListener('dispose',()=>releases++);
   cache.dispose();cache.dispose();await Promise.resolve();
   assert.equal(releases,1);
-  assert.equal(await cache.environment('cube',1),null);
-});
-
-test('only the selected chest mixes the reflection before adding its direct highlight',()=>{
-  const cube=new THREE.CubeTexture(),map=new THREE.Texture();
-  const prop={terminal:false,specular:[.5,.5,.5],power:20};
-  const m=propMaterial(THREE,{prop,environment:'key'},map,null,cube);
-  assert.equal(m.envMap,cube);assert.equal(m.transparent,false);
-  const shader={...THREE.ShaderLib.phong};
-  m.onBeforeCompile(shader);
-  assert(shader.vertexShader.includes('inverse(mat3(modelViewMatrix)) * -mvPosition.xyz'));
-  assert(shader.fragmentShader.includes('vec3(ray.xy, -ray.z)'));
-  assert(shader.fragmentShader.includes('mix(lit, reflected, sampledDiffuseColor.a)'));
-  assert(!shader.fragmentShader.includes('#include <envmap_fragment>'));
-  for(const [part,environment]of [[{prop},cube],[{prop,environment:'key'},null],
-    [{prop,environment:'key'},map],[{prop:{...prop,terminal:true},environment:'key'},cube]]){
-    const fallback=propMaterial(THREE,part,map,null,environment);
-    assert.equal(fallback.envMap,null);
-    assert.notEqual(fallback.customProgramCacheKey(),m.customProgramCacheKey());
-    fallback.dispose();
-  }
-  m.dispose();map.dispose();cube.dispose();
+  assert.equal(await cache.stockEnvironment('cube',1),null);
 });
 
 // Three's world transform reflects Z. A chest can rotate or move after load.

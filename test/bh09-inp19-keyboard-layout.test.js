@@ -70,8 +70,8 @@ function layoutMap(entries) {
   return { get: k => m.get(k) };
 }
 
-test('BH-09/INP-19: boot.mjs keeps exact 14 exports (keyboardLayout stays internal)', () => {
-  assert.equal(Object.keys(bootMod).length, 14);
+test('BH-09/INP-19: boot.mjs keeps exact 10 exports (keyboardLayout stays internal)', () => {
+  assert.equal(Object.keys(bootMod).length, 10);
   assert.equal('keyboardLayout' in bootMod, false);
 });
 

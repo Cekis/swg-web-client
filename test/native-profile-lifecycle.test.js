@@ -70,7 +70,7 @@ test('attachUserProfile isolates historical and hd editions across SWGUSERFS nam
   const histFs = makeVirtualFs();
   const hdFs = makeVirtualFs();
   const histIdbfs = { edition: 'historical' };
-  const hdIdbfs = { edition: 'hd' };
+  const hdIdbfs = { edition: 'source' };
 
   const histModule = {
     IDBFS: histIdbfs,
@@ -373,12 +373,12 @@ test('boot flushes profile in order on onExit, onAbort, and pagehide with IDBFS 
   const { state } = await import('/native/' + entry);
   const config = {
     ready: true,
-    edition: 'hd',
+    edition: 'source',
     entry,
     present: 'canvas',
     profileNamespace: 'swg-v1-hd-aaaabbbbcccc',
     cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
-    args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+    args: ['--'],
     bootId: '9'.repeat(32),
   };
 

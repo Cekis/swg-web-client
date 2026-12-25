@@ -27,20 +27,6 @@ const SCRIPTS = [
     pattern: /Expected a JSON array of \[timestamp, screen snapshot\] pairs/,
   },
   {
-    name: 'check-release-artwork.mjs',
-    args: [],
-    status: 2,
-    stream: 'stderr',
-    pattern: /Use node tools\/check-release-artwork\.mjs --github/,
-  },
-  {
-    name: 'hd-library.mjs',
-    args: ['--help'],
-    status: 0,
-    stream: 'stdout',
-    pattern: /node tools\/hd-library\.mjs starter\|core\|full/,
-  },
-  {
     name: 'native-bench.mjs',
     args: ['--help'],
     status: 0,
@@ -63,7 +49,7 @@ const SCRIPTS = [
   },
 ];
 
-test('RT-91 #12: all 8 WASM64 CLI scripts run main() when invoked via a symlink', t => {
+test('RT-91 #12: all 5 WASM64 CLI scripts run main() when invoked via a symlink', t => {
   const dir = mkdtempSync(join(tmpdir(), 'swg-w8-ismain-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -85,7 +71,7 @@ test('RT-91 #12: all 8 WASM64 CLI scripts run main() when invoked via a symlink'
   }
 });
 
-test('RT-91 #12: all 8 WASM64 CLI scripts stay inert on import and guard realpathSync', () => {
+test('RT-91 #12: all 5 WASM64 CLI scripts stay inert on import and guard realpathSync', () => {
   for (const spec of SCRIPTS) {
     const toolPath = TOOL(spec.name);
     const src = readFileSync(toolPath, 'utf8');

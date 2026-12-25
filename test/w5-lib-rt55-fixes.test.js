@@ -1,8 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
 import { opcode } from '../lib/login.js';
 import {
@@ -16,7 +12,6 @@ import {
 } from '../lib/world-messages.js';
 import { Interactions } from '../lib/interactions.js';
 import { Scene } from '../lib/scene.js';
-import { artworkReader } from '../lib/native-artwork.js';
 import { Strings } from '../lib/strings.js';
 import { createScreenshotExporter } from '../public/native/screenshots.mjs';
 
@@ -307,70 +302,6 @@ test('scene: restarts on parent/destroy/cell events, clears outside terrain, val
   for (const bad of [true, false, [itemLife], '0' + itemLife, ' ' + itemLife + ' ', `${itemLife}.0`, `0x${itemLife}`, { valueOf: () => itemLife }, 0, -1, 1.5, Symbol()]) {
     assert.equal(scene.owned(bad), undefined, String(bad));
   }
-});
-
-test('native-artwork: catches feed throws/bad returns and compares against realpath(directory)', async t => {
-  const base = {
-    edition: 'hd',
-    manifest: Buffer.from(JSON.stringify({ version: 1, loose: [] })),
-    lookup: new Map(),
-  };
-  const opts = {
-    identity: s => `${s.dev}:${s.ino}:${s.size}`,
-    readAt: async (record, start, len) => readFileSync(record.path).subarray(start, start + len),
-    validateLoose: () => {},
-  };
-
-  // Throwing feed returns offline.
-  const throwingReader = artworkReader('/unused', base, {
-    ...opts,
-    feed: async () => { throw new Error('feed boom'); },
-  });
-  assert.equal((await throwingReader()).status, 'offline');
-
-  // Non-object / malformed feed returns offline.
-  for (const bad of [null, undefined, 'bad', 42, { directory: 123, status: 'cached' }]) {
-    const badReader = artworkReader('/unused', base, { ...opts, feed: async () => bad });
-    assert.equal((await badReader()).status, 'offline');
-  }
-
-  // Per locked F5-478 contract, symlinked parent directory containing .swg-artwork is rejected.
-  const tmp = mkdtempSync(join(tmpdir(), 'rt55-art-'));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
-  const realDir = join(tmp, 'real');
-  const linkDir = join(tmp, 'link');
-  const artRoot = join(realDir, '.swg-artwork');
-  const blobs = join(artRoot, 'blobs');
-  mkdirSync(blobs, { recursive: true });
-  symlinkSync(realDir, linkDir);
-
-  const mesh = Buffer.alloc(36);
-  mesh.write('FORM');
-  mesh.writeUInt32BE(28, 4);
-  mesh.write('MESH', 8);
-  const sha = createHash('sha256').update(mesh).digest('hex');
-  writeFileSync(join(blobs, sha), mesh);
-  writeFileSync(join(artRoot, 'active.json'), JSON.stringify({
-    version: 1,
-    files: [{ name: 'appearance/test.msh', bytes: mesh.length, sha256: sha }],
-  }));
-
-  const linkReader = artworkReader(linkDir, base, {
-    ...opts,
-    feed: async () => ({ directory: linkDir, status: 'cached' }),
-  });
-  assert.equal((await linkReader()).status, 'offline');
-
-  // Symlinked active.json inside .swg-artwork is still rejected.
-  const outsideIndex = join(tmp, 'outside.json');
-  writeFileSync(outsideIndex, readFileSync(join(artRoot, 'active.json')));
-  rmSync(join(artRoot, 'active.json'));
-  symlinkSync(outsideIndex, join(artRoot, 'active.json'));
-  const badSymReader = artworkReader(realDir, base, {
-    ...opts,
-    feed: async () => ({ directory: realDir, status: 'cached' }),
-  });
-  assert.equal((await badSymReader()).status, 'offline');
 });
 
 test('strings: text() caps @table:key expansions by count (32) and output length (2048)', () => {

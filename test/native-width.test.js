@@ -45,7 +45,7 @@ test('the gateway binds the hint to the current standard launcher and companion 
   const file = join(folder, 'SwgClient.wasm');
   for (const name of ['SwgClient.mjs', 'custom.mjs']) writeFileSync(join(folder, name), '');
   writeFileSync(file, shared);
-  const game = { status: async () => ({ ready: true, edition: 'hd', folder }) };
+  const game = { status: async () => ({ ready: true, edition: 'historical', folder }) };
   const route = createNativeApp({ appDir: folder, game });
   const get = async (handler = route, name = 'config.json') => {
     let data;
@@ -89,10 +89,10 @@ test('a Number-returning allocator cannot erase a confirmed 64-bit launch or cha
     },
   });
   t.after(() => hook.deregister());
-  const config = { ready: true, edition: 'hd', bootId: 'e'.repeat(32), entry: 'width-fixture.mjs',
-    profileNamespace: 'swg-v1-hd-0123456789ab', cfgs: [], args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+  const config = { ready: true, edition: 'historical', bootId: 'e'.repeat(32), entry: 'width-fixture.mjs',
+    profileNamespace: 'swg-v1-historical-0123456789ab', cfgs: [], args: ['--'],
     archives: true, present: 'canvas', udp: 'ws://127.0.0.1:41121/udp' };
-  const manifest = { version: 1, edition: 'hd', files: [
+  const manifest = { version: 1, edition: 'historical', files: [
     { name: 'sku0_client.toc', id: 'a'.repeat(32), bytes: 128, priority: 0 },
   ] };
   t.mock.method(globalThis, 'fetch', async url => Response.json(String(url).endsWith('/config.json') ? config : manifest));

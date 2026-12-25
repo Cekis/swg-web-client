@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -239,63 +239,31 @@ test('W10/2: archive manifest checks x-swg-boot before calling currentCatalog()'
   assert.ok(getStatusCalls() >= 1);
 });
 
-test('W10/2b: archive manifest rechecks bootId after currentCatalog() and after artwork()', async t => {
+test('W10/2b: archive manifest rechecks bootId after currentCatalog()', async t => {
   const f = makeFixture(t, { withPins: true, memory64: true });
-  const state = { ready: true, folder: f.gameDir, edition: 'hd' };
-  let flipOnNextStatus = false;
-  let artworkCalls = 0;
-  const game = {
-    status: async () => {
-      if (flipOnNextStatus) {
-        flipOnNextStatus = false;
-        return { ready: true, folder: f.gameDir, edition: 'historical' };
-      }
-      return state;
-    },
-  };
-  const route = createNativeApp({
-    appDir: f.appDir,
-    game,
-    artworkUrl: 'https://publisher.example.test/',
-    artworkFetch: async () => {
-      artworkCalls++;
-      // Flip edition during artwork fetch so the post-artwork recheck fires.
-      state.edition = 'historical';
-      return new Response(JSON.stringify({ version: 1, files: [] }), { status: 503 });
-    },
-  });
+  const other = f.gameDir + '-other';
+  cpSync(f.gameDir, other, { recursive: true });
+  t.after(() => rmSync(other, { recursive: true, force: true }));
+  let left = Infinity;
+  // The player chooses another folder while the catalog is made.
+  const route = createNativeApp({ appDir: f.appDir, game: { status: async () => ({ ready: true, folder: left-- > 0 ? f.gameDir : other }) } });
+  t.after(() => route.close?.());
 
-  // Mint initial HD bootId.
   const cfg = makeMockReqRes({ url: '/native/config.json' });
   await route(cfg.req, cfg.res);
   assert.equal(cfg.status, 200);
   const { bootId, memory64 } = JSON.parse(cfg.body.toString('utf8'));
   assert.equal(memory64, true);
 
-  // Trigger selection change inside currentCatalog().
-  flipOnNextStatus = true;
-  const postCatalog = makeMockReqRes({
-    url: '/native/archive/manifest',
-    headers: { 'x-swg-archive': 'range-v1', 'x-swg-boot': bootId },
-  });
-  await route(postCatalog.req, postCatalog.res);
-  assert.equal(postCatalog.status, 409);
-  assert.equal(postCatalog.resHeaders['content-type'], 'application/octet-stream');
-
-  // Restore HD and mint a fresh bootId, then flip during artwork().
-  state.edition = 'hd';
-  const cfg2 = makeMockReqRes({ url: '/native/config.json' });
-  await route(cfg2.req, cfg2.res);
-  const bootId2 = JSON.parse(cfg2.body.toString('utf8')).bootId;
-
-  const postArt = makeMockReqRes({
-    url: '/native/archive/manifest',
-    headers: { 'x-swg-archive': 'range-v1', 'x-swg-boot': bootId2 },
-  });
-  await route(postArt.req, postArt.res);
-  assert.equal(artworkCalls, 1);
-  assert.equal(postArt.status, 409);
-  assert.equal(postArt.resHeaders['content-type'], 'application/octet-stream');
+  const manifest = async () => {
+    const mock = makeMockReqRes({ url: '/native/archive/manifest', headers: { 'x-swg-archive': 'range-v1', 'x-swg-boot': bootId } });
+    await route(mock.req, mock.res);
+    assert.equal(mock.resHeaders['content-type'], mock.status === 200 ? 'application/json' : 'application/octet-stream');
+    return mock.status;
+  };
+  assert.equal(await manifest(), 200);
+  left = 0;
+  assert.equal(await manifest(), 409);
 });
 
 test('W10/3: archive manifest passes the emitted manifest snapshot as 3rd arg to coverage.start()', async t => {
@@ -377,7 +345,7 @@ test('W10/4: unheadered GET /native/cfg/* uses readLaunch and never mints or rot
 
 test('W10/5: headered GET /native/config.json does not call startup() and echoes bootId/memory64 only on exact match', async t => {
   const f = makeFixture(t, { withPins: true, memory64: true });
-  const { port, host } = await startServer(t, { appDir: f.appDir, gameDir: f.gameDir, edition: 'hd' });
+  const { port, host } = await startServer(t, { appDir: f.appDir, gameDir: f.gameDir, edition: 'historical' });
 
   // Before commit: headered config.json must NOT mint bootId or include memory64.
   const preProbe = await rawHttp(port, '/native/config.json', {
@@ -511,10 +479,9 @@ test('Commit 11a: selection() throws map to 409, missing req.socket does not thr
   const route = createNativeApp({ appDir, game });
   t.after(() => route?.close?.());
 
-  // 1. Throwing game.status() returns 409 (never 502/uncaught) on all 4 routes.
+  // 1. Throwing game.status() returns 409 (never 502/uncaught) on all 3 routes.
   for (const [url, headers, expectedStatus] of [
     ['/native/archive/manifest', { 'x-swg-archive': 'range-v1' }, 409],
-    ['/native/terrain.cfg', { 'x-swg-boot': 'a'.repeat(32) }, 409],
     ['/native/cfg/client.cfg', {}, 409],
     ['/native/archive/' + '0'.repeat(32), { 'x-swg-archive': 'range-v1', range: 'bytes=0-1' }, 409],
   ]) {
@@ -575,7 +542,7 @@ test('Commit 11a: selection() throws map to 409, missing req.socket does not thr
   );
 });
 
-test('W10/7: sameRealPath accepts win32 NTFS case diffs in loadPins, loadLoosePins, bindLoose, buildCatalog, readConfinedFile and rejects symlinks', async t => {
+test('W10/7: sameRealPath accepts win32 NTFS case diffs in loadPins, buildCatalog, readConfinedFile and rejects symlinks', async t => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'swg-w10-win-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const f = makeFixture(t, { withPins: true });
@@ -586,11 +553,8 @@ test('W10/7: sameRealPath accepts win32 NTFS case diffs in loadPins, loadLoosePi
   writeFileSync(join(appDir, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(appDir, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
   writeFileSync(join(appDir, 'indices.json'), JSON.stringify(f.pins));
-  const lightBuf = Buffer.alloc(24, 0x42);
-  writeFileSync(join(appDir, 'loose.json'), JSON.stringify([{ name: 'defaultLights.iff', bytes: 24, sha256: sha(lightBuf) }]));
   writeFileSync(join(gameDir, 'sku0_client.toc'), f.toc);
   writeFileSync(join(gameDir, 'original.tre'), Buffer.alloc(76));
-  writeFileSync(join(gameDir, 'defaultLights.iff'), lightBuf);
   writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
   const symDir = join(gameDir, 'symSub');
   const realSub = join(gameDir, 'realSub');
@@ -606,10 +570,8 @@ test('W10/7: sameRealPath accepts win32 NTFS case diffs in loadPins, loadLoosePi
   const upperBase = p => join(dirname(p), basename(p).toUpperCase());
   const caseTargets = new Set([
     join(appDir, 'indices.json'),
-    join(appDir, 'loose.json'),
     join(gameDir, 'sku0_client.toc'),
     join(gameDir, 'original.tre'),
-    join(gameDir, 'defaultLights.iff'),
   ]);
 
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
@@ -620,13 +582,13 @@ test('W10/7: sameRealPath accepts win32 NTFS case diffs in loadPins, loadLoosePi
   cjsFsp.realpath = async p => (p === join(gameDir, 'client.cfg') || p === join(symDir, 'sub.cfg') ? upperBase(p) : origFspRealpath(p));
   syncBuiltinESMExports();
   try {
-    const route = createNativeApp({ appDir, game: { status: async () => ({ ready: true, folder: gameDir, edition: 'hd' }) } });
+    const route = createNativeApp({ appDir, game: { status: async () => ({ ready: true, folder: gameDir, edition: 'historical' }) } });
     t.after(() => route?.close?.());
     const m = makeMockReqRes({ url: '/native/archive/manifest', headers: { 'x-swg-archive': 'range-v1' } });
     assert.equal(await route(m.req, m.res), true);
     assert.equal(m.status, 200);
     const manifest = JSON.parse(m.body.toString('utf8'));
-    assert.deepEqual(manifest.loose.map(x => x.name), ['defaultLights.iff']);
+    assert.deepEqual(manifest.files.map(x => x.name), f.pins.map(x => x.name));
 
     const cfgBytes = await readConfinedFile(gameDir, 'client.cfg');
     assert.match(cfgBytes.toString('utf8'), /sku0_client\.toc/);
@@ -661,7 +623,7 @@ test('Commit 15f: readLaunch stat-keyed cache hits, invalidates on cfg/selectedS
   let selected = { host: 'srv1.example', ip: '127.0.0.1', port: 44453 };
   const route = createNativeApp({
     appDir,
-    game: { status: async () => ({ ready: true, folder: gameDir, edition: 'hd' }) },
+    game: { status: async () => ({ ready: true, folder: gameDir, edition: 'historical' }) },
     selectedServer: () => selected,
   });
   t.after(() => route.close());

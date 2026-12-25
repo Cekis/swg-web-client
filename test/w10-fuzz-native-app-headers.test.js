@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +26,6 @@ const OWN_ENTRIES = [
   ['native-frustum-hiz-cull.mjs', 'frustum-hiz-cull.mjs', 'text/javascript'],
   ['native-haptics.mjs', 'haptics.mjs', 'text/javascript'],
   ['native-opfs-import.mjs', 'opfs-import.mjs', 'text/javascript'],
-  ['native-pbr-profile.mjs', 'pbr-profile.mjs', 'text/javascript'],
   ['native-profile-import.mjs', 'profile-import.mjs', 'text/javascript'],
   ['native-render-graph-slots.mjs', 'render-graph-slots.mjs', 'text/javascript'],
   ['native-render-graph-v3.mjs', 'render-graph-v3.mjs', 'text/javascript'],
@@ -179,7 +178,7 @@ function assertNativeSecurityHeaders(headers, context = '') {
   assert.match(String(headers['content-security-policy'] ?? ''), /default-src 'none'/, `${context}: CSP`);
 }
 
-async function startServer(t, { appDir, gameDir, edition = 'historical', ready = true, coverage, artworkUrl, artworkFetch } = {}) {
+async function startServer(t, { appDir, gameDir, edition = 'historical', ready = true, coverage } = {}) {
   const state = { ready, folder: gameDir, edition };
   let statusCalls = 0;
   const game = {
@@ -189,7 +188,7 @@ async function startServer(t, { appDir, gameDir, edition = 'historical', ready =
   const server = gateway(
     { host: '127.0.0.1', port: 41002 },
     game,
-    { native: { appDir, coverage, artworkUrl, artworkFetch } },
+    { native: { appDir, coverage } },
   );
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -410,17 +409,21 @@ test('W10-FUZZ/1b: Mulberry32 HTTP wire fuzz on duplicate header rejection and p
 test('W10-FUZZ/2a: Mulberry32 stateful fuzz on x-swg-boot probes for config.json, status.json, and manifest (240 ops)', async t => {
   const rng = mulberry32(0x10c10003);
   const f = makeFixture(t, { withPins: true, memory64: true });
-  const srv = await startServer(t, { appDir: f.appDir, gameDir: f.gameDir, edition: 'hd' });
+  const srv = await startServer(t, { appDir: f.appDir, gameDir: f.gameDir, edition: 'historical' });
 
   let committedBootId = null;
-  let committedEdition = null;
+  let committedFolder = null;
   let committedClientCfg = null;
   let staleBootIds = [];
   let clientVersion = 0;
 
   const currentClientText = () =>
     `[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n[Client]\nmaxFps=${60 + clientVersion}\n`;
-  writeFileSync(join(f.gameDir, 'client.cfg'), currentClientText());
+  const other = f.gameDir + '-other';
+  cpSync(f.gameDir, other, { recursive: true });
+  t.after(() => rmSync(other, { recursive: true, force: true }));
+  const writeClient = () => { for (const folder of [f.gameDir, other]) writeFileSync(join(folder, 'client.cfg'), currentClientText()); };
+  writeClient();
 
   const makeProbeValue = () => {
     const kind = randInt(rng, 0, 8);
@@ -448,21 +451,21 @@ test('W10-FUZZ/2a: Mulberry32 stateful fuzz on x-swg-boot probes for config.json
       if (!srv.state.ready) {
         assert.deepEqual(body, { ready: false, edition: null, profileNamespace: null });
         committedBootId = null;
-        committedEdition = null;
+        committedFolder = null;
         committedClientCfg = null;
       } else {
         assert.equal(body.ready, true);
-        assert.equal(body.edition, srv.state.edition);
+        assert.equal(body.edition, 'historical');
         assert.match(body.bootId, /^[a-f0-9]{32}$/);
         assert.equal(body.memory64, true);
-        const sameSnap = committedEdition === srv.state.edition && committedClientCfg === currentClientText();
+        const sameSnap = committedFolder === srv.state.folder && committedClientCfg === currentClientText();
         if (sameSnap && committedBootId) {
           assert.equal(body.bootId, committedBootId, `step ${step}: identical snapshot must keep bootId`);
         } else if (committedBootId && body.bootId !== committedBootId) {
           staleBootIds.push(committedBootId);
         }
         committedBootId = body.bootId;
-        committedEdition = srv.state.edition;
+        committedFolder = srv.state.folder;
         committedClientCfg = currentClientText();
       }
     } else if (op === 1 || op === 2) {
@@ -476,22 +479,22 @@ test('W10-FUZZ/2a: Mulberry32 stateful fuzz on x-swg-boot probes for config.json
       if (!srv.state.ready) {
         assert.deepEqual(body, { ready: false, edition: null, profileNamespace: null });
         committedBootId = null;
-        committedEdition = null;
+        committedFolder = null;
         committedClientCfg = null;
       } else {
         assert.equal(body.ready, true);
-        assert.equal(body.edition, srv.state.edition);
-        const editionChanged = committedEdition !== null && committedEdition !== srv.state.edition;
-        if (editionChanged) {
-          // selection() cleared packet on edition change.
+        assert.equal(body.edition, 'historical');
+        const folderChanged = committedFolder !== null && committedFolder !== srv.state.folder;
+        if (folderChanged) {
+          // selection() cleared packet when the folder changes.
           committedBootId = null;
-          committedEdition = null;
+          committedFolder = null;
           committedClientCfg = null;
         }
         const shouldMatch =
           committedBootId !== null &&
           probe === committedBootId &&
-          committedEdition === srv.state.edition &&
+          committedFolder === srv.state.folder &&
           committedClientCfg === currentClientText();
         if (shouldMatch) {
           assert.equal(body.bootId, committedBootId, `step ${step}: exact probe should echo bootId`);
@@ -511,9 +514,9 @@ test('W10-FUZZ/2a: Mulberry32 stateful fuzz on x-swg-boot probes for config.json
       const body = JSON.parse(res.body.toString('utf8'));
       assert.equal('bootId' in body, false, `step ${step}: status.json must never include bootId`);
       assert.equal('memory64' in body, false, `step ${step}: status.json must never include memory64`);
-      if (!srv.state.ready || (committedEdition && committedEdition !== srv.state.edition)) {
+      if (!srv.state.ready || (committedFolder && committedFolder !== srv.state.folder)) {
         committedBootId = null;
-        committedEdition = null;
+        committedFolder = null;
         committedClientCfg = null;
       }
     } else if (op === 4) {
@@ -534,24 +537,24 @@ test('W10-FUZZ/2a: Mulberry32 stateful fuzz on x-swg-boot probes for config.json
         assert.equal(res.body.length, 0);
         assert.equal(srv.getStatusCalls(), 0, `step ${step}: currentCatalog() must not run on mismatch`);
       } else {
-        if (!srv.state.ready || committedEdition !== srv.state.edition) {
+        if (!srv.state.ready || committedFolder !== srv.state.folder) {
           assert.equal(res.status, 409);
           assert.equal(res.headers['content-type'], 'application/octet-stream');
           committedBootId = null;
-          committedEdition = null;
+          committedFolder = null;
           committedClientCfg = null;
         } else {
           assert.equal(res.status, 200);
-          assert.equal(JSON.parse(res.body.toString('utf8')).edition, committedEdition);
+          assert.equal(JSON.parse(res.body.toString('utf8')).edition, 'historical');
         }
       }
     } else if (op === 5) {
       // Mutate client.cfg on disk.
       clientVersion++;
-      writeFileSync(join(f.gameDir, 'client.cfg'), currentClientText());
+      writeClient();
     } else if (op === 6) {
-      // Flip edition.
-      srv.state.edition = srv.state.edition === 'hd' ? 'historical' : 'hd';
+      // Choose the other folder.
+      srv.state.folder = srv.state.folder === other ? f.gameDir : other;
     } else {
       // Toggle ready.
       srv.state.ready = rng() > 0.2;
@@ -607,13 +610,15 @@ test('W10-FUZZ/2c: empty Range header on /native/archive/manifest returns 416', 
   assert.equal(res.status, 416, `expected 416 for empty Range header, got ${res.status}`);
 });
 
-test('W10-FUZZ/2d: Mulberry32 async race fuzz on manifest post-catalog & post-artwork bootId rechecks (30 trials)', async t => {
+test('W10-FUZZ/2d: Mulberry32 async race fuzz on manifest post-catalog bootId rechecks (30 trials)', async t => {
   const rng = mulberry32(0x10c10005);
   for (let trial = 0; trial < 30; trial++) {
     const f = makeFixture(t, { withPins: true, memory64: true });
-    const state = { ready: true, folder: f.gameDir, edition: 'hd' };
-    let raceMode = pick(rng, ['none', 'flip-in-catalog', 'flip-in-artwork', 'rotate-in-artwork']);
-    let flipArmed = false;
+    const other = f.gameDir + '-other';
+    cpSync(f.gameDir, other, { recursive: true });
+    t.after(() => rmSync(other, { recursive: true, force: true }));
+    const raceMode = pick(rng, ['none', 'folder', 'client.cfg', 'gone']);
+    let left = Infinity;   // answers until the change
     let coverageStarts = 0;
     let lastCoverageManifest = null;
     const coverage = {
@@ -621,30 +626,22 @@ test('W10-FUZZ/2d: Mulberry32 async race fuzz on manifest post-catalog & post-ar
       read() {},
       report() { return ''; },
     };
-
     const route = createNativeApp({
       appDir: f.appDir,
       game: {
         status: async () => {
-          if (flipArmed && raceMode === 'flip-in-catalog') {
-            flipArmed = false;
-            return { ready: true, folder: f.gameDir, edition: 'historical' };
+          if (left-- > 0) return { ready: true, folder: f.gameDir };
+          if (raceMode === 'client.cfg') {
+            left = Infinity;
+            writeFileSync(join(f.gameDir, 'client.cfg'), `[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n;r=${trial}\n`);
+            const rot = makeMockReqRes({ url: '/native/config.json' });
+            await route(rot.req, rot.res);
+            return { ready: true, folder: f.gameDir };
           }
-          return state;
+          return raceMode === 'gone' ? { ready: false } : { ready: true, folder: other };
         },
       },
       coverage,
-      artworkUrl: 'https://publisher.example.test/',
-      artworkFetch: async () => {
-        if (raceMode === 'flip-in-artwork') {
-          state.edition = 'historical';
-        } else if (raceMode === 'rotate-in-artwork') {
-          writeFileSync(join(f.gameDir, 'client.cfg'), `[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n;r=${trial}\n`);
-          const rot = makeMockReqRes({ url: '/native/config.json' });
-          await route(rot.req, rot.res);
-        }
-        return new Response(JSON.stringify({ version: 1, files: [] }), { status: 503 });
-      },
     });
     t.after(() => route.close());   // it keeps archives open for the next read
 
@@ -653,7 +650,7 @@ test('W10-FUZZ/2d: Mulberry32 async race fuzz on manifest post-catalog & post-ar
     assert.equal(cfg.status, 200);
     const { bootId } = JSON.parse(cfg.body.toString('utf8'));
 
-    if (raceMode === 'flip-in-catalog') flipArmed = true;
+    if (raceMode !== 'none') left = 0;
     const m = makeMockReqRes({
       url: '/native/archive/manifest',
       headers: { 'x-swg-archive': 'range-v1', 'x-swg-boot': bootId },
@@ -665,8 +662,8 @@ test('W10-FUZZ/2d: Mulberry32 async race fuzz on manifest post-catalog & post-ar
       assert.equal(coverageStarts, 1, `trial ${trial}: coverage.start must fire once`);
       assert.ok(Buffer.isBuffer(lastCoverageManifest) && lastCoverageManifest.equals(m.body));
     } else {
-      assert.equal(m.status, 409, `trial ${trial} (${raceMode}): expected binary 409`);
-      assert.equal(m.resHeaders['content-type'], 'application/octet-stream');
+      assert.equal(m.status, 409, `trial ${trial} (${raceMode}): expected 409`);
+      assert.match(m.resHeaders['content-type'], /^application\/(json|octet-stream)$/);
       assert.equal(coverageStarts, 0, `trial ${trial} (${raceMode}): coverage.start must not fire on race 409`);
     }
   }
@@ -832,7 +829,7 @@ test('W10-FUZZ/4a: Mulberry32 AbortSignal pre-aborted & pre-destroyed fuzz acros
   const route = createNativeApp({
     appDir: f.appDir,
     game: {
-      status: async () => { statusCalls++; return { ready: true, folder: f.gameDir, edition: 'hd' }; },
+      status: async () => { statusCalls++; return { ready: true, folder: f.gameDir, edition: 'historical' }; },
     },
   });
   t.after(() => route.close());
@@ -876,8 +873,6 @@ test('W10-FUZZ/4b: Mulberry32 mid-flight AbortSignal fuzz across async suspensio
   let releaseStatus = null;
   let holdStatus = false;
   let statusCalls = 0;
-  let releaseArtwork = null;
-  let holdArtwork = false;
   let coverageStarts = 0;
   let coverageReads = 0;
 
@@ -887,18 +882,13 @@ test('W10-FUZZ/4b: Mulberry32 mid-flight AbortSignal fuzz across async suspensio
       status: async () => {
         statusCalls++;
         if (holdStatus) await new Promise(resolve => { releaseStatus = resolve; });
-        return { ready: true, folder: f.gameDir, edition: 'hd' };
+        return { ready: true, folder: f.gameDir, edition: 'historical' };
       },
     },
     coverage: {
       start() { coverageStarts++; },
       read() { coverageReads++; },
       report() { return ''; },
-    },
-    artworkUrl: 'https://publisher.example.test/',
-    artworkFetch: async () => {
-      if (holdArtwork) await new Promise(resolve => { releaseArtwork = resolve; });
-      return new Response(JSON.stringify({ version: 1, files: [] }), { status: 503 });
     },
   });
   t.after(() => route.close());
@@ -919,12 +909,9 @@ test('W10-FUZZ/4b: Mulberry32 mid-flight AbortSignal fuzz across async suspensio
     { kind: 'status', url: '/native/config.json', headers: { 'x-swg-boot': bootId } },
     { kind: 'status', url: '/native/config.json', headers: {} },
     { kind: 'status', url: '/native/status.json', headers: {} },
-    { kind: 'status', url: '/native/terrain.cfg', headers: { 'x-swg-boot': bootId } },
-    { kind: 'status', url: '/native/materials.cfg', headers: { 'x-swg-boot': bootId } },
     { kind: 'status', url: '/native/cfg/client.cfg', headers: {} },
     { kind: 'status', url: '/native/cfg/client.cfg', headers: { 'x-swg-boot': bootId } },
     { kind: 'status', url: '/native/archive/manifest', headers: { 'x-swg-archive': 'range-v1', 'x-swg-boot': bootId } },
-    { kind: 'artwork', url: '/native/archive/manifest', headers: { 'x-swg-archive': 'range-v1', 'x-swg-boot': bootId } },
     { kind: 'status', url: `/native/archive/${fileId}`, headers: { 'x-swg-archive': 'range-v1', range: 'bytes=0-3' } },
   ];
 
@@ -934,22 +921,18 @@ test('W10-FUZZ/4b: Mulberry32 mid-flight AbortSignal fuzz across async suspensio
     const useDestroyed = rng() < 0.25;
     const beforeCalls = statusCalls;
     holdStatus = c.kind === 'status';
-    holdArtwork = c.kind === 'artwork';
     releaseStatus = null;
-    releaseArtwork = null;
 
     const m = makeMockReqRes({ url: c.url, headers: c.headers });
     const pending = route(m.req, m.res, useDestroyed ? undefined : ac.signal);
     await new Promise(resolve => setImmediate(resolve));
 
     if (c.kind === 'status') assert.ok(releaseStatus, `trial ${i}: expected hold on status for ${c.url}`);
-    if (c.kind === 'artwork') assert.ok(releaseArtwork, `trial ${i}: expected hold on artwork for ${c.url}`);
 
     if (useDestroyed) m.res.destroyed = true;
     else ac.abort();
 
     if (releaseStatus) releaseStatus();
-    if (releaseArtwork) releaseArtwork();
 
     const handled = await pending;
     assert.equal(handled, true, `trial ${i}: ${c.url}`);
@@ -963,7 +946,6 @@ test('W10-FUZZ/4b: Mulberry32 mid-flight AbortSignal fuzz across async suspensio
 
   // Verify healthy operation resumes normally after 90 aborted requests.
   holdStatus = false;
-  holdArtwork = false;
   const ok = makeMockReqRes({
     url: `/native/archive/${fileId}`,
     headers: { 'x-swg-archive': 'range-v1', range: 'bytes=0-3' },
@@ -1025,18 +1007,18 @@ test('W10-FUZZ/4c: mid-readLaunch abort on unheadered config.json does not rotat
 });
 
 // ---------------------------------------------------------------------------
-// 5. OWN 14-route protection against appDir shadowing (incl. profile-import & user-files)
+// 5. OWN 13-route protection against appDir shadowing (incl. profile-import & user-files)
 // ---------------------------------------------------------------------------
 
-test('W10-FUZZ/5: OWN 14-route shadowing protection for native-profile-import.mjs, native-user-files.mjs & all OWN entries (220 requests)', async t => {
+test('W10-FUZZ/5: OWN 13-route shadowing protection for native-profile-import.mjs, native-user-files.mjs & all OWN entries (220 requests)', async t => {
   const rng = mulberry32(0x10c10009);
   const f = makeFixture(t, { withPins: true, poisonOwn: true });
-  assert.equal(OWN_ENTRIES.length, 14);
-  assert.equal(f.poisonSentinels.size, 14);
+  assert.equal(OWN_ENTRIES.length, 13);
+  assert.equal(f.poisonSentinels.size, 13);
 
   const game = { status: async () => ({ ready: true, folder: f.gameDir, edition: 'historical' }) };
 
-  // None of the 13 .mjs OWN routes may be accepted as entry modules even when present in appDir.
+  // None of the 12 .mjs OWN routes may be accepted as entry modules even when present in appDir.
   for (const [routeName] of OWN_ENTRIES) {
     if (routeName.endsWith('.css')) {
       assert.throws(() => createNativeApp({ appDir: f.appDir, game, entry: routeName }), /Invalid native entry module/);
@@ -1082,7 +1064,7 @@ test('W10-FUZZ/5: OWN 14-route shadowing protection for native-profile-import.mj
     '/native/native-user-files.mjs%20',
   ];
 
-  // Deterministic fuzz across all 14 OWN routes, encoded lookalikes, and valid app files.
+  // Deterministic fuzz across all 13 OWN routes, encoded lookalikes, and valid app files.
   for (let i = 0; i < 220; i++) {
     const mode = randInt(rng, 0, 5);
     if (mode <= 2) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { cpSync, mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createNativeApp } from '../lib/native-app.js';
@@ -17,7 +17,7 @@ function setup(t) {
   writeFileSync(join(folder, 'sku0.toc'), data);
   const pins = JSON.stringify([{ name: 'sku0.toc', role: 'stock', priority: 0, bytes: 64,
     head: 64, sha256: createHash('sha256').update(data).digest('hex') }]);
-  const state = { ready: true, folder, edition: 'hd' };
+  const state = { ready: true, folder, edition: 'historical' };
   const route = createNativeApp({ appDir, pins, game: { status: () => state } });
   t.after(() => route.close());   // it keeps archives open for the next read
   async function get(name, bootId, range) {
@@ -50,36 +50,24 @@ test('native boot snapshots include cfg contents and keep simultaneous readers c
   assert.equal((await get('cfg/client.cfg', b.bootId, 'bytes=1-3')).body, 'the');
 });
 
-test('an edition change retires old boot requests and opaque file ids before a new manifest', async t => {
-  const { state, get, launch } = setup(t);
+test('a change of folder retires old boot requests and opaque file ids before a new manifest', async t => {
+  const { folder, state, get, launch } = setup(t);
   const a = await launch();
   const manifest = await get('archive/manifest', a.bootId);
   assert.equal(manifest.status, 200);
   const name = 'archive/' + JSON.parse(manifest.body).files[0].id;
   assert.equal((await get(name, undefined, 'bytes=0-1')).status, 206);
-  state.edition = 'historical';
+  state.folder = folder + '-2';
+  cpSync(folder, state.folder, { recursive: true });
   // R2-FILES-08 (5407e0bc): a running tab keeps reading its own unchanged file; the boot is retired.
   assert.equal((await get(name, undefined, 'bytes=0-1')).status, 206);
   assert.equal((await get('cfg/client.cfg', a.bootId)).status, 409);
   assert.equal((await get('archive/manifest', a.bootId)).status, 409);
-  state.edition = 'hd';
+  state.folder = folder;
   const b = await launch();
   assert.notEqual(b.bootId, a.bootId);
   state.ready = false;
   assert.equal((await get('cfg/client.cfg', b.bootId)).status, 409);
-});
-
-test('the optional HD nextgen argument comes from the same cfg snapshot', async t => {
-  const { folder, launch, state } = setup(t);
-  const a = await launch();
-  assert.deepEqual(a.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
-  writeFileSync(join(folder, 'nextgen.cfg'), '[Display]\n');
-  const b = await launch();
-  assert.notEqual(a.bootId, b.bootId);
-  assert.deepEqual(b.args, [...a.args]);
-  state.edition = 'historical';
-  const c = await launch();
-  assert.ok(!c.cfgs.includes('nextgen.cfg') && !c.args.includes('@nextgen.cfg'));
 });
 
 test('a Historical launch synthesizes stock mounts without serving raw overrides', async t => {
@@ -95,6 +83,4 @@ test('a Historical launch synthesizes stock mounts without serving raw overrides
   assert.equal(generated.body, '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0.toc\n[ClientGraphics]\nwindowed=1\n');
   for (const file of ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg'])
     assert.equal((await get('cfg/' + file, bootId)).status, 404);
-  state.edition = 'hd';
-  assert.equal((await get('cfg/historical.cfg', (await launch()).bootId)).status, 404);
 });

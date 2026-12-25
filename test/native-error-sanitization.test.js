@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
-  mkdirSync,
+  cpSync, mkdirSync,
   mkdtempSync,
   rmSync,
   unlinkSync,
@@ -633,7 +633,7 @@ test('HTTP 409 error responses sanitize conflict/race/corruption paths with full
   const edMismatch = await apiPost(port, '/api/preview', {}, {
     headers: { 'X-Visual-Edition': CANARY },
   });
-  assertJsonError(edMismatch, 409, 'gameFiles', 'gateway 409 x-visual-edition mismatch', {
+  assertJsonError(edMismatch, 400, 'noScene', 'gateway 400 x-visual-edition mismatch', {
     extraSecrets: f.secrets,
   });
 
@@ -725,13 +725,15 @@ test('HTTP 409 error responses sanitize conflict/race/corruption paths with full
 
   // Direct createNativeApp() 409 when selection() changes mid-readLaunch.
   let toggle = 0;
+  const otherDir = join(f.gameDir, '..', 'other-game');
+  cpSync(f.gameDir, otherDir, { recursive: true });
   const racingDirect = createNativeApp({
     appDir: f.appDir,
     game: {
       status: async () => ({
         ready: true,
-        folder: f.gameDir,
-        edition: ++toggle % 2 === 0 ? 'hd' : 'historical',
+        folder: ++toggle % 2 === 0 ? otherDir : f.gameDir,
+        edition: 'historical',
       }),
     },
   });
@@ -806,13 +808,11 @@ test('HTTP 500 error responses sanitize arbitrary throws across gateway() non-/n
   let requireAssetsImpl = async () => ({ edition: 'historical' });
   let resourceImpl = async () => null;
   let recheckImpl = async () => ({ ready: true });
-  let selectEditionImpl = async () => ({ ready: true });
   const game = {
     status: (...args) => statusImpl(...args),
     requireAssets: (...args) => requireAssetsImpl(...args),
     assets: { resource: (...args) => resourceImpl(...args) },
     recheck: (...args) => recheckImpl(...args),
-    selectEdition: (...args) => selectEditionImpl(...args),
   };
   const { port } = await startGateway(t, { game, native: { appDir: f.appDir } });
   const { tocId } = await fetchArchiveIds(port);
@@ -858,15 +858,6 @@ test('HTTP 500 error responses sanitize arbitrary throws across gateway() non-/n
     500,
     'internal',
     'gateway 500 /api/game-files recheck throw',
-    { extraSecrets: f.secrets },
-  );
-
-  selectEditionImpl = async () => { throw makePoisonedError('edition-boom'); };
-  assertJsonError(
-    await apiPost(port, '/api/game-files', { action: 'edition', edition: 'hd' }),
-    500,
-    'internal',
-    'gateway 500 /api/game-files selectEdition throw',
     { extraSecrets: f.secrets },
   );
 

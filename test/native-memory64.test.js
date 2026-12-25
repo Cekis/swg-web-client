@@ -4,7 +4,7 @@ import { bindArchives } from '../public/native/boot.mjs';
 
 const file = { name: 'base.toc', id: 'a'.repeat(32), bytes: 72, priority: 0 };
 const loose = { name: 'texture/track.dds', id: 'b'.repeat(32), bytes: 128 };
-const catalog = { version: 1, edition: 'hd', files: [file], loose: [loose] };
+const catalog = { version: 1, edition: 'source', files: [file], playerFiles: [loose] };
 
 // Model just the live allocation. A high address should not require a
 // multi-gigabyte allocation in every developer's test run.

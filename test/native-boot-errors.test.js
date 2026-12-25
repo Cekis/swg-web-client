@@ -50,17 +50,17 @@ const BASE_FORBIDDEN = [
 let fixtureCounter = 0;
 
 function makeConfig(overrides = {}) {
-  const edition = overrides.edition ?? 'hd';
-  const hd = edition === 'hd';
+  const edition = overrides.edition ?? 'source';
+  const source = edition === 'source';
   return {
     ready: true,
     bootId: 'a'.repeat(32),
     edition,
     entry: `boot-err-fixture-${++fixtureCounter}.mjs`,
     present: 'draw',
-    cfgs: hd ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
-    args: hd ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--'],
-    profileNamespace: `swg-v1-${edition}-0123456789ab`,
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
+    args: ['--'],
+    profileNamespace: `swg-v1-${edition === 'source' ? 'hd' : edition}-0123456789ab`,
     udp: 'ws://127.0.0.1:41002/udp',
     archives: true,
     ...overrides,
@@ -70,9 +70,9 @@ function makeConfig(overrides = {}) {
 function makeManifest(overrides = {}) {
   return {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'sku0_client.toc', id: 'b'.repeat(32), bytes: 72, priority: 0 }],
-    loose: [{ name: 'texture/panel.dds', id: 'c'.repeat(32), bytes: 128 }],
+    playerFiles: [{ name: 'texture/panel.dds', id: 'c'.repeat(32), bytes: 128 }],
     ...overrides,
   };
 }
@@ -433,7 +433,7 @@ test('boot() rejects on archive manifest fetch failure and sends required boot h
 
   const tel = globalThis.__swgBootTelemetry;
   assertCleanTelemetry(tel, { extraForbidden: [config.bootId, config.profileNamespace, config.entry, 'manifest-fail'] });
-  assert.equal(tel.edition, 'hd');
+  assert.equal(tel.edition, 'source');
   assert.equal(tel.present, 'draw');
   assert.equal(tel.cfgCount, 3);
   assert.equal(typeof tel.stages.configMs, 'number');
@@ -444,7 +444,7 @@ test('boot() rejects on archive manifest fetch failure and sends required boot h
 test('boot() rejects when catalog edition differs from config edition (edition change mid-boot)', async t => {
   installBootEnv(t);
   const { doc } = makeDom();
-  const config = makeConfig({ edition: 'hd' });
+  const config = makeConfig({ edition: 'source' });
   const manifest = makeManifest({ edition: 'historical' });
 
   t.mock.method(globalThis, 'fetch', async url => {
@@ -457,7 +457,7 @@ test('boot() rejects when catalog edition differs from config edition (edition c
 
   const tel = globalThis.__swgBootTelemetry;
   assertCleanTelemetry(tel, { extraForbidden: [config.bootId, config.profileNamespace, config.entry, 'historical'] });
-  assert.equal(tel.edition, 'hd');
+  assert.equal(tel.edition, 'source');
   assert.equal(typeof tel.stages.configMs, 'number');
   assert.equal(typeof tel.stages.manifestMs, 'number');
   assert.equal(tel.stages.wasmImportMs, null);
@@ -632,7 +632,7 @@ test('boot() rejects when selection or edition changes mid-boot (post-cfg and pr
 
       const tel = globalThis.__swgBootTelemetry;
       assertCleanTelemetry(tel, { extraForbidden: [config.bootId, config.profileNamespace, config.entry, 'historical'] });
-      assert.equal(tel.edition, 'hd');
+      assert.equal(tel.edition, 'source');
       assert.equal(typeof tel.stages.cfgsMs, 'number');
       if (scenario.expectArchiveBind) {
         assert.equal(typeof tel.stages.profileMs, 'number');

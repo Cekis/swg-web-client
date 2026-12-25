@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -17,7 +18,6 @@ import { fileURLToPath } from 'node:url';
 import { gateway } from '../server.js';
 import { parseRange } from '../lib/native-app.js';
 import { nativeCoverage } from '../lib/native-coverage.js';
-import { environmentProfiles } from '../lib/native-environment.js';
 import { historicalFiles } from '../lib/native-historical.js';
 import { attachUdpRelay, encodeFrame, FrameReader } from '../lib/udp-relay.js';
 import { boot } from '../public/native/boot.mjs';
@@ -127,10 +127,8 @@ function makeFixture(t) {
   stockTre.write('EERT', 0, 'latin1');
   const hdTre = Buffer.alloc(64, 0x42);
   hdTre.write('EERT', 0, 'latin1');
-  const defaultLights = Buffer.alloc(24, 0x11);
   writeFileSync(join(gameDir, 'stock.tre'), stockTre);
   writeFileSync(join(gameDir, 'hd.tre'), hdTre);
-  writeFileSync(join(gameDir, 'defaultLights.iff'), defaultLights);
   writeFileSync(
     join(gameDir, 'client.cfg'),
     '[SharedFile]\nsearchTree_00_0=stock.tre\n[ClientGraphics]\nscreenWidth=1024\n[NextGen]\nenabled=1\n',
@@ -154,21 +152,15 @@ function makeFixture(t) {
       },
       {
         name: 'hd.tre',
-        role: 'hd',
-        priority: 1,
+        role: 'hd',   // a row of another version, never served
+        priority: 60,
         bytes: hdTre.length,
         head: 32,
         sha256: sha256(hdTre.subarray(0, 32)),
       },
     ]),
   );
-  writeFileSync(
-    join(appDir, 'loose.json'),
-    JSON.stringify([
-      { name: 'defaultLights.iff', bytes: defaultLights.length, sha256: sha256(defaultLights) },
-    ]),
-  );
-  return { dir, appDir, gameDir, stockTre, hdTre, defaultLights, wasmBytes };
+  return { dir, appDir, gameDir, stockTre, wasmBytes };
 }
 
 function makeFakeDoc(hash = '') {
@@ -352,12 +344,14 @@ test('F5-696: cross-boundary stock.mjs + native-historical.js deterministic fuzz
   assert.equal(filterStockConfig('client.cfg', '[ClientGraphics]\nfoo=1\n'), '[ClientGraphics]\nfoo=1\n');
 });
 
-test('F5-696: server.js + native-app.js + native-coverage.js + native-environment.js + boot.mjs end-to-end integration', async (t) => {
+test('F5-696: server.js + native-app.js + native-coverage.js + boot.mjs end-to-end integration', async (t) => {
   const fx = makeFixture(t);
-  let edition = 'hd';
+  const second = fx.gameDir + '-second';
+  cpSync(fx.gameDir, second, { recursive: true });
+  let folder = fx.gameDir;
   const game = {
-    status: async () => ({ ready: true, folder: fx.gameDir, edition }),
-    requireAssets: async () => ({ edition }),
+    status: async () => ({ ready: true, folder }),
+    requireAssets: async () => ({}),
     close() {},
   };
   const coverage = nativeCoverage(['object/shared/test.iff']);
@@ -368,15 +362,6 @@ test('F5-696: server.js + native-app.js + native-coverage.js + native-environmen
   t.after(() => new Promise(resolve => server.close(resolve)));
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;
-
-  // Confirm boot.mjs materials suffix matches lib/native-environment.js byte-for-byte.
-  const envProfiles = environmentProfiles(fx.wasmBytes);
-  assert.ok(envProfiles.terrain && envProfiles.materials);
-  const bootSrc = readFileSync(join(REPO_ROOT, 'public/native/boot.mjs'), 'utf8');
-  const suffixMatch = /const suffix = new TextEncoder\(\)\.encode\(\[([\s\S]*?)\]\.map/.exec(bootSrc);
-  assert.ok(suffixMatch, 'expected materials suffix list in boot.mjs');
-  const bootKeys = [...suffixMatch[1].matchAll(/'([A-Za-z0-9_]+)'/g)].map(m => m[1]);
-  assert.equal(envProfiles.materials, envProfiles.terrain + bootKeys.map(k => `${k}=1\n`).join(''));
 
   // Headers and origin/host checks across /native/* routes.
   const redir = await rawHttpGet(port, '/native');
@@ -406,18 +391,17 @@ test('F5-696: server.js + native-app.js + native-coverage.js + native-environmen
   assert.equal(dupHost.status, 400);
   assert.equal(dupHost.headers['cross-origin-embedder-policy'], 'require-corp');
 
-  // HD mem64 launch + manifest + range + coverage + environment profiles.
-  const hdCfg = await (await fetch(`${base}/native/config.json`)).json();
-  assert.equal(hdCfg.edition, 'hd');
-  assert.equal(hdCfg.memory64, true);
+  // mem64 launch + manifest + range + coverage.
+  const cfg = await (await fetch(`${base}/native/config.json`)).json();
+  assert.equal(cfg.edition, 'historical');
+  assert.equal(cfg.memory64, true);
 
-  const hdManifestRes = await fetch(`${base}/native/archive/manifest`, {
-    headers: { 'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': hdCfg.bootId },
+  const manifestRes = await fetch(`${base}/native/archive/manifest`, {
+    headers: { 'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': cfg.bootId },
   });
-  assert.equal(hdManifestRes.status, 200);
-  const hdManifest = await hdManifestRes.json();
-  assert.equal(hdManifest.files.length, 2);
-  assert.equal(hdManifest.loose.length, 1);
+  assert.equal(manifestRes.status, 200);
+  const manifest = await manifestRes.json();
+  assert.equal(manifest.files.length, 1);
 
   const staleManifest = await fetch(`${base}/native/archive/manifest`, {
     headers: { 'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': '0'.repeat(32) },
@@ -425,21 +409,12 @@ test('F5-696: server.js + native-app.js + native-coverage.js + native-environmen
   assert.equal(staleManifest.status, 409);
   assert.equal(staleManifest.headers.get('content-type'), 'application/octet-stream');
 
-  const rangeRes = await fetch(`${base}/native/archive/${hdManifest.files[0].id}`, {
+  const rangeRes = await fetch(`${base}/native/archive/${manifest.files[0].id}`, {
     headers: { 'X-SWG-Archive': 'range-v1', Range: 'bytes=0-15' },
   });
   assert.equal(rangeRes.status, 206);
   assert.equal(rangeRes.headers.get('content-range'), `bytes 0-15/${fx.stockTre.length}`);
   assert.equal((await rangeRes.arrayBuffer()).byteLength, 16);
-
-  const terrRes = await fetch(`${base}/native/terrain.cfg`, { headers: { 'X-SWG-Boot': hdCfg.bootId } });
-  assert.equal(terrRes.status, 200);
-  assert.equal(terrRes.headers.get('x-swg-materials'), '1');
-  assert.equal(await terrRes.text(), envProfiles.terrain);
-
-  const matRes = await fetch(`${base}/native/materials.cfg`, { headers: { 'X-SWG-Boot': hdCfg.bootId } });
-  assert.equal(matRes.status, 200);
-  assert.equal(await matRes.text(), envProfiles.materials);
 
   // parseRange invariants across edge inputs.
   for (const len of [0, 1, 36, 1024]) {
@@ -451,10 +426,10 @@ test('F5-696: server.js + native-app.js + native-coverage.js + native-environmen
     }
   }
 
-  // Edition switch invalidates prior bootId and isolates Historical configs.
-  edition = 'historical';
-  const terrAfterSwitch = await fetch(`${base}/native/terrain.cfg`, { headers: { 'X-SWG-Boot': hdCfg.bootId } });
-  assert.equal(terrAfterSwitch.status, 409);
+  // Another folder invalidates the prior bootId.
+  folder = second;
+  const afterSwitch = await fetch(`${base}/native/cfg/client.cfg`, { headers: { 'X-SWG-Boot': cfg.bootId } });
+  assert.equal(afterSwitch.status, 409);
 
   const histCfg = await (await fetch(`${base}/native/config.json`)).json();
   assert.equal(histCfg.edition, 'historical');

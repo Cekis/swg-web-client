@@ -753,58 +753,6 @@ for (const accepted of [true, false]) {
   });
 }
 
-for (const [name, now, offered] of [
-  ['HD is saved and complete', { hd: true, installed: true, state: 'complete' }, true],
-  ['HD is saved but still downloading, so the next start is Classic anyway', { hd: true, installed: false, state: 'downloading' }, false],
-  ['Classic is saved', { hd: false, installed: true, state: 'complete' }, false],
-  ['the choice cannot be read', null, false]])
-  test('Start in Classic on the start page: ' + name, async () => {
-    const { doc, win, get } = createDomHarness();
-    const saved = ['document', 'window', 'location', 'history', 'fetch'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
-    const opened = [], posts = [];
-    let refuse = true;
-    globalThis.document = doc;
-    globalThis.window = win;
-    win.location = globalThis.location = { hash: '', pathname: '/', assign: (url) => opened.push(url) };
-    globalThis.history = { replaceState() {} };
-    const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-    globalThis.fetch = async (url, init = {}) => {
-      if (url === '/api/target') return reply({ host: '', port: '', native: '/native/' });
-      if (url === '/api/game-files') return reply({ ready: true, folder: '/Games/SWG', count: 10, archives: 2, edition: 'historical' });
-      if (url === '/api/select-server') return reply({ selected: null });
-      if (url === '/native/hd-choice.json' && init.method === 'POST') {
-        posts.push([init.headers['X-SWG-HD'], JSON.parse(init.body)]);
-        return refuse ? reply({ error: 'selection' }, 500) : reply({ ...now, hd: false });
-      }
-      if (url === '/native/hd-choice.json') return now ? reply(now) : reply({ error: 'selection' }, 409);
-      assert.fail('unexpected request: ' + url);
-    };
-    const settle = () => new Promise((r) => setTimeout(r, 20));
-    get('start-classic').hidden = true;
-    try {
-      await importWithPublicStubs(CLIENT_FIXTURE_URL + '-classic-' + encodeURIComponent(name));
-      await settle();
-      assert.equal(get('start-classic').hidden, !offered);
-      if (!offered) return;
-      // Not saved: the player hears it and the game does not open in HD after all.
-      get('start-classic').click();
-      await settle();
-      assert.deepEqual(opened, []);
-      assert.match(get('notice').textContent, /Classic could not be saved/);
-      assert.equal(get('notice').hidden, false);
-      refuse = false;
-      get('start-classic').click();
-      await settle();
-      assert.deepEqual(posts, [['1', { hd: false }], ['1', { hd: false }]]);
-      assert.deepEqual(opened, ['/native/']);
-      assert.equal(get('start-classic').hidden, true);
-      assert.equal(get('notice').hidden, true);
-    } finally {
-      win.dispatchEvent('pagehide');
-      for (const [k, desc] of saved) desc ? Object.defineProperty(globalThis, k, desc) : delete globalThis[k];
-    }
-  });
-
 for (const at of [null, 'login-port', 'account']) {
   test('public/client.js: letters go into the account field as soon as it is there' + (at ? ', but never out of the field in use: ' + at : ''), async () => {
     const { doc, win, get } = createDomHarness();

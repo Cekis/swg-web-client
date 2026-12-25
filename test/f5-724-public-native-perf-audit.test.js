@@ -8,7 +8,6 @@ import * as audio from '../public/native/audio-zones.mjs';
 import * as bootMod from '../public/native/boot.mjs';
 import * as cull from '../public/native/frustum-hiz-cull.mjs';
 import * as haptics from '../public/native/haptics.mjs';
-import * as pbr from '../public/native/pbr-profile.mjs';
 import * as rgSlots from '../public/native/render-graph-slots.mjs';
 import * as rgV3 from '../public/native/render-graph-v3.mjs';
 import * as rgV4 from '../public/native/render-graph-v4.mjs';
@@ -332,7 +331,7 @@ test('F5-724: boot.mjs preserves silent superseded null return and fast max-cata
   assert.equal(doc2._elements.get('status').textContent, statusAfterSecond);
   assert.deepEqual(globalThis.__swgBootTelemetry, telemetryAfterSecond);
 
-  // Max-capacity bindArchives (512 tre + 1024 loose) stays fast and always frees staging buffer.
+  // Max-capacity bindArchives (512 tre + 1024 player files) stays fast and always frees staging buffer.
   let freed = 0;
   let added = 0;
   const mockMod = {
@@ -345,14 +344,14 @@ test('F5-724: boot.mjs preserves silent superseded null return and fast max-cata
   };
   const catalog = {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: Array.from({ length: 512 }, (_, i) => ({
       name: `arc_${String(i).padStart(3, '0')}.tre`,
       id: i.toString(16).padStart(32, '0'),
       bytes: 1024,
       priority: i < 100 ? i : null,
     })),
-    loose: Array.from({ length: 1024 }, (_, i) => ({
+    playerFiles: Array.from({ length: 1024 }, (_, i) => ({
       name: `texture/tex_${String(i).padStart(4, '0')}.dds`,
       id: (i + 10000).toString(16).padStart(32, '0'),
       bytes: 128,
@@ -366,14 +365,7 @@ test('F5-724: boot.mjs preserves silent superseded null return and fast max-cata
   assert.equal(freed, 1);
   assert.ok(dt < 500, `bindArchives max catalog took ${dt.toFixed(1)} ms`);
 
-  // Adversarial artworkNotice & screenSnapshot stay safe and fast.
-  assert.equal(
-    bootMod.artworkNotice(
-      { edition: 'hd', memory64: true },
-      new Map([['X-SWG-Artwork', 'local'], ['X-SWG-Artwork-Count', '1'.repeat(100_000)]]),
-    ),
-    '',
-  );
+  // Adversarial screenSnapshot stays safe.
   assert.equal(
     bootMod.screenSnapshot({
       get swgScreen() { throw new Error('boom'); },
@@ -447,18 +439,13 @@ test('F5-724: audio-zones, frustum-hiz-cull, haptics, pbr-profile, and screensho
   for (let i = 0; i < 1000; i++) ctrl.rumble(undefined, 0.5, 0.5, 100);
   assert.equal(ctrl.stopAll().stopped, 1);
 
-  // pbr-profile
-  assert.equal(pbr.normalizeTextureStem('\\/'.repeat(50_000) + 'Armor.dds'), 'armor');
   const sidecar = {
     families: { default_dielectric: { roughness: 0.68, metallic: 0, F0: 0.04, blendModeHint: 'opaque' } },
     curated_overrides: Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`ovr_${i}_k`, { family: 'default_dielectric', roughness: 0.4 }])),
     pattern_rules: Array.from({ length: 100 }, (_, i) => ({ priority: i, family: 'default_dielectric', regex: `pat_${i}_[a-z]+` })),
     pixel_program_rules: Array.from({ length: 50 }, (_, i) => ({ contains: `ps_rule_${i}`, roughness_delta: 0.01 })),
   };
-  assert.equal(pbr.validateSidecar(sidecar).ok, true);
-  const resolver = pbr.createPbrProfileResolver(sidecar);
   const pp = 'x'.repeat(50_000);
-  assert.equal(resolver.resolve('no_match.dds', { pixelProgram: pp }).family, 'default_dielectric');
 
   // screenshots
   assert.equal(shots.sanitizeDownloadName('a' + '._-'.repeat(50_000) + '.tga'), 'a.tga');

@@ -127,7 +127,7 @@ before(() => {
   writeFileSync(join(shipTemplateRepo, 'tools', 'flywheel-eval.mjs'), DEFAULT_EVAL_SOURCE, 'utf8');
   writeFileSync(join(shipTemplateRepo, 'README.md'), 'line 1\nline 2\n', 'utf8');
 
-  tplGit(shipTemplateRepo, ['init', '-q', '-b', 'hd-remaster-64bit']);
+  tplGit(shipTemplateRepo, ['init', '-q', '-b', 'work-branch']);
   tplGit(shipTemplateRepo, ['config', 'user.name', 'Test User']);
   tplGit(shipTemplateRepo, ['config', 'user.email', 'test@example.invalid']);
   tplGit(shipTemplateRepo, ['config', 'commit.gpgSign', 'false']);
@@ -138,9 +138,9 @@ before(() => {
 
   tplGit(shipTemplateRepo, ['push', '-q', shipTemplateOrigin, `${shipTemplateHead}:refs/heads/main`]);
   tplGit(shipTemplateRepo, ['push', '-q', shipTemplateFork, `${shipTemplateHead}:refs/heads/main`]);
-  tplGit(shipTemplateRepo, ['push', '-q', shipTemplateFork, `${shipTemplateHead}:refs/heads/hd-remaster-64bit`]);
+  tplGit(shipTemplateRepo, ['push', '-q', shipTemplateFork, `${shipTemplateHead}:refs/heads/work-branch`]);
   tplGit(shipTemplateRepo, ['update-ref', 'refs/remotes/fork/main', shipTemplateHead]);
-  tplGit(shipTemplateRepo, ['update-ref', 'refs/remotes/fork/hd-remaster-64bit', shipTemplateHead]);
+  tplGit(shipTemplateRepo, ['update-ref', 'refs/remotes/fork/work-branch', shipTemplateHead]);
   shipTemplateRepoConfig = readFileSync(join(shipTemplateRepo, '.git', 'config'), 'utf8');
 });
 
@@ -149,7 +149,7 @@ after(() => {
 });
 
 function createShipHarness(t, {
-  branch = 'hd-remaster-64bit',
+  branch = 'work-branch',
   originPushUrl = 'no_push',
   forkUrl = VALID_FORK_URL,
   forkPushUrl = null,
@@ -193,7 +193,7 @@ function createShipHarness(t, {
   };
 
   let initialHead;
-  if (branch === 'hd-remaster-64bit' && evalSource === DEFAULT_EVAL_SOURCE) {
+  if (branch === 'work-branch' && evalSource === DEFAULT_EVAL_SOURCE) {
     cpSync(shipTemplateOrigin, bareOrigin, { recursive: true });
     cpSync(shipTemplateFork, bareFork, { recursive: true });
     cpSync(shipTemplateRepo, repo, { recursive: true });
@@ -241,14 +241,14 @@ function createShipHarness(t, {
 
     git(repo, ['push', '-q', bareOrigin, `${initialHead}:refs/heads/main`]);
     git(repo, ['push', '-q', bareFork, `${initialHead}:refs/heads/main`]);
-    git(repo, ['push', '-q', bareFork, `${initialHead}:refs/heads/hd-remaster-64bit`]);
+    git(repo, ['push', '-q', bareFork, `${initialHead}:refs/heads/work-branch`]);
 
     git(repo, ['remote', 'add', 'origin', VALID_ORIGIN_URL]);
     if (originPushUrl !== null) git(repo, ['remote', 'set-url', '--push', 'origin', originPushUrl]);
     git(repo, ['remote', 'add', 'fork', forkUrl]);
     if (forkPushUrl !== null) git(repo, ['remote', 'set-url', '--push', 'fork', forkPushUrl]);
     git(repo, ['update-ref', 'refs/remotes/fork/main', initialHead]);
-    git(repo, ['update-ref', 'refs/remotes/fork/hd-remaster-64bit', initialHead]);
+    git(repo, ['update-ref', 'refs/remotes/fork/work-branch', initialHead]);
   }
 
   if (preReceiveHook) {
@@ -330,7 +330,7 @@ function createEvalHarness(t, testFiles) {
     GIT_TERMINAL_PROMPT: '0',
   };
   for (const args of [
-    ['init', '-q', '-b', 'hd-remaster-64bit'],
+    ['init', '-q', '-b', 'work-branch'],
     ['config', 'user.name', 'Eval Test'],
     ['config', 'user.email', 'eval@example.invalid'],
     ['add', '.'],
@@ -395,7 +395,6 @@ test('flywheel-ship succeeds when checked out directly on local/akilleez-flywhee
   assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
   const head = h.git(h.repo, ['rev-parse', 'HEAD']).stdout.trim();
   assert.equal(h.git(h.bareFork, ['rev-parse', 'refs/heads/main']).stdout.trim(), head);
-  assert.equal(h.git(h.bareFork, ['rev-parse', 'refs/heads/hd-remaster-64bit']).stdout.trim(), head);
   assert.equal(h.git(h.bareOrigin, ['rev-parse', 'refs/heads/main']).stdout.trim(), h.initialHead);
 });
 
@@ -451,20 +450,7 @@ test('flywheel-ship preserves pre-existing clean paused rebase instead of aborti
   assert.equal(h.readLines(h.evalLog).length, 0);
 });
 
-test('flywheel-ship reports partial push, merge-base errors, and signal kills explicitly', t => {
-  // Partial push: fork/main succeeds, fork/hd-remaster-64bit fails.
-  const hPartial = createShipHarness(t, {
-    preReceiveHook: '#!/bin/sh\nwhile read old new ref; do if [ "$ref" = "refs/heads/hd-remaster-64bit" ]; then echo "hd branch locked" >&2; exit 1; fi; done\n',
-  });
-  writeFileSync(join(hPartial.repo, 'p.txt'), 'partial\n', 'utf8');
-  hPartial.git(hPartial.repo, ['add', 'p.txt']);
-  const rPartial = hPartial.runShip(['-m', 'partial push test']);
-  assert.notEqual(rPartial.status, 0);
-  const partialHead = hPartial.git(hPartial.repo, ['rev-parse', 'HEAD']).stdout.trim();
-  assert.match(rPartial.stderr, new RegExp(`Partial push: fork/main was already pushed to ${partialHead.slice(0, 7)}`));
-  assert.equal(hPartial.git(hPartial.bareFork, ['rev-parse', 'refs/heads/main']).stdout.trim(), partialHead);
-  assert.equal(hPartial.git(hPartial.bareFork, ['rev-parse', 'refs/heads/hd-remaster-64bit']).stdout.trim(), hPartial.initialHead);
-
+test('flywheel-ship reports merge-base errors, and signal kills explicitly', t => {
   // merge-base --is-ancestor exit 128 must abort instead of triggering a rebase.
   const hMb = createShipHarness(t);
   writeFileSync(hMb.failMergeBaseFile, '128', 'utf8');

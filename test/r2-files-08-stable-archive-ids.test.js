@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { request } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, statSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, statSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gateway } from '../server.js';
@@ -85,20 +85,21 @@ test('R2-FILES-08 ids survive a gateway restart on the same port while files are
   assert.deepEqual(Buffer.from(await r.arrayBuffer()), f.tre.subarray(0, 16));
 });
 
-test('R2-FILES-08 a running client keeps its edition after another tab switches and back', async t => {
+test('R2-FILES-08 a running client keeps its files after another tab switches to another folder and back', async t => {
   const f = fixture(t);
-  const s = await start(t, f, { secret: randomBytes(32), edition: 'hd' });
-  const hd = await (await s.archive('manifest')).json();
-  const hdOnly = hd.files.find(x => x.name === 'hd_test.tre').id;
-  s.state.edition = 'historical';
-  const hist = await (await s.archive('manifest')).json();
-  assert.equal(hist.files.some(x => x.id === hdOnly), false);
-  assert.equal((await s.archive(hdOnly, range)).status, 206);
-  s.state.edition = 'hd';
-  await (await s.archive('manifest')).json();
-  assert.equal((await s.archive(hist.files[1].id, range)).status, 206);
-  // A shared stock file keeps one id in both editions.
-  assert.equal(hist.files[1].id, hd.files[1].id);
+  const s = await start(t, f, { secret: randomBytes(32) });
+  const first = await (await s.archive('manifest')).json();
+  const id = first.files.find(x => x.name === 'data_test_00.tre').id;
+  s.state.folder = f.game + '-2';
+  cpSync(f.game, s.state.folder, { recursive: true });
+  const second = await (await s.archive('manifest')).json();
+  assert.equal(second.files.some(x => x.id === id), false);
+  assert.equal((await s.archive(id, range)).status, 206);
+  s.state.folder = f.game;
+  const again = await (await s.archive('manifest')).json();
+  assert.equal((await s.archive(second.files[1].id, range)).status, 206);
+  // An unchanged file keeps one id.
+  assert.equal(again.files.find(x => x.name === 'data_test_00.tre').id, id);
 });
 
 test('R2-FILES-08 a changed file never serves new bytes under its old id', async t => {

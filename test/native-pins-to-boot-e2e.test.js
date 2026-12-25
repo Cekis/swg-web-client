@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gateway } from '../server.js';
 import { attachArchiveCache, importArchives } from '../public/native/opfs-import.mjs';
-import { MAX_RANGE, looseRootSizes, parsePins, validateLoose } from '../lib/native-app.js';
+import { MAX_RANGE, parsePins } from '../lib/native-app.js';
+import { FIXED_LOOSE_SIZES } from '../lib/native-loose.js';
 import { bindArchives, hasArchiveExports } from '../public/native/boot.mjs';
 
 const PIN_TOOL = fileURLToPath(new URL('../tools/generate-native-pins.mjs', import.meta.url));
@@ -72,8 +73,8 @@ function makeTre5(memberKey, { payloadBytes = 256, seed = 1 } = {}) {
   };
 }
 
-// Synthesize exact-size payloads for all four looseRootSizes entries.
-function makeLooseContent(name, size, seed) {
+// Exact-size payloads for the four separate files in the game folder's root.
+function makeOwnContent(name, size, seed) {
   if (name.endsWith('.json')) {
     const prefix = Buffer.from(`{"fixture":"${name}","seed":${seed}}`, 'utf8');
     assert.ok(prefix.length <= size, `${name} prefix exceeds fixed size ${size}`);
@@ -91,94 +92,74 @@ function makePipelineFixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const appDir = join(root, 'app');
   const gameDir = join(root, 'game');
-  const hdDir = join(root, 'hd');
-  const pbrDir = join(root, 'pbr');
-  for (const d of [appDir, gameDir, hdDir, pbrDir]) mkdirSync(d);
+  for (const d of [appDir, gameDir]) mkdirSync(d);
 
   // Minimal trusted native app directory.
   writeFileSync(join(appDir, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(appDir, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
   // Loose launch configs.
-  writeFileSync(join(gameDir, 'client.cfg'), '.include "login.cfg"\n');
-  writeFileSync(join(gameDir, 'custom.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
-  writeFileSync(join(gameDir, 'remaster_gfx.cfg'), '[ClientGraphics]\n');
-  writeFileSync(join(gameDir, 'nextgen.cfg'), '[NextGen]\n');
+  writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nmaxSearchPriority=20\nsearchTOC_00_0=sku0_client.toc\n' +
+    'searchTree_00_5=data_wall_00.tre\nsearchTree_00_8=data_wall_01.tre\nsearchTree_00_9=server_00.tre\n');
 
-  // Synthesize stock TOC, full_hd TRE5 shard, and pbr_orm_sidecar TRE5 shard.
-  const tocBuf = Buffer.from('TOC synthetic v2.9 stock catalog\n'.repeat(4), 'utf8');
-  const hdName = 'full_hd_00.tre';
-  const pbrName = 'pbr_orm_sidecar_00.tre';
-  const hdTre = makeTre5('texture/hd_wall_albedo.dds', { payloadBytes: 2048, seed: 11 });
-  const pbrTre = makeTre5('texture/hd_wall_orm.dds', { payloadBytes: 1536, seed: 29 });
+  // The archive table with its two members, and one archive of a server.
+  const wallName = 'data_wall_00.tre';
+  const floorName = 'data_wall_01.tre';
+  const serverName = 'server_00.tre';
+  const members = Buffer.from(wallName + '\0' + floorName + '\0', 'latin1');
+  const tocBuf = Buffer.concat([Buffer.alloc(HEAD_BYTES), members]);
+  tocBuf.write(' COT1000', 0, 'latin1');
+  tocBuf.writeUInt32LE(2, 28);
+  tocBuf.writeUInt32LE(members.length, 32);
+  const wallTre = makeTre5('texture/wall_albedo.dds', { payloadBytes: 2048, seed: 11 });
+  const floorTre = makeTre5('texture/floor.dds', { payloadBytes: 1536, seed: 29 });
+  const serverTre = makeTre5('texture/server.dds', { payloadBytes: 512, seed: 7 });
 
   writeFileSync(join(gameDir, 'sku0_client.toc'), tocBuf);
-  writeFileSync(join(hdDir, hdName), hdTre.buf);
-  writeFileSync(join(gameDir, hdName), hdTre.buf);
-  writeFileSync(join(pbrDir, pbrName), pbrTre.buf);
-  writeFileSync(join(gameDir, pbrName), pbrTre.buf);
+  writeFileSync(join(gameDir, wallName), wallTre.buf);
+  writeFileSync(join(gameDir, serverName), serverTre.buf);
+  writeFileSync(join(gameDir, floorName), floorTre.buf);
 
-  // Synthesize all four looseRootSizes root files.
-  const looseBuffers = new Map();
-  const looseNames = [...looseRootSizes.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  looseNames.forEach((name, idx) => {
-    const size = looseRootSizes.get(name);
-    const data = makeLooseContent(name, size, idx + 1);
+  // The four separate files.
+  const ownBuffers = new Map();
+  const ownNames = [...FIXED_LOOSE_SIZES.keys()].filter(name => !name.includes('/')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  ownNames.forEach((name, idx) => {
+    const size = FIXED_LOOSE_SIZES.get(name);
+    const data = makeOwnContent(name, size, idx + 1);
     writeFileSync(join(gameDir, name), data);
-    looseBuffers.set(name, data);
+    ownBuffers.set(name, data);
   });
 
-  // Base indices containing only the stock TOC row.
-  const baseIndicesPath = join(root, 'base-indices.json');
-  const baseRows = [
-    {
-      name: 'sku0_client.toc',
-      role: 'stock',
-      priority: 0,
-      bytes: tocBuf.length,
-      head: tocBuf.length,
-      sha256: sha256(tocBuf),
-    },
-  ];
-  writeFileSync(baseIndicesPath, JSON.stringify(baseRows, null, 2) + '\n', 'utf8');
-
   const indicesPath = join(appDir, 'indices.json');
-  const loosePath = join(appDir, 'loose.json');
 
   return {
     root,
     appDir,
     gameDir,
-    hdDir,
-    pbrDir,
-    baseIndicesPath,
     indicesPath,
-    loosePath,
     tocBuf,
-    hdName,
-    hdTre,
-    pbrName,
-    pbrTre,
-    looseNames,
-    looseBuffers,
+    wallName,
+    wallTre,
+    floorName,
+    floorTre,
+    serverName,
+    serverTre,
+    ownNames,
+    ownBuffers,
   };
 }
 
 function runPinGenerator(f) {
   const res = spawnSync(process.execPath, [
     PIN_TOOL,
-    '--base-indices', f.baseIndicesPath,
-    '--hd-dir', f.hdDir,
-    '--pbr-dir', f.pbrDir,
+    '--stock-dir', f.gameDir,
     '--out-indices', f.indicesPath,
-    '--loose-dir', f.gameDir,
-    '--out-loose', f.loosePath,
   ], { encoding: 'utf8' });
   assert.equal(res.status, 0, `generate-native-pins failed:\n${res.stderr || res.stdout}`);
   return res;
 }
 
-async function startGateway(t, f, { edition = 'hd', present = 'draw' } = {}) {
+async function startGateway(t, f, { edition = 'source', present = 'draw' } = {}) {
   const state = { ready: true, folder: f.gameDir, edition };
   const game = {
     requireAssets: async () => ({ edition: state.edition }),
@@ -187,7 +168,7 @@ async function startGateway(t, f, { edition = 'hd', present = 'draw' } = {}) {
   const server = gateway(
     { host: '127.0.0.1', port: 41002 },
     game,
-    { native: { appDir: f.appDir, present } },
+    { native: { appDir: f.appDir, present, followGame: edition === 'source' } },
   );
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -261,31 +242,29 @@ function createMemory64Runtime(basePtr, expectedStagingBytes) {
 }
 
 function assertNoHostPaths(bodyText, f) {
-  for (const fragment of [f.root, f.appDir, f.gameDir, f.hdDir, f.pbrDir, '/tmp', '/home', '/mnt', '\\']) {
+  for (const fragment of [f.root, f.appDir, f.gameDir, '/tmp', '/home', '/mnt', '\\']) {
     assert.equal(bodyText.includes(fragment), false, `response leaked host path fragment: ${fragment}`);
   }
 }
 
-test('full 64-bit HD pipeline: synthesize -> generate pins -> gateway boot -> Range slices -> Memory64 bindArchives', async t => {
+test('full 64-bit pipeline: synthesize -> generate pins -> gateway boot -> Range slices -> Memory64 bindArchives', async t => {
   const f = makePipelineFixture(t);
 
-  // 1 & 2. Run tools/generate-native-pins.mjs to produce indices.json and loose.json.
+  // 1 & 2. Run tools/generate-native-pins.mjs to produce indices.json.
   const pinRun = runPinGenerator(f);
-  assert.match(pinRun.stdout, /indices: wrote 3 validated rows/);
-  assert.match(pinRun.stdout, /loose: wrote 4 validated rows/);
+  assert.match(pinRun.stdout, /indices: wrote 4 validated rows/);
 
   const pins = parsePins(readFileSync(f.indicesPath, 'utf8'));
-  const loosePins = validateLoose(JSON.parse(readFileSync(f.loosePath, 'utf8')), 'hd');
-  assert.equal(pins.length, 3);
+  assert.equal(pins.length, 4);
   assert.deepEqual(pins.map(r => [r.name, r.role, r.priority]), [
     ['sku0_client.toc', 'stock', 0],
-    [f.hdName, 'hd', 60],
-    [f.pbrName, 'hd', 85],
+    [f.wallName, 'stock', 5],
+    [f.floorName, 'stock', 8],
+    [f.serverName, 'source', 9],
   ]);
-  assert.deepEqual(loosePins.map(r => [r.name, r.bytes]), f.looseNames.map(n => [n, looseRootSizes.get(n)]));
 
   // 3. Boot real gateway() wired to createNativeApp.
-  const gw = await startGateway(t, f, { edition: 'hd', present: 'draw' });
+  const gw = await startGateway(t, f, { edition: 'source', present: 'draw' });
 
   // Pin sidecars must never be publicly served.
   assert.equal((await gw.get('/native/indices.json')).status, 404);
@@ -301,15 +280,15 @@ test('full 64-bit HD pipeline: synthesize -> generate pins -> gateway boot -> Ra
   assertNoHostPaths(configText, f);
   const config = JSON.parse(configText);
   assert.equal(config.ready, true);
-  assert.equal(config.edition, 'hd');
+  assert.equal(config.edition, 'source');
   assert.equal(config.entry, 'SwgClient.mjs');
   assert.equal(config.present, 'draw');
   assert.equal(config.archives, true);
   assert.equal(config.udp, `ws://127.0.0.1:${gw.port}/udp`);
   assert.match(config.profileNamespace, /^swg-v1-hd-[0-9a-f]{12}$/);
   assert.match(config.bootId, /^[0-9a-f]{32}$/);
-  assert.deepEqual(config.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
-  assert.deepEqual(config.cfgs, ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
+  assert.deepEqual(config.args, ['--']);
+  assert.deepEqual(config.cfgs, ['client.cfg']);
 
   // /native/status.json (read-only snapshot, no bootId).
   const statusRes = await gw.get('/native/status.json');
@@ -318,7 +297,7 @@ test('full 64-bit HD pipeline: synthesize -> generate pins -> gateway boot -> Ra
   assertNoHostPaths(statusText, f);
   const status = JSON.parse(statusText);
   assert.equal(status.ready, true);
-  assert.equal(status.edition, 'hd');
+  assert.equal(status.edition, 'source');
   assert.equal(status.archivesConfigured, true);
   assert.equal(status.profileNamespace, config.profileNamespace);
   assert.deepEqual(status.args, config.args);
@@ -346,51 +325,51 @@ test('full 64-bit HD pipeline: synthesize -> generate pins -> gateway boot -> Ra
   assertNoHostPaths(manifestText, f);
   const liveManifest = JSON.parse(manifestText);
   assert.equal(liveManifest.version, 1);
-  assert.equal(liveManifest.edition, 'hd');
-  assert.equal(liveManifest.files.length, 3);
-  assert.equal(liveManifest.loose.length, 4);
-  assert.deepEqual(liveManifest.files.map(r => r.name), ['sku0_client.toc', f.hdName, f.pbrName]);
-  assert.deepEqual(liveManifest.loose.map(r => r.name), f.looseNames);
+  assert.equal(liveManifest.edition, 'source');
+  assert.equal(liveManifest.files.length, 4);
+  assert.equal(liveManifest.playerFiles.length, 4);
+  assert.deepEqual(liveManifest.files.map(r => r.name).sort(), ['sku0_client.toc', f.wallName, f.floorName, f.serverName].sort());
+  assert.deepEqual(liveManifest.playerFiles.map(r => r.name).sort(), f.ownNames);
 
   const byArchiveName = new Map(liveManifest.files.map(r => [r.name, r]));
-  const byLooseName = new Map(liveManifest.loose.map(r => [r.name, r]));
+  const byOwnName = new Map(liveManifest.playerFiles.map(r => [r.name, r]));
 
-  // Range slices for full_hd TRE5 shard (header + index region).
-  const hdEntry = byArchiveName.get(f.hdName);
-  assert.equal(hdEntry.bytes, f.hdTre.bytes);
-  const hdHeadSlice = await gw.get(`/native/archive/${hdEntry.id}`, {
+  // Range slices for a TREE archive (header + index region).
+  const wallEntry = byArchiveName.get(f.wallName);
+  assert.equal(wallEntry.bytes, f.wallTre.bytes);
+  const wallHeadSlice = await gw.get(`/native/archive/${wallEntry.id}`, {
     'X-SWG-Archive': 'range-v1',
     Range: `bytes=0-${HEAD_BYTES - 1}`,
   });
-  assert.equal(hdHeadSlice.status, 206);
-  assert.equal(hdHeadSlice.headers.get('accept-ranges'), 'bytes');
-  assert.equal(hdHeadSlice.headers.get('content-range'), `bytes 0-${HEAD_BYTES - 1}/${f.hdTre.bytes}`);
-  assert.deepEqual(Buffer.from(await hdHeadSlice.arrayBuffer()), f.hdTre.buf.subarray(0, HEAD_BYTES));
+  assert.equal(wallHeadSlice.status, 206);
+  assert.equal(wallHeadSlice.headers.get('accept-ranges'), 'bytes');
+  assert.equal(wallHeadSlice.headers.get('content-range'), `bytes 0-${HEAD_BYTES - 1}/${f.wallTre.bytes}`);
+  assert.deepEqual(Buffer.from(await wallHeadSlice.arrayBuffer()), f.wallTre.buf.subarray(0, HEAD_BYTES));
 
-  const hdIdxStart = f.hdTre.indexOffset;
-  const hdIdxEnd = f.hdTre.indexOffset + f.hdTre.indexSize - 1;
-  const hdIdxSlice = await gw.get(`/native/archive/${hdEntry.id}`, {
+  const wallIdxStart = f.wallTre.indexOffset;
+  const wallIdxEnd = f.wallTre.indexOffset + f.wallTre.indexSize - 1;
+  const wallIdxSlice = await gw.get(`/native/archive/${wallEntry.id}`, {
     'X-SWG-Archive': 'range-v1',
-    Range: `bytes=${hdIdxStart}-${hdIdxEnd}`,
+    Range: `bytes=${wallIdxStart}-${wallIdxEnd}`,
   });
-  assert.equal(hdIdxSlice.status, 206);
-  assert.equal(hdIdxSlice.headers.get('content-range'), `bytes ${hdIdxStart}-${hdIdxEnd}/${f.hdTre.bytes}`);
-  assert.deepEqual(Buffer.from(await hdIdxSlice.arrayBuffer()), f.hdTre.buf.subarray(hdIdxStart, hdIdxEnd + 1));
+  assert.equal(wallIdxSlice.status, 206);
+  assert.equal(wallIdxSlice.headers.get('content-range'), `bytes ${wallIdxStart}-${wallIdxEnd}/${f.wallTre.bytes}`);
+  assert.deepEqual(Buffer.from(await wallIdxSlice.arrayBuffer()), f.wallTre.buf.subarray(wallIdxStart, wallIdxEnd + 1));
 
-  // Range slice for pbr_orm_sidecar TRE5 shard payload.
-  const pbrEntry = byArchiveName.get(f.pbrName);
-  assert.equal(pbrEntry.bytes, f.pbrTre.bytes);
-  const pbrSlice = await gw.get(`/native/archive/${pbrEntry.id}`, {
+  // Range slice for the payload of another archive.
+  const floorEntry = byArchiveName.get(f.floorName);
+  assert.equal(floorEntry.bytes, f.floorTre.bytes);
+  const floorSlice = await gw.get(`/native/archive/${floorEntry.id}`, {
     'X-SWG-Archive': 'range-v1',
     Range: 'bytes=36-547',
   });
-  assert.equal(pbrSlice.status, 206);
-  assert.equal(pbrSlice.headers.get('content-range'), `bytes 36-547/${f.pbrTre.bytes}`);
-  assert.deepEqual(Buffer.from(await pbrSlice.arrayBuffer()), f.pbrTre.buf.subarray(36, 548));
+  assert.equal(floorSlice.status, 206);
+  assert.equal(floorSlice.headers.get('content-range'), `bytes 36-547/${f.floorTre.bytes}`);
+  assert.deepEqual(Buffer.from(await floorSlice.arrayBuffer()), f.floorTre.buf.subarray(36, 548));
 
-  // Range slices for loose root files: full small file + high-offset slice past MAX_RANGE.
-  const lightsEntry = byLooseName.get('defaultLights.iff');
-  const lightsBuf = f.looseBuffers.get('defaultLights.iff');
+  // Range slices for separate root files: full small file + high-offset slice past MAX_RANGE.
+  const lightsEntry = byOwnName.get('defaultLights.iff');
+  const lightsBuf = f.ownBuffers.get('defaultLights.iff');
   const lightsSlice = await gw.get(`/native/archive/${lightsEntry.id}`, {
     'X-SWG-Archive': 'range-v1',
     Range: `bytes=0-${lightsBuf.length - 1}`,
@@ -399,8 +378,8 @@ test('full 64-bit HD pipeline: synthesize -> generate pins -> gateway boot -> Ra
   assert.equal(lightsSlice.headers.get('content-range'), `bytes 0-${lightsBuf.length - 1}/${lightsBuf.length}`);
   assert.deepEqual(Buffer.from(await lightsSlice.arrayBuffer()), lightsBuf);
 
-  const reverbEntry = byLooseName.get('reverb_zones.json');
-  const reverbBuf = f.looseBuffers.get('reverb_zones.json');
+  const reverbEntry = byOwnName.get('reverb_zones.json');
+  const reverbBuf = f.ownBuffers.get('reverb_zones.json');
   const reverbStart = 2700000;
   const reverbEnd = reverbBuf.length - 1;
   assert.ok(reverbStart > MAX_RANGE && reverbEnd - reverbStart < MAX_RANGE);
@@ -414,28 +393,29 @@ test('full 64-bit HD pipeline: synthesize -> generate pins -> gateway boot -> Ra
 
   // 4. Bind the live manifest into bindArchives() using Memory64 BigInt pointers (> 4 GiB).
   const basePtr = 0x100000080n;
-  const wasm64 = createMemory64Runtime(basePtr, 296); // 260-byte name + 36-byte id with loose files present
+  const wasm64 = createMemory64Runtime(basePtr, 296); // 260-byte name + 36-byte id with separate files present
   let telemetry = null;
   const mounts = bindArchives(wasm64, liveManifest, info => { telemetry = info; });
 
   assert.deepEqual(mounts, [
     { name: 'sku0_client.toc', priority: 0 },
-    { name: f.hdName, priority: 60 },
-    { name: f.pbrName, priority: 85 },
+    { name: f.wallName, priority: 5 },
+    { name: f.floorName, priority: 8 },
+    { name: f.serverName, priority: 9 },
   ]);
   for (let i = 1; i < mounts.length; i++) {
     assert.ok(mounts[i - 1].priority < mounts[i].priority, 'mounts must be strictly sorted by priority');
   }
-  assert.deepEqual(telemetry, { memory64: true, archiveCount: 7 });
-  assert.equal(wasm64.registered.length, 7);
+  assert.deepEqual(telemetry, { memory64: true, archiveCount: 8 });
+  assert.equal(wasm64.registered.length, 8);
   assert.deepEqual(
     wasm64.registered.map(r => [r.name, r.id, r.bytes]),
-    [...liveManifest.files, ...liveManifest.loose].map(r => [r.name, r.id, r.bytes]),
+    [...liveManifest.files, ...liveManifest.playerFiles].map(r => [r.name, r.id, r.bytes]),
   );
   assert.deepEqual(wasm64.freed, [basePtr]);
 });
 
-test('historical edition excludes HD/loose pins and enforces archive protocol guards', async t => {
+test('historical edition excludes server archives and separate files and enforces archive protocol guards', async t => {
   const f = makePipelineFixture(t);
   runPinGenerator(f);
   const gw = await startGateway(t, f, { edition: 'historical', present: 'canvas' });
@@ -447,64 +427,63 @@ test('historical edition excludes HD/loose pins and enforces archive protocol gu
   assert.equal(manifestRes.status, 200);
   const liveManifest = await manifestRes.json();
   assert.equal(liveManifest.edition, 'historical');
-  assert.deepEqual(liveManifest.files.map(r => r.name), ['sku0_client.toc']);
-  assert.equal('loose' in liveManifest, false);
+  assert.deepEqual(liveManifest.files.map(r => r.name).sort(), [f.wallName, f.floorName, 'sku0_client.toc']);
+  assert.equal('playerFiles' in liveManifest, false);
 
   // Oversized Range (> MAX_RANGE) returns 416.
-  const tocId = liveManifest.files[0].id;
+  const tocId = liveManifest.files.find(r => r.name === 'sku0_client.toc').id;
   const tooWide = await gw.get(`/native/archive/${tocId}`, {
     'X-SWG-Archive': 'range-v1',
     Range: `bytes=0-${MAX_RANGE}`,
   });
   assert.equal(tooWide.status, 416);
 
-  // Without loose rows, bindArchives allocates the compact 132-byte staging buffer (96 + 36).
+  // Without separate files, bindArchives allocates the compact 132-byte staging buffer (96 + 36).
   const basePtr = 0x100000100n;
   const wasm64 = createMemory64Runtime(basePtr, 132);
   let telemetry = null;
   const mounts = bindArchives(wasm64, liveManifest, info => { telemetry = info; });
-  assert.deepEqual(mounts, [{ name: 'sku0_client.toc', priority: 0 }]);
-  assert.deepEqual(telemetry, { memory64: true, archiveCount: 1 });
+  assert.deepEqual(mounts.map(m => m.priority), [0, 5, 8]);
+  assert.deepEqual(telemetry, { memory64: true, archiveCount: 3 });
   assert.deepEqual(wasm64.freed, [basePtr]);
 });
 
-test('tampering a pinned loose root file or TRE shard after pin generation fails closed with 409', async t => {
+test('tampering a pinned archive before or after the list is served fails closed with 409', async t => {
   const f = makePipelineFixture(t);
   runPinGenerator(f);
 
-  // Mutate one byte inside reverb_zones.json -> manifest admission must fail closed.
-  const tamperedLoose = Buffer.from(f.looseBuffers.get('reverb_zones.json'));
-  tamperedLoose[tamperedLoose.length - 1] ^= 0x01;
-  writeFileSync(join(f.gameDir, 'reverb_zones.json'), tamperedLoose);
-
-  const gwBadLoose = await startGateway(t, f, { edition: 'hd' });
-  const badManifest = await gwBadLoose.get('/native/archive/manifest', { 'X-SWG-Archive': 'range-v1' });
+  // Another header than the pinned one: no list is served.
+  const changed = Buffer.from(f.wallTre.buf);
+  changed[8] ^= 0x01;
+  writeFileSync(join(f.gameDir, f.wallName), changed);
+  const gwBad = await startGateway(t, f, { edition: 'historical' });
+  const badManifest = await gwBad.get('/native/archive/manifest', { 'X-SWG-Archive': 'range-v1' });
   assert.equal(badManifest.status, 409);
   assert.deepEqual(await badManifest.json(), { error: 'archives' });
 
-  // Restore loose file, admit manifest cleanly, then mutate a TRE shard byte -> Range slice fails closed.
-  writeFileSync(join(f.gameDir, 'reverb_zones.json'), f.looseBuffers.get('reverb_zones.json'));
-  const gwOk = await startGateway(t, f, { edition: 'hd' });
+  // The right file again: served, then one byte changes and the next slice fails closed.
+  writeFileSync(join(f.gameDir, f.wallName), f.wallTre.buf);
+  const gwOk = await startGateway(t, f, { edition: 'historical' });
   const okManifestRes = await gwOk.get('/native/archive/manifest', { 'X-SWG-Archive': 'range-v1' });
   assert.equal(okManifestRes.status, 200);
   const okManifest = await okManifestRes.json();
-  const hdId = okManifest.files.find(r => r.name === f.hdName).id;
+  const wallId = okManifest.files.find(r => r.name === f.wallName).id;
 
-  const tamperedTre = Buffer.from(f.hdTre.buf);
+  const tamperedTre = Buffer.from(f.wallTre.buf);
   tamperedTre[HEAD_BYTES] ^= 0xff;
-  writeFileSync(join(f.gameDir, f.hdName), tamperedTre);
+  writeFileSync(join(f.gameDir, f.wallName), tamperedTre);
 
-  const badSlice = await gwOk.get(`/native/archive/${hdId}`, {
+  const badSlice = await gwOk.get(`/native/archive/${wallId}`, {
     'X-SWG-Archive': 'range-v1',
     Range: 'bytes=0-63',
   });
   assert.equal(badSlice.status, 409);
 });
 
-test('whole-file pins cross chunk boundaries and expose only the selected edition to the browser', async t => {
+test('whole-file pins cross chunk boundaries and expose only the served rows to the browser', async t => {
   const f = makePipelineFixture(t);
   const large = makeTre5('texture/long.dds', { payloadBytes: 1048576 - HEAD_BYTES - 7 });
-  for (const dir of [f.hdDir, f.gameDir]) writeFileSync(join(dir, f.hdName), large.buf);
+  writeFileSync(join(f.gameDir, f.wallName), large.buf);
   runPinGenerator(f);
   const existing = parsePins(readFileSync(f.indicesPath, 'utf8'));
   assert.ok(existing.every(row => !Object.hasOwn(row, 'fileSha256')));
@@ -517,29 +496,26 @@ test('whole-file pins cross chunk boundaries and expose only the selected editio
   const pinned = parsePins(text);
   assert.deepEqual(pinned.map(({ fileSha256, ...row }) => row), existing);
   const expected = new Map([
-    ['sku0_client.toc', sha256(f.tocBuf)], [f.hdName, sha256(large.buf)], [f.pbrName, sha256(f.pbrTre.buf)],
+    ['sku0_client.toc', sha256(f.tocBuf)], [f.wallName, sha256(large.buf)], [f.floorName, sha256(f.floorTre.buf)], [f.serverName, sha256(f.serverTre.buf)],
   ]);
   for (const row of pinned) assert.equal(row.fileSha256, expected.get(row.name));
-  assert.notEqual(pinned.find(row => row.name === f.hdName).fileSha256, large.headHash);
+  assert.notEqual(pinned.find(row => row.name === f.wallName).fileSha256, large.headHash);
 
-  for (const edition of ['historical', 'hd']) {
-    const gw = await startGateway(t, f, { edition });
-    const response = await gw.get('/native/archive/manifest', { 'X-SWG-Archive': 'range-v1' });
-    assert.equal(response.status, 200);
-    const catalog = await response.json();
-    assert.equal(catalog.files.length, edition === 'historical' ? 1 : 3);
-    for (const row of catalog.files) {
-      if (edition === 'historical') assert.equal(row.name, 'sku0_client.toc');
-      assert.equal(row.sha256, expected.get(row.name));
-      assert.equal('fileSha256' in row, false);
-    }
-    assert.ok((catalog.loose ?? []).every(row => !('sha256' in row)));
+  const gw = await startGateway(t, f, { edition: 'historical' });
+  const response = await gw.get('/native/archive/manifest', { 'X-SWG-Archive': 'range-v1' });
+  assert.equal(response.status, 200);
+  const catalog = await response.json();
+  assert.equal(catalog.files.length, 3);
+  for (const row of catalog.files) {
+    assert.notEqual(row.name, f.serverName);
+    assert.equal(row.sha256, expected.get(row.name));
+    assert.equal('fileSha256' in row, false);
   }
 
   for (const bad of ['', '0'.repeat(63), 'A'.repeat(64), null, 1, ['a'.repeat(64)]]) {
     assert.throws(() => parsePins(JSON.stringify([{ ...existing[0], fileSha256: bad }])), /invalid archive pin/);
   }
-  const file = join(f.gameDir, f.hdName);
+  const file = join(f.gameDir, f.wallName);
   assert.match(hash(f.indicesPath, file).stderr, /overwrite a pinned archive/);
   assert.deepEqual(readFileSync(file), large.buf);
   const clean = join(f.appDir, 'unhashed.json');
@@ -622,15 +598,15 @@ function browserStore({ available = 1e9, step = 32771, stuck = '' } = {}) {
   return { storage, files, active, published };
 }
 
-test('the dedicated worker reads validated slices from the real gateway and skips loose and duplicate files', async t => {
+test('the dedicated worker reads validated slices from the real gateway and skips separate and duplicate files', async t => {
   const f = makePipelineFixture(t);
   const large = makeTre5('texture/room.dds', { payloadBytes: MAX_RANGE + 701 });
-  for (const dir of [f.hdDir, f.gameDir]) writeFileSync(join(dir, f.hdName), large.buf);
+  writeFileSync(join(f.gameDir, f.wallName), large.buf);
   runPinGenerator(f);
   const rows = parsePins(readFileSync(f.indicesPath, 'utf8'));
   for (const row of rows) row.fileSha256 = sha256(readFileSync(join(f.gameDir, row.name)));
   writeFileSync(f.indicesPath, JSON.stringify(rows));
-  const gw = await startGateway(t, f);
+  const gw = await startGateway(t, f, { edition: 'historical' });
   const script = await gw.get('/native/native-opfs-import.mjs');
   assert.equal(script.status, 200);
   assert.match(script.headers.get('content-type'), /text\/javascript/);
@@ -648,8 +624,8 @@ test('the dedicated worker reads validated slices from the real gateway and skip
     slices.push(init.headers.Range);
     return gw.get(path, init.headers);
   };
-  const loose = { name: 'defaultLights.iff', bytes: 24, id: 'a'.repeat(32) };
-  await assert.rejects(importArchives([...files, loose], store.storage, request), /Bad archive record/);
+  const own = { name: 'defaultLights.iff', bytes: 24, id: 'a'.repeat(32) };
+  await assert.rejects(importArchives([...files, own], store.storage, request), /Bad archive record/);
   const records = [...files, { ...files[0], name: 'copy.toc', id: 'b'.repeat(32) }];
   assert.equal(await importArchives(records, store.storage, request), 3);
   assert.equal(slices.length, 4);

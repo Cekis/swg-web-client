@@ -175,7 +175,7 @@ before(() => {
   writeFileSync(join(templateRepo, 'tools', 'flywheel-eval.mjs'), STUB_EVAL_SOURCE, 'utf8');
   writeFileSync(join(templateRepo, 'README.md'), 'line 1\nline 2\n', 'utf8');
 
-  runRealGit(templateRepo, ['init', '-b', 'hd-remaster-64bit']);
+  runRealGit(templateRepo, ['init', '-b', 'work-branch']);
   runRealGit(templateRepo, ['config', 'user.name', 'Test User']);
   runRealGit(templateRepo, ['config', 'user.email', 'test@example.invalid']);
   runRealGit(templateRepo, ['add', 'README.md', 'tools/flywheel-ship.mjs', 'tools/flywheel-eval.mjs']);
@@ -184,9 +184,9 @@ before(() => {
   templateHead = runRealGit(templateRepo, ['rev-parse', 'HEAD']);
   runRealGit(templateRepo, ['push', templateOrigin, `${templateHead}:refs/heads/main`]);
   runRealGit(templateRepo, ['push', templateFork, `${templateHead}:refs/heads/main`]);
-  runRealGit(templateRepo, ['push', templateFork, `${templateHead}:refs/heads/hd-remaster-64bit`]);
+  runRealGit(templateRepo, ['push', templateFork, `${templateHead}:refs/heads/work-branch`]);
   runRealGit(templateRepo, ['update-ref', 'refs/remotes/fork/main', templateHead]);
-  runRealGit(templateRepo, ['update-ref', 'refs/remotes/fork/hd-remaster-64bit', templateHead]);
+  runRealGit(templateRepo, ['update-ref', 'refs/remotes/fork/work-branch', templateHead]);
   templateRepoConfig = readFileSync(join(templateRepo, '.git', 'config'), 'utf8');
 
   runRealGit(tplRoot, ['clone', '--branch', 'main', templateFork, templateSibling]);
@@ -445,12 +445,11 @@ test('commits staged changes with -m and --message (--message takes precedence),
   assert.equal(runRealGit(h1.repo, ['status', '--porcelain']), '');
   assert.equal(runRealGit(h1.repo, ['rev-parse', 'refs/heads/local/akilleez-flywheel']), head1);
   assert.equal(getRef(h1.bareFork, 'refs/heads/main'), head1);
-  assert.equal(getRef(h1.bareFork, 'refs/heads/hd-remaster-64bit'), head1);
   assert.equal(getRef(h1.bareOrigin, 'refs/heads/main'), h1.initialHead);
   assert.match(r1.stdout, /stub eval stdout: PASS/);
   assert.match(
     r1.stdout,
-    new RegExp(`flywheel:ship: PUSHED ${head1.slice(0, 7)} -> fork/main & fork/hd-remaster-64bit \\(rebased=false, attempts=1, origin=no_push\\)`),
+    new RegExp(`flywheel:ship: PUSHED ${head1.slice(0, 7)} -> fork/main \\(rebased=false, attempts=1, origin=no_push\\)`),
   );
 
   const evals1 = readJsonLines(h1.evalLog);
@@ -475,7 +474,6 @@ test('commits staged changes with -m and --message (--message takes precedence),
   assert.equal(runRealGit(h2.repo, ['log', '-1', '--format=%s']), 'feat: long flag wins');
   const head2 = runRealGit(h2.repo, ['rev-parse', 'HEAD']);
   assert.equal(getRef(h2.bareFork, 'refs/heads/main'), head2);
-  assert.equal(getRef(h2.bareFork, 'refs/heads/hd-remaster-64bit'), head2);
   assert.equal(getRef(h2.bareOrigin, 'refs/heads/main'), h2.initialHead);
 });
 
@@ -490,7 +488,6 @@ test('ships clean working tree without creating empty commit and accepts fork UR
   assert.equal(res.status, 0, `expected success:\n${res.stdout}\n${res.stderr}`);
   assert.equal(runRealGit(h.repo, ['rev-parse', 'HEAD']), localHead);
   assert.equal(getRef(h.bareFork, 'refs/heads/main'), localHead);
-  assert.equal(getRef(h.bareFork, 'refs/heads/hd-remaster-64bit'), localHead);
   assert.equal(getRef(h.bareOrigin, 'refs/heads/main'), h.initialHead);
   assert.match(res.stdout, /rebased=false, attempts=1, origin=no_push/);
 });
@@ -507,7 +504,6 @@ test('rebases cleanly when fork/main moves forward and aborts cleanly on rebase 
 
   const pushedHead = runRealGit(hOk.repo, ['rev-parse', 'HEAD']);
   assert.equal(getRef(hOk.bareFork, 'refs/heads/main'), pushedHead);
-  assert.equal(getRef(hOk.bareFork, 'refs/heads/hd-remaster-64bit'), pushedHead);
   assert.equal(getRef(hOk.bareOrigin, 'refs/heads/main'), hOk.initialHead);
   // peerHead must be an ancestor of pushedHead
   runRealGit(hOk.repo, ['merge-base', '--is-ancestor', peerHead, pushedHead]);
@@ -525,7 +521,6 @@ test('rebases cleanly when fork/main moves forward and aborts cleanly on rebase 
   assert.equal(existsSync(join(hBad.repo, '.git', 'rebase-merge')), false);
   assert.equal(existsSync(join(hBad.repo, '.git', 'rebase-apply')), false);
   assert.equal(getRef(hBad.bareFork, 'refs/heads/main'), conflictHead);
-  assert.equal(getRef(hBad.bareFork, 'refs/heads/hd-remaster-64bit'), hBad.initialHead);
   assert.equal(readJsonLines(hBad.evalLog).length, 0);
 });
 
@@ -541,7 +536,6 @@ test('aborts without pushing when flywheel-eval fails and forwards eval output',
   assert.match(res.stderr, /stub eval stderr: gate failed/);
   assert.match(res.stderr, /flywheel-eval failed \(1\); nothing pushed\./);
   assert.equal(getRef(h.bareFork, 'refs/heads/main'), h.initialHead);
-  assert.equal(getRef(h.bareFork, 'refs/heads/hd-remaster-64bit'), h.initialHead);
   assert.equal(getRef(h.bareOrigin, 'refs/heads/main'), h.initialHead);
   const localBranchCheck = spawnSync(REAL_GIT, ['rev-parse', '--verify', 'refs/heads/local/akilleez-flywheel'], {
     cwd: h.repo,
@@ -561,7 +555,6 @@ test('retries non-fast-forward race, stops immediately on non-race error, and ca
   assert.equal(rRace.status, 0, `expected retry success:\n${rRace.stdout}\n${rRace.stderr}`);
   const headRace = runRealGit(hRace.repo, ['rev-parse', 'HEAD']);
   assert.equal(getRef(hRace.bareFork, 'refs/heads/main'), headRace);
-  assert.equal(getRef(hRace.bareFork, 'refs/heads/hd-remaster-64bit'), headRace);
   assert.equal(getRef(hRace.bareOrigin, 'refs/heads/main'), hRace.initialHead);
   assert.equal(existsSync(join(hRace.repo, 'race.txt')), true);
   assert.equal(readJsonLines(hRace.evalLog).length, 2);
@@ -581,7 +574,6 @@ test('retries non-fast-forward race, stops immediately on non-race error, and ca
     readJsonLines(hNonRace.gitLog).filter(c => c.args[0] === 'push').length,
     1,
   );
-  assert.equal(getRef(hNonRace.bareFork, 'refs/heads/hd-remaster-64bit'), hNonRace.initialHead);
 
   // Persistent non-fast-forward stops after 3 attempts
   const hCap = createHarness();
@@ -598,7 +590,6 @@ test('retries non-fast-forward race, stops immediately on non-race error, and ca
     3,
   );
   assert.equal(getRef(hCap.bareFork, 'refs/heads/main'), hCap.initialHead);
-  assert.equal(getRef(hCap.bareFork, 'refs/heads/hd-remaster-64bit'), hCap.initialHead);
 });
 
 test('a message never selects unrelated files or unstaged hunks for publication', () => {
@@ -657,7 +648,6 @@ test('an edit or a new local HEAD during evaluation never rides along on a push'
     assert.match(result.stderr, mode === 'edit' ? /Local edits appeared/ : /HEAD changed during evaluation/);
     assert.equal(readJsonLines(h.evalLog).length, retry ? 2 : 1);
     assert.equal(readJsonLines(h.gitLog).filter(c => c.args[0] === 'push').length, retry ? 1 : 0);
-    assert.equal(getRef(h.bareFork, 'refs/heads/hd-remaster-64bit'), h.initialHead);
     if (!retry) assert.equal(getRef(h.bareFork, 'refs/heads/main'), h.initialHead);
     if (mode === 'edit') assert.match(readFileSync(join(h.repo, 'README.md'), 'utf8'), /in progress/);
   }

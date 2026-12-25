@@ -1,21 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import {
-  closeSync,
-  existsSync,
-  mkdtempSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { release } from '../lib/hd-release.js';
 import { importsSharedMemory64 } from '../lib/native-width.js';
-import { archiveKey, readTree, VisualMounts } from '../lib/visual-mounts.js';
+import { archiveKey, readTree } from '../lib/visual-mounts.js';
 
 function withTempDir(t, prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -25,10 +14,6 @@ function withTempDir(t, prefix) {
 
 function fdCount() {
   return existsSync('/proc/self/fd') ? readdirSync('/proc/self/fd').length : null;
-}
-
-function makeFifo(path) {
-  execFileSync('mkfifo', [path]);
 }
 
 function iffChunk(tag, payload) {
@@ -131,49 +116,6 @@ test('visual-mounts readTree rejects bad size and uncompressed tableSize/nameSiz
   }
 });
 
-test('visual-mounts ignores FIFO config/tre files without blocking and fails closed on bad stock.sku', t => {
-  const root = withTempDir(t, 'f5-470-mounts-');
-  const client = join(root, 'client');
-  mkdirSync(client);
-  makeFifo(join(client, 'custom.cfg'));
-
-  const before = fdCount();
-  const mounts = new VisualMounts(client, 1024 * 1024);
-  assert.equal(mounts.status.mounted, 0);
-  assert.equal(mounts.status.missing, 0);
-
-  // Build a minimal valid TRE containing texture/override.dds.
-  const trePath = join(client, 'custom.tre');
-  const payload = Buffer.from('DDS ');
-  const nameBuf = Buffer.from('texture/override.dds\0', 'latin1');
-  const rowBuf = Buffer.alloc(24);
-  rowBuf.writeUInt32LE(payload.length, 4);
-  rowBuf.writeUInt32LE(36, 8);
-  rowBuf.writeUInt32LE(0, 12);
-  rowBuf.writeUInt32LE(0, 20);
-  const hdr = Buffer.alloc(36);
-  hdr.write('EERT5000', 0, 8, 'latin1');
-  hdr.writeUInt32LE(1, 8);
-  hdr.writeUInt32LE(36 + payload.length, 12);
-  hdr.writeUInt32LE(0, 16);
-  hdr.writeUInt32LE(rowBuf.length, 20);
-  hdr.writeUInt32LE(0, 24);
-  hdr.writeUInt32LE(nameBuf.length, 28);
-  hdr.writeUInt32LE(nameBuf.length, 32);
-  writeFileSync(trePath, Buffer.concat([hdr, payload, rowBuf, nameBuf]));
-  writeFileSync(join(client, 'live.cfg'), '[SharedFile]\nmaxSearchPriority=10\nsearchTree_00_5=custom.tre\n');
-
-  const mounts2 = new VisualMounts(client, 1024 * 1024);
-  assert.equal(mounts2.status.mounted, 1);
-  assert.ok(mounts2.resolve('texture/override.dds', { sku: 0 }));
-  assert.equal(mounts2.resolve('texture/override.dds', { sku: 99 }), undefined);
-  assert.equal(mounts2.resolve('texture/override.dds', { sku: -1 }), undefined);
-  assert.equal(mounts2.resolve('texture/override.dds', { sku: 'constructor' }), undefined);
-
-  const after = fdCount();
-  if (before !== null && after !== null) assert.equal(after <= before, true, `leaked FD in VisualMounts: ${before} -> ${after}`);
-});
-
 // ---------------------------------------------------------------------------
 // 7. lib/native-width.js: strict RFC 3629 UTF-8 validation on custom & import names
 // ---------------------------------------------------------------------------
@@ -216,26 +158,3 @@ test('native-width rejects invalid UTF-8 in custom section and import names whil
   assert.equal(importsSharedMemory64(sabView), true);
 });
 
-// ---------------------------------------------------------------------------
-// 8. lib/hd-release.js: static manifest integrity & no traversal
-// ---------------------------------------------------------------------------
-test('hd-release manifest contains only unique safe archive names, valid SHA-256s, and safe alias paths', () => {
-  const seen = new Set();
-  for (const group of ['starter', 'core', 'materials']) {
-    for (const row of release[group]) {
-      assert.match(row.name, /^[a-z0-9_]+\.tre$/);
-      assert.equal(seen.has(row.name), false, `duplicate archive ${row.name}`);
-      seen.add(row.name);
-      assert.match(row.sha256, /^[0-9a-f]{64}$/);
-      assert.equal(Number.isSafeInteger(row.bytes) && row.bytes > 0, true);
-      assert.equal(Number.isSafeInteger(row.files) && row.files > 0, true);
-    }
-  }
-  for (const aliases of Object.values(release.aliases)) {
-    for (const [k, v] of Object.entries(aliases)) {
-      assert.equal(archiveKey(k), true);
-      assert.equal(archiveKey(v.path), true);
-      assert.match(v.sha256, /^[0-9a-f]{64}$/);
-    }
-  }
-});

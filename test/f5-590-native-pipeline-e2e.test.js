@@ -12,7 +12,6 @@ import * as audioZones from '../public/native/audio-zones.mjs';
 import * as bootMod from '../public/native/boot.mjs';
 import * as frustumCull from '../public/native/frustum-hiz-cull.mjs';
 import * as hapticsMod from '../public/native/haptics.mjs';
-import * as pbrProfile from '../public/native/pbr-profile.mjs';
 import * as rgSlots from '../public/native/render-graph-slots.mjs';
 import * as rgV3 from '../public/native/render-graph-v3.mjs';
 import * as rgV4 from '../public/native/render-graph-v4.mjs';
@@ -27,17 +26,6 @@ const SCREENSHOTS_URL = new URL('../public/native/screenshots.mjs', import.meta.
 const NATIVE_CSS = readFileSync(new URL('../public/native/native.css', import.meta.url), 'utf8');
 const NATIVE_HTML = readFileSync(new URL('../public/native/index.html', import.meta.url), 'utf8');
 const STOCK_SRC = readFileSync(new URL('../public/native/stock.mjs', import.meta.url), 'utf8');
-
-const TERRAIN_BYTES = new TextEncoder().encode('terrainBlend=1\n');
-const MATERIALS_SUFFIX = [
-  'remasterBump', 'remasterBrdf', 'remasterLighting', 'sceneRadiance',
-  'farProgramLighting', 'leafTransmission', 'leafContinuity', 'surfaceResponse',
-  'canopyLighting', 'leafProjectedLobe', 'stockMaterialFeatures', 'mipRoughness',
-  'surfaceMaskFiltering', 'masonryIrradiance', 'masonryFilter', 'masonryInteriors',
-  'windowIrradiance', 'signedMasonrySky', 'masonryRelief', 'masonryLedgeGuard',
-  'masonryDistrictTrim', 'masonryDistricts', 'lampEmissionShoulder',
-].map(key => key + '=1\n').join('');
-const MATERIALS_BYTES = new TextEncoder().encode('terrainBlend=1\n' + MATERIALS_SUFFIX);
 
 let clientSeq = 0;
 
@@ -66,17 +54,17 @@ function fromLatin1Bytes(bytes) {
 
 function makeConfig(overrides = {}) {
   const edition = overrides.edition ?? 'historical';
-  const hd = edition === 'hd';
+  const source = edition === 'source';
   return {
     ready: true,
-    bootId: (hd ? 'b' : 'a').repeat(32),
+    bootId: (source ? 'b' : 'a').repeat(32),
     edition,
-    memory64: hd,
+    memory64: source,
     entry: `f5-590-client-${++clientSeq}.mjs`,
-    present: hd ? 'draw' : 'canvas',
-    cfgs: hd ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg', 'historical.cfg'],
-    args: hd ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--', '@historical.cfg'],
-    profileNamespace: `swg-v1-${edition}-${hd ? '22222222bbbb' : '11111111aaaa'}`,
+    present: source ? 'draw' : 'canvas',
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg', 'historical.cfg'],
+    args: source ? ['--'] : ['--', '@historical.cfg'],
+    profileNamespace: `swg-v1-${edition === 'source' ? 'hd' : edition}-${source ? '22222222bbbb' : '11111111aaaa'}`,
     udp: 'wss://relay.example.test/udp',
     archives: false,
     ...overrides,
@@ -372,43 +360,6 @@ function makeClientSource(stateKey) {
   `;
 }
 
-function makeSamplePbrSidecar() {
-  return {
-    schema_version: 1,
-    families: {
-      default_dielectric: {
-        id: 0, roughness: 0.68, metallic: 0.0, F0: 0.04, F0_from_albedo: false,
-        alphaCutout: false, blendModeHint: 'opaque',
-      },
-      metal: {
-        id: 1, roughness: 0.24, metallic: 1.0, F0: 0.04, F0_from_albedo: true,
-        alphaCutout: false, blendModeHint: 'opaque',
-      },
-      stone: {
-        id: 2, roughness: 0.82, metallic: 0.0, F0: 0.04, F0_from_albedo: false,
-        alphaCutout: false, blendModeHint: 'opaque',
-      },
-      fabric: {
-        id: 3, roughness: 0.88, metallic: 0.0, F0: 0.04, F0_from_albedo: false,
-        alphaCutout: false, blendModeHint: 'opaque',
-      },
-      foliage: {
-        id: 4, roughness: 0.62, metallic: 0.0, F0: 0.04, F0_from_albedo: false,
-        alphaCutout: true, blendModeHint: 'cutout',
-      },
-    },
-    family_aliases: { iron: 'metal' },
-    curated_overrides: {
-      alpha_hair: { family: 'fabric', alphaCutout: true, roughness: 0.35 },
-    },
-    pattern_rules: [
-      { priority: 10, regex: '^metal_', family: 'metal' },
-      { priority: 20, regex: '^stone_', family: 'stone' },
-      { priority: 30, regex: '^leaf_', family: 'foliage' },
-    ],
-  };
-}
-
 function makeSampleFootstepMap() {
   return {
     match_priority: ['metal', 'sand', 'stone'],
@@ -450,7 +401,7 @@ function makeSampleFootstepMap() {
   };
 }
 
-test('F5-590 E2E: Stock -> HD (loose PBR/audio/CSO + mem64) -> PBR resolve -> RG v4 validate -> Audio-zones -> Viewport resize/teardown -> Stock title reset', async t => {
+test('F5-590 E2E: Stock -> source (player files + mem64) -> RG v4 validate -> Audio-zones -> Viewport resize/teardown -> Stock title reset', async t => {
   const padResets = [];
   const pad = {
     index: 0,
@@ -482,7 +433,7 @@ test('F5-590 E2E: Stock -> HD (loose PBR/audio/CSO + mem64) -> PBR resolve -> RG
 
   const stockCfg = makeConfig({ edition: 'historical', archives: true });
   const hdCfg = makeConfig({
-    edition: 'hd',
+    edition: 'source',
     entry: stockCfg.entry,
     memory64: true,
     present: 'draw',
@@ -499,22 +450,11 @@ test('F5-590 E2E: Stock -> HD (loose PBR/audio/CSO + mem64) -> PBR resolve -> RG
   };
   let activeCfg = stockCfg;
   let activeManifest = stockManifest;
-  let offlineArtwork = false;
   const fetchMock = t.mock.method(globalThis, 'fetch', async url => {
     if (url === '/native/config.json') return Response.json(activeCfg);
     if (url === '/native/archive/manifest') {
       const headers = { 'content-type': 'application/json' };
-      if (offlineArtwork) {
-        headers['X-SWG-Artwork'] = 'offline';
-        headers['X-SWG-Artwork-Count'] = '0';
-      }
       return new Response(JSON.stringify(activeManifest), { status: 200, headers });
-    }
-    if (url === '/native/terrain.cfg') {
-      return new Response(TERRAIN_BYTES, { status: 200, headers: { 'content-type': 'text/plain', 'X-SWG-Materials': '1' } });
-    }
-    if (url === '/native/materials.cfg') {
-      return new Response(MATERIALS_BYTES, { status: 200, headers: { 'content-type': 'text/plain', 'X-SWG-Materials': '1' } });
     }
     if (url.startsWith('/native/cfg/')) {
       return new Response('[ClientGraphics]\nkeep=1\n', { status: 200, headers: { 'content-type': 'text/plain' } });
@@ -545,12 +485,11 @@ test('F5-590 E2E: Stock -> HD (loose PBR/audio/CSO + mem64) -> PBR resolve -> RG
   // 2. Switch Stock -> HD (memory64 + loose PBR/audio/CSO + materials.cfg + offline artwork warning)
   state.memory64 = true;
   activeCfg = hdCfg;
-  offlineArtwork = true;
   activeManifest = {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'patch_hd.tre', id: '2'.repeat(32), bytes: 2048, priority: 0 }],
-    loose: [
+    playerFiles: [
       { name: 'defaultLights.iff', id: '3'.repeat(32), bytes: 24 },
       { name: 'footstep_surface_map.json', id: '4'.repeat(32), bytes: 22926 },
       { name: 'pbr_materials.json', id: '5'.repeat(32), bytes: 27316 },
@@ -563,13 +502,12 @@ test('F5-590 E2E: Stock -> HD (loose PBR/audio/CSO + mem64) -> PBR resolve -> RG
 
   const hdModInst = await boot(stockDom.doc);
   assert.equal(hdModInst.options.canvas, stockDom.els.get('draw'));
-  assert.equal(globalThis.__swgBootTelemetry.edition, 'hd');
+  assert.equal(globalThis.__swgBootTelemetry.edition, 'source');
   assert.equal(globalThis.__swgBootTelemetry.memory64, true);
   assert.equal(globalThis.__swgBootTelemetry.archiveCount, 8);
-  assert.match(stockDom.doc.title, /artwork update unavailable/);
   assert.equal(env.listenerCount('pagehide'), 1, 'HD reboot must replace stock pagehide listener');
   assert.equal(stockUserFs.onFileWritten, null, 'stock screenshot wrapper must be detached on HD reboot');
-  assert.deepEqual(state.callMains[1].args, ['--', '@custom.cfg', '@remaster_gfx.cfg', '@hd_environment.cfg']);
+  assert.deepEqual(state.callMains[1].args, ['--']);
   assert.deepEqual(state.sealedNames[1], [
     'patch_hd.tre',
     'defaultLights.iff',
@@ -584,21 +522,6 @@ test('F5-590 E2E: Stock -> HD (loose PBR/audio/CSO + mem64) -> PBR resolve -> RG
   assert.ok(Object.isFrozen(hdSnap));
   assert.equal(hdSnap.width, 1024);
   assert.equal(hdSnap.height, 768);
-
-  // 3. PBR profile resolve
-  const sidecar = makeSamplePbrSidecar();
-  const sidecarCheck = pbrProfile.validateSidecar(sidecar);
-  assert.equal(sidecarCheck.ok, true);
-  const pbr = pbrProfile.createPbrProfileResolver(sidecar);
-  const gold = pbr.resolve('texture/metal_gold.dds', { albedoLinear: [0.95, 0.75, 0.32] });
-  assert.equal(gold.fresnelPath, 'metallic_albedo');
-  assert.ok(gold.effectiveF0[0] > pbrProfile.E510_SPEC_F0_SCALE, 'conductor F0 must not be capped at 0.16');
-  assert.ok(gold.roughness >= pbrProfile.PBR_ROUGHNESS_MIN && gold.roughness <= pbrProfile.PBR_ROUGHNESS_MAX);
-  const hair = pbr.resolve('texture/alpha_hair.dds');
-  assert.equal(hair.effectiveBlendMode, 'cutout');
-  assert.equal(hair.charClassId, pbrProfile.CHAR_CLASS_IDS.HAIR);
-  const leaf = pbr.resolve('texture/metal_trim.dds', { c7w: pbrProfile.SWG_LEAF_MARKER });
-  assert.equal(leaf.family, 'foliage');
 
   // 4. Render-graph v4 validate + cross-module alignment with frustum-hiz-cull & v3/slots
   const v4Check = rgV4.validateGraphV4();
@@ -618,9 +541,6 @@ test('F5-590 E2E: Stock -> HD (loose PBR/audio/CSO + mem64) -> PBR resolve -> RG
     translucent: frustumCull.BLEND_MODE.ALPHA_BLEND,
     additive: frustumCull.BLEND_MODE.ADDITIVE,
   };
-  for (const mode of pbrProfile.VALID_BLEND_MODES) {
-    assert.ok(Number.isInteger(blendMap[mode]), `blend mode ${mode} must map to frustum-hiz-cull BLEND_MODE`);
-  }
   for (const preset of ['1080p', '1440p', '4k']) {
     const budget = rgV4.getVramBudgetV4(preset);
     assert.ok(budget && Number.isFinite(budget.totalFullV4Bytes) && budget.totalFullV4Bytes > 0);
@@ -679,13 +599,12 @@ test('F5-590 E2E: Stock -> HD (loose PBR/audio/CSO + mem64) -> PBR resolve -> RG
   assert.equal(audioTracker.createdAudioContexts, audioTracker.closedAudioContexts);
   assert.equal(stockDom.glTracker.activeContexts, 0);
 
-  // 7. Switch HD (offline warning title) back to healthy Stock: stale title MUST reset!
+  // 7. Switch back to Stock
   state.memory64 = false;
-  offlineArtwork = false;
   activeCfg = stockCfg;
   activeManifest = stockManifest;
   await boot(stockDom.doc);
-  assert.equal(stockDom.doc.title, 'SWG native client', 'stale HD offline artwork title must reset on Stock switch');
+  assert.equal(stockDom.doc.title, 'SWG native client');
   assert.equal(globalThis.__swgScreenSnapshot(), null);
   assert.equal(globalThis.__swgBootTelemetry.edition, 'historical');
   assert.equal(env.listenerCount('pagehide'), 1);
@@ -717,7 +636,7 @@ test('F5-590 REGRESSION-1: concurrent double-init supersedes older boot cleanly 
   globalThis[stateKey] = state;
   t.after(() => { delete globalThis[stateKey]; });
 
-  const cfg1 = makeConfig({ edition: 'hd', memory64: true, present: 'draw', archives: false });
+  const cfg1 = makeConfig({ edition: 'source', memory64: true, present: 'draw', archives: false });
   const cfg2 = makeConfig({ edition: 'historical', entry: cfg1.entry, archives: false });
   registerClientHook(t, cfg1.entry, makeClientSource(stateKey));
 
@@ -762,7 +681,7 @@ test('F5-590 REGRESSION-1: concurrent double-init supersedes older boot cleanly 
   assert.equal(env.rejections.length, 0);
 });
 
-test('F5-590 REGRESSION-2: abort mid-boot cancels in-flight fetch signal, cleans up #graphics listeners, and preserves custom doc.title', async t => {
+test('F5-590 REGRESSION-2: abort mid-boot cancels in-flight fetch signal and preserves custom doc.title', async t => {
   const env = installRuntimeEnv(t);
   t.mock.method(console, 'warn', () => {});
 
@@ -813,15 +732,6 @@ test('F5-590 REGRESSION-2: abort mid-boot cancels in-flight fetch signal, cleans
   releaseFetch();
   assert.equal(await p1, null);
   assert.equal(dom.doc.title, 'Custom SWG Window', 'custom caller doc.title must never be overwritten');
-
-  // 2. Modal showModal() throw leaves zero listeners / onclick handlers
-  const modalDom = makeSyntheticDom({ hash: '#graphics', modalThrow: new Error('dialog failed') });
-  await assert.rejects(boot(modalDom.doc), /dialog failed/);
-  assert.equal(modalDom.els.get('graphics').listenerCount('close'), 0);
-  assert.equal(modalDom.els.get('terrain-current').onclick, null);
-  assert.equal(modalDom.els.get('terrain-hd').onclick, null);
-  assert.equal(modalDom.els.get('materials-hd').onclick, null);
-  assert.equal(env.listenerCount('pagehide'), 0, 'failed reboot must clear stale pagehide listener');
 
   fetchMock.mock.restore();
   assert.equal(env.rejections.length, 0);
@@ -1050,7 +960,7 @@ test('R2-BH-01: an unhandled RuntimeError rejection also stops the client; a cle
   fetchMock.mock.restore();
 });
 
-test('F5-590 invariants: stock.mjs has no stateful regexes and loose HD sizes match contract', () => {
+test('F5-590 invariants: stock.mjs has no stateful regexes and file sizes match the contract', () => {
   assert.doesNotMatch(STOCK_SRC, /\/(?:\\.|[^/\\\r\n])+\/[a-z]*[gy][a-z]*/);
   assert.equal(typeof attachUserProfile, 'function');
   assert.equal(typeof hapticsMod.createHapticsController, 'function');
@@ -1069,12 +979,12 @@ test('F5-590 invariants: stock.mjs has no stateful regexes and loose HD sizes ma
     version: 1,
     edition: 'historical',
     files: [{ name: 'a.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }],
-    loose: [{ name: 'pbr_materials.json', id: '2'.repeat(32), bytes: 27316 }],
-  }), /invalid loose file selection/);
+    playerFiles: [{ name: 'pbr_materials.json', id: '2'.repeat(32), bytes: 27316 }],
+  }), /invalid game file list/);
   assert.throws(() => bindArchives(fakeMod, {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'a.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }],
-    loose: [{ name: 'pbr_materials.json', id: '2'.repeat(32), bytes: 999 }],
-  }), /invalid loose file row/);
+    playerFiles: [{ name: 'pbr_materials.json', id: '2'.repeat(32), bytes: 999 }],
+  }), /invalid game file/);
 });

@@ -12,10 +12,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkConfiguredFeed } from '../tools/check-release-artwork.mjs';
 import { checkForbiddenTokens, checkOwnFiles } from '../tools/flywheel-doctor.mjs';
 import { parseArgs as parseSummaryArgs } from '../tools/flywheel-summary.mjs';
 import { parseArgs as parseRepoSummaryArgs } from '../tools/native-repo-summary.mjs';
+import { smallGame } from './fixtures/small-game.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const TOOL = (name) => join(REPO_ROOT, 'tools', name);
@@ -72,7 +72,7 @@ function makeFakeGitRepo(t) {
   return { dir, env };
 }
 
-test('generate-native-pins redacts unknown/duplicate options, sanitizes TRE magic, hides host paths on missing loose root, and omits stack traces', (t) => {
+test('generate-native-pins redacts unknown/duplicate options, sanitizes TRE magic, hides host paths on a missing folder, and omits stack traces', (t) => {
   const work = makeTempDir(t, 'f5-666-pins-');
 
   const credFlag = '--https://alice:s3cr3t@example.test/api?token=tok123';
@@ -90,73 +90,20 @@ test('generate-native-pins redacts unknown/duplicate options, sanitizes TRE magi
   assert.match(resFile.stderr, /\[REDACTED\]/);
 
   // Non-printable bytes in TRE magic are sanitized to '?'.
-  const hdDir = join(work, 'hd');
-  mkdirSync(hdDir);
   const badMagic = Buffer.alloc(64);
   Buffer.from([0x1b, 0x5b, 0x33, 0x31, 0x6d, 0x58, 0x07, 0x0a]).copy(badMagic, 0);
-  writeFileSync(join(hdDir, 'full_hd_esc.tre'), badMagic);
-  const magicRes = runCli('generate-native-pins.mjs', ['--hd-dir', hdDir, '--out-indices', join(work, 'idx.json')]);
+  const game = smallGame(join(work, 'game'), { 'esc.tre': badMagic });
+  const magicRes = runCli('generate-native-pins.mjs', ['--stock-dir', game, '--out-indices', join(work, 'idx.json')]);
   assert.equal(magicRes.status, 1);
   assert.doesNotMatch(magicRes.stderr, /\x1b|\x07|\n\s+at\s+/);
-  assert.match(magicRes.stderr, /Invalid TRE magic in full_hd_esc\.tre: \?\[31mX\?\?/);
+  assert.match(magicRes.stderr, /Invalid TRE magic in esc\.tre: \?\[31mX\?\?/);
 
-  // The root files are optional now; with no loose file at all the tool refuses plainly, without the path.
-  const looseDir = join(work, 'loose-secret-dir');
-  mkdirSync(looseDir);
-  const looseRes = runCli('generate-native-pins.mjs', ['--loose-dir', looseDir, '--out-loose', join(work, 'loose.json')]);
-  assert.equal(looseRes.status, 1);
-  assert.match(looseRes.stderr, /No loose files to pin/);
-  assert.equal(looseRes.stderr.includes('loose-secret-dir'), false);
-  assert.doesNotMatch(looseRes.stderr, /\n\s+at\s+/);
-
-  // Non-existent --hd-dir redacts the path and emits no stack trace.
-  const missingDir = join(work, 'nonexistent-secret-hd');
-  const missRes = runCli('generate-native-pins.mjs', ['--hd-dir', missingDir, '--out-indices', join(work, 'i.json')]);
+  // Non-existent --stock-dir redacts the path and emits no stack trace.
+  const missingDir = join(work, 'nonexistent-secret-game');
+  const missRes = runCli('generate-native-pins.mjs', ['--stock-dir', missingDir, '--out-indices', join(work, 'i.json')]);
   assert.equal(missRes.status, 1);
-  assert.equal(missRes.stderr.includes('nonexistent-secret-hd'), false);
+  assert.equal(missRes.stderr.includes('nonexistent-secret-game'), false);
   assert.doesNotMatch(missRes.stderr, /\n\s+at\s+/);
-});
-
-test('hd-library rejects NUL bytes in SWG_HD_LIBRARY and settings root, and redacts error messages', (t) => {
-  const work = makeTempDir(t, 'f5-666-hd-');
-  const hdSrc = readFileSync(TOOL('hd-library.mjs'), 'utf8');
-  assert.match(hdSrc, /file\.includes\('\\0'\)/);
-  assert.match(hdSrc, /data\.root\.includes\('\\0'\)/);
-  assert.match(hdSrc, /redactSecrets\(error\?\.message/);
-
-  // Settings file with NUL byte inside root is rejected before filesystem calls.
-  const settingsPath = join(work, 'settings.json');
-  writeFileSync(settingsPath, JSON.stringify({
-    version: 1,
-    tier: 'starter',
-    id: 'a'.repeat(64),
-    root: join(work, 'bad\0root'),
-    stamps: ['1:2:3:4:5'],
-  }));
-  const resRootNul = runCli('hd-library.mjs', ['status'], {
-    ...CPU_ENV,
-    SWG_HD_LIBRARY: settingsPath,
-  });
-  assert.equal(resRootNul.status, 1);
-  assert.match(resRootNul.stderr, /Not an HD settings file/);
-
-  // Credential-bearing --mirror URL must not leak username/password/query in stderr.
-  const mirrorRes = runCli(
-    'hd-library.mjs',
-    ['starter', '--to', join(work, 'lib'), '--mirror', 'https://alice:s3cr3t@example.test/files?token=tok123'],
-    { ...CPU_ENV, SWG_HD_LIBRARY: join(work, 'hd.json') },
-  );
-  assert.equal(mirrorRes.status, 1);
-  assert.doesNotMatch(mirrorRes.stderr, /s3cr3t|tok123/);
-
-  // Non-existent --links path redacts host directory path in OS error message.
-  const linksRes = runCli(
-    'hd-library.mjs',
-    ['starter', '--to', join(work, 'lib2'), '--links', join(work, 'secret-links-dir', 'links.json')],
-    { ...CPU_ENV, SWG_HD_LIBRARY: join(work, 'hd2.json') },
-  );
-  assert.equal(linksRes.status, 1);
-  assert.equal(linksRes.stderr.includes('secret-links-dir'), false);
 });
 
 test('flywheel-doctor blocks symlinks and FIFOs in checkOwnFiles and checkForbiddenTokens and rejects NUL in --root', (t) => {
@@ -223,31 +170,8 @@ test('flywheel-summary rejects live symlinks in history path and NUL bytes in --
   assert.throws(() => parseSummaryArgs(['--limit=999999999999999999999']), /Invalid --limit/);
 });
 
-test('native-repo-summary, check-release-artwork, export-native-artwork, index-release-artwork, and stage-release-artwork harden CLI bounds and redaction', async (t) => {
+test('native-repo-summary rejects NUL in --root', () => {
   // native-repo-summary rejects NUL in --root.
   assert.throws(() => parseRepoSummaryArgs(['--root', '/tmp/a\0b']), /Missing value for --root/);
   assert.throws(() => parseRepoSummaryArgs(['--root=/tmp/a\0b']), /Missing value for --root/);
-
-  // check-release-artwork rejects NUL in configured feed URL.
-  await assert.rejects(
-    () => checkConfiguredFeed('https://publisher.example.test/\0bad', async () => Response.json({ version: 1, files: [] })),
-    /Missing artwork directory/,
-  );
-
-  // export-native-artwork redacts missing path error and exits 1 without stack trace.
-  const work = makeTempDir(t, 'f5-666-art-');
-  const missingApp = join(work, 'private-missing-app');
-  const expRes = runCli('export-native-artwork.mjs', ['--app', missingApp, '--to', join(work, 'out')]);
-  assert.equal(expRes.status, 1);
-  assert.equal(expRes.stderr.includes('private-missing-app'), false);
-  assert.doesNotMatch(expRes.stderr, /\n\s+at\s+/);
-
-  // index-release-artwork & stage-release-artwork wire redactSecrets on CLI error path.
-  for (const script of ['index-release-artwork.mjs', 'stage-release-artwork.mjs']) {
-    const src = readFileSync(TOOL(script), 'utf8');
-    assert.match(src, /redactSecrets\(error\?\.message/);
-    const res = runCli(script, ['--library', 'relative/user:pw999@example.org', 'texture/panel.dds']);
-    assert.equal(res.status, 1);
-    assert.doesNotMatch(res.stderr, /pw999|\n\s+at\s+/);
-  }
 });

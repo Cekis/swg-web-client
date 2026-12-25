@@ -25,7 +25,7 @@ const STAGE_KEYS = [
   'wasmImportMs',
 ];
 
-const PINNED_HD_LOOSE_ROOTS = [
+const SEPARATE_FILES = [
   { name: 'defaultLights.iff', id: '10'.repeat(16), bytes: 24 },
   { name: 'footstep_surface_map.json', id: '20'.repeat(16), bytes: 22926 },
   { name: 'pbr_materials.json', id: '30'.repeat(16), bytes: 27316 },
@@ -575,10 +575,10 @@ test('full boot() happy path for edition="historical" verifies ["--"] args, no l
   assert.equal(dom.classes.has('error'), false);
 });
 
-test('full boot() happy path for edition="hd" verifies @nextgen.cfg, 4 pinned loose roots, SWGUSERFS+IDBFS /profile-<ns>, screenshots, haptics compat, telemetry, and onExit', async t => {
+test('full boot() happy path for edition="source" verifies the player\'s cfgs, 4 separate game files, SWGUSERFS+IDBFS /profile-<ns>, screenshots, haptics compat, telemetry, and onExit', async t => {
   const dom = makeFakeDom();
   const env = installGlobalEnv(t, dom.doc);
-  const entry = `smoke-hd-${++fixtureSeq}.mjs`;
+  const entry = `smoke-source-${++fixtureSeq}.mjs`;
   const bootId = 'b'.repeat(32);
   const profileNamespace = 'swg-v1-hd-aabbccddeeff';
   const cfgBytes = {
@@ -590,24 +590,24 @@ test('full boot() happy path for edition="hd" verifies @nextgen.cfg, 4 pinned lo
   const config = {
     ready: true,
     bootId,
-    edition: 'hd',
+    edition: 'source',
     entry,
     present: 'draw',
     cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg'],
-    args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+    args: ['--'],
     profileNamespace,
     udp: 'ws://127.0.0.1:41002/udp',
     archives: true,
   };
   const manifest = {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [
       { name: 'sku0_client.toc', id: 'aa'.repeat(16), bytes: 72, priority: 0 },
       { name: 'data_test_00.tre', id: 'bb'.repeat(16), bytes: 1024, priority: null },
       { name: 'hd_test.tre', id: 'cc'.repeat(16), bytes: 64, priority: 60 },
     ],
-    loose: PINNED_HD_LOOSE_ROOTS,
+    playerFiles: SEPARATE_FILES,
   };
 
   const { state, source } = makeClientFixture(t, { withUserFs: true, simulateHeapGrowth: true });
@@ -632,9 +632,9 @@ test('full boot() happy path for edition="hd" verifies @nextgen.cfg, 4 pinned lo
 
   const Module = await boot(dom.doc);
 
-  // @nextgen.cfg auto-arg appended after @custom.cfg and @remaster_gfx.cfg.
-  assert.deepEqual(state.callMainArgs, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
-  assert.equal(dom.status.textContent, 'Running (hd).');
+  // The player's cfgs are included by client.cfg and never named on the command line.
+  assert.deepEqual(state.callMainArgs, ['--']);
+  assert.equal(dom.status.textContent, 'Running.');
   assert.equal(dom.status.hidden, true);
   assert.equal(dom.classes.has('error'), false);
 
@@ -659,7 +659,7 @@ test('full boot() happy path for edition="hd" verifies @nextgen.cfg, 4 pinned lo
   ]);
   assert.deepEqual(state.syncfsOps, [true]);
 
-  // Archive + 4 pinned loose roots: staging buffer is 260 + 36 = 296 bytes, BigInt pointers, heap growth safe.
+  // Archive + 4 separate files: staging buffer is 260 + 36 = 296 bytes, BigInt pointers, heap growth safe.
   assert.deepEqual(state.allocSizes, [296]);
   assert.deepEqual(state.freedPtrs, [128n]);
   assert.equal(state.archiveSealCount, 7);
@@ -679,7 +679,7 @@ test('full boot() happy path for edition="hd" verifies @nextgen.cfg, 4 pinned lo
       idPtrType: 'bigint',
       idOffset: 260,
     })),
-    ...PINNED_HD_LOOSE_ROOTS.map(l => ({
+    ...SEPARATE_FILES.map(l => ({
       name: l.name,
       id: l.id,
       bytes: l.bytes,
@@ -776,7 +776,7 @@ test('full boot() happy path for edition="hd" verifies @nextgen.cfg, 4 pinned lo
   assert.ok(state.telemetryAtCallMain);
   assert.equal(globalThis.__swgBootTelemetry, state.telemetryAtCallMain);
   assertCleanTelemetry(globalThis.__swgBootTelemetry, {
-    edition: 'hd',
+    edition: 'source',
     present: 'draw',
     profileMode: 'userfs+idbfs',
     archiveCount: 7,
@@ -832,7 +832,7 @@ test('full boot() rejects loose files when edition="historical"', async t => {
     version: 1,
     edition: 'historical',
     files: [{ name: 'sku0_client.toc', id: 'dd'.repeat(16), bytes: 72, priority: 0 }],
-    loose: [PINNED_HD_LOOSE_ROOTS[0]],
+    playerFiles: [SEPARATE_FILES[0]],
   };
 
   const { state, source } = makeClientFixture(t, { withUserFs: false });
@@ -845,6 +845,6 @@ test('full boot() rejects loose files when edition="historical"', async t => {
     throw new Error('unexpected fetch: ' + url);
   });
 
-  await assert.rejects(() => boot(dom.doc), /invalid loose file selection/);
+  await assert.rejects(() => boot(dom.doc), /invalid game file list/);
   assert.equal(state.callMainArgs, null, 'callMain must not run when loose validation fails');
 });

@@ -12,7 +12,6 @@ const readUtf8 = (rel) => utf8Fatal.decode(readFileSync(join(REPO_ROOT, rel)));
 
 const WINDOWS_LAUNCHERS = [
   'Check Server.cmd',
-  'Install HD.cmd',
   'Set Game Folder.cmd',
   'Start Web Client.cmd',
   'Start Web Client Direct.cmd',
@@ -49,7 +48,7 @@ test('F5-749: PackageClient.ps1 and Windows launchers cover opfs-import.mjs with
 
   for (const rel of WINDOWS_LAUNCHERS) {
     const src = readUtf8(rel);
-    assert.doesNotMatch(src, /native-(?:boot|haptics|audio-zones|pbr-profile|stock|screenshots)\.mjs/i,
+    assert.doesNotMatch(src, /native-(?:boot|haptics|audio-zones|stock|screenshots)\.mjs/i,
       `${rel} must not hardcode a subset of OWN .mjs routes`);
     assert.doesNotMatch(src, /opfs-import\.mjs/i,
       `${rel} should stay decoupled from individual public/native/*.mjs modules`);

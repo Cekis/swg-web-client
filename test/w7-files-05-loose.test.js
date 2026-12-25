@@ -11,17 +11,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { validateLoose } from '../lib/native-app.js';
 import {
-  ALLOWED_EXTENSIONS,
-  BLOCKED_EXTENSIONS,
-  DEFAULT_LOOSE_POLICY,
-  EDITIONS,
-  FIXED_LOOSE_SIZES,
-  indexLooseOverrides,
-  normalizeLoosePolicy,
-  parseSearchEntries,
-  toLooseManifestRows,
+  ALLOWED_EXTENSIONS, BLOCKED_EXTENSIONS, DEFAULT_LOOSE_POLICY, EDITIONS, FIXED_LOOSE_SIZES, indexLooseOverrides, normalizeLoosePolicy, parseSearchEntries,
   validateRelativePath,
 } from '../lib/native-loose.js';
 
@@ -46,7 +37,7 @@ function makeFifo(fifoPath) {
 }
 
 test('FILES-05: exports editions, default caps, and rejects invalid policy/edition inputs', () => {
-  assert.deepEqual(EDITIONS, ['historical', 'source', 'hd']);
+  assert.deepEqual(EDITIONS, ['historical', 'source']);
   assert.equal(DEFAULT_LOOSE_POLICY.maxFileBytes, 16 * 1024 * 1024);
   assert.equal(DEFAULT_LOOSE_POLICY.maxTotalBytes, 256 * 1024 * 1024);
   assert.equal(DEFAULT_LOOSE_POLICY.maxFiles, 4096);
@@ -141,7 +132,7 @@ test('FILES-05: parseSearchEntries parses [SharedFile] searchPath/searchAbsolute
   assert.deepEqual(validateRelativePath('a/b\0c'), { ok: false, reason: 'nul_byte' });
 });
 
-test('FILES-05: supports all editions (historical, source, hd) with correct cfg isolation', t => {
+test('FILES-05: supports both editions (historical, source) with correct cfg isolation', t => {
   const root = makeTempDir(t);
   const stockBytes = Buffer.from('DDS-stock-override-payload-0123456789abcdef');
   const hdBytes = Buffer.from('DDS-hd-custom-override-payload-0123456789');
@@ -168,33 +159,7 @@ test('FILES-05: supports all editions (historical, source, hd) with correct cfg 
   assert.equal(src.truncated, false);
   assert.deepEqual(src.files, hist.files);
 
-  const hd = indexLooseOverrides(root, 'hd');
-  assert.equal(hd.edition, 'hd');
-  assert.equal(hd.truncated, false);
-  assert.equal(hd.files.length, 2);
-  assert.deepEqual(
-    hd.files.map(f => ({ relPath: f.relPath, name: f.name, priority: f.priority, sha256: f.sha256 })),
-    [
-      {
-        relPath: 'hd_ov/appearance/hero.msh',
-        name: 'appearance/hero.msh',
-        priority: 90,
-        sha256: sha256(Buffer.from('MSH-hero-data-012345678901234567890123456')),
-      },
-      {
-        relPath: 'hd_ov/texture/sky.dds',
-        name: 'texture/sky.dds',
-        priority: 90,
-        sha256: sha256(hdBytes),
-      },
-    ],
-  );
-
-  // Manifest rows are directly accepted by lib/native-app.js validateLoose for HD.
-  const manifestRows = toLooseManifestRows(hd);
-  assert.deepEqual(validateLoose(manifestRows, 'hd'), manifestRows);
-
-  // Explicit roots work across all 3 editions.
+  // Explicit roots work in both editions.
   const extraHist = indexLooseOverrides(root, 'historical', {
     roots: [{ path: 'hd_ov', priority: 95 }],
   });
@@ -225,7 +190,7 @@ test('FILES-05: priority, SKU, searchAbsolute, declaration order, and maxSearchP
     'searchAbsolute_00_85=abs_dir',
   ].join('\n');
 
-  const res = indexLooseOverrides(root, 'hd', { configText: cfg });
+  const res = indexLooseOverrides(root, 'source', { configText: cfg });
   assert.equal(res.truncated, false);
   const byName = new Map(res.files.map(f => [f.name, f]));
   assert.equal(byName.get('texture/a.dds').relPath, 'p90/texture/a.dds');
@@ -238,19 +203,19 @@ test('FILES-05: priority, SKU, searchAbsolute, declaration order, and maxSearchP
   );
 
   // Equal priority: higher SKU wins.
-  const skuRes = indexLooseOverrides(root, 'hd', {
+  const skuRes = indexLooseOverrides(root, 'source', {
     configText: '[SharedFile]\nsearchPath_00_80=p80_s0_first\nsearchPath_01_80=p80_s1\n',
   });
   assert.equal(skuRes.files[0].relPath, 'p80_s1/texture/a.dds');
 
   // Equal priority & SKU: later declaration wins.
-  const orderRes = indexLooseOverrides(root, 'hd', {
+  const orderRes = indexLooseOverrides(root, 'source', {
     configText: '[SharedFile]\nsearchPath_00_80=p80_s0_first\nsearchPath_00_80=p80_s0_second\n',
   });
   assert.equal(orderRes.files[0].relPath, 'p80_s0_second/texture/a.dds');
 
   // Shadowed lower-priority duplicate must NOT consume maxFiles quota.
-  const quotaRes = indexLooseOverrides(root, 'hd', {
+  const quotaRes = indexLooseOverrides(root, 'source', {
     configText: '[SharedFile]\nsearchPath_00_50=p50\nsearchPath_00_90=p90\n',
     policy: { maxFiles: 2 },
   });
@@ -307,7 +272,7 @@ test('FILES-05: rejects symlinks, FIFOs, masquerading dirs, blocked/secret exten
   const fifoPath = join(root, 'ov/texture/pipe.dds');
   const hasFifo = makeFifo(fifoPath);
 
-  const res = indexLooseOverrides(root, 'hd', {
+  const res = indexLooseOverrides(root, 'source', {
     roots: [
       { path: 'ov', priority: 90 },
       { path: 'sym_root', priority: 85 },
@@ -359,7 +324,7 @@ test('FILES-05: rejects symlinks, FIFOs, masquerading dirs, blocked/secret exten
   assert.equal(reasonByPath.get('ov/secrets.json'), 'unsupported_extension');
 
   // enforceFixedSizes rejects mismatched fixed HD root sizes.
-  const fixedRes = indexLooseOverrides(root, 'hd', {
+  const fixedRes = indexLooseOverrides(root, 'source', {
     roots: [{ path: 'ov', priority: 90 }],
     policy: { enforceFixedSizes: true },
   });
@@ -381,7 +346,7 @@ test('FILES-05: enforces maxFileBytes, maxTotalBytes, maxFiles, maxDepth, minFil
   writeRel(root, 'ov/d1/d2/y.dds', Buffer.alloc(5, 0x46));
 
   // maxFileBytes: exact 10 allowed, 11 rejected without truncating.
-  const fileCap = indexLooseOverrides(root, 'hd', {
+  const fileCap = indexLooseOverrides(root, 'source', {
     roots: ['ov'],
     policy: { maxFileBytes: 10 },
   });
@@ -394,7 +359,7 @@ test('FILES-05: enforces maxFileBytes, maxTotalBytes, maxFiles, maxDepth, minFil
   );
 
   // maxTotalBytes: 20 fits a.dds + b.dds, then c.dds triggers truncation.
-  const totalCap = indexLooseOverrides(root, 'hd', {
+  const totalCap = indexLooseOverrides(root, 'source', {
     roots: ['ov'],
     policy: { maxFileBytes: 10, maxTotalBytes: 20 },
   });
@@ -406,7 +371,7 @@ test('FILES-05: enforces maxFileBytes, maxTotalBytes, maxFiles, maxDepth, minFil
   );
 
   // maxFiles: 2 files admitted, third triggers truncation.
-  const countCap = indexLooseOverrides(root, 'hd', {
+  const countCap = indexLooseOverrides(root, 'source', {
     roots: ['ov'],
     policy: { maxFiles: 2 },
   });
@@ -418,7 +383,7 @@ test('FILES-05: enforces maxFileBytes, maxTotalBytes, maxFiles, maxDepth, minFil
   );
 
   // maxDepth: 0 admits root children only; 1 admits d1/x.dds but rejects d1/d2.
-  const depth0 = indexLooseOverrides(root, 'hd', {
+  const depth0 = indexLooseOverrides(root, 'source', {
     roots: ['ov'],
     policy: { maxDepth: 0 },
   });
@@ -428,7 +393,7 @@ test('FILES-05: enforces maxFileBytes, maxTotalBytes, maxFiles, maxDepth, minFil
     true,
   );
 
-  const depth1 = indexLooseOverrides(root, 'hd', {
+  const depth1 = indexLooseOverrides(root, 'source', {
     roots: ['ov'],
     policy: { maxDepth: 1 },
   });
@@ -440,7 +405,7 @@ test('FILES-05: enforces maxFileBytes, maxTotalBytes, maxFiles, maxDepth, minFil
   );
 
   // minFileBytes filters undersized assets.
-  const minCap = indexLooseOverrides(root, 'hd', {
+  const minCap = indexLooseOverrides(root, 'source', {
     roots: ['ov'],
     policy: { minFileBytes: 10 },
   });
@@ -451,8 +416,8 @@ test('FILES-05: enforces maxFileBytes, maxTotalBytes, maxFiles, maxDepth, minFil
   );
 
   // Repeated runs return identical deterministic ordering and digests.
-  const run1 = indexLooseOverrides(root, 'hd', { roots: ['ov'] });
-  const run2 = indexLooseOverrides(root, 'hd', { roots: ['ov'] });
+  const run1 = indexLooseOverrides(root, 'source', { roots: ['ov'] });
+  const run2 = indexLooseOverrides(root, 'source', { roots: ['ov'] });
   assert.deepEqual(run1, run2);
   const names = run1.files.map(f => f.name);
   assert.deepEqual(names, [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));

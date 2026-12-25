@@ -98,8 +98,8 @@ test('RC-2: boot() translates manifest 409 archives and 503 noCatalog to player-
         entry: 'SwgClient.mjs',
         present: 'draw',
         cfgs: ['client.cfg'],
-        args: edition === 'hd' ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--'],
-        profileNamespace: 'swg-v1-' + edition + '-0123456789ab',
+        args: ['--'],
+        profileNamespace: 'swg-v1-' + (edition === 'source' ? 'hd' : edition) + '-0123456789ab',
         udp: 'ws://127.0.0.1:8080/udp',
         archives: true,
         bootId: '0123456789abcdef0123456789abcdef',
@@ -111,17 +111,17 @@ test('RC-2: boot() translates manifest 409 archives and 503 noCatalog to player-
     });
   };
 
-  globalThis.fetch = makeMockFetch('hd', 409, 'archives');
+  globalThis.fetch = makeMockFetch('source', 409, 'archives');
   await assert.rejects(() => boot(makeDoc()), err => {
     assert.notEqual(err.message, 'archives');
-    assert.match(err.message, /HD/i);
+    assert.match(err.message, /archives/i);
     assert.match(err.message, /indices\.json/i);
     return true;
   });
 
   // The gateway names missing archives; the page passes the names on, and drops anything that is not one.
   {
-    const named = makeMockFetch('hd', 409, 'archives');
+    const named = makeMockFetch('source', 409, 'archives');
     globalThis.fetch = async url => {
       if (url.endsWith('/config.json')) return named(url);
       return new Response(JSON.stringify({ error: 'archives', missing: ['data_texture_04.tre', '../y.tre', 'patch_14.tre'] }),
@@ -166,12 +166,12 @@ test('Section D #4: boot() rejects before manifest when config.memory64 is true 
     fetched.push(url);
     return new Response(JSON.stringify({
       ready: true,
-      edition: 'hd',
+      edition: 'source',
       memory64: true,
       entry: 'SwgClient.mjs',
       present: 'draw',
       cfgs: ['client.cfg'],
-      args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+      args: ['--'],
       profileNamespace: 'swg-v1-hd-0123456789ab',
       udp: 'ws://127.0.0.1:8080/udp',
       archives: true,

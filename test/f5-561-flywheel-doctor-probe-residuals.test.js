@@ -60,7 +60,7 @@ function writeRel(root, rel, content) {
   writeFileSync(full, content, 'utf8');
 }
 
-function createDoctorRepo(t, { withOrigin = true, withFork = true, commit = true, branch = 'hd-remaster-64bit' } = {}) {
+function createDoctorRepo(t, { withOrigin = true, withFork = true, commit = true, branch = 'work-branch' } = {}) {
   const root = makeTempDir(t, 'f5-561-doc-');
   const emptyCfg = join(root, 'empty.gitconfig');
   writeFileSync(emptyCfg, '', 'utf8');
@@ -118,8 +118,8 @@ test('flywheel-doctor rejects unapproved extra remotes, push refs, and legacy di
     }],
     ['remote.pushDefault to unknown remote', fx => fx.git('config', 'remote.pushDefault', 'evil')],
     ['remote.pushDefault to raw credentialed URL', fx => fx.git('config', 'remote.pushDefault', `https://user:${token}@example.invalid/evil.git`)],
-    ['branch.hd-remaster-64bit.pushRemote to evil', fx => fx.git('config', 'branch.hd-remaster-64bit.pushRemote', 'evil')],
-    ['branch.hd-remaster-64bit.remote to evil', fx => fx.git('config', 'branch.hd-remaster-64bit.remote', `https://user:${token}@example.invalid/evil.git`)],
+    ['branch.work-branch.pushRemote to evil', fx => fx.git('config', 'branch.work-branch.pushRemote', 'evil')],
+    ['branch.work-branch.remote to evil', fx => fx.git('config', 'branch.work-branch.remote', `https://user:${token}@example.invalid/evil.git`)],
     ['populated .git/branches', fx => {
       mkdirSync(join(fx.repo, '.git', 'branches'), { recursive: true });
       writeFileSync(join(fx.repo, '.git', 'branches', 'evil'), `https://user:${token}@example.invalid/e.git\n`, 'utf8');
@@ -324,7 +324,7 @@ process.exit(r.status ?? 1);
   git('remote', 'set-url', '--push', 'origin', 'no_push');
   git('remote', 'add', 'fork', VALID_FORK_URL);
   git('update-ref', 'refs/remotes/fork/main', 'HEAD');
-  git('update-ref', 'refs/remotes/fork/hd-remaster-64bit', 'HEAD');
+  git('update-ref', 'refs/remotes/fork/work-branch', 'HEAD');
 
   const env = { ...baseEnv, PATH: `${binDir}:${process.env.PATH || ''}` };
   const runShip = args =>
@@ -370,8 +370,8 @@ test('flywheel-ship supports --message=<msg>, rejects empty/whitespace messages,
     assert.equal(fx.git('log', '-1', '--format=%s'), 'inline-wins');
   }
 
-  // 4. Secret URLs in git fetch, push (main & hd), and rebase errors are redacted.
-  const secrets = ['SYN_SHIP_PW_111', 'SYN_SHIP_AT_PASS', 'SYN_SHIP_QTOK_222', 'SYN_SHIP_BEARER_333', 'SYN_SCP_PASS_444'];
+  // 4. Secret URLs in git fetch, push, and rebase errors are redacted.
+  const secrets = ['SYN_SHIP_PW_111', 'SYN_SHIP_AT_PASS', 'SYN_SHIP_QTOK_222', 'SYN_SHIP_BEARER_333'];
   const scenarios = [
     ['fetch error', `
 if (args[0] === 'fetch') {
@@ -383,12 +383,7 @@ if (args[0] === 'push' && String(args[2]).endsWith(':refs/heads/main')) {
   process.stderr.write("fatal: unable to access 'https://user:SYN_SHIP_AT_PASS@secret@example.com/Akilleez-QA/swg-web-client.git/'\\nAuthorization: Bearer SYN_SHIP_BEARER_333\\n");
   process.exit(128);
 }`],
-    ['partial push hd-remaster-64bit error with scp credentials', `
-if (args[0] === 'push' && String(args[2]).endsWith(':refs/heads/hd-remaster-64bit')) {
-  process.stderr.write("fatal: remote oauth2:SYN_SCP_PASS_444@example.invalid:repo.git rejected\\n");
-  process.exit(128);
-}`],
-  ];
+ ];
 
   for (const [label, body] of scenarios) {
     const fx = makeShipHarness(t, body);

@@ -136,14 +136,6 @@ function createStubGame(options = {}) {
       if (options.onStatus) return options.onStatus(recheck);
       return { ready: false, issue: 'missing', folder: '', edition: state.edition };
     },
-    async selectEdition(edition, signal) {
-      state.calls.push({ op: 'edition', edition });
-      return runMutation('edition', async () => {
-        if (options.onEdition) return options.onEdition(edition, signal);
-        state.edition = edition;
-        return { ready: true, folder: 'synthetic-install', edition, count: 1, archives: 1 };
-      });
-    },
     async recheck(signal) {
       state.calls.push({ op: 'recheck' });
       return runMutation('recheck', async () => {
@@ -322,8 +314,8 @@ function buildAdversarialPayloads(rng) {
   // 1. Valid baseline & whitespace-padded JSON within limit.
   add('valid-status', '{"action":"status"}', [200]);
   add('valid-status-ws', ' \t\r\n{"action"\n:\t"status"}\r\n ', [200]);
-  add('valid-edition-historical', '{"action":"edition","edition":"historical"}', [200]);
-  add('valid-edition-hd', '{"action":"edition","edition":"hd"}', [200]);
+  add('gone-edition-historical', '{"action":"edition","edition":"historical"}', [400]);
+  add('gone-edition-hd', '{"action":"edition","edition":"hd"}', [400]);
   add('valid-recheck', '{"action":"recheck"}', [200]);
   add('valid-choose', '{"action":"choose"}', [200]);
 
@@ -366,8 +358,8 @@ function buildAdversarialPayloads(rng) {
   add('dup-status-then-invalid', '{"action":"status","action":"bogus"}', [400]);
   add('dup-invalid-then-status', '{"action":"bogus","action":"status"}', [200]);
   add('dup-edition-hd-then-bad', '{"action":"edition","edition":"hd","edition":"bad"}', [400]);
-  add('dup-edition-bad-then-hd', '{"action":"edition","edition":"bad","edition":"hd"}', [200]);
-  add('dup-action-and-edition', '{"action":"status","action":"edition","edition":"hd"}', [200]);
+  add('dup-edition-bad-then-hd', '{"action":"edition","edition":"bad","edition":"hd"}', [400]);
+  add('dup-action-and-edition', '{"action":"status","action":"edition","edition":"hd"}', [400]);
   add('dup-edition-and-extra', '{"action":"edition","edition":"hd","extra":1,"extra":2}', [400]);
   add('dup-proto-and-status', '{"__proto__":{},"__proto__":{"polluted":true},"action":"status"}', [400]);
   add('dup-folder-keys', '{"action":"use","folder":"C:\\\\A","folder":"C:\\\\B"}', [400]);
@@ -569,9 +561,6 @@ function buildAdversarialPayloads(rng) {
       const obj = JSON.parse(payload);
       const keys = Object.keys(obj);
       if (keys.length === 1 && validActions.has(obj.action)) maySucceed = true;
-      if (keys.length === 2 && obj.action === 'edition' && ['historical', 'hd'].includes(obj.edition)) {
-        maySucceed = true;
-      }
     } catch {
       maySucceed = false;
     }
@@ -596,9 +585,6 @@ function buildAdversarialPayloads(rng) {
       if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
         const keys = Object.keys(obj);
         if (keys.length === 1 && validActions.has(obj.action)) allowed = [200];
-        if (keys.length === 2 && obj.action === 'edition' && ['historical', 'hd'].includes(obj.edition)) {
-          allowed = [200];
-        }
       }
     } catch {
       allowed = [400];
@@ -1185,7 +1171,7 @@ test('concurrent POST /api/game-files action flips serialize mutations, handle t
       await delay(randInt(rng, 2, 12));
       return { ready: true, folder: 'synthetic-install', edition: 'historical' };
     },
-    onEdition: async edition => {
+    onRecheck: async () => {
       await delay(randInt(rng, 10, 30));
       if (throwNext) {
         throwNext = false;
@@ -1193,10 +1179,6 @@ test('concurrent POST /api/game-files action flips serialize mutations, handle t
         err.code = 'EACCES';
         throw err;
       }
-      return { ready: true, folder: 'synthetic-install', edition };
-    },
-    onRecheck: async () => {
-      await delay(randInt(rng, 10, 30));
       return { ready: true, folder: 'synthetic-install', edition: 'historical' };
     },
     onChoose: async () => {
@@ -1210,8 +1192,8 @@ test('concurrent POST /api/game-files action flips serialize mutations, handle t
     { body: '{"action":"status"}', allowed: [200] },
     { body: '{"action":"choose"}', allowed: [200, 409] },
     { body: '{"action":"recheck"}', allowed: [200, 409] },
-    { body: '{"action":"edition","edition":"hd"}', allowed: [200, 409] },
-    { body: '{"action":"edition","edition":"historical"}', allowed: [200, 409] },
+    { body: '{"action":"edition","edition":"hd"}', allowed: [400] },
+    { body: '{"action":"edition","edition":"historical"}', allowed: [400] },
     { body: '{"action":"use","folder":"C:\\\\SWG"}', allowed: [400] },
     { body: '{"action":"browse","folder":""}', allowed: [400] },
     { body: '{"action":"invalid"}', allowed: [400] },
@@ -1251,17 +1233,17 @@ test('concurrent POST /api/game-files action flips serialize mutations, handle t
     `mutating game-files actions must be serialized (maxConcurrentMutations=${game.state.maxConcurrentMutations})`,
   );
 
-  // Verify poisoned exception in game.selectEdition returns sanitized 500 and releases choosing lock.
+  // Verify a poisoned exception in game.recheck returns sanitized 500 and releases choosing lock.
   throwNext = true;
   const errRes = await sendHttp({
     port,
     headers,
-    body: '{"action":"edition","edition":"hd"}',
+    body: '{"action":"recheck"}',
   });
   assert.equal(errRes.status, 500);
   assert.deepEqual(JSON.parse(errRes.text), { error: 'internal' });
-  assertNoLeak(errRes.text, 'poisoned-edition-throw');
-  assertSecurityHeaders(errRes.headers, 'poisoned-edition-throw');
+  assertNoLeak(errRes.text, 'poisoned-throw');
+  assertSecurityHeaders(errRes.headers, 'poisoned-throw');
 
   // Lock must be released after the throw.
   const recovered = await sendHttp({

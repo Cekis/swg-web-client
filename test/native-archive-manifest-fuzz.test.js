@@ -6,28 +6,17 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+  writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  MAX_RANGE,
-  buildCatalog,
-  checkLooseProgram,
-  createNativeApp,
-  looseProgramSizes,
-  looseRootSizes,
-  parsePins,
+  MAX_RANGE, buildCatalog, checkLooseProgram, createNativeApp, looseProgramSizes, parsePins,
   parseRange,
-  validateLoose,
 } from '../lib/native-app.js';
 
 const INT_MAX = 2147483647;
 const MAX_HEAD = 16 * 1024 * 1024;
-const MAX_LOOSE_BYTES = 4194304;
-const MAX_LOOSE_TOTAL = 33554432;
 const HEX64 = 'a'.repeat(64);
 const HEX64_ALT = '0123456789abcdef'.repeat(4);
 const ARCHIVE_HEADER = 'range-v1';
@@ -111,24 +100,17 @@ function makeSafePinName(rng, idx) {
   return `${first}${body}_${idx}${ext}`;
 }
 
-function makeSafeLooseName(rng, idx) {
-  const templates = [
-    () => `ui/panel_${idx}_${randString(rng, 'abc012_-', 1, 8)}.ui`,
-    () => `ui/inc_${idx}_${randString(rng, 'xyz09_-', 1, 8)}.inc`,
-    () => `object/sub_${idx % 5}/item_${idx}.iff`,
-    () => `datatables/cat_${idx % 4}/tbl_${idx}.iff`,
-    () => `string/en/str_${idx}.stf`,
-    () => `appearance/mesh/obj_${idx}.${pick(rng, ['apt', 'flr', 'lod', 'msh', 'swh'])}`,
-    () => `clientdata/cdf_${idx}.cdf`,
-    () => `customization/cust_${idx}.iff`,
-    () => `misc/misc_${idx}.iff`,
-    () => `shader/sh_${idx}.sht`,
-    () => `texture/tex_${idx}.dds`,
-  ];
-  return pick(rng, templates)();
+// The header of an archive table with one member, over the first bytes of made-up data.
+function tableHeader(buf, member) {
+  buf.fill(0, 0, 36);
+  buf.write(' COT1000', 0, 'latin1');
+  buf.writeUInt32LE(1, 28);
+  buf.writeUInt32LE(member.length + 1, 32);
+  buf.write(member + '\0', 36, 'latin1');
+  return buf;
 }
 
-function makeTempAppFixture(t, { withLoose = false, looseContent = null, edition = 'hd', pinsOverride = null } = {}) {
+function makeTempAppFixture(t, { withLoose = false, edition = 'historical', pinsOverride = null } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'swg-archive-fuzz-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const appDir = join(root, 'app');
@@ -139,15 +121,16 @@ function makeTempAppFixture(t, { withLoose = false, looseContent = null, edition
   writeFileSync(join(appDir, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(appDir, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
-  const tocData = patternBytes(2048, 0x13579bdf);
+  const tocData = tableHeader(patternBytes(2048, 0x13579bdf), 'data_fuzz_00.tre');
   const treData = patternBytes(MAX_RANGE + 1024, 0x2468ace1);
+  treData.write('EERT5000', 0, 'latin1');
   treData.writeUInt32LE(512, 12);
   treData.writeUInt32LE(64, 20);
   treData.writeUInt32LE(64, 28);
 
   writeFileSync(join(gameDir, 'sku0_client.toc'), tocData);
   writeFileSync(join(gameDir, 'data_fuzz_00.tre'), treData);
-  writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
+  writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=data_fuzz_00.tre\n');
 
   const pins = pinsOverride ?? [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: tocData.length, head: tocData.length, sha256: sha(tocData) },
@@ -171,16 +154,6 @@ function makeTempAppFixture(t, { withLoose = false, looseContent = null, edition
   if (withLoose) {
     looseData = patternBytes(24, 0xdeadbeef);
     writeFileSync(join(gameDir, 'defaultLights.iff'), looseData);
-    const defaultLoose = [{ name: 'defaultLights.iff', bytes: 24, sha256: sha(looseData) }];
-    if (looseContent === null) {
-      writeFileSync(join(appDir, 'loose.json'), JSON.stringify(defaultLoose));
-    } else if (typeof looseContent === 'string' || Buffer.isBuffer(looseContent)) {
-      writeFileSync(join(appDir, 'loose.json'), looseContent);
-    } else {
-      writeFileSync(join(appDir, 'loose.json'), JSON.stringify(looseContent));
-    }
-  } else if (looseContent !== null) {
-    writeFileSync(join(appDir, 'loose.json'), looseContent);
   }
 
   const state = { ready: true, folder: gameDir, edition };
@@ -189,7 +162,7 @@ function makeTempAppFixture(t, { withLoose = false, looseContent = null, edition
 
 async function startNativeServer(t, fixture) {
   const game = { status: async () => fixture.state };
-  const route = createNativeApp({ appDir: fixture.appDir, game });
+  const route = createNativeApp({ appDir: fixture.appDir, game, followGame: fixture.state.edition === 'source' });
   t.after(() => route.close());   // it keeps archives open for the next read
   assert.equal(typeof route, 'function');
   const server = createServer(async (req, res) => {
@@ -549,134 +522,6 @@ test('parsePins deterministic seeded PRNG fuzz (260 cases) enforces strict invar
   assertProtoClean(proto, 'parsePins fuzz');
 });
 
-test('validateLoose deterministic seeded PRNG fuzz (260 cases) enforces paths, sizes, sorting, edition, and pollution safety', () => {
-  const proto = captureProtoSnapshot();
-  const rng = makeRng(0x219b0002);
-  const fixedSizes = new Map([...looseRootSizes, ...looseProgramSizes]);
-  let accepted = 0;
-  let rejected = 0;
-
-  // Undefined always returns [] regardless of edition.
-  for (const ed of ['hd', 'historical', 'source', undefined, null, '']) {
-    assert.deepEqual(validateLoose(undefined, ed), []);
-  }
-
-  for (let i = 0; i < 260; i += 1) {
-    const mode = i % 10;
-    let rows;
-    let edition = 'hd';
-    let expectValid = false;
-
-    if (mode === 0) {
-      // Valid sorted loose rows mixing looseTypes and occasional fixed profile entries.
-      const count = randInt(rng, 1, 6);
-      const picked = new Set();
-      for (let j = 0; j < count; j += 1) picked.add(makeSafeLooseName(rng, i * 10 + j));
-      if (rng() < 0.25) picked.add(pick(rng, [...fixedSizes.keys()]));
-      rows = [...picked].sort().map(name => ({
-        name,
-        bytes: fixedSizes.has(name) ? fixedSizes.get(name) : randInt(rng, 36, 4096),
-      }));
-      expectValid = true;
-    } else if (mode === 1) {
-      // Adversarial names (traversal, null bytes, encoded slashes, wrong case, Unicode).
-      const name = ADVERSARIAL_NAMES[i % ADVERSARIAL_NAMES.length];
-      rows = [{ name, bytes: 64 }];
-      expectValid = false;
-    } else if (mode === 2) {
-      // Edition gating: any non-hd edition must reject non-undefined rows.
-      edition = pick(rng, ['historical', 'source', 'HD', '', null, undefined, 'dev', 'toString']);
-      rows = [{ name: 'defaultLights.iff', bytes: 24 }];
-      expectValid = false;
-    } else if (mode === 3) {
-      // Fixed-size mismatches on root & program files.
-      const name = pick(rng, [...fixedSizes.keys()]);
-      const exact = fixedSizes.get(name);
-      rows = [{ name, bytes: pick(rng, [exact - 1, exact + 1, 0, -exact, NaN, Infinity, exact + 0.5, String(exact)]) }];
-      expectValid = false;
-    } else if (mode === 4) {
-      // Dynamic looseTypes size boundaries (35, 0, -1, NaN, Infinity, >4 MiB, float, string).
-      const name = makeSafeLooseName(rng, i);
-      rows = [{ name, bytes: pick(rng, [-1, -0, 0, 35, MAX_LOOSE_BYTES + 1, NaN, Infinity, -Infinity, 64.5, '64', null]) }];
-      expectValid = false;
-    } else if (mode === 5) {
-      // Unsorted or duplicate names.
-      const a = `ui/aaa_${i}.ui`;
-      const b = `ui/zzz_${i}.ui`;
-      rows = rng() < 0.5
-        ? [{ name: b, bytes: 64 }, { name: a, bytes: 64 }]
-        : [{ name: a, bytes: 64 }, { name: a, bytes: 64 }];
-      expectValid = false;
-    } else if (mode === 6) {
-      // Exceeds total 32 MiB cap (9 x 4 MiB = 36 MiB).
-      rows = Array.from({ length: 9 }, (_, k) => ({
-        name: `texture/big_${String(k).padStart(2, '0')}.dds`,
-        bytes: MAX_LOOSE_BYTES,
-      }));
-      expectValid = false;
-    } else if (mode === 7) {
-      // Non-array, empty array, >1024 rows, sparse array, or primitive entries.
-      const variant = i % 5;
-      if (variant === 0) rows = [];
-      else if (variant === 1) rows = pick(rng, [null, 'bad', 123, {}, true]);
-      else if (variant === 2) rows = Array.from({ length: 1025 }, (_, k) => ({ name: `ui/x_${String(k).padStart(4, '0')}.ui`, bytes: 36 }));
-      else if (variant === 3) {
-        rows = new Array(2);
-        rows[0] = { name: 'ui/sparse.ui', bytes: 36 };
-      } else rows = [pick(rng, [null, undefined, 0, 'ui/bad.ui'])];
-      expectValid = false;
-    } else if (mode === 8) {
-      // Random mutated subpaths / extensions.
-      const dir = pick(rng, ['ui', 'object', 'datatables', 'string', 'appearance', 'clientdata', 'customization', 'misc', 'shader', 'texture', 'bad']);
-      const sub = pick(rng, ['../', '..%2f', './', '//', 'a\\b/', 'Sub/', 'a\x00/', 'a%00/', '']);
-      const ext = pick(rng, ['.ui', '.iff', '.stf', '.msh', '.dds', '.exe', '.json', '.cfg', '.tre']);
-      rows = [{ name: `${dir}/${sub}file_${i}${ext}`, bytes: 64 }];
-      expectValid = (dir === 'object' || dir === 'datatables') && sub === '' && ext === '.iff';
-      if (dir === 'ui' && sub === '' && ext === '.ui') expectValid = true;
-      if (dir === 'string' && sub === '' && ext === '.stf') expectValid = true;
-      if (dir === 'appearance' && sub === '' && ext === '.msh') expectValid = true;
-      if ((dir === 'customization' || dir === 'misc') && sub === '' && ext === '.iff') expectValid = true;
-      if (dir === 'texture' && sub === '' && ext === '.dds') expectValid = true;
-    } else {
-      // Prototype-keyed extra properties on row objects must never pollute prototypes.
-      const row = JSON.parse(`{"__proto__":{"polluted":true},"name":"ui/p_${i}.ui","bytes":64}`);
-      rows = [row];
-      expectValid = true;
-    }
-
-    let result;
-    let threw = null;
-    try {
-      result = validateLoose(rows, edition);
-    } catch (err) {
-      threw = err;
-    }
-
-    if (expectValid) {
-      assert.equal(threw, null, `loose case ${i} unexpectedly threw: ${threw?.message}`);
-      assert.equal(result, rows);
-      let prev = '';
-      let total = 0;
-      for (const row of result) {
-        assert.ok(row.name.length < 260);
-        assert.ok(row.name > prev);
-        prev = row.name;
-        total += row.bytes;
-      }
-      assert.ok(total <= MAX_LOOSE_TOTAL);
-      accepted += 1;
-    } else {
-      assert.ok(threw instanceof Error, `loose case ${i} expected throw`);
-      assert.match(threw.message, /invalid loose file (selection|row)/);
-      rejected += 1;
-    }
-  }
-
-  assert.equal(accepted + rejected, 260);
-  assert.ok(accepted >= 26 && rejected >= 200);
-  assertProtoClean(proto, 'validateLoose fuzz');
-});
-
 test('parseRange deterministic seeded PRNG fuzz (260 cases) + negative/NaN length matrix', () => {
   const proto = captureProtoSnapshot();
   const rng = makeRng(0x219c0003);
@@ -819,121 +664,19 @@ test('checkLooseProgram deterministic fuzz (120 cases) enforces exact size, stag
   }
 });
 
-test('loadLoosePins adversarial matrix via createNativeApp fails closed without path leakage', async t => {
-  const proto = captureProtoSnapshot();
-
-  // Duplicate key in loose.json where second key is traversal -> 409 archives.
-  {
-    const f = makeTempAppFixture(t, {
-      withLoose: true,
-      edition: 'hd',
-      looseContent: `[{"name":"defaultLights.iff","name":"../evil.iff","bytes":24,"sha256":"${HEX64}"}]`,
-    });
-    const { port } = await startNativeServer(t, f);
-    const res = await rawGet(port, '/native/archive/manifest', { 'X-SWG-Archive': ARCHIVE_HEADER });
-    assert.equal(res.status, 409);
-    const text = res.body.toString('utf8');
-    assert.deepEqual(JSON.parse(text), { error: 'archives' });
-    assert.ok(!text.includes(f.root), 'must not leak fixture path');
-  }
-
-  // Corrupt JSON, BOM, invalid UTF-8, prototype pollution, null bytes, encoded slashes, Unicode.
-  const badLoosePayloads = [
-    '{corrupt',
-    '\uFEFF[{"name":"defaultLights.iff","bytes":24,"sha256":"' + HEX64 + '"}]',
-    Buffer.from([0xff, 0xfe, 0xfd]), // invalid UTF-8
-    '',
-    JSON.stringify([{ name: '../secret.iff', bytes: 24, sha256: HEX64 }]),
-    JSON.stringify([{ name: 'ui/a%2fb.ui', bytes: 64, sha256: HEX64 }]),
-    JSON.stringify([{ name: 'ui/a\x00b.ui', bytes: 64, sha256: HEX64 }]),
-    JSON.stringify([{ name: 'ui/\u0430.ui', bytes: 64, sha256: HEX64 }]),
-    JSON.stringify([{ name: 'defaultLights.iff', bytes: 24, sha256: 'BAD' }]),
-    `[{"__proto__":{"polluted":true},"name":"../bad.iff","bytes":24,"sha256":"${HEX64}"}]`,
-  ];
-
-  for (const payload of badLoosePayloads) {
-    await t.test(`hd rejects bad loose.json (${Buffer.isBuffer(payload) ? 'binary' : JSON.stringify(payload.slice(0, 28))})`, async sub => {
-      const f = makeTempAppFixture(sub, { withLoose: true, edition: 'hd', looseContent: payload });
-      const { port } = await startNativeServer(sub, f);
-      const res = await rawGet(port, '/native/archive/manifest', { 'X-SWG-Archive': ARCHIVE_HEADER });
-      assert.equal(res.status, 409);
-      assert.deepEqual(JSON.parse(res.body.toString('utf8')), { error: 'archives' });
-      assert.ok(!res.body.toString('utf8').includes(f.root));
-
-      // loose.json and indices.json are never publicly served.
-      const leakedLoose = await rawGet(port, '/native/loose.json');
-      assert.equal(leakedLoose.status, 404);
-      const leakedPins = await rawGet(port, '/native/indices.json');
-      assert.equal(leakedPins.status, 404);
-    });
-  }
-
-  // Symlinked loose.json is rejected on hd edition.
-  {
-    const f = makeTempAppFixture(t, { withLoose: false, edition: 'hd' });
-    const realLoose = join(f.root, 'real-loose.json');
-    const data = patternBytes(24, 0x4242);
-    writeFileSync(join(f.gameDir, 'defaultLights.iff'), data);
-    writeFileSync(realLoose, JSON.stringify([{ name: 'defaultLights.iff', bytes: 24, sha256: sha(data) }]));
-    symlinkSync(realLoose, join(f.appDir, 'loose.json'));
-    const { port } = await startNativeServer(t, f);
-    const res = await rawGet(port, '/native/archive/manifest', { 'X-SWG-Archive': ARCHIVE_HEADER });
-    assert.equal(res.status, 409);
-    assert.deepEqual(JSON.parse(res.body.toString('utf8')), { error: 'archives' });
-  }
-
-  // Historical edition completely ignores corrupt/traversal loose.json and never exposes loose field.
-  {
-    const f = makeTempAppFixture(t, {
-      withLoose: false,
-      edition: 'historical',
-      looseContent: '{this is totally corrupt json',
-    });
-    const { port } = await startNativeServer(t, f);
-    const res = await rawGet(port, '/native/archive/manifest', { 'X-SWG-Archive': ARCHIVE_HEADER });
-    assert.equal(res.status, 200);
-    const manifest = JSON.parse(res.body.toString('utf8'));
-    assert.equal(manifest.version, 1);
-    assert.equal(manifest.edition, 'historical');
-    assert.equal('loose' in manifest, false);
-    assert.ok(!res.body.toString('utf8').includes(f.root));
-  }
-
-  // Valid loose.json with extra __proto__/custom fields only projects { name, id, bytes } (no sha256 leak).
-  {
-    const f = makeTempAppFixture(t, { withLoose: true, edition: 'hd' });
-    const digest = sha(f.looseData);
-    writeFileSync(
-      join(f.appDir, 'loose.json'),
-      `[{"__proto__":{"polluted":true},"name":"defaultLights.iff","bytes":24,"sha256":"${digest}","extra":"secret"}]`,
-    );
-    const { port } = await startNativeServer(t, f);
-    const res = await rawGet(port, '/native/archive/manifest', { 'X-SWG-Archive': ARCHIVE_HEADER });
-    assert.equal(res.status, 200);
-    const manifest = JSON.parse(res.body.toString('utf8'));
-    assert.equal(manifest.loose.length, 1);
-    assert.deepEqual(Object.keys(manifest.loose[0]).sort(), ['bytes', 'id', 'name']);
-    assert.match(manifest.loose[0].id, /^[0-9a-f]{32}$/);
-    assert.ok(!res.body.toString('utf8').includes(digest));
-    assert.ok(!res.body.toString('utf8').includes('secret'));
-  }
-
-  assertProtoClean(proto, 'loadLoosePins adversarial');
-});
-
 test('HTTP archive manifest/range/traversal fuzz (240 deterministic requests) holds protocol invariants', async t => {
   const proto = captureProtoSnapshot();
   const rng = makeRng(0x219e0005);
-  const f = makeTempAppFixture(t, { withLoose: true, edition: 'hd' });
+  const f = makeTempAppFixture(t, { withLoose: true, edition: 'source' });
   const { port } = await startNativeServer(t, f);
 
   const manifestRes = await rawGet(port, '/native/archive/manifest', { 'X-SWG-Archive': ARCHIVE_HEADER });
   assert.equal(manifestRes.status, 200);
   const manifest = JSON.parse(manifestRes.body.toString('utf8'));
   assert.equal(manifest.version, 1);
-  assert.equal(manifest.edition, 'hd');
+  assert.equal(manifest.edition, 'source');
   assert.equal(manifest.files.length, 2);
-  assert.equal(manifest.loose.length, 1);
+  assert.equal(manifest.playerFiles.length, 1);
 
   const ids = new Set();
   for (const row of manifest.files) {
@@ -942,7 +685,7 @@ test('HTTP archive manifest/range/traversal fuzz (240 deterministic requests) ho
     assert.ok(!ids.has(row.id));
     ids.add(row.id);
   }
-  for (const row of manifest.loose) {
+  for (const row of manifest.playerFiles) {
     assert.deepEqual(Object.keys(row).sort(), ['bytes', 'id', 'name']);
     assert.match(row.id, /^[0-9a-f]{32}$/);
     assert.ok(!ids.has(row.id));
@@ -951,7 +694,7 @@ test('HTTP archive manifest/range/traversal fuzz (240 deterministic requests) ho
 
   const treRow = manifest.files.find(x => x.name === 'data_fuzz_00.tre');
   const tocRow = manifest.files.find(x => x.name === 'sku0_client.toc');
-  const looseRow = manifest.loose[0];
+  const looseRow = manifest.playerFiles[0];
   const targets = [
     { row: treRow, data: f.treData },
     { row: tocRow, data: f.tocData },
@@ -1074,7 +817,7 @@ test('HTTP archive manifest/range/traversal fuzz (240 deterministic requests) ho
   // Exercise createNativeApp route handler directly with raw control/Unicode Range headers
   // and raw null-byte paths that Node's http.request client refuses to send over HTTP/1.1.
   {
-    const directRoute = createNativeApp({ appDir: f.appDir, game: { status: async () => f.state } });
+    const directRoute = createNativeApp({ appDir: f.appDir, game: { status: async () => f.state }, followGame: true });
     t.after(() => directRoute.close());   // it keeps archives open for the next read
     const callDirect = async (urlPath, extraHeaders = {}) => {
       let statusCode = 0;
@@ -1122,7 +865,7 @@ test('HTTP archive manifest/range/traversal fuzz (240 deterministic requests) ho
 });
 
 test('buildCatalog rejects invalid editions, corrupt indexHash bounds, and invalid loose pins', t => {
-  const f = makeTempAppFixture(t, { withLoose: true, edition: 'hd' });
+  const f = makeTempAppFixture(t, { withLoose: true, edition: 'historical' });
   const trePin = {
     name: 'data_fuzz_00.tre',
     role: 'stock',

@@ -33,21 +33,6 @@ import {
   normalizeTextureBasename,
 } from '../public/native/audio-zones.mjs';
 
-import {
-  EMISSIVE_SCALE_MAX,
-  PBR_ROUGHNESS_MAX,
-  PBR_ROUGHNESS_MIN,
-  SWG_CANOPY_MARKER,
-  SWG_LEAF_MARKER,
-  VALID_BLEND_MODES,
-  clampRoughness,
-  computeEffectiveF0,
-  createPbrProfileResolver,
-  matchShaderFoliageMarker,
-  normalizeTextureStem,
-  resolveAlphaState,
-  validateSidecar,
-} from '../public/native/pbr-profile.mjs';
 
 import {
   BLEND_MODE,
@@ -90,6 +75,7 @@ import {
 
 const FUZZ_SEED = 0x5f254b01;
 const SAMPLES = 256;
+const FAR_BELOW = -37, FURTHER_BELOW = -38.0;
 
 function createMulberry32(seed) {
   let state = seed >>> 0;
@@ -148,12 +134,12 @@ const FLOAT_SPECIALS = Object.freeze([
   1.0,
   1.0000001,
   -1.0,
-  SWG_LEAF_MARKER,
-  SWG_LEAF_MARKER + 0.009,
-  SWG_LEAF_MARKER + 0.011,
-  SWG_CANOPY_MARKER,
-  SWG_CANOPY_MARKER - 0.009,
-  SWG_CANOPY_MARKER - 0.011,
+  FAR_BELOW,
+  FAR_BELOW + 0.009,
+  FAR_BELOW + 0.011,
+  FURTHER_BELOW,
+  FURTHER_BELOW - 0.009,
+  FURTHER_BELOW - 0.011,
   5000,
   5000.5,
   8192,
@@ -354,49 +340,6 @@ function makeValidFootstepMap() {
   };
 }
 
-function makeValidPbrSidecar() {
-  return {
-    schema_version: 1,
-    families: {
-      default_dielectric: {
-        id: 0, display_name: 'default_dielectric', roughness: 0.68, metallic: 0.0, F0: 0.04,
-        F0_from_albedo: false, sss: 0.0, sss_radius_rgb: [0, 0, 0], coat: 0.0, clearCoatRoughness: 0.25,
-        sheen: 0.0, sheenRoughness: 0.5, anisotropy: 0.0, ior: 1.5, thinFilmWeight: 0.0,
-        thinFilmThicknessNm: 0.0, thinFilmIOR: 1.45, emissiveScale: 0.0,
-        specMapInvertToRoughness: true, alphaCutout: false, blendModeHint: 'opaque',
-      },
-      metal: {
-        id: 1, display_name: 'metal', roughness: 0.28, metallic: 1.0, F0: 0.9,
-        F0_from_albedo: true, sss: 0.0, sss_radius_rgb: [0, 0, 0], coat: 0.0, clearCoatRoughness: 0.25,
-        sheen: 0.0, sheenRoughness: 0.5, anisotropy: 0.2, ior: 2.5, thinFilmWeight: 0.0,
-        thinFilmThicknessNm: 0.0, thinFilmIOR: 1.45, emissiveScale: 0.0,
-        specMapInvertToRoughness: true, alphaCutout: false, blendModeHint: 'opaque',
-      },
-      foliage: {
-        id: 9, display_name: 'foliage', roughness: 0.55, metallic: 0.0, F0: 0.04,
-        F0_from_albedo: false, sss: 0.35, sss_radius_rgb: [0.3, 0.8, 0.1], coat: 0.0, clearCoatRoughness: 0.25,
-        sheen: 0.0, sheenRoughness: 0.5, anisotropy: 0.0, ior: 1.45, thinFilmWeight: 0.0,
-        thinFilmThicknessNm: 0.0, thinFilmIOR: 1.45, emissiveScale: 0.0,
-        specMapInvertToRoughness: true, alphaCutout: true, blendModeHint: 'cutout',
-      },
-    },
-    family_aliases: { steel: 'metal' },
-    curated_overrides: {
-      alpha_hair: { family: 'default_dielectric', alphaCutout: true, roughness: 0.42 },
-    },
-    swg_shader_tag_hints: {
-      EMIS: { emissiveScale: 4.5, roughness_delta: -0.2 },
-      COAT: { coat_bias: 0.6, anisotropy_bias: 0.4, thinFilmWeight: 0.8 },
-    },
-    pixel_program_rules: [
-      { contains: 'envmask', coat_bias: 0.5, roughness_delta: -0.1 },
-      { contains: 'emissive', emissiveScale: 8.0 },
-    ],
-    pattern_rules: [
-      { priority: 10, family: 'metal', regex: '^(?:metal|armor)_' },
-    ],
-  };
-}
 
 function makeStandardCamera() {
   const view = mat4Create();
@@ -440,7 +383,7 @@ function makeValidCatalog(rng, count = 2) {
       priority: i % 100,
     });
   }
-  return { version: 1, edition: 'hd', files };
+  return { version: 1, edition: 'source', files };
 }
 
 function makeSilentDom() {
@@ -569,35 +512,6 @@ test('1. Mulberry32 fuzz: NaN, ±Infinity, -0, and subnormals stay finite or exp
     assert.ok(Number.isFinite(step.pitch));
     assert.ok(Number.isFinite(step.rawVolume));
     assert.ok(Number.isInteger(step.variantIndex) && step.variantIndex >= 1 && step.variantIndex <= 8);
-  }
-
-  // pbr-profile.mjs: clampRoughness, matchShaderFoliageMarker, computeEffectiveF0, resolve
-  const pbr = createPbrProfileResolver(makeValidPbrSidecar());
-  for (let i = 0; i < floats.length; i++) {
-    const a = floats[i];
-    const b = floats[(i * 3 + 1) % floats.length];
-    const c = floats[(i * 9 + 5) % floats.length];
-    assert.ok(isFiniteInRange(clampRoughness(a), PBR_ROUGHNESS_MIN, PBR_ROUGHNESS_MAX));
-    const marker = matchShaderFoliageMarker(a);
-    assert.ok(marker === null || marker === 'leaf' || marker === 'canopy');
-    const f0 = computeEffectiveF0({ roughness: a, metallic: b, F0: c, F0_from_albedo: i % 2 === 0 }, [a, b, c]);
-    assert.equal(f0.effectiveF0.length, 3);
-    for (const ch of f0.effectiveF0) assert.ok(isFiniteInRange(ch, 0, 1));
-    assert.ok(isFiniteInRange(f0.reflectance, 0, 1));
-    if (f0.e510SpecScalar !== null) assert.ok(isFiniteInRange(f0.e510SpecScalar, 0, 1));
-
-    const mat = pbr.resolve('armor_plate.dds', {
-      c7w: a,
-      albedoLinear: [a, b, c],
-      shaderTags: ['EMIS', 'COAT'],
-      pixelProgram: 'envmask_emissive_ps30',
-    });
-    assert.ok(isFiniteInRange(mat.roughness, PBR_ROUGHNESS_MIN, PBR_ROUGHNESS_MAX));
-    assert.ok(isFiniteInRange(mat.metallic, 0, 1));
-    assert.ok(isFiniteInRange(mat.F0, 0, 1));
-    assert.ok(isFiniteInRange(mat.coat, 0, 1));
-    assert.ok(isFiniteInRange(mat.emissiveScale, 0, EMISSIVE_SCALE_MAX));
-    assert.ok(VALID_BLEND_MODES.includes(mat.effectiveBlendMode));
   }
 
   // screenshots.mjs: maxHistory rejects non-integer / negative floats cleanly
@@ -990,13 +904,6 @@ test('4. Prototype-pollution keys (__proto__, constructor, prototype) and malfor
       pattern_rules: [{ priority: 1, family: pKey, regex: '.*' }, { regex: '[unclosed', family: pKey }],
       pixel_program_rules: [{ contains: pKey, emissiveScale: 99 }],
     };
-    const valRes = validateSidecar(sidecarBad);
-    assert.equal(typeof valRes.ok, 'boolean');
-    const pbr = createPbrProfileResolver(sidecarBad);
-    const fam = pbr.resolveFamily(pKey);
-    assert.ok(isFiniteInRange(fam.roughness, PBR_ROUGHNESS_MIN, PBR_ROUGHNESS_MAX));
-    const mat = pbr.resolve(`${pKey}_tex.dds`, { shaderTags: [pKey], pixelProgram: pKey, albedoLinear: poison });
-    assert.ok(isFiniteInRange(mat.roughness, PBR_ROUGHNESS_MIN, PBR_ROUGHNESS_MAX));
 
     // frustum-hiz-cull.mjs
     const cam = makeStandardCamera();
@@ -1026,7 +933,7 @@ test('5. Extreme BigInt pointers, 64-bit sort keys, and ±1e200 coordinates stay
 
   // 5a. boot.mjs bindArchives with extreme BigInt memory64 pointers
   const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
-  const stagingBytes = 96 + 36; // 132 when no loose rows
+  const stagingBytes = 96 + 36; // 132 without separate files
   const ptrCases = [
     ...bigInts.slice(0, 200),
     0n,
@@ -1148,8 +1055,6 @@ test('5. Extreme BigInt pointers, 64-bit sort keys, and ±1e200 coordinates stay
     assert.equal(rr.ok, true);
     const efx = mapEfxToWebAudio({ lateReverbGain: bi, reflectionsGain: bi }, bi, bi);
     assert.ok(Number.isFinite(efx.wetGain) && Number.isFinite(efx.earlyGain));
-    assert.equal(matchShaderFoliageMarker(bi), null);
-    assert.ok(isFiniteInRange(clampRoughness(bi), PBR_ROUGHNESS_MIN, PBR_ROUGHNESS_MAX));
   }
 
   assertNoPrototypePollution(protoSnap, 'bigint-extreme');
@@ -1164,21 +1069,21 @@ test('6. Boot launch configs and archive catalogs reject mutations cleanly and a
   const guard = attachRejectionGuard(t);
   const rng = createMulberry32(FUZZ_SEED ^ 0x606);
 
-  const validHdCfg = () => ({
+  const validCfg = () => ({
     ready: true,
     bootId: rngHex(rng, 32),
-    edition: 'hd',
+    edition: 'source',
     profileNamespace: `swg-v1-hd-${rngHex(rng, 12)}`,
     present: 'canvas',
     entry: 'client.js',
     udp: 'wss://localhost:44463',
     archives: true,
-    cfgs: ['custom.cfg', 'remaster_gfx.cfg'],
-    args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+    cfgs: ['client.cfg', 'custom.cfg'],
+    args: ['--'],
   });
 
   // Positive control
-  const baseCfg = validHdCfg();
+  const baseCfg = validCfg();
   checkLaunch(baseCfg);
   assert.equal(sameLaunch(baseCfg, { ...baseCfg }), true);
   assert.equal(displayOptions(baseCfg, 'IN', 'DR').canvas, 'IN');
@@ -1186,18 +1091,18 @@ test('6. Boot launch configs and archive catalogs reject mutations cleanly and a
   assert.equal(hasArchiveExports(makeValidArchiveMock()), true);
 
   for (let i = 0; i < SAMPLES; i++) {
-    const cfg = validHdCfg();
+    const cfg = validCfg();
     const mut = i % 10;
     if (mut === 0) cfg.ready = false;
     else if (mut === 1) cfg.bootId = cfg.bootId.slice(0, 31) + 'Z';
-    else if (mut === 2) cfg.edition = 'source';
+    else if (mut === 2) cfg.edition = 'historical';
     else if (mut === 3) cfg.profileNamespace = 'swg-v1-historical-000000000000';
     else if (mut === 4) cfg.cfgs = ['custom.cfg', 'custom.cfg'];
     else if (mut === 5) cfg.cfgs = ['historical.cfg'];
-    else if (mut === 6) cfg.args = ['--', '@custom.cfg', '@remaster_gfx.cfg', '@extra.cfg'];
-    else if (mut === 7) cfg.args = ['--', '@custom.cfg', '@remaster_gfx.cfg', '@nextgen.cfg']; // nextgen is never an @arg
+    else if (mut === 6) cfg.args = ['--', '@extra.cfg'];
+    else if (mut === 7) cfg.args = ['--', '@custom.cfg']; // the player's own files are included by client.cfg, never named here
     else if (mut === 8) cfg.profileNamespace = 'swg-v1-hd-../escape';
-    else cfg.edition = 'unknown';
+    else cfg.edition = i % 20 < 10 ? 'unknown' : 'hd';
     assert.throws(() => checkLaunch(cfg), /Invalid native selection/);
 
     // Archive catalog mutations
@@ -1209,7 +1114,7 @@ test('6. Boot launch configs and archive catalogs reject mutations cleanly and a
     else if (cmut === 2) cat.files[1].id = cat.files[0].id;
     else if (cmut === 3) cat.files[0].priority = 100;
     else if (cmut === 4) cat.files[0].bytes = 35;
-    else if (cmut === 5) cat.loose = [{ name: 'defaultLights.iff', id: rngHex(rng, 32), bytes: 25 }];
+    else if (cmut === 5) cat.playerFiles = [{ name: 'defaultLights.iff', id: rngHex(rng, 32), bytes: 25 }];
     else if (cmut === 6) mod._swg_archive_add = () => 0;
     else mod._swg_archive_seal = () => 999;
 
@@ -1387,7 +1292,7 @@ test('9a. BUG boot.mjs: createBootTelemetry(throwingNow) lacks try/catch around 
 
 test('9b. BUG boot.mjs: bindArchives throws TypeError on null file row; hasArchiveExports/sameLaunch throw on null', () => {
   assert.throws(
-    () => bindArchives(makeValidArchiveMock(), { version: 1, edition: 'hd', files: [null] }),
+    () => bindArchives(makeValidArchiveMock(), { version: 1, edition: 'source', files: [null] }),
     /invalid native archive record/,
   );
   assert.equal(hasArchiveExports(null), false);
@@ -1445,14 +1350,6 @@ test('9f. BUG audio-zones.mjs: malformed exclude_substrings / texture_prefixes /
   assert.ok(Number.isFinite(s.volume) && Number.isFinite(s.pitch) && Number.isFinite(s.lowpassHz));
 });
 
-test('9g. BUG pbr-profile.mjs: validateSidecar throws on null family with alphaCutout override; Object.create(null) stem throws', () => {
-  const res = validateSidecar({
-    families: { broken: null },
-    curated_overrides: { ovr: { family: 'broken', alphaCutout: true } },
-  });
-  assert.equal(res.ok, false);
-  assert.equal(typeof normalizeTextureStem(Object.create(null)), 'string');
-});
 
 test('9h. BUG frustum-hiz-cull.mjs: HiZPyramid.queryMaxDepth throws on NaN UV/levelOverride; mat4Invert returns NaN matrix', () => {
   const h = new HiZPyramid(4, 4);

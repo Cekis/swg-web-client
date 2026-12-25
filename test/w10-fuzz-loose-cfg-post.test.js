@@ -710,7 +710,7 @@ test('W10 fuzz loose: readRegularUtf8 & hashRegularFile post-read fault matrix +
 test('W10 fuzz loose: Mulberry32 combined post-read fault & edition fuzz', (t) => {
   const rng = mulberry32(0x10c3b002);
   const root = makeTempDir(t, 'w10-loose-fuzz-');
-  const editions = ['historical', 'source', 'hd'];
+  const editions = ['historical', 'source'];
   const cfgs = {
     'c_ok.cfg': '[SharedFile]\nsearchPath_00_1=ov\n',
     'c_empty.cfg': '',

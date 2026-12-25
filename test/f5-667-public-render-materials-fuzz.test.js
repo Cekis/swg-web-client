@@ -25,26 +25,16 @@ async function loadPublic(relPath) {
   }
 }
 
-const { propMaterial, screenTracks } = await loadPublic('materials.js');
+const { screenTracks } = await loadPublic('materials.js');
 const { prepareRig, createActor } = await loadPublic('rig.js');
 const { worldLandscape } = await loadPublic('world-landscape.js');
 
-test('materials.js propMaterial, screenTracks, and chestReflection guard null, NaN, and normalize(0)', () => {
-  assert.equal(propMaterial(THREE, null, null, null, null), null);
-  assert.equal(propMaterial(THREE, { prop: { specular: [NaN, 0, 0], power: 10 } }, null, null, null), null);
-  assert.equal(propMaterial(THREE, { prop: { specular: [1, 1, 1], power: Infinity } }, null, null, null), null);
-  const okMat = propMaterial(THREE, { prop: { specular: [0.5, 0.5, 0.5], power: 16, terminal: false } }, null, null, null);
-  assert.ok(okMat);
-  okMat.dispose();
-
+test('materials.js screenTracks guards null', () => {
   const st = screenTracks(async () => null);
   assert.doesNotThrow(() => st.add({}, null, 0));
   assert.doesNotThrow(() => st.add({}, undefined, 0));
   st.dispose();
 
-  const src = readFileSync(resolve(REPO_ROOT, 'public/materials.js'), 'utf8');
-  assert.match(src, /chestEye \* inversesqrt\(max\(dot\(chestEye, chestEye\), 1\.e-10\)\)/);
-  assert.match(src, /chestNormal \* inversesqrt\(max\(dot\(chestNormal, chestNormal\), 1\.e-10\)\)/);
 });
 
 test('rig.js rejects malformed tracks and non-finite dt/speed', () => {

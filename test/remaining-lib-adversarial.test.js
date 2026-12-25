@@ -14,13 +14,11 @@ import { deflateSync } from 'node:zlib';
 import { Assets, floorTriangles, indexToc } from '../lib/assets.js';
 import { DataTable } from '../lib/datatable.js';
 import { installationFolder, listFolders } from '../lib/game-files.js';
-import { openLibrary } from '../lib/hd-library.js';
 import { LoginError } from '../lib/login.js';
 import { readSnapshot, Statics } from '../lib/snapshot.js';
 import { Strings } from '../lib/strings.js';
 import { iffTree, Reader as TerrainReader } from '../lib/terrain/generator.js';
 import { LoginChannel, OP } from '../lib/udp.js';
-import { VisualMounts } from '../lib/visual-mounts.js';
 
 const cat = (...parts) => Buffer.concat(parts.map(p => typeof p === 'string' ? Buffer.from(p, 'latin1') : p));
 const u32le = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
@@ -291,22 +289,6 @@ test('Assets refuses to open symlinked TRE archive referenced by SKU TOC', t => 
 });
 
 // ---------------------------------------------------------------------------
-// 6. lib/visual-mounts.js: symlink rejection & safe config reading
-// ---------------------------------------------------------------------------
-test('VisualMounts ignores symlinked cfg and symlinked tre files', t => {
-  const root = withTempDir(t, 'f5-356-mounts-');
-  const client = join(root, 'client');
-  mkdirSync(client);
-  const cfgTarget = join(root, 'ext.cfg');
-  writeFileSync(cfgTarget, '[SharedFile]\nsearchTree_00_1=evil.tre\n');
-  symlinkSync(cfgTarget, join(client, 'custom.cfg'));
-
-  const mounts = new VisualMounts(client, 1024 * 1024);
-  assert.equal(mounts.status.mounted, 0);
-  assert.equal(mounts.status.missing, 0);
-});
-
-// ---------------------------------------------------------------------------
 // 7. lib/strings.js: non-string ref properties must not throw TypeError
 // ---------------------------------------------------------------------------
 test('Strings.lookup returns empty string for non-string table or key fields', () => {
@@ -320,21 +302,6 @@ test('Strings.lookup returns empty string for non-string table or key fields', (
     { table: '../escape', key: 'x' },
   ]) {
     assert.equal(strings.lookup(ref), '');
-  }
-});
-
-// ---------------------------------------------------------------------------
-// 8. lib/hd-library.js: non-object receipt JSON fails with clean requireValid error
-// ---------------------------------------------------------------------------
-test('openLibrary rejects null/primitive JSON receipt with standard Error (not TypeError)', t => {
-  const root = withTempDir(t, 'f5-356-hdlib-');
-  const receipt = join(root, 'hd-library.json');
-  for (const body of ['null', '123', '[]', '"str"']) {
-    writeFileSync(receipt, body);
-    assert.throws(
-      () => openLibrary(receipt),
-      err => !(err instanceof TypeError) && /HD library/i.test(err.message)
-    );
   }
 });
 

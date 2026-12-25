@@ -311,7 +311,7 @@ test('F5-751: boot.mjs hoists regexes/stage Set, avoids JSON.stringify in checkL
   const src = readFileSync(new URL('../public/native/boot.mjs', import.meta.url), 'utf8');
   assert.match(src, /const ARCHIVE_NAME_RE = /);
   assert.match(src, /const HEX32_RE = /);
-  assert.match(src, /const PROFILE_NS_HD_RE = /);
+  assert.match(src, /const PROFILE_NS_RE = /);
   assert.match(src, /const PROFILE_NS_HISTORICAL_RE = /);
   assert.match(src, /const BOOT_STAGE_SET = new Set\(BOOT_STAGE_KEYS\);/);
   assert.doesNotMatch(src, /new RegExp\('\^swg-v1-'/);
@@ -324,24 +324,24 @@ test('F5-751: boot.mjs hoists regexes/stage Set, avoids JSON.stringify in checkL
   );
 
   // checkLaunch behavior checks.
-  const hdCfg = {
+  const sourceCfg = {
     ready: true,
     bootId: 'a'.repeat(32),
-    edition: 'hd',
+    edition: 'source',
     profileNamespace: 'swg-v1-hd-0123456789ab',
     entry: 'swg.mjs',
     present: 'draw',
-    cfgs: ['custom.cfg', 'remaster_gfx.cfg'],
-    args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+    cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
+    args: ['--'],
   };
-  assert.doesNotThrow(() => checkLaunch(hdCfg));
+  assert.doesNotThrow(() => checkLaunch(sourceCfg));
   assert.doesNotThrow(() => checkLaunch({
-    ...hdCfg,
+    ...sourceCfg,
     cfgs: ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg'],
-    args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+    args: ['--'],
   }));
-  assert.throws(() => checkLaunch({ ...hdCfg, profileNamespace: 'swg-v1-historical-0123456789ab' }));
-  assert.throws(() => checkLaunch({ ...hdCfg, args: ['--'] }));
+  assert.throws(() => checkLaunch({ ...sourceCfg, profileNamespace: 'swg-v1-historical-0123456789ab' }));
+  assert.throws(() => checkLaunch({ ...sourceCfg, args: ['--', '@custom.cfg'] }));
 
   const histCfg = {
     ready: true,
@@ -375,7 +375,7 @@ test('F5-751: boot.mjs hoists regexes/stage Set, avoids JSON.stringify in checkL
   };
   const mounts = bindArchives(mod, {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'patch_00.tre', id: '0'.repeat(32), bytes: 1024, priority: 1 }],
   });
   assert.deepEqual(mounts, [{ name: 'patch_00.tre', priority: 1 }]);

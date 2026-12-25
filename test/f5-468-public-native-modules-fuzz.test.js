@@ -15,11 +15,6 @@ import {
   createFootstepResolver,
 } from '../public/native/audio-zones.mjs';
 
-import {
-  computeEffectiveF0,
-  validateSidecar,
-  createPbrProfileResolver,
-} from '../public/native/pbr-profile.mjs';
 
 import {
   validatePassBindings,
@@ -368,56 +363,6 @@ test('audio-zones: TOCTOU getters, Infinity*0 volume NaN, Symbol surfaceName/pri
   });
   assert.equal(symResolver.resolveTexture('rk_wall.dds').surface, 'stone');
   assert.equal(typeof symResolver.resolveTexture('st_wall.dds').matchedBy, 'string');
-});
-
-test('pbr-profile: TOCTOU getters, throwing shaderTag toString, Symbol sidecar fields, empty curated override key', () => {
-  // TOCTOU getters on computeEffectiveF0 never yield NaN.
-  let c = 0;
-  const f0 = computeEffectiveF0({
-    F0_from_albedo: true,
-    get metallic() { return ++c === 1 ? 0.5 : NaN; },
-    get F0() { return ++c === 3 ? 0.04 : NaN; },
-  }, [0.8, 0.4, 0.2]);
-  assert.ok(Number.isFinite(f0.reflectance));
-  assert.ok(f0.effectiveF0.every(Number.isFinite));
-
-  // validateSidecar handles Symbol values in blendModeHint, alias target, override family, rule family.
-  const sidecarCheck = validateSidecar({
-    families: { default_dielectric: { blendModeHint: Symbol('opaque') } },
-    family_aliases: { a: Symbol('default_dielectric') },
-    curated_overrides: { o: { family: Symbol('default_dielectric') } },
-    pattern_rules: [{ regex: 'foo', family: Symbol('default_dielectric') }],
-  });
-  assert.equal(sidecarCheck.ok, false);
-  assert.equal(sidecarCheck.errors.length, 4);
-
-  // Empty key in curated_overrides is ignored so it cannot match every texture stem.
-  const rEmpty = createPbrProfileResolver({
-    families: { default_dielectric: { roughness: 0.5 }, metal: { roughness: 0.2 } },
-    curated_overrides: { '': { family: 'metal' } },
-  });
-  assert.equal(rEmpty.resolve('sand_wall.dds').matchedBy, 'fallback');
-
-  // Throwing toString() in shaderTags does not throw from resolve().
-  const rTag = createPbrProfileResolver({
-    families: { default_dielectric: { roughness: 0.5 } },
-  });
-  const resTag = rTag.resolve('wall.dds', {
-    shaderTags: [{ toString() { throw new Error('tag-boom'); } }, Symbol('ENVM')],
-  });
-  assert.equal(resTag.family, 'default_dielectric');
-  assert.ok(Number.isFinite(resTag.roughness));
-
-  // TOCTOU getter on family roughness during resolveFamily() never yields NaN.
-  let famReads = 0;
-  const rFam = createPbrProfileResolver({
-    families: {
-      default_dielectric: {
-        get roughness() { return ++famReads === 1 ? 0.5 : NaN; },
-      },
-    },
-  });
-  assert.ok(Number.isFinite(rFam.resolveFamily('default_dielectric').roughness));
 });
 
 test('render-graph-slots: sameTypeSet detects duplicate-length mismatch conflict', () => {

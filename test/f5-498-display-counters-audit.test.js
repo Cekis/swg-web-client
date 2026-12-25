@@ -37,7 +37,7 @@ function makeConfig(overrides = {}) {
     present: overrides.present ?? 'draw',
     cfgs: [],
     args: ['--'],
-    profileNamespace: `swg-v1-${edition}-0123456789ab`,
+    profileNamespace: `swg-v1-${edition === 'source' ? 'hd' : edition}-0123456789ab`,
     udp: 'ws://127.0.0.1:41002/udp',
     archives: false,
     ...overrides,

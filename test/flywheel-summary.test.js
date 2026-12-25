@@ -31,7 +31,7 @@ function makeTempRepo(t, { configureOrigin = 'no_push', configureFork = true } =
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) =>
     execFileSync('git', ['-C', root, ...args], { stdio: 'pipe', env: CPU_ENV });
-  git('init', '-q', '-b', 'hd-remaster-64bit');
+  git('init', '-q', '-b', 'work-branch');
   git(
     '-c', 'user.name=Test',
     '-c', 'user.email=test@example.invalid',
@@ -55,7 +55,7 @@ function sampleEntries() {
       timestamp: '2026-12-21T17:20:57.525Z',
       ok: true,
       head: 'd6c94dc',
-      branch: 'hd-remaster-64bit',
+      branch: 'work-branch',
       tests: 589,
       pass: 580,
       fail: 0,
@@ -68,7 +68,7 @@ function sampleEntries() {
       timestamp: '2026-12-21T17:22:09.218Z',
       ok: true,
       head: '041e1de',
-      branch: 'hd-remaster-64bit',
+      branch: 'work-branch',
       tests: 597,
       pass: 588,
       fail: 0,
@@ -81,7 +81,7 @@ function sampleEntries() {
       timestamp: '2026-12-21T17:24:14.567Z',
       ok: false,
       head: '06303ae',
-      branch: 'hd-remaster-64bit',
+      branch: 'work-branch',
       tests: 595,
       pass: 585,
       fail: 1,
@@ -94,7 +94,7 @@ function sampleEntries() {
       timestamp: '2026-12-21T17:26:02.565Z',
       ok: true,
       head: '21fd500',
-      branch: 'hd-remaster-64bit',
+      branch: 'work-branch',
       tests: 610,
       pass: 601,
       fail: 0,
@@ -157,7 +157,7 @@ test('buildSummaryRows preserves delta against preceding entry when sliced with 
 test('formatMarkdownSummary renders table, growth deltas, pass/fail, durations, and escapes cells', () => {
   const md = formatMarkdownSummary(sampleEntries(), {
     limit: 3,
-    guard: { status: 'no_push', ok: true, remotesOk: true, branch: 'hd-remaster-64bit' },
+    guard: { status: 'no_push', ok: true, remotesOk: true, branch: 'work-branch' },
   });
   assert.match(md, /`origin=no_push` \(ok, remotesOk=true\)/);
   assert.match(md, /Window:\*\* 3 of 4 runs \(`041e1de` → `21fd500`/);

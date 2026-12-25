@@ -23,17 +23,17 @@ const STAGE_KEYS = [
 let fixtureCounter = 0;
 
 function makeConfig(overrides = {}) {
-  const edition = overrides.edition ?? 'hd';
-  const hd = edition === 'hd';
+  const edition = overrides.edition ?? 'source';
+  const source = edition === 'source';
   return {
     ready: true,
     bootId: 'f'.repeat(32),
     edition,
     entry: `boot-lifecycle-edge-${++fixtureCounter}.mjs`,
-    present: hd ? 'draw' : 'canvas',
-    cfgs: hd ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg', 'historical.cfg'],
-    args: hd ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--', '@historical.cfg'],
-    profileNamespace: `swg-v1-${edition}-${String(fixtureCounter).padStart(12, '0').slice(-12)}`,
+    present: source ? 'draw' : 'canvas',
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg', 'historical.cfg'],
+    args: source ? ['--'] : ['--', '@historical.cfg'],
+    profileNamespace: `swg-v1-${edition === 'source' ? 'hd' : edition}-${String(fixtureCounter).padStart(12, '0').slice(-12)}`,
     udp: 'ws://127.0.0.1:41002/udp',
     archives: false,
     ...overrides,
@@ -290,10 +290,10 @@ test('boot() isolates dual /swg and /profile-<ns> stores across sequential histo
     bootId: '1'.repeat(32),
   });
   const hdConfig = makeConfig({
-    edition: 'hd',
+    edition: 'source',
     profileNamespace: 'swg-v1-hd-22222222bbbb',
     cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
-    args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+    args: ['--'],
     bootId: '2'.repeat(32),
   });
 

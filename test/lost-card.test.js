@@ -32,7 +32,7 @@ function element(id) {
     addEventListener(t, f) { on.set(t, [...on.get(t) ?? [], f]); }, removeEventListener(t, f) { on.set(t, (on.get(t) ?? []).filter(x => x !== f)); },
     fire(t, detail) { for (const f of on.get(t) ?? []) f(detail ? new CustomEvent(t, { detail }) : new Event(t)); }, heard: t => (on.get(t) ?? []).length };
 }
-async function start(t, { edition = 'historical', hash = '', store = new Map(), signIn = null, choice } = {}) {
+async function start(t, { edition = 'historical', hash = '', store = new Map(), signIn = null } = {}) {
   state.ended = 0; state.args = null; state.options = null;
   const names = ['crossOriginIsolated', 'sessionStorage', 'location', 'history', '__swgBootTelemetry', '__swgScreenSnapshot', 'swgEdition'];
   const saved = names.map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
@@ -50,9 +50,8 @@ async function start(t, { edition = 'historical', hash = '', store = new Map(), 
       if (body.take) return Response.json(signIn ?? {});
       return Response.json({ ok: true });
     }
-    if (url === '/native/hd-choice.json' && init?.method === 'POST') { posts.push([init.headers['x-swg-hd'], JSON.parse(init.body)]); return choice(); }
-    if (url === '/native/config.json') return Response.json({ ready: true, edition, entry, present: 'canvas', profileNamespace: 'swg-v1-' + edition + '-123456789abc',
-      cfgs: edition === 'hd' ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'], args: edition === 'hd' ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--'], bootId: '1'.repeat(32) });
+    if (url === '/native/config.json') return Response.json({ ready: true, edition, entry, present: 'canvas', profileNamespace: 'swg-v1-' + (edition === 'source' ? 'hd' : edition) + '-123456789abc',
+      cfgs: edition === 'source' ? ['client.cfg', 'custom.cfg'] : ['client.cfg'], args: ['--'], bootId: '1'.repeat(32) });
     return new Response('[Client]');
   });
   const els = { status: element('status'), canvas: element('canvas'), draw: element('draw'), stage: element('stage') };
@@ -106,7 +105,7 @@ test('the name and password of the start page are not kept for the restart', asy
     assert.ok(!what.includes(secret) && !what.includes('Pilot'), where);
 });
 
-for (const [edition, advice] of [['hd', /play in a smaller window, or start in Classic.* Your HD files stay, and the game's graphics options turn HD on again\./], ['historical', /then play in a smaller window\.(?!.*Classic)/]])
+for (const edition of ['source', 'historical'])
   test('a second loss within minutes: advice, no restart (' + edition + ')', async t => {
     const store = new Map();
     const first = await start(t, { edition, store });
@@ -116,25 +115,12 @@ for (const [edition, advice] of [['hd', /play in a smaller window, or start in C
     g.els.canvas.fire('webglcontextlost');
     assert.equal(state.ended, 1);
     assert.match(g.els.status.textContent, /again within a few minutes/);
-    assert.match(g.els.status.textContent, advice);
-    assert.deepEqual(g.buttons.map(b => b.textContent), ['Go to the start page', ...edition === 'hd' ? ['Start in Classic'] : []]);
+    assert.match(g.els.status.textContent, /then play in a smaller window\.(?!.*Classic)/);
+    assert.deepEqual(g.buttons.map(b => b.textContent), ['Go to the start page']);
     assert.doesNotMatch(g.els.status.textContent, /Classic on the start page/);
     g.buttons[0].fire('click'); await settle();
     assert.deepEqual(g.went, ['/']); assert.deepEqual(g.posts, []);
   });
-
-test('Start in Classic saves the choice of the game\'s options and starts again; a failure is told', async t => {
-  let answer = Response.json({ hd: true, installed: true, state: 'complete' }, { status: 409 });
-  const g = await start(t, { edition: 'hd', store: new Map([['swgCardLost', String(Date.now() - 1000)]]), choice: () => answer });
-  g.els.canvas.fire('webglcontextlost');
-  const classic = g.buttons.find(b => b.textContent === 'Start in Classic');
-  classic.fire('click'); await settle();
-  assert.match(classic.textContent, /could not be saved/); assert.equal(classic.disabled, false); assert.deepEqual(g.went, []);
-  answer = Response.json({ hd: false, installed: true, state: 'complete' });
-  classic.fire('click'); classic.fire('click'); await settle();
-  assert.deepEqual(g.posts, [['1', { hd: false }], ['1', { hd: false }]]);
-  assert.deepEqual(g.went, ['reload']);
-});
 
 test('a loss an hour later counts as the first; a browser without storage still gets the message', async t => {
   const g = await start(t, { store: new Map([['swgCardLost', String(Date.now() - 3600e3)]]) });

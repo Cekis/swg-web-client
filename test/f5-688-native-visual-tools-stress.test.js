@@ -371,26 +371,6 @@ test('native-render-graph-summary rejects NUL --root, runaway MAX_UBO_BINDINGS, 
   assert.match(rawMd, /\[unserializable\]/);
 });
 
-test('native-artwork redacts extended secret formats without crashing on bad args or FIFO inputs', (t) => {
-  const secretArgs = [
-    ['status', '--app', '/tmp/nonexistent', '--extra', 'X-Api-Key: art_f5688_xkey'],
-    ['stage', '--app', '/tmp/a'],
-  ];
-  for (const args of secretArgs) {
-    const res = runCli('tools/native-artwork.mjs', args);
-    assert.equal(res.status, 1);
-    assert.doesNotMatch(res.stderr, /art_f5688_xkey/);
-  }
-
-  const dir = makeTempDir(t, 'f5-688-art-');
-  const fifoPath = join(dir, 'fifo-dir');
-  if (tryMkfifo(fifoPath)) {
-    const res = runCli('tools/native-artwork.mjs', ['status', '--app', fifoPath], { timeout: 5000 });
-    assert.equal(res.status, 1);
-    assert.match(res.stderr, /real directory/i);
-  }
-});
-
 test('flywheel-remotes handles invalid repoRoot inputs and legacy FIFO/symlink entries safely', (t) => {
   for (const badRoot of [null, undefined, '', '/tmp/a\0b', 42]) {
     const res = runGateRemotes(badRoot);

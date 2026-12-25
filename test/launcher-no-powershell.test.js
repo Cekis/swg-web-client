@@ -66,13 +66,11 @@ test('shortcuts and folder window never run a .ps1 file or change the policy', (
   assert.match(pkg, /'tools\/launcher\.mjs'/);
 });
 
-test('a native app without indices.json is refused at packaging and named at gateway start', () => {
+test('a native app without indices.json is refused at packaging and accepted at gateway start', () => {
   const pkg = readFileSync('host/PackageClient.ps1', 'utf8');
   const guard = pkg.indexOf("throw 'NativeAppDir has no indices.json.");
-  assert.ok(guard > 0 && guard < pkg.indexOf("foreach ($opt in 'indices.json','loose.json')"), 'refused before the optional files');
-  const server = readFileSync('server.js', 'utf8');
-  assert.match(server, /if \(native && !existsSync\(join\(native\.appDir, 'indices\.json'\)\)\)/);
-  assert.match(server, /has no indices\.json\. HD packs already on this computer are not used where they are; the HD download in the game works and takes files from them\./);
+  assert.ok(guard > 0 && guard < pkg.indexOf("$files['native-app/indices.json'] ="), 'refused before it is added');
+  assert.doesNotMatch(readFileSync('server.js', 'utf8'), /indices\.json/, 'the gateway starts without it and says nothing');
 });
 
 test('start opens /native/ with a valid native-app folder, / otherwise, and names both', t => {

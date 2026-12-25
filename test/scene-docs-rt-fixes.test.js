@@ -65,8 +65,6 @@ test('RT-14-13: textureCache does not permanently cache transient load rejection
       if (calls === 1) throw Error('transient network failure');
       return valid;
     },
-    true,
-    4,
   );
   assert.equal(await cache.texture('retry-key', 1), null);
   const recovered = await cache.texture('retry-key', 1);
@@ -81,11 +79,9 @@ test('RT-14-13: textureCache does not permanently cache transient load rejection
       cubeCalls += 1;
       throw Error('cube transient failure');
     },
-    true,
-    4,
   );
-  assert.equal(await cubeCache.environment('retry-cube', 1), null);
-  assert.equal(await cubeCache.environment('retry-cube', 1), null);
+  assert.equal(await cubeCache.stockEnvironment('retry-cube', 1), null);
+  assert.equal(await cubeCache.stockEnvironment('retry-cube', 1), null);
   assert.equal(cubeCalls, 2);
 
   cache.dispose();

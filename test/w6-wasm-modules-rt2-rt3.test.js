@@ -3,11 +3,6 @@ import assert from 'node:assert/strict';
 
 import { createFootstepResolver } from '../public/native/audio-zones.mjs';
 import {
-  PBR_ROUGHNESS_MIN,
-  createPbrProfileResolver,
-  validateSidecar,
-} from '../public/native/pbr-profile.mjs';
-import {
   BLEND_MODE,
   HiZPyramid,
   RENDER_PASS,
@@ -127,63 +122,6 @@ test('audio-zones lowercases exclude_substrings, prefix_lookup targets, interior
 // ---------------------------------------------------------------------------
 // 2. pbr-profile.mjs (WASM-RT2 #5)
 // ---------------------------------------------------------------------------
-
-test('pbr-profile applies standalone roughness_delta pixel rules and rejects nested alternation quantifiers', () => {
-  const sidecar = {
-    schema_version: 1,
-    families: {
-      default_dielectric: {
-        id: 0,
-        display_name: 'default_dielectric',
-        roughness: 0.7,
-        metallic: 0.0,
-        F0: 0.04,
-        blendModeHint: 'opaque',
-      },
-    },
-    pixel_program_rules: [
-      { contains: 'wet_heavy', roughness_delta: -0.3 },
-      { contains: 'wet', roughness_delta: -0.1 },
-      { contains: 'envmask_specmap', roughness_delta: -0.2, coat_bias: 0.3 },
-      { contains: 'envmask', roughness_delta: -0.12, coat_bias: 0.2 },
-    ],
-    pattern_rules: [
-      { priority: 1, family: 'default_dielectric', regex: '((a|aa))+$' },
-      { priority: 2, family: 'default_dielectric', regex: '(?:(foo|bar)_baz)+$' },
-      { priority: 3, family: 'default_dielectric', regex: '(?:^|[_\\-/])(safe|ok)(?:$|[_\\-/])' },
-      { priority: 4, family: 'default_dielectric', regex: '((?:x|y)z)$' },
-    ],
-  };
-
-  const report = validateSidecar(sidecar);
-  assert.equal(report.ok, false);
-  const rejected = report.errors.filter((e) => e.includes('nested or alternating quantifier'));
-  assert.equal(rejected.length, 2);
-  assert.ok(rejected.some((e) => e.includes('pattern_rules[0]')));
-  assert.ok(rejected.some((e) => e.includes('pattern_rules[1]')));
-
-  const resolver = createPbrProfileResolver(sidecar);
-  assert.equal(resolver.compileErrors.length, 2);
-  assert.ok(resolver.compileErrors.some((e) => e.includes('((a|aa))+$')));
-  assert.ok(resolver.compileErrors.some((e) => e.includes('(?:(foo|bar)_baz)+$')));
-
-  // Standalone roughness_delta rule applies and shadows the more general rule.
-  const wetHeavy = resolver.resolve('plain', { pixelProgram: 'shader/a_wet_heavy_ps20.psh' });
-  assert.ok(Math.abs(wetHeavy.roughness - 0.4) < 1e-12);
-
-  const wetOnly = resolver.resolve('plain', { pixelProgram: 'shader/a_wet_ps20.psh' });
-  assert.ok(Math.abs(wetOnly.roughness - 0.6) < 1e-12);
-
-  // env rule still shadows general env rule without double-stacking.
-  const env = resolver.resolve('plain', { pixelProgram: 'shader/a_envmask_specmap_ps20.psh' });
-  assert.ok(Math.abs(env.roughness - 0.5) < 1e-12);
-  assert.ok(Math.abs(env.coat - 0.3) < 1e-12);
-
-  // Combined env + standalone roughness rule both apply cleanly and clamp to PBR_ROUGHNESS_MIN.
-  const both = resolver.resolve('plain', { pixelProgram: 'shader/a_envmask_wet_heavy_ps20.psh' });
-  assert.ok(Math.abs(both.roughness - 0.28) < 1e-12);
-  assert.ok(both.roughness >= PBR_ROUGHNESS_MIN);
-});
 
 // ---------------------------------------------------------------------------
 // 3. frustum-hiz-cull.mjs (WASM-RT2 #2, #6)

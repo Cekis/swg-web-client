@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { gateway } from '../server.js';
 import { SERVER_TABLE } from '../lib/player-archives.js';
 import { GameFiles, listFolders } from '../lib/game-files.js';
-import { attachUserProfile, bindArchives, checkLaunch, launchText } from '../public/native/boot.mjs';
+import { bindArchives, checkLaunch, launchText } from '../public/native/boot.mjs';
 
 const { blockedServerText, fatalLine, stopReason, watchBlockedServer } = launchText;
 
@@ -39,23 +39,21 @@ const usual = () => ({
   'sku0_client.toc': toc(['data_00.tre']), 'data_00.tre': member(), [USUAL]: tre([SERVER_TABLE]),
 });
 
-async function start(t, files = usual(), { edition = 'historical', savedEdition, pins = usual(), packs = {}, change } = {}) {
+async function start(t, files = usual(), { edition = 'historical', savedEdition, pins = usual(), change } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'swg-source-start-'));
   const app = join(root, 'app'), folder = join(root, 'game');
   mkdirSync(app); mkdirSync(folder);
   writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   for (const [name, data] of Object.entries(files)) writeFileSync(join(folder, name), data);
   change?.(folder, root);
-  const library = join(root, 'library');
-  mkdirSync(library);
-  for (const [name, data] of Object.entries(packs)) writeFileSync(join(library, name), data);
-  if (pins) writeFileSync(join(app, 'indices.json'), JSON.stringify(Object.entries({ ...pins, ...packs }).filter(([n]) => !n.endsWith('.cfg')).map(([name, b]) => {
+  mkdirSync(join(root, 'library'));
+  if (pins) writeFileSync(join(app, 'indices.json'), JSON.stringify(Object.entries(pins).filter(([n]) => !n.endsWith('.cfg')).map(([name, b]) => {
     const size = name.endsWith('.toc') ? b.length : 36;
-    return { name, role: packs[name] ? 'hd' : name === USUAL ? 'source' : 'stock', priority: packs[name] ? 61 : null, bytes: b.length, head: size, sha256: sha(b.subarray(0, size)) };
+    return { name, role: name === USUAL ? 'source' : 'stock', priority: null, bytes: b.length, head: size, sha256: sha(b.subarray(0, size)) };
   })));
   const state = { ready: true, folder, edition, ...(savedEdition && { savedEdition }) };
   const srv = gateway({ host: '127.0.0.1', port: 41002 }, { status: async () => state, requireAssets: async () => ({ edition }) },
-    { native: { appDir: app, present: 'canvas', followGame: true, hdLibrary: () => library } });
+    { native: { appDir: app, present: 'canvas', followGame: true } });
   srv.listen(0, '127.0.0.1');
   await once(srv, 'listening');
   t.after(() => { srv.closeAllConnections(); srv.close(); rmSync(root, { recursive: true, force: true }); });
@@ -147,35 +145,6 @@ test('extra archives and another load order', async t => {
   assert.deepEqual(served(body), { 'extra_b.tre': 30, [USUAL]: 2, 'extra_a.tre': 12, 'sku0_client.toc': 25, 'data_00.tre': null });
   assert.deepEqual(notes.altered, ['extra_a.tre', 'extra_b.tre']);
   assert.deepEqual(notes.skipped, ['my archive.tre', '../outside.tre']);
-});
-
-test('HD packs from the library folder go with any server\'s archives', async t => {
-  const HD = 'akilleez_hd_core_tex_01.tre', files = usual();
-  delete files[USUAL];
-  files['MyServer.tre'] = tre([SERVER_TABLE]);
-  files['client.cfg'] = mounts(['searchTOC_00_0=sku0_client.toc', 'searchTree_00_8=myserver.tre']);
-  const get = await start(t, files, { edition: 'hd', packs: { [HD]: tre(['texture/a.dds']) } });
-  const { config, status, body } = await get.launch();
-  assert.equal(config.edition, 'hd');
-  assert.equal(status, 200);
-  assert.deepEqual(served(body), { 'sku0_client.toc': 0, 'data_00.tre': null, 'myserver.tre': 8, [HD]: 61 });
-  assert.deepEqual(body.mount, [{ name: HD, priority: 61 }]);
-  assert.equal(body.maxSearchPriority, 99);
-});
-
-test('the player\'s settings stay when HD packs are added', async t => {
-  const HD = 'akilleez_hd_core_tex_01.tre';
-  const get = await start(t, usual(), { packs: { [HD]: tre(['texture/a.dds']) } });
-  const { config: plain } = await get.launch();
-  get.state.edition = 'hd';
-  const { config: hd } = await get.launch();
-  assert.deepEqual([plain.edition, hd.edition], ['source', 'hd']);
-  assert.equal(hd.profileNamespace, plain.profileNamespace);
-  for (const config of [plain, hd]) {
-    let options;
-    await attachUserProfile({ SWGUSERFS: { attach: async o => { options = o; } } }, config, {});
-    for (const name of ['nextgen.cfg', 'options.cfg', 'user.cfg']) assert.ok(!options.ignoredRootNames.includes(name), config.edition + ' ' + name);
-  }
 });
 
 test('changed settings files make a new archive list', async t => {
@@ -325,7 +294,7 @@ test('source launches are checked as strictly as the others', () => {
   const base = { ready: true, bootId: '1'.repeat(32), edition: 'source', profileNamespace: 'swg-v1-hd-123456789abc',
     cfgs: ['client.cfg'], args: ['--'], entry: 'client.mjs', present: 'canvas' };
   checkLaunch(base);
-  for (const change of [{ profileNamespace: 'swg-v1-historical-123456789abc' }, { cfgs: ['historical.cfg'] }, { cfgs: ['hd_packs.cfg'] }, { cfgs: ['../a.cfg'] },
+  for (const change of [{ profileNamespace: 'swg-v1-historical-123456789abc' }, { cfgs: ['historical.cfg'] }, { cfgs: ['display_fit.cfg'] }, { cfgs: ['../a.cfg'] },
     { args: ['--', '@custom.cfg'] }]) assert.throws(() => checkLaunch({ ...base, ...change }), /selection/);
 });
 

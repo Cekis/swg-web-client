@@ -7,8 +7,6 @@ import { join } from 'node:path';
 import { nativeCoverage } from '../lib/native-coverage.js';
 import { historicalFiles } from '../lib/native-historical.js';
 import { importsSharedMemory64, WIDTH_PREFIX } from '../lib/native-width.js';
-import { environmentPreset, environmentProfiles, ENVIRONMENT_TAIL } from '../lib/native-environment.js';
-import { names, terrain, make, keys, shaderParts, both } from '../tools/native-environment-fixture.mjs';
 
 const INDEX_ERR = 'Coverage unavailable: incomplete or changed archive index';
 const KEY_ERR = 'Expected 1–512 distinct lower-case virtual asset keys.';
@@ -115,10 +113,10 @@ test('F5-701: nativeCoverage ignores empty half-open ranges [a, a) instead of re
   const looseKey = 'texture/beta.dds';
   const fx = makeMinimalCatalog(dir, { key, looseBytes: 20 });
   const catalog = {
-    edition: 'hd',
+    edition: 'source',
     files: fx.files,
     lookup: fx.lookup,
-    manifest: JSON.stringify({ files: fx.files, loose: [{ name: looseKey, id: fx.looseId, bytes: 20 }] }),
+    manifest: JSON.stringify({ files: fx.files, playerFiles: [{ name: looseKey, id: fx.looseId, bytes: 20 }] }),
   };
 
   const cap = nativeCoverage([key, looseKey]);
@@ -129,7 +127,7 @@ test('F5-701: nativeCoverage ignores empty half-open ranges [a, a) instead of re
   assert.equal(
     cap.report(),
     [
-      'Native coverage hd, completed ranges 2',
+      'Native coverage source, completed ranges 2',
       'Target 1 unobserved stock#1=none',
       'Target 2 unobserved loose=none',
     ].join('\n'),
@@ -142,7 +140,7 @@ test('F5-701: nativeCoverage ignores empty half-open ranges [a, a) instead of re
   assert.equal(
     cap.report(),
     [
-      'Native coverage hd, completed ranges 5',
+      'Native coverage source, completed ranges 5',
       'Target 1 stock stock#1=bounded',
       'Target 2 loose loose=bounded',
     ].join('\n'),
@@ -160,22 +158,22 @@ test('F5-701: nativeCoverage fails closed on malformed manifests, missing loose 
     '[]',
     '123',
     '"str"',
-    JSON.stringify({ files: fx.files, loose: '' }),
-    JSON.stringify({ files: fx.files, loose: 42 }),
-    JSON.stringify({ files: fx.files, loose: {} }),
-    JSON.stringify({ files: fx.files, loose: [null] }),
-    JSON.stringify({ files: fx.files, loose: ['not-an-object'] }),
+    JSON.stringify({ files: fx.files, playerFiles: '' }),
+    JSON.stringify({ files: fx.files, playerFiles: 42 }),
+    JSON.stringify({ files: fx.files, playerFiles: {} }),
+    JSON.stringify({ files: fx.files, playerFiles: [null] }),
+    JSON.stringify({ files: fx.files, playerFiles: ['not-an-object'] }),
     // Missing ID in catalog.lookup with bytes === 0 previously reported loose=bounded.
-    JSON.stringify({ files: fx.files, loose: [{ name: looseKey, id: 'f'.repeat(32), bytes: 0 }] }),
+    JSON.stringify({ files: fx.files, playerFiles: [{ name: looseKey, id: 'f'.repeat(32), bytes: 0 }] }),
     // Missing ID in catalog.lookup with bytes > 0.
-    JSON.stringify({ files: fx.files, loose: [{ name: looseKey, id: 'f'.repeat(32), bytes: 4 }] }),
+    JSON.stringify({ files: fx.files, playerFiles: [{ name: looseKey, id: 'f'.repeat(32), bytes: 4 }] }),
     // Declared loose byte count exceeding backing record length previously reported loose=bounded.
-    JSON.stringify({ files: fx.files, loose: [{ name: looseKey, id: fx.looseId, bytes: 11 }] }),
+    JSON.stringify({ files: fx.files, playerFiles: [{ name: looseKey, id: fx.looseId, bytes: 11 }] }),
   ];
 
   for (const manifest of badManifests) {
     const cap = nativeCoverage([looseKey]);
-    cap.start({ edition: 'hd', files: fx.files, lookup: fx.lookup, manifest }, fx.rows);
+    cap.start({ edition: 'source', files: fx.files, lookup: fx.lookup, manifest }, fx.rows);
     if (manifest.includes(fx.looseId)) {
       cap.read(fx.looseRec, 0, 11);
     }
@@ -188,27 +186,27 @@ test('F5-701: nativeCoverage fails closed on malformed manifests, missing loose 
   const zeroCap = nativeCoverage([looseKey]);
   zeroCap.start(
     {
-      edition: 'hd',
+      edition: 'source',
       files: zeroFx.files,
       lookup: zeroFx.lookup,
-      manifest: JSON.stringify({ files: zeroFx.files, loose: [{ name: looseKey, id: zeroFx.looseId, bytes: 0 }] }),
+      manifest: JSON.stringify({ files: zeroFx.files, playerFiles: [{ name: looseKey, id: zeroFx.looseId, bytes: 0 }] }),
     },
     zeroFx.rows,
   );
-  assert.equal(zeroCap.report(), 'Native coverage hd, completed ranges 0\nTarget 1 loose loose=bounded');
+  assert.equal(zeroCap.report(), 'Native coverage source, completed ranges 0\nTarget 1 loose loose=bounded');
 
   const exactCap = nativeCoverage([looseKey]);
   exactCap.start(
     {
-      edition: 'hd',
+      edition: 'source',
       files: fx.files,
       lookup: fx.lookup,
-      manifest: JSON.stringify({ files: fx.files, loose: [{ name: looseKey, id: fx.looseId, bytes: 10 }] }),
+      manifest: JSON.stringify({ files: fx.files, playerFiles: [{ name: looseKey, id: fx.looseId, bytes: 10 }] }),
     },
     fx.rows,
   );
   exactCap.read(fx.looseRec, 0, 10);
-  assert.equal(exactCap.report(), 'Native coverage hd, completed ranges 1\nTarget 1 loose loose=bounded');
+  assert.equal(exactCap.report(), 'Native coverage source, completed ranges 1\nTarget 1 loose loose=bounded');
 });
 
 test('F5-701: nativeCoverage reads each targets element and length exactly once (no getter TOCTOU)', () => {
@@ -338,30 +336,3 @@ test('F5-701: native-width boundary checks (LEB128 width, 2**48 limits, DataCoun
   assert.equal(importsSharedMemory64(buf), true);
 });
 
-test('F5-701: native-environment boundary checks (offset 0, ENVIRONMENT_TAIL, reversed markers, decoy, missing NUL)', () => {
-  const m = make(names, terrain);
-  const atZero = Buffer.concat([Buffer.from(terrain + '\0'), make(names, '')]);
-  assert.ok(environmentPreset(atZero));
-
-  const exactTail = Buffer.concat([Buffer.alloc(ENVIRONMENT_TAIL - m.length), m]);
-  assert.equal(exactTail.length, ENVIRONMENT_TAIL);
-  assert.ok(environmentPreset(exactTail));
-  assert.equal(environmentPreset(Buffer.concat([Buffer.alloc(1), exactTail])), null);
-
-  const revTerrain = terrain.split('\n').reverse().join('\n');
-  assert.ok(environmentPreset(make(names, revTerrain)));
-  assert.ok(environmentProfiles(both(keys, [...shaderParts].reverse().join(' '))).materials);
-
-  const matStr = shaderParts.join(' ');
-  const afterDecoy = Buffer.concat([
-    m,
-    Buffer.from(shaderParts[0] + '\0'),
-    Buffer.from(keys.map(k => k + '\0').join('')),
-    Buffer.from(matStr + '\0'),
-  ]);
-  assert.ok(environmentProfiles(afterDecoy).materials);
-
-  assert.equal(environmentPreset(Buffer.concat([make(names, ''), Buffer.from('vec2 tileOffset(')])), null);
-  assert.equal(environmentProfiles(Buffer.concat([m, Buffer.from(keys.map(k => k + '\0').join('')), Buffer.from(matStr)])).materials, null);
-  assert.equal(environmentPreset(new Uint8Array(m)), null);
-});

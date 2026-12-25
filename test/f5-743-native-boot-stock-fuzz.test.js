@@ -5,14 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  artworkNotice,
-  attachUserProfile,
-  bindArchives,
-  boot,
-  checkLaunch,
-  createBootTelemetry,
-  displayOptions,
-  sameLaunch,
+  attachUserProfile, bindArchives, boot, checkLaunch, createBootTelemetry, displayOptions, sameLaunch,
   screenSnapshot,
 } from '../public/native/boot.mjs';
 import { filterStockConfig, mapStockRestore, stockLines } from '../public/native/stock.mjs';
@@ -43,18 +36,18 @@ function mulberry32(seed) {
 }
 
 function makeLaunch(edition = 'historical', overrides = {}) {
-  const hd = edition === 'hd';
+  const source = edition === 'source';
   return {
     ready: true,
-    bootId: hd ? 'b'.repeat(32) : 'a'.repeat(32),
+    bootId: source ? 'b'.repeat(32) : 'a'.repeat(32),
     edition,
-    profileNamespace: hd ? HD_NS : HIST_NS,
-    cfgs: hd ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
-    args: hd ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--'],
+    profileNamespace: source ? HD_NS : HIST_NS,
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
+    args: ['--'],
     entry: 'f5743-client.mjs',
     present: 'canvas',
     archives: false,
-    memory64: hd,
+    memory64: source,
     udp: 'ws://127.0.0.1:0/udp',
     ...overrides,
   };
@@ -327,8 +320,8 @@ test('F5-743 STOCK-PERF: 50k adversarial inputs stay linear and deterministic fu
   }
 });
 
-test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, artworkNotice, screenSnapshot, and telemetry resist adversarial inputs', () => {
-  const base = makeLaunch('hd');
+test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, screenSnapshot, and telemetry resist adversarial inputs', () => {
+  const base = makeLaunch('source');
   checkLaunch(base);
   assert.equal(sameLaunch(base, { ...base }), true);
   assert.equal(sameLaunch(base, { ...base, edition: 'historical' }), false);
@@ -339,7 +332,7 @@ test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, artworkNotice, s
     null,
     Object.create(null),
     { ...base, edition: '__proto__' },
-    { ...base, edition: 'source' },
+    { ...base, edition: 'hd' },
     { ...base, bootId: VALID_HEX32 + '\x00' },
     { ...base, bootId: 'A'.repeat(32) },
     { ...base, profileNamespace: HD_NS + '\x00' },
@@ -357,7 +350,7 @@ test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, artworkNotice, s
     assert.throws(() => checkLaunch(cfg), /Invalid native selection/);
   }
 
-  // bindArchives: corrupt catalogs, duplicates, bad loose rows, bad _malloc pointers.
+  // bindArchives: corrupt catalogs, duplicates, bad player files, bad _malloc pointers.
   const makeMod = (ptr = 64) => {
     const state = { freed: 0, added: 0 };
     return {
@@ -373,30 +366,30 @@ test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, artworkNotice, s
   const validFile = { name: 'sku0_client.toc', id: '1'.repeat(32), bytes: 64, priority: 0 };
   for (const badCat of [
     null,
-    { version: 2, edition: 'hd', files: [validFile] },
+    { version: 2, edition: 'source', files: [validFile] },
     { version: 1, edition: '__proto__', files: [validFile] },
-    { version: 1, edition: 'hd', files: [] },
-    { version: 1, edition: 'hd', files: [validFile, { ...validFile, id: '2'.repeat(32) }] },
-    { version: 1, edition: 'hd', files: [validFile, { ...validFile, name: 'b.tre' }] },
-    { version: 1, edition: 'hd', files: [{ name: '../evil.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }] },
-    { version: 1, edition: 'hd', files: [{ name: 'a\x00.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }] },
-    { version: 1, edition: 'hd', files: [{ name: 'a.tre', id: '1'.repeat(32), bytes: 64, priority: 100 }] },
-    { version: 1, edition: 'hd', files: [validFile], loose: [{ name: 'defaultLights.iff', id: '2'.repeat(32), bytes: 25 }] },
-    { version: 1, edition: 'historical', files: [validFile], loose: [{ name: 'defaultLights.iff', id: '2'.repeat(32), bytes: 24 }] },
-    { version: 1, edition: 'hd', files: [validFile], loose: [{ name: 'defaultLights.iff', id: '1'.repeat(32), bytes: 24 }] },
+    { version: 1, edition: 'source', files: [] },
+    { version: 1, edition: 'source', files: [validFile, { ...validFile, id: '2'.repeat(32) }] },
+    { version: 1, edition: 'source', files: [validFile, { ...validFile, name: 'b.tre' }] },
+    { version: 1, edition: 'source', files: [{ name: '../evil.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }] },
+    { version: 1, edition: 'source', files: [{ name: 'a\x00.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }] },
+    { version: 1, edition: 'source', files: [{ name: 'a.tre', id: '1'.repeat(32), bytes: 64, priority: 100 }] },
+    { version: 1, edition: 'source', files: [validFile], playerFiles: [{ name: 'defaultLights.iff', id: '2'.repeat(32), bytes: 25 }] },
+    { version: 1, edition: 'historical', files: [validFile], playerFiles: [{ name: 'defaultLights.iff', id: '2'.repeat(32), bytes: 24 }] },
+    { version: 1, edition: 'source', files: [validFile], playerFiles: [{ name: 'defaultLights.iff', id: '1'.repeat(32), bytes: 24 }] },
   ]) {
     assert.throws(() => bindArchives(makeMod(), badCat));
   }
   for (const badPtr of [NaN, Infinity, -1, -1n, 0, 0n, 1.5, '64', BigInt(Number.MAX_SAFE_INTEGER) + 2n]) {
     const mod = makeMod(badPtr);
-    assert.throws(() => bindArchives(mod, { version: 1, edition: 'hd', files: [validFile] }));
+    assert.throws(() => bindArchives(mod, { version: 1, edition: 'source', files: [validFile] }));
     if (badPtr && !Number.isNaN(badPtr)) assert.equal(mod.state.freed, 1);
   }
   // Valid Memory64 BigInt + __proto__.tre name does not pollute Object.prototype.
   const protoMod = makeMod(64n);
   const mounts = bindArchives(protoMod, {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [
       { name: '__proto__.tre', id: '1'.repeat(32), bytes: 64, priority: 2 },
       { name: 'alpha.toc', id: '2'.repeat(32), bytes: 64, priority: 0 },
@@ -404,15 +397,6 @@ test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, artworkNotice, s
   });
   assert.deepEqual(mounts.map(m => m.name), ['alpha.toc', '__proto__.tre']);
   assert.equal(({}).polluted, undefined);
-
-  // artworkNotice edge cases.
-  const hdr = (src, cnt) => new Headers({ 'X-SWG-Artwork': src, 'X-SWG-Artwork-Count': cnt });
-  assert.equal(artworkNotice({ edition: 'historical', memory64: true }, hdr('local', '2')), '');
-  assert.equal(artworkNotice({ edition: 'hd', memory64: false }, hdr('local', '2')), '');
-  assert.equal(artworkNotice({ edition: 'hd', memory64: true }, hdr('local', '01')), '');
-  assert.equal(artworkNotice({ edition: 'hd', memory64: true }, hdr('local', '1025')), '');
-  assert.equal(artworkNotice({ edition: 'hd', memory64: true }, hdr('__proto__', '1')), '');
-  assert.equal(artworkNotice({ edition: 'hd', memory64: true }, hdr('local', '1')), ' Selected 1 local artwork file.');
 
   // screenSnapshot ignores getters and handles throwing Proxy safely.
   let getterRan = false;
@@ -440,7 +424,7 @@ test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, artworkNotice, s
   });
 });
 
-test('F5-743 BOOT-ISOLATION: HD -> Historical -> HD switch isolates mounts, profile, title, and fails closed on corrupt/mismatched manifest', async t => {
+test('F5-743 BOOT-ISOLATION: source -> Historical -> source switch isolates mounts, profile, and fails closed on corrupt/mismatched manifest', async t => {
   installBootGlobals(t);
   t.mock.method(console, 'warn', () => {});
 
@@ -499,23 +483,22 @@ test('F5-743 BOOT-ISOLATION: HD -> Historical -> HD switch isolates mounts, prof
 
   const dom = makeDom('');
 
-  // 1. HD launch with offline artwork notice sets title.
-  const hdCfg1 = makeLaunch('hd', { entry, archives: true, present: 'draw' });
-  handler = makeHandler(hdCfg1, () => new Response(JSON.stringify({
+  // 1. A start from the player's own settings.
+  const sourceCfg1 = makeLaunch('source', { entry, archives: true, present: 'draw' });
+  handler = makeHandler(sourceCfg1, () => new Response(JSON.stringify({
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'sku0_client.toc', id: '1'.repeat(32), bytes: 64, priority: 0 }],
   }), {
     status: 200,
-    headers: { 'content-type': 'application/json', 'X-SWG-Artwork': 'offline', 'X-SWG-Artwork-Count': '0' },
+    headers: { 'content-type': 'application/json' },
   }));
   await boot(dom.doc);
-  assert.match(dom.doc.title, /artwork update unavailable/);
   assert.equal(state.attaches[0].o.namespace, HD_NS);
   assert.equal(state.attaches[0].o.mapRestoredFile, undefined);
   assert.equal(globalThis.__swgScreenSnapshot()?.id, 1);
 
-  // 2. Switch to Historical: title resets, Historical namespace + mapStockRestore applied, no HD cfg leakage.
+  // 2. Switch to Historical: Historical namespace + mapStockRestore applied, no other cfg leaks.
   const histCfg = makeLaunch('historical', { entry, archives: true, present: 'canvas' });
   handler = makeHandler(histCfg, () => Response.json({
     version: 1,
@@ -523,7 +506,6 @@ test('F5-743 BOOT-ISOLATION: HD -> Historical -> HD switch isolates mounts, prof
     files: [{ name: 'sku0_client.toc', id: '1'.repeat(32), bytes: 64, priority: 0 }],
   }));
   await boot(dom.doc);
-  assert.equal(dom.doc.title, 'SWG native client');
   assert.equal(state.attaches[1].o.namespace, HIST_NS);
   assert.equal(typeof state.attaches[1].o.mapRestoredFile, 'function');
   assert.ok(state.attaches[1].o.ignoredRootNames.includes('custom.cfg'));
@@ -531,11 +513,11 @@ test('F5-743 BOOT-ISOLATION: HD -> Historical -> HD switch isolates mounts, prof
   assert.equal(globalThis.__swgScreenSnapshot(), null);
   assert.deepEqual(state.runs[1].files, ['/swg/client.cfg']);
 
-  // 3. Switch back to HD with removed custom.cfg: ignoredRootNames protects removed HD @file.
-  const hdCfg2 = makeLaunch('hd', { entry, archives: true, present: 'draw', bootId: 'c'.repeat(32), cfgs: ['client.cfg', 'remaster_gfx.cfg'] });
-  handler = makeHandler(hdCfg2, () => Response.json({
+  // 3. Switch back with custom.cfg removed: ignoredRootNames keeps a saved one out.
+  const sourceCfg2 = makeLaunch('source', { entry, archives: true, present: 'draw', bootId: 'c'.repeat(32), cfgs: ['client.cfg', 'remaster_gfx.cfg'] });
+  handler = makeHandler(sourceCfg2, () => Response.json({
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'sku0_client.toc', id: '1'.repeat(32), bytes: 64, priority: 0 }],
   }));
   await boot(dom.doc);
@@ -546,16 +528,16 @@ test('F5-743 BOOT-ISOLATION: HD -> Historical -> HD switch isolates mounts, prof
   assert.equal(globalThis.__swgScreenSnapshot()?.id, 3);
 
   // 4. Corrupt manifest / edition mismatch / empty manifest fail closed.
-  handler = makeHandler(hdCfg2, () => new Response('{not-json', { status: 200, headers: { 'content-type': 'application/json' } }));
+  handler = makeHandler(sourceCfg2, () => new Response('{not-json', { status: 200, headers: { 'content-type': 'application/json' } }));
   await assert.rejects(() => boot(dom.doc));
 
-  handler = makeHandler(hdCfg2, () => Response.json(null));
+  handler = makeHandler(sourceCfg2, () => Response.json(null));
   await assert.rejects(() => boot(dom.doc), /catalog is empty/);
 
-  handler = makeHandler(hdCfg2, () => Response.json({ version: 1, edition: 'historical', files: [{ name: 'a.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }] }));
+  handler = makeHandler(sourceCfg2, () => Response.json({ version: 1, edition: 'historical', files: [{ name: 'a.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }] }));
   await assert.rejects(() => boot(dom.doc), /edition changed/);
 
-  handler = makeHandler(hdCfg2, () => new Response('<html>oops</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
+  handler = makeHandler(sourceCfg2, () => new Response('<html>oops</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
   await assert.rejects(() => boot(dom.doc), /Invalid native response/);
 
   // Direct attachUserProfile check: different namespaces never share ignoredRootNames mutation.
@@ -567,7 +549,7 @@ test('F5-743 BOOT-ISOLATION: HD -> Historical -> HD switch isolates mounts, prof
   assert.equal(typeof optsSeen[0].mapRestoredFile, 'function');
 });
 
-test('F5-743 BOOT-RACES: onAbort->onExit preserves locked exit contract, callMain throw clears screen reader, and superseded modal aborts cleanly', async t => {
+test('F5-743 BOOT-RACES: onAbort->onExit preserves locked exit contract and callMain throw clears screen reader', async t => {
   installBootGlobals(t);
   t.mock.method(console, 'warn', () => {});
 
@@ -590,7 +572,6 @@ test('F5-743 BOOT-RACES: onAbort->onExit preserves locked exit contract, callMai
   `);
 
   let activeBootId = '1'.repeat(32);
-  let hashMode = '';
   const fetchMock = t.mock.method(globalThis, 'fetch', async url => {
     if (url === '/native/config.json') {
       return Response.json(makeLaunch('historical', {
@@ -601,7 +582,7 @@ test('F5-743 BOOT-RACES: onAbort->onExit preserves locked exit contract, callMai
         bootId: activeBootId,
       }));
     }
-    throw Error('unexpected fetch: ' + url + ' (' + hashMode + ')');
+    throw Error('unexpected fetch: ' + url);
   });
   t.after(() => fetchMock.mock.restore());
 
@@ -629,20 +610,4 @@ test('F5-743 BOOT-RACES: onAbort->onExit preserves locked exit contract, callMai
   assert.equal(globalThis.__swgScreenSnapshot(), null);
   state.throwCallMain = false;
 
-  // 3. Superseding a boot blocked in #graphics modal aborts/closes dialog and removes all listeners/handlers.
-  activeBootId = '3'.repeat(32);
-  const dom3 = makeDom('#graphics');
-  hashMode = 'modal';
-  const p1 = boot(dom3.doc);
-  while (dom3.panel.showCalls === 0) await new Promise(r => setImmediate(r));
-  activeBootId = '4'.repeat(32);
-  dom3.doc.location.hash = '';
-  const p2 = boot(dom3.doc);
-  const [r1] = await Promise.all([p1, p2]);
-  assert.equal(r1, null, 'superseded modal boot must resolve to null');
-  assert.equal(dom3.panel.closeCalls, 1, 'superseded modal must be closed');
-  assert.equal(dom3.panel.closeListenerCount, 0, 'close listeners must be cleaned up');
-  assert.equal(dom3.els['terrain-current'].onclick, null);
-  assert.equal(dom3.els['terrain-hd'].onclick, null);
-  assert.equal(dom3.els['materials-hd'].onclick, null);
 });

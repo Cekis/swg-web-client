@@ -3,41 +3,41 @@ import assert from 'node:assert/strict';
 import { checkLaunch, sameLaunch } from '../public/native/boot.mjs';
 
 function launch(edition = 'historical') {
-  const hd = edition === 'hd';
-  return { ready: true, bootId: '1'.repeat(32), edition, profileNamespace: 'swg-v1-' + edition + '-123456789abc',
-    cfgs: hd ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
-    args: hd ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--'],
+  const source = edition === 'source';
+  return { ready: true, bootId: '1'.repeat(32), edition, profileNamespace: 'swg-v1-' + (edition === 'source' ? 'hd' : edition) + '-123456789abc',
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
+    args: ['--'],
     entry: 'client.mjs', present: 'canvas', archives: true };
 }
 
 test('native startup checks edition, namespace, filenames and argument vector before mounting', () => {
   const base = launch();
   checkLaunch(base);
-  checkLaunch(launch('hd'));
+  checkLaunch(launch('source'));
   for (const override of [
     { ready: false }, { bootId: '' }, { edition: null }, { edition: 'unknown' }, { profileNamespace: null },
-    { profileNamespace: launch('hd').profileNamespace }, { profileNamespace: 'swg-v1-historical-../saved' },
+    { profileNamespace: launch('source').profileNamespace }, { profileNamespace: 'swg-v1-historical-../saved' },
     { cfgs: ['client.cfg', 'client.cfg'] }, { cfgs: ['nextgen.cfg'] }, { cfgs: ['../user.cfg'] },
-    { cfgs: ['remaster_gfx.cfg'] }, { args: launch('hd').args }, { args: ['--', '@other.cfg'] },
+    { cfgs: ['remaster_gfx.cfg'] }, { args: ['--', '@other.cfg'] },
   ]) assert.throws(() => checkLaunch({ ...base, ...override }), /selection/);
 });
 
 test('a changed launch must be retried even when the edition string is unchanged', () => {
   const base = launch();
   assert.ok(sameLaunch(base, structuredClone(base)));
-  for (const value of [null, launch('hd'), ...[
+  for (const value of [null, launch('source'), ...[
     { ready: false }, { profileNamespace: 'swg-v1-historical-aaaaaaaaaaaa' },
     { bootId: '2'.repeat(32) }, { args: [] }, { cfgs: [] }, { archives: false }, { entry: 'other.mjs' }, { present: 'draw' },
   ].map(change => ({ ...base, ...change }))]) assert.equal(sameLaunch(base, value), false);
 });
 
-test('HD stages nextgen.cfg but never loads it from the command line (R2-HDNG-02, as native launchers)', () => {
-  const hd = launch('hd');
-  const cfgs = [...hd.cfgs, 'nextgen.cfg'];
-  const args = [...hd.args, '@nextgen.cfg'];
-  checkLaunch(hd);
-  checkLaunch({ ...hd, cfgs });
-  assert.throws(() => checkLaunch({ ...hd, args }), /selection/);
-  assert.throws(() => checkLaunch({ ...hd, cfgs, args }), /selection/);
+test('the player\'s nextgen.cfg is placed for the game but never loaded from the command line (as native launchers)', () => {
+  const source = launch('source');
+  const cfgs = [...source.cfgs, 'nextgen.cfg'];
+  const args = [...source.args, '@nextgen.cfg'];
+  checkLaunch(source);
+  checkLaunch({ ...source, cfgs });
+  assert.throws(() => checkLaunch({ ...source, args }), /selection/);
+  assert.throws(() => checkLaunch({ ...source, cfgs, args }), /selection/);
   assert.throws(() => checkLaunch({ ...launch(), cfgs, args }), /selection/);
 });

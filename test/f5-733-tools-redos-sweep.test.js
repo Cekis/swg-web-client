@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { checkConfiguredFeed } from '../tools/check-release-artwork.mjs';
 import * as flywheelRemotes from '../tools/flywheel-remotes.mjs';
 import { formatMarkdownSummary } from '../tools/flywheel-summary.mjs';
 
@@ -24,14 +23,11 @@ const CPU_ENV = {
 };
 
 const AUDITED_TOOLS = [
-  'check-hd-stock-overlap.mjs',
   'flywheel-activity.mjs',
   'flywheel-doctor.mjs',
   'flywheel-eval.mjs',
   'flywheel-ship.mjs',
   'flywheel-summary.mjs',
-  'hd-library.mjs',
-  'native-artwork.mjs',
   'native-bench.mjs',
   'native-diag.mjs',
   'native-modules-check.mjs',
@@ -40,10 +36,7 @@ const AUDITED_TOOLS = [
 ];
 
 const F5_723_TOOLS = [
-  'export-native-artwork.mjs',
   'generate-native-pins.mjs',
-  'index-release-artwork.mjs',
-  'stage-release-artwork.mjs',
 ];
 
 function extractRedactSecrets(fileName) {
@@ -125,7 +118,7 @@ test('F5-733 every tools/*.mjs redactSecrets definition uses linear-time anchore
   }
 });
 
-test('F5-733 all 13 audited tools redact 50k adversarial strings in under 15ms each', () => {
+test('F5-733 all 10 audited tools redact 50k adversarial strings in under 15ms each', () => {
   const adversarial = [
     ['50k-alpha', 'a'.repeat(50000)],
     ['50k-alpha-tail', 'a'.repeat(49999) + 'b'],
@@ -165,7 +158,7 @@ test('F5-733 all 13 audited tools redact 50k adversarial strings in under 15ms e
   }
 });
 
-test('F5-733 all 13 audited tools preserve f5-640/f5-666/f5-688 redaction semantics and safe text', () => {
+test('F5-733 all 10 audited tools preserve f5-640/f5-666/f5-688 redaction semantics and safe text', () => {
   for (const fileName of AUDITED_TOOLS) {
     const redact = extractRedactSecrets(fileName);
 
@@ -233,8 +226,6 @@ test('F5-733 CLI smoke checks stay fast on 50k adversarial inputs and check-rele
     assert.ok(dt < 1500, `${tool} CLI took ${dt.toFixed(1)} ms on adversarial input`);
   }
 
-  // Confirm check-release-artwork.mjs has no redactSecrets and rejects NUL sources cleanly.
-  await assert.rejects(() => checkConfiguredFeed('https://example.test/a\0b/'), /Missing artwork directory/);
 });
 
 const VALID_FORK_HTTPS = 'https://github.com/Akilleez-QA/swg-web-client.git';
@@ -524,14 +515,12 @@ test('d64bd026 CLI ReDoS fixes: globalThis bracket scan and OWN map parsers stay
   assert.equal(parseOwnEntries(Object.create(null)), null);
 });
 
-test('d64bd026 aligned redactSecrets across all 7 hardened CLI tools handles null-proto, --https://, session/security_token, C1, and paths linearly', () => {
-  const SEVEN_TOOLS = [
+test('d64bd026 aligned redactSecrets across all 5 hardened CLI tools handles null-proto, --https://, session/security_token, C1, and paths linearly', () => {
+  const HARDENED_TOOLS = [
     'native-modules-check.mjs',
     'native-repo-summary.mjs',
     'flywheel-doctor.mjs',
     'native-render-graph-summary.mjs',
-    'export-native-artwork.mjs',
-    'index-release-artwork.mjs',
     'flywheel-activity.mjs',
   ];
   const adversarial = [
@@ -542,7 +531,7 @@ test('d64bd026 aligned redactSecrets across all 7 hardened CLI tools handles nul
     ['50k-slashes', '/a'.repeat(25000)],
   ];
 
-  for (const fileName of SEVEN_TOOLS) {
+  for (const fileName of HARDENED_TOOLS) {
     const redact = extractRedactSecrets(fileName);
     assert.equal(redact(Object.create(null)), '[unserializable]', `${fileName}: Object.create(null)`);
     assert.equal(

@@ -191,7 +191,7 @@ if (args.includes('branch') && args.includes('--show-current')) {
 // ===========================================================================
 
 function makeShipFixture(t, extraGitBody = '') {
-  const fx = initRepo(t, { branch: 'hd-remaster-64bit' });
+  const fx = initRepo(t, { branch: 'work-branch' });
   mkdirSync(join(fx.root, 'tools'), { recursive: true });
   copyFileSync(join(repoRoot, 'tools', 'flywheel-ship.mjs'), join(fx.root, 'tools', 'flywheel-ship.mjs'));
   writeFileSync(join(fx.root, 'tools', 'flywheel-eval.mjs'), 'console.log("PASS");\n', 'utf8');

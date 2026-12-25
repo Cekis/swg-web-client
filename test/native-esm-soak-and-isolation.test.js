@@ -14,7 +14,6 @@ const EXPECTED_MODULES = Object.freeze([
   'frustum-hiz-cull.mjs',
   'haptics.mjs',
   'opfs-import.mjs',
-  'pbr-profile.mjs',
   'profile-import.mjs',
   'render-graph-slots.mjs',
   'render-graph-v3.mjs',
@@ -253,66 +252,18 @@ const FIXTURE_FOOTSTEP_MAP = Object.freeze({
   },
 });
 
-const FIXTURE_PBR_SIDECAR = Object.freeze({
-  families: {
-    default_dielectric: {
-      id: 0,
-      roughness: 0.65,
-      metallic: 0.0,
-      F0: 0.04,
-      blendModeHint: 'opaque',
-    },
-    metal: {
-      id: 1,
-      roughness: 0.28,
-      metallic: 1.0,
-      F0: 0.04,
-      F0_from_albedo: true,
-      blendModeHint: 'opaque',
-    },
-    foliage: {
-      id: 2,
-      roughness: 0.55,
-      metallic: 0.0,
-      F0: 0.04,
-      alphaCutout: true,
-      blendModeHint: 'cutout',
-    },
-  },
-  family_aliases: {
-    conductor: 'metal',
-  },
-  curated_overrides: {
-    alpha_leaf: {
-      family: 'foliage',
-      alphaCutout: true,
-      blendModeHint: 'cutout',
-      roughness: 0.48,
-    },
-  },
-  swg_shader_tag_hints: {
-    METL: { metallic: 1.0, F0_from_albedo: true },
-  },
-  pixel_program_rules: [
-    { contains: 'spec', useSpecMapRoughness: true },
-  ],
-  pattern_rules: [
-    { priority: 10, regex: '^gold_|_metal$', family: 'metal' },
-    { priority: 20, regex: 'leaf|fern', family: 'foliage' },
-  ],
-});
 
 const FIXTURE_HD_CONFIG = Object.freeze({
   ready: true,
   bootId: '0123456789abcdef0123456789abcdef',
-  edition: 'hd',
+  edition: 'source',
   profileNamespace: 'swg-v1-hd-0123456789ab',
   entry: 'SwgClient.mjs',
   present: 'canvas',
   udp: 'ws://127.0.0.1:0',
   archives: true,
   cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
-  args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+  args: ['--'],
 });
 
 const FIXTURE_DRAW_CONFIG = Object.freeze({
@@ -322,7 +273,7 @@ const FIXTURE_DRAW_CONFIG = Object.freeze({
 
 const FIXTURE_CATALOG = Object.freeze({
   version: 1,
-  edition: 'hd',
+  edition: 'source',
   files: [
     { name: 'sku0_client.toc', id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', bytes: 1024, priority: 0 },
     { name: 'data_load_00.tre', id: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', bytes: 2048, priority: null },
@@ -382,7 +333,6 @@ async function importAllNativeModules(modules, querySuffix = '') {
     cull: loaded.get('frustum-hiz-cull.mjs'),
     haptics: loaded.get('haptics.mjs'),
     opfsImport: loaded.get('opfs-import.mjs'),
-    pbr: loaded.get('pbr-profile.mjs'),
     profileImport: loaded.get('profile-import.mjs'),
     rgSlots: loaded.get('render-graph-slots.mjs'),
     rgV3: loaded.get('render-graph-v3.mjs'),
@@ -575,24 +525,6 @@ function exerciseAllModulesSync(mods, scratch, iteration, { rejectHaptic = false
   const stopRes = hapticsCtrl.stopAll();
   assert.equal(stopRes.ok, true);
   checksum += stopRes.stopped;
-
-  // 5. pbr-profile.mjs
-  const stem = mods.pbr.normalizeTextureStem('texture/Gold_Plate.DDS');
-  checksum += stem.length;
-  assert.equal(mods.pbr.clampRoughness(0.001), mods.pbr.PBR_ROUGHNESS_MIN);
-  assert.equal(mods.pbr.matchShaderFoliageMarker(mods.pbr.SWG_LEAF_MARKER), 'leaf');
-  const f0 = mods.pbr.computeEffectiveF0({ metallic: 1.0, F0: 0.04, F0_from_albedo: true }, [0.9, 0.7, 0.3]);
-  assert.equal(f0.requiresMetallicPath, true);
-  const alpha = mods.pbr.resolveAlphaState({ alphaCutout: true, blendModeHint: 'opaque' });
-  assert.equal(alpha.effectiveBlendMode, 'cutout');
-  const sidecarCheck = mods.pbr.validateSidecar(FIXTURE_PBR_SIDECAR);
-  assert.equal(sidecarCheck.ok, true);
-  const pbrResolver = mods.pbr.createPbrProfileResolver(FIXTURE_PBR_SIDECAR);
-  const metalFam = pbrResolver.resolveFamily('conductor');
-  const resolvedMat = pbrResolver.resolve('texture/gold_plate.dds', { shaderTag: 'METL', pixelProgram: 'ps_spec' });
-  assert.equal(metalFam.family, 'metal');
-  assert.equal(resolvedMat.family, 'metal');
-  checksum += resolvedMat.charClassId;
 
   // 6. render-graph-slots.mjs
   const slotCheck = mods.rgSlots.validatePassBindings(FIXTURE_PASS_DEF);

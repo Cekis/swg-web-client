@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { createServer, request } from 'node:http';
 import { registerHooks } from 'node:module';
 import {
+  cpSync,
   appendFileSync,
   closeSync,
   mkdirSync,
@@ -46,6 +47,16 @@ function makeTre(length, seed) {
   return tre;
 }
 
+// The header of an archive table with one member, over the first bytes of made-up data.
+function tableHeader(buf, member) {
+  buf.fill(0, 0, 36);
+  buf.write(' COT1000', 0, 'latin1');
+  buf.writeUInt32LE(1, 28);
+  buf.writeUInt32LE(member.length + 1, 32);
+  buf.write(member + '\0', 36, 'latin1');
+  return buf;
+}
+
 function makeFixture(t, { withLoose = false, withSource = false, missingOptionalRoles = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'swg-archive-edge-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -57,16 +68,23 @@ function makeFixture(t, { withLoose = false, withSource = false, missingOptional
   writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(app, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
-  const toc = pattern(4096, 0x1a2b3c4d);
+  const toc = tableHeader(pattern(4096, 0x1a2b3c4d), 'data_edge_00.tre');
   const tre = makeTre(MAX_RANGE + 4096, 0x51a7c3d9);
   const src = pattern(8192, 0x7f4a7c15);
   const hd = pattern(MAX_RANGE + 17, 0x9e3779b9);
+  for (const data of [tre, src]) {
+    data.fill(0, 0, 36);
+    data.write('EERT5000', 0, 'latin1');
+    data.writeUInt32LE(4096, 12);
+    data.writeUInt32LE(200, 20);
+    data.writeUInt32LE(56, 28);
+  }
 
   writeFileSync(join(game, 'sku0_client.toc'), toc);
   writeFileSync(join(game, 'data_edge_00.tre'), tre);
   if (withSource && !missingOptionalRoles) writeFileSync(join(game, 'source_edge_00.tre'), src);
   if (!missingOptionalRoles) writeFileSync(join(game, 'hd_edge_00.tre'), hd);
-  writeFileSync(join(game, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
+  writeFileSync(join(game, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=data_edge_00.tre\nsearchTree_00_2=source_edge_00.tre\n');
   writeFileSync(join(game, 'custom.cfg'), '[Client]\nmaxFps=60\n');
 
   const pins = [
@@ -81,20 +99,16 @@ function makeFixture(t, { withLoose = false, withSource = false, missingOptional
 
   const looseData = new Map();
   if (withLoose) {
-    // Strictly sorted by UTF-16 code units as required by validateLoose.
     const specs = [
       ['defaultLights.iff', 24, 0x85a308d3],
       ['ui/ui_edge_panel.ui', 512, 0x03707344],
     ];
-    const looseRows = [];
     for (const [name, bytes, seed] of specs) {
       if (name.includes('/')) mkdirSync(join(game, ...name.split('/').slice(0, -1)), { recursive: true });
       const data = pattern(bytes, seed);
       writeFileSync(join(game, name), data);
       looseData.set(name, data);
-      looseRows.push({ name, bytes, sha256: sha(data) });
     }
-    writeFileSync(join(app, 'loose.json'), JSON.stringify(looseRows));
   }
 
   return { root, app, game, toc, tre, src, hd, pins, looseData };
@@ -114,7 +128,7 @@ async function start(t, { appDir, folder, edition = 'historical', ready = true, 
           }
         });
       })()
-    : gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir } });
+    : gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir, followGame: edition === 'source' } });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => {
@@ -330,8 +344,8 @@ test('X-SWG-Archive header gate enforces exact range-v1 value on manifest and ar
 
 test('opaque random IDs are unique, non-predictable, path-free, and reject malformed lookups', async t => {
   const f = makeFixture(t, { withLoose: true, withSource: true });
-  const a = await start(t, { appDir: f.app, folder: f.game, edition: 'hd' });
-  const b = await start(t, { appDir: f.app, folder: f.game, edition: 'hd' });
+  const a = await start(t, { appDir: f.app, folder: f.game, edition: 'source' });
+  const b = await start(t, { appDir: f.app, folder: f.game, edition: 'source' });
 
   const manifestResA = await a.archive('manifest');
   const manifestTextA = await manifestResA.text();
@@ -343,9 +357,9 @@ test('opaque random IDs are unique, non-predictable, path-free, and reject malfo
     assert.ok(!manifestTextA.includes(secretPath), `manifest must not leak ${secretPath}`);
   }
 
-  const allA = [...manifestA.files, ...manifestA.loose];
-  const allB = [...manifestB.files, ...manifestB.loose];
-  assert.equal(allA.length, 6);
+  const allA = [...manifestA.files, ...manifestA.playerFiles];
+  const allB = [...manifestB.files, ...manifestB.playerFiles];
+  assert.equal(allA.length, 5);
 
   const idsA = allA.map(r => r.id);
   const idsB = allB.map(r => r.id);
@@ -398,7 +412,7 @@ test('opaque random IDs are unique, non-predictable, path-free, and reject malfo
   assert.equal(qArchive.status, 206);
 });
 
-test('X-SWG-Boot staleness returns 409 on manifest and rotates IDs on edition/folder switch', async t => {
+test('X-SWG-Boot staleness returns 409 on manifest and rotates IDs on a folder switch', async t => {
   const f = makeFixture(t, { withLoose: true, withSource: true });
   const { state, port, origin, archive } = await start(t, { appDir: f.app, folder: f.game, edition: 'historical' });
 
@@ -439,7 +453,7 @@ test('X-SWG-Boot staleness returns 409 on manifest and rotates IDs on edition/fo
   }
 
   // Cfg-only change rotates bootId1 -> bootId2 (stale bootId1 returns 409 on manifest),
-  // while existing catalog IDs stay valid because folder/edition did not change.
+  // while existing catalog IDs stay valid because the folder did not change.
   // Note: historicalFiles strips comment-only lines, so change a real display setting.
   writeFileSync(join(f.game, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n;changed\n');
   const cfgCommentOnly = await (await fetch(`${origin}/native/config.json`)).json();
@@ -457,17 +471,18 @@ test('X-SWG-Boot staleness returns 409 on manifest and rotates IDs on edition/fo
   const rangeWithOldBoot = await archive(tocId1, { Range: 'bytes=0-15', 'X-SWG-Boot': cfg1.bootId });
   assert206(rangeWithOldBoot, Buffer.from(await rangeWithOldBoot.arrayBuffer()), f.toc, 0, 15, 'range ignores X-SWG-Boot');
 
-  // Edition switch (historical -> hd) clears BOTH packet and catalog:
+  // Another folder clears BOTH packet and catalog:
   // old bootId2 -> 409, new bootId3 -> 200, brand-new IDs, old IDs -> 404.
-  state.edition = 'hd';
+  state.folder = join(f.root, 'second');
+  cpSync(f.game, state.folder, { recursive: true });
   const cfg3 = await (await fetch(`${origin}/native/config.json`)).json();
   assert.notEqual(cfg3.bootId, cfg2.bootId);
   assert.equal((await archive('manifest', { 'X-SWG-Boot': cfg2.bootId })).status, 409);
   const m3 = await (await archive('manifest', { 'X-SWG-Boot': cfg3.bootId })).json();
-  assert.equal(m3.edition, 'hd');
-  assert.equal(m3.files.length, 4);
+  assert.equal(m3.edition, 'historical');
+  assert.equal(m3.files.length, 2);
   for (const row of m3.files) {
-    assert.ok(!m1Ids.has(row.id), `edition rotation must mint new ID for ${row.name}`);
+    assert.ok(!m1Ids.has(row.id), `another folder must mint new ID for ${row.name}`);
   }
   const oldIdAfterRotation = await archive(tocId1, { Range: 'bytes=0-15' });
   assert.equal(oldIdAfterRotation.status, 206);
@@ -487,11 +502,10 @@ test('X-SWG-Boot staleness returns 409 on manifest and rotates IDs on edition/fo
   }
 });
 
-test('priority ordering, role filtering (stock/source/hd), and manifest schema across editions', async t => {
+test('priority ordering, role filtering (stock/source, never a row of another version), and manifest schema across editions', async t => {
   const f = makeFixture(t, { withLoose: true, withSource: true });
-  const loosePins = JSON.parse(readFileSync(join(f.app, 'loose.json'), 'utf8'));
 
-  // Direct buildCatalog honors all three roles and preserves input order (no priority sorting).
+  // Direct buildCatalog honors the roles and preserves input order (no priority sorting).
   const hist = buildCatalog(f.game, 'historical', f.pins);
   const histJson = JSON.parse(hist.manifest.toString('utf8'));
   assert.equal(histJson.version, 1);
@@ -500,7 +514,7 @@ test('priority ordering, role filtering (stock/source/hd), and manifest schema a
     ['data_edge_00.tre', null],
     ['sku0_client.toc', 0],
   ]);
-  assert.equal('loose' in histJson, false, 'empty loose list is omitted from manifest');
+  assert.equal('playerFiles' in histJson, false);
 
   const source = buildCatalog(f.game, 'source', f.pins);
   const sourceJson = JSON.parse(source.manifest.toString('utf8'));
@@ -510,31 +524,16 @@ test('priority ordering, role filtering (stock/source/hd), and manifest schema a
     ['source_edge_00.tre', 1],
     ['sku0_client.toc', 0],
   ]);
-  assert.equal('loose' in sourceJson, false);
-
-  const hd = buildCatalog(f.game, 'hd', f.pins, loosePins);
-  const hdJson = JSON.parse(hd.manifest.toString('utf8'));
-  assert.equal(hdJson.edition, 'hd');
-  assert.deepEqual(hdJson.files.map(x => [x.name, x.priority]), [
-    ['data_edge_00.tre', null],
-    ['hd_edge_00.tre', 99],
-    ['source_edge_00.tre', 1],
-    ['sku0_client.toc', 0],
-  ]);
-  assert.equal(hdJson.loose.length, 2);
+  assert.equal('playerFiles' in sourceJson, false);
 
   // Manifest rows expose only the public schema (no role, head, sha256, indexHash).
-  for (const row of hdJson.files) {
+  for (const row of sourceJson.files) {
     assert.deepEqual(Object.keys(row).sort(), ['bytes', 'id', 'name', 'priority']);
   }
-  for (const row of hdJson.loose) {
-    assert.deepEqual(Object.keys(row).sort(), ['bytes', 'id', 'name']);
-  }
 
-  // buildCatalog rejects invalid editions and rejects loosePins for non-hd (including source).
+  // buildCatalog rejects invalid editions.
   assert.throws(() => buildCatalog(f.game, 'retail', f.pins));
-  assert.throws(() => buildCatalog(f.game, 'source', f.pins, loosePins));
-  assert.throws(() => buildCatalog(f.game, 'historical', f.pins, loosePins));
+  assert.throws(() => buildCatalog(f.game, 'hd', f.pins));
 
   // parsePins rejects invalid role and out-of-range priority values.
   const basePin = { name: 'a.tre', role: 'stock', priority: 0, bytes: 36, head: 36, sha256: '0'.repeat(64) };
@@ -550,24 +549,19 @@ test('priority ordering, role filtering (stock/source/hd), and manifest schema a
     { ...basePin, name: 'c.tre', role: 'hd', priority: 99 },
   ])));
 
-  // HTTP selection() normalizes non-'hd' (including 'source') to 'historical'.
-  const srv = await start(t, { appDir: f.app, folder: f.game, edition: 'source' });
+  // What a folder's status says about an edition changes nothing.
+  const srv = await start(t, { appDir: f.app, folder: f.game });
+  srv.state.edition = 'hd';
   const httpSource = await (await srv.archive('manifest')).json();
   assert.equal(httpSource.edition, 'historical');
   assert.deepEqual(httpSource.files.map(x => x.name), ['data_edge_00.tre', 'sku0_client.toc']);
 
-  // Missing source/hd files do not block historical admission, while hd returns 409 {error:'archives'}.
+  // Missing files of other roles do not block historical admission.
   const partial = makeFixture(t, { withSource: true, missingOptionalRoles: true });
   const partialSrv = await start(t, { appDir: partial.app, folder: partial.game, edition: 'historical' });
   const partialHist = await partialSrv.archive('manifest');
   assert.equal(partialHist.status, 200);
   assert.deepEqual((await partialHist.json()).files.map(x => x.name), ['data_edge_00.tre', 'sku0_client.toc']);
-
-  partialSrv.state.edition = 'hd';
-  const partialHd = await partialSrv.archive('manifest');
-  assert.equal(partialHd.status, 409);
-  // The answer names the missing archives (file names only, never a path) for the page's message.
-  assert.deepEqual(await partialHd.json(), { error: 'archives', missing: ['hd_edge_00.tre', 'source_edge_00.tre'] });
 });
 
 test('modified-file mid-read detection returns 409 empty body with zero partial data and closes fd', async t => {

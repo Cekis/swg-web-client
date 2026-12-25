@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
 import {
-  mkdirSync,
+  cpSync, mkdirSync,
   mkdtempSync,
   readdirSync,
   rmSync,
@@ -214,7 +214,7 @@ function makeArchiveFixture(t, { withLoose = true, tocBytes = MAX_RANGE + 8192, 
     },
     {
       name: 'hd_override.tre',
-      role: 'hd',
+      role: 'hd',   // a row of another version, never served
       priority: 20,
       bytes: hdTre.length,
       head: hdTre.length,
@@ -222,7 +222,7 @@ function makeArchiveFixture(t, { withLoose = true, tocBytes = MAX_RANGE + 8192, 
     },
   ];
 
-  // Deterministic loose HD resource matching looseTypes regex.
+  // A separate game file and the list another version keeps of such files: a Classic start uses neither.
   const looseBytes = Buffer.alloc(64, 0x5a);
   looseBytes.write('FORM', 0);
   looseBytes.write('LOOS', 8);
@@ -286,32 +286,23 @@ function makeArchiveFixture(t, { withLoose = true, tocBytes = MAX_RANGE + 8192, 
   };
 }
 
-function makeGameController(folder, initialEdition = 'historical') {
-  let edition = initialEdition;
+function makeGameController(initialFolder) {
+  let folder = initialFolder;
   let switches = 0;
   const visualBytes = Buffer.from('visual-soak-payload-705');
   return {
-    get edition() {
-      return edition;
-    },
     get switches() {
       return switches;
     },
-    setEdition(next) {
-      edition = next;
+    setFolder(next) {
+      folder = next;
       switches++;
     },
     game: {
-      status: async () => ({ ready: true, folder, edition }),
-      selectEdition: async (next) => {
-        await new Promise((r) => setImmediate(r));
-        edition = next;
-        switches++;
-        return { ready: true, folder, edition };
-      },
-      recheck: async () => ({ ready: true, folder, edition }),
-      choose: async () => ({ ready: true, folder, edition }),
-      requireAssets: async () => ({ edition }),
+      status: async () => ({ ready: true, folder }),
+      recheck: async () => ({ ready: true, folder }),
+      choose: async () => ({ ready: true, folder }),
+      requireAssets: async () => ({}),
       assets: {
         resource: async (key) =>
           key === 'soak-ok' ? { type: 'application/octet-stream', bytes: visualBytes } : null,
@@ -584,7 +575,7 @@ function assertNativeHeaders(headers, label) {
 
 test('F5-705: a gateway without the native client keeps /native/* off, checks requests and rejects invalid CLI flags', async (t) => {
   const f = makeArchiveFixture(t, { withLoose: false, tocBytes: 8192, wasmBytes: 8192 });
-  const ctrl = makeGameController(f.game, 'historical');
+  const ctrl = makeGameController(f.game);
   const srv = await startGateway(t, {
     defaults: DEFAULT_TARGET,
     game: ctrl.game,
@@ -620,25 +611,11 @@ test('F5-705: a gateway without the native client keeps /native/* off, checks re
   const visualMiss = await postJson(srv.port, '/api/visual', { key: 'missing-key' });
   assert.equal(visualMiss.status, 404);
 
-  // Edition switch works and enforces x-visual-edition mismatch.
-  const toHd = await postJson(srv.port, '/api/game-files', { action: 'edition', edition: 'hd' });
-  assert.equal(toHd.status, 200);
-  assert.equal(JSON.parse(toHd.body.toString('utf8')).edition, 'hd');
-
-  const editionMismatch = await postJson(
-    srv.port,
-    '/api/preview',
-    {},
-    { 'X-Visual-Edition': 'historical' },
-  );
-  assert.equal(editionMismatch.status, 409);
-  assert.deepEqual(JSON.parse(editionMismatch.body.toString('utf8')), { error: 'gameFiles' });
-
   const noScene = await postJson(srv.port, '/api/preview', { scene: 'survey' });
   assert.equal(noScene.status, 400);
   assert.deepEqual(JSON.parse(noScene.body.toString('utf8')), { error: 'noScene' });
 
-  const protoAttempt = await postJson(srv.port, '/api/game-files', '{"action":"edition","edition":"historical","__proto__":{}}');
+  const protoAttempt = await postJson(srv.port, '/api/game-files', '{"action":"status","__proto__":{}}');
   assert.equal(protoAttempt.status, 400);
 
   // Origin / CSRF / header hardening.
@@ -684,40 +661,37 @@ test('F5-705: a gateway without the native client keeps /native/* off, checks re
   assert.match(badCoverage.stderr, /--native-coverage requires a native app/);
 });
 
-test('F5-705: multi-cycle historical<->hd edition switch, invisible-byte cfg filtering, and concurrent churn storm', async (t) => {
+test('F5-705: multi-cycle folder switch, invisible-byte cfg filtering, and concurrent churn storm', async (t) => {
   const f = makeArchiveFixture(t, { withLoose: true });
-  const ctrl = makeGameController(f.game, 'historical');
+  const ctrl = makeGameController(f.game);
   const srv = await startGateway(t, {
     game: ctrl.game,
     native: { appDir: f.app },
   });
   const agent = new Agent({ keepAlive: true, maxSockets: 32 });
   t.after(() => agent.destroy());
+  const second = join(f.root, 'second');
+  cpSync(f.game, second, { recursive: true });
 
   let previousIds = new Set();
   let previousBootId = null;
 
   for (let cycle = 0; cycle < 6; cycle++) {
-    const edition = cycle % 2 === 0 ? 'historical' : 'hd';
-    if (cycle > 0) {
-      const sw = await postJson(srv.port, '/api/game-files', { action: 'edition', edition }, {}, agent);
-      assert.equal(sw.status, 200);
-      assert.equal(JSON.parse(sw.body.toString('utf8')).edition, edition);
-    }
+    if (cycle > 0) ctrl.setFolder(cycle % 2 === 0 ? f.game : second);
 
     // status.json must never commit or expose bootId.
     const statusRes = await httpReq(srv.port, '/native/status.json', { agent });
     assert.equal(statusRes.status, 200);
     assertNativeHeaders(statusRes.headers, `cycle-${cycle}-status`);
     const statusJson = JSON.parse(statusRes.body.toString('utf8'));
-    assert.equal(statusJson.edition, edition);
+    assert.equal(statusJson.edition, 'historical');
     assert.equal(statusJson.bootId, undefined);
 
-    // config.json commits and mints a fresh bootId on edition change.
+    // config.json commits and mints a fresh bootId on a new folder.
     const cfgRes = await httpReq(srv.port, '/native/config.json', { agent });
     assert.equal(cfgRes.status, 200);
     const cfg = JSON.parse(cfgRes.body.toString('utf8'));
-    assert.equal(cfg.edition, edition);
+    assert.equal(cfg.edition, 'historical');
     assert.match(cfg.bootId, /^[0-9a-f]{32}$/);
     if (previousBootId) {
       assert.notEqual(cfg.bootId, previousBootId);
@@ -739,12 +713,12 @@ test('F5-705: multi-cycle historical<->hd edition switch, invisible-byte cfg fil
     });
     assert.equal(manRes.status, 200);
     const man = JSON.parse(manRes.body.toString('utf8'));
-    assert.equal(man.edition, edition);
+    assert.equal(man.edition, 'historical');
 
     const names = man.files.map((x) => x.name);
-    if (edition === 'historical') {
+    {
       assert.deepEqual(names, ['sku0_client.toc', 'extra_stock.tre']);
-      assert.equal(man.loose, undefined);
+      assert.equal(man.playerFiles, undefined);
       assert.ok(cfg.args.includes('@historical.cfg'));
       assert.equal(cfg.args.includes('@custom.cfg'), false);
       assert.equal(cfg.args.includes('@nextgen.cfg'), false);
@@ -776,63 +750,31 @@ test('F5-705: multi-cycle historical<->hd edition switch, invisible-byte cfg fil
         (await httpReq(srv.port, '/native/cfg/custom.cfg', { agent, headers: { 'X-SWG-Boot': cfg.bootId } })).status,
         404,
       );
-    } else {
-      assert.deepEqual(names, ['sku0_client.toc', 'extra_stock.tre', 'source_data.tre', 'hd_override.tre']);
-      assert.equal(man.loose.length, 1);
-      assert.equal(man.loose[0].name, 'misc/soak_hd.iff');
-      assert.ok(cfg.args.includes('@custom.cfg'));
-      assert.ok(cfg.args.includes('@remaster_gfx.cfg'));
-      assert.equal(cfg.args.includes('@nextgen.cfg'), false);
-      assert.equal(cfg.args.includes('@historical.cfg'), false);
-
-      // Loose HD entry serves exact pinned bytes via Range.
-      const looseRes = await httpReq(srv.port, `/native/archive/${man.loose[0].id}`, {
-        agent,
-        headers: { ...ARCHIVE_HDR, Range: `bytes=0-${f.looseBytes.length - 1}` },
-      });
-      assert.equal(looseRes.status, 206);
-      assert.equal(sha256(looseRes.body), sha256(f.looseBytes));
-
-      assert.equal(
-        (await httpReq(srv.port, '/native/cfg/historical.cfg', { agent, headers: { 'X-SWG-Boot': cfg.bootId } })).status,
-        404,
-      );
-      assert.equal(
-        (await httpReq(srv.port, '/native/cfg/nextgen.cfg', { agent, headers: { 'X-SWG-Boot': cfg.bootId } })).status,
-        200,
-      );
     }
 
-    // R2-FILES-08: retired cross-edition archive IDs remain readable (206) while unchanged,
-    // so a running client in another tab does not fatal on an edition switch.
-    const currentIds = new Set([...man.files.map((x) => x.id), ...(man.loose ?? []).map((x) => x.id)]);
+    // R2-FILES-08: retired former archive IDs remain readable (206) while unchanged,
+    // so a running client in another tab does not fatal on a folder switch.
+    const currentIds = new Set([...man.files.map((x) => x.id)]);
     for (const oldId of previousIds) {
-      assert.equal(currentIds.has(oldId), false, 'opaque IDs must not repeat across editions');
+      assert.equal(currentIds.has(oldId), false, 'opaque IDs must not repeat across folders');
       const retired = await httpReq(srv.port, `/native/archive/${oldId}`, {
         agent,
         headers: { ...ARCHIVE_HDR, Range: 'bytes=0-15' },
       });
-      assert.equal(retired.status, 206, 'retired cross-edition archive ID must remain readable while unchanged');
+      assert.equal(retired.status, 206, 'retired former archive ID must remain readable while unchanged');
     }
     previousIds = currentIds;
     previousBootId = cfg.bootId;
   }
 
-  // 64-request concurrent edition-churn storm.
+  // 64-request concurrent folder-churn storm.
   const storm = [];
   for (let i = 0; i < 64; i++) {
     storm.push(
       (async () => {
         const mod = i % 5;
         if (mod === 0) {
-          const r = await postJson(
-            srv.port,
-            '/api/game-files',
-            { action: 'edition', edition: i % 10 === 0 ? 'historical' : 'hd' },
-            {},
-            agent,
-          );
-          assert.ok(r.status === 200 || r.status === 409, `edition switch status ${r.status}`);
+          ctrl.setFolder(i % 10 === 0 ? f.game : second);
         } else if (mod === 1) {
           const r = await httpReq(srv.port, '/native/config.json', { agent });
           assert.ok(r.status === 200 || r.status === 409, `config status ${r.status}`);
@@ -860,7 +802,7 @@ test('F5-705: multi-cycle historical<->hd edition switch, invisible-byte cfg fil
 
 test('F5-705: archive and cfg Range boundaries, TOCTOU mutation detection, and unread-body Connection: close', async (t) => {
   const f = makeArchiveFixture(t, { withLoose: false });
-  const ctrl = makeGameController(f.game, 'historical');
+  const ctrl = makeGameController(f.game);
   const srv = await startGateway(t, {
     game: ctrl.game,
     native: { appDir: f.app },
@@ -986,7 +928,7 @@ test('F5-705: archive and cfg Range boundaries, TOCTOU mutation detection, and u
 
 test('F5-705: 32-session UDP relay soak covers max datagrams, 128-fragment WS, adversarial frames, and clean drain', async (t) => {
   const f = makeArchiveFixture(t, { withLoose: false, wasmBytes: 1024 * 1024 });
-  const ctrl = makeGameController(f.game, 'historical');
+  const ctrl = makeGameController(f.game);
   const srv = await startGateway(t, {
     game: ctrl.game,
     native: { appDir: f.app },

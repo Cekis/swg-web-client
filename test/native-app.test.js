@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { request } from 'node:http';
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gateway } from '../server.js';
@@ -162,7 +162,7 @@ test('PERF-REC: POST /native/perf appends cleaned records to the private folder 
   const id = '0123456789abcdef';
   const ok = await post({ id, lines: [
     { type: 'session', v: 1, browser: 'Chrome 159', renderer: 'ANGLE (NVIDIA, test)', canvas: [3840, 2160], screen: [3840, 2160], dpr: 2.4, jspi: true,
-      options: { edition: 'hd', render: '3840x2160', note: 'free text is dropped' }, character: 'Somebody', server: 'example.invalid' },
+      options: { edition: 'historical', render: '3840x2160', note: 'free text is dropped' }, character: 'Somebody', server: 'example.invalid' },
     { type: 's', t: 1, src: 'engine', frames: 60, med: 16.6, p99: 20, max: 25, over33: 0, over100: 0, vis: 'visible',
       act: 'walking', area: 'town', planet: 'tatooine', chat: 'hello', game: { med: 9, p99: 12, max: 14 }, selfUs: 0.4 },
     { type: 's', planet: 'Mos Eisley!', act: 'dancing' },
@@ -215,11 +215,11 @@ test('config names the allowed cfgs, the launcher arguments and the same-origin 
   assert.equal(unready.profileNamespace, null);
 });
 
-test('historical edition isolates HD cfgs while hd edition includes them', async t => {
+test('the historical edition serves no added settings files', async t => {
   const f = fixture(t);
   writeFileSync(join(f.game, 'remaster_gfx.cfg'), '[ClientGraphics]\n');
   writeFileSync(join(f.game, 'nextgen.cfg'), '[NextGen]\n');
-  const { get, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
+  const { get } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
   const histCfg = await (await get('/native/config.json')).json();
   assert.deepEqual(histCfg.cfgs, ['client.cfg', 'historical.cfg']);
   assert.deepEqual(histCfg.args, ['--', '@historical.cfg']);
@@ -231,36 +231,22 @@ test('historical edition isolates HD cfgs while hd edition includes them', async
   assert.equal((await get('/native/cfg/custom.cfg')).status, 404);
   assert.equal((await get('/native/cfg/remaster_gfx.cfg')).status, 404);
   assert.equal((await get('/native/cfg/nextgen.cfg')).status, 404);
-  state.edition = 'hd';
-  const hdCfg = await (await get('/native/config.json')).json();
-  assert.deepEqual(hdCfg.cfgs, ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
-  assert.deepEqual(hdCfg.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
-  assert.match(hdCfg.profileNamespace, /^swg-v1-hd-[0-9a-f]{12}$/);
-  assert.notEqual(hdCfg.profileNamespace, histCfg.profileNamespace);
-  assert.equal(hdCfg.profileNamespace.includes(f.root), false);
-  assert.equal((await get('/native/cfg/historical.cfg')).status, 404);
-  assert.equal((await get('/native/cfg/custom.cfg')).status, 200);
-  assert.equal((await get('/native/cfg/remaster_gfx.cfg')).status, 200);
-  assert.equal((await get('/native/cfg/nextgen.cfg')).status, 200);
-  rmSync(join(f.game, 'nextgen.cfg'));
-  const hdNoNextgen = await (await get('/native/config.json')).json();
-  assert.deepEqual(hdNoNextgen.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
 });
 
 test('cfgs come from the selected game folder with Range support', async t => {
   const f = fixture(t);
-  const { get, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
-  const whole = await get('/native/cfg/custom.cfg');
+  const { get, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
+  const whole = await get('/native/cfg/historical.cfg');
   assert.equal(whole.status, 200);
-  assert.equal(await whole.text(), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
-  const part = await get('/native/cfg/custom.cfg', { Range: 'bytes=1-10' });
+  assert.equal(await whole.text(), '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n');
+  const part = await get('/native/cfg/historical.cfg', { Range: 'bytes=1-10' });
   assert.equal(part.status, 206);
-  assert.equal(part.headers.get('content-range'), 'bytes 1-10/44');
+  assert.equal(part.headers.get('content-range'), 'bytes 1-10/64');
   assert.equal(await part.text(), 'SharedFile');
-  assert.equal((await get('/native/cfg/custom.cfg', { Range: 'bytes=999-' })).status, 416);
+  assert.equal((await get('/native/cfg/historical.cfg', { Range: 'bytes=999-' })).status, 416);
   assert.equal((await get('/native/cfg/login.cfg')).status, 404);
   state.ready = false;
-  assert.equal((await get('/native/cfg/custom.cfg')).status, 409);
+  assert.equal((await get('/native/cfg/historical.cfg')).status, 409);
 });
 
 test('symlinked cfgs and archives are refused', async t => {
@@ -304,18 +290,38 @@ test('archive manifest and byte ranges match a synthetic archive', async t => {
   assert.equal(bare.status, 403);
 });
 
-test('the catalog follows the edition and refuses a changed install', async t => {
+test('the client registers the long names of separate files beside the original mount records', () => {
+  const id = n => n.toString(16).padStart(32, '0');
+  const files = [{ name: 'sku0_client.toc', id: id(1), bytes: 64, priority: 0 }, { name: 'data_test_00.tre', id: id(2), bytes: 64, priority: null }];
+  const own = ['datatables/data/sample.iff', 'object/' + 's'.repeat(112) + '.iff', 'string/en/table.stf', 'ui/ui_hud_space.inc', 'ui/ui_root.ui']
+    .map((name, index) => ({ name, id: id(index + 3), bytes: 128 + index }));
+  const catalog = { version: 1, edition: 'source', files, playerFiles: own }, added = [];
+  const heap = new Uint8Array(1024);
+  const ascii = offset => String.fromCharCode(...heap.subarray(offset, heap.indexOf(0, offset)));
+  const m = { HEAPU8: heap, _malloc: n => { assert.ok(n >= 293); return 64; }, _free: () => {},
+    _swg_archive_add: (p, i, bytes) => { added.push({ name: ascii(p), id: ascii(i), bytes }); return 1; },
+    _swg_archive_count: () => 0, _swg_archive_seal: () => added.length };
+  assert.throws(() => bindArchives(m, { ...catalog, edition: 'historical' }), /invalid game file list/);
+  assert.throws(() => bindArchives(m, { ...catalog, playerFiles: [{ ...own[0], id: files[0].id }] }));
+  assert.throws(() => bindArchives(m, { ...catalog, playerFiles: [own[0], own[0]] }));
+  assert.equal(added.length, 0);
+  assert.deepEqual(bindArchives(m, catalog), [{ name: 'sku0_client.toc', priority: 0 }]);
+  assert.deepEqual(added.slice(files.length), own);
+});
+
+test('the catalog follows the folder and refuses a changed install', async t => {
   const f = fixture(t);
-  const { archive, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
-  const hd = await (await archive('manifest')).json();
-  assert.deepEqual(hd.files.map(x => x.name), ['sku0_client.toc', 'data_test_00.tre', 'hd_test.tre']);
-  state.edition = 'historical';
+  const { archive, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
+  const first = await (await archive('manifest')).json();
+  assert.deepEqual(first.files.map(x => x.name), ['sku0_client.toc', 'data_test_00.tre']);
+  state.folder = join(f.root, 'second');
+  cpSync(f.game, state.folder, { recursive: true });
   const historical = await (await archive('manifest')).json();
   assert.equal(historical.files.length, 2);
-  // R2-FILES-08: a running HD client keeps reading its unchanged files after another tab switches.
-  assert.equal((await archive(hd.files[1].id, { Range: 'bytes=0-1' })).status, 206);
+  // R2-FILES-08: a running client keeps reading its unchanged files after another tab switches.
+  assert.equal((await archive(first.files[1].id, { Range: 'bytes=0-1' })).status, 206);
   const id = historical.files[1].id;
-  writeFileSync(join(f.game, 'data_test_00.tre'), Buffer.alloc(f.tre.length));
+  writeFileSync(join(state.folder, 'data_test_00.tre'), Buffer.alloc(f.tre.length));
   assert.equal((await archive(id, { Range: 'bytes=0-1' })).status, 409);
   state.folder = join(f.root, 'missing');
   // Names only (never a path): the page tells the player which files are missing.
@@ -406,7 +412,7 @@ test('boot binds a sealed catalog exactly once before main', () => {
   };
   assert.equal(hasArchiveExports(m), true);
   assert.equal(hasArchiveExports({}), false);
-  const catalog = { version: 1, edition: 'hd', files: [
+  const catalog = { version: 1, edition: 'historical', files: [
     { name: 'sku0_client.toc', id: 'a'.repeat(32), bytes: 100, priority: 0 },
     { name: 'hd_test.tre', id: 'b'.repeat(32), bytes: 64, priority: 60 },
     { name: 'data_test_00.tre', id: 'c'.repeat(32), bytes: 64, priority: null }] };
@@ -468,141 +474,6 @@ test('present=draw follows the offscreen display contract; canvas keeps the harn
   assert.doesNotMatch(css, /calc\(100vh - 2em\)/);
   assert.match(css, /#draw, #draw\[hidden\] \{ display: none; \}/);
   assert.doesNotMatch(css, /z-index|::before|::after/);
-});
-
-function looseFixture(t) {
-  const f = fixture(t);
-  const paths = ['datatables/data/sample.iff', 'object/' + 's'.repeat(112) + '.iff', 'string/en/table.stf', 'ui/ui_hud_space.inc', 'ui/ui_root.ui'];
-  const rows = paths.map((name, index) => {
-    const data = Buffer.alloc(128 + index, index + 1);
-    mkdirSync(join(f.game, ...name.split('/').slice(0, -1)), { recursive: true });
-    writeFileSync(join(f.game, name), data);
-    return { name, bytes: data.length, sha256: sha(data) };
-  });
-  writeFileSync(join(f.app, 'loose.json'), JSON.stringify(rows));
-  return { ...f, rows };
-}
-
-test('HD loose resources use opaque ranges with the native priority and edition boundary intact', async t => {
-  const f = looseFixture(t);
-  const { get, archive, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
-  const catalog = await (await archive('manifest')).json();
-  assert.deepEqual(catalog.files.map(row => row.priority), [0, null, 60]);
-  assert.deepEqual(catalog.loose.map(({ name, bytes }) => ({ name, bytes })), f.rows.map(({ name, bytes }) => ({ name, bytes })));
-  const row = catalog.loose.at(-1);
-  assert.deepEqual(Object.keys(row).sort(), ['bytes', 'id', 'name']);
-  const testRange = { Range: 'bytes=7-14' };
-  const r = await archive(row.id, testRange);
-  assert.equal(r.status, 206);
-  assert.deepEqual(Buffer.from(await r.arrayBuffer()), Buffer.alloc(8, 5));
-  assert.equal((await get('/native/loose.json')).status, 404);
-  assert.equal((await archive(row.name, testRange)).status, 404);
-  state.edition = 'historical';
-  const hist = await (await archive('manifest')).json();
-  assert.equal(hist.files.length, 2);
-  assert.equal(hist.loose, undefined);
-  // R2-FILES-08: the HD client that holds this id keeps its edition's unchanged file.
-  assert.equal((await archive(row.id, testRange)).status, 206);
-  state.edition = 'hd';
-  const other = await (await archive('manifest')).json();
-  assert.notEqual(other.loose.at(-1).id, row.id);
-  writeFileSync(join(f.game, row.name), Buffer.alloc(row.bytes, 2));
-  assert.equal((await archive(other.loose.at(-1).id, testRange)).status, 409);
-});
-
-test('Missing or altered HD files reject the catalog without affecting Historical', async t => {
-  const f = looseFixture(t);
-  const { archive, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
-  const save = rows => writeFileSync(join(f.app, 'loose.json'), JSON.stringify(rows));
-  const first = f.rows[0];
-  for (const bad of [[], [first, first], [...f.rows].reverse(), [{ ...first, bytes: 9 }],
-    [{ ...first, name: 'ui/not_installed.inc' }], [{ ...first, name: 'datatables/note.txt' }],
-    [{ ...first, name: 'object/../ui/name.iff' }], [{ ...first, name: 'ui/ui_root.ui', sha256: '0'.repeat(64) }]]) {
-    save(bad);
-    assert.equal((await archive('manifest')).status, 409);
-  }
-  save(f.rows);
-  writeFileSync(join(f.game, first.name), Buffer.alloc(first.bytes, 12));
-  assert.equal((await archive('manifest')).status, 409);
-  state.edition = 'historical';
-  assert.equal((await archive('manifest')).status, 200);
-});
-
-test('Native binding registers the long loose paths alongside the original mount records', async t => {
-  const f = looseFixture(t);
-  const { archive } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
-  const catalog = await (await archive('manifest')).json(), added = [];
-  const heap = new Uint8Array(1024);
-  const ascii = offset => String.fromCharCode(...heap.subarray(offset, heap.indexOf(0, offset)));
-  const m = { HEAPU8: heap, _malloc: n => { assert.ok(n >= 293); return 64; }, _free: () => {},
-    _swg_archive_add: (p, i, bytes) => { added.push({ name: ascii(p), id: ascii(i), bytes }); return 1; },
-    _swg_archive_count: () => 0, _swg_archive_seal: () => added.length };
-  const loose = catalog.loose;
-  assert.throws(() => bindArchives(m, { ...catalog, edition: 'historical' }), /loose/);
-  assert.throws(() => bindArchives(m, { ...catalog, loose: [{ ...loose[0], id: catalog.files[0].id }] }), /identity/);
-  assert.throws(() => bindArchives(m, { ...catalog, loose: [loose[0], loose[0]] }), /row/);
-  assert.equal(added.length, 0);
-  assert.deepEqual(bindArchives(m, catalog), [{ name: 'sku0_client.toc', priority: 0 }, { name: 'hd_test.tre', priority: 60 }]);
-  assert.deepEqual(added.slice(catalog.files.length), loose);
-});
-
-test('HD native reads its 24-byte lights file, material and audio tables, and secondary resource roots', async t => {
-  const f = looseFixture(t);
-  const extra = [
-    ['appearance/collision/door.flr', 63], ['appearance/fence.apt', 66],
-    ['appearance/lod/panel.lod', 72], ['appearance/mesh/panel.msh', 512],
-    ['appearance/trail.swh', 89], ['clientdata/item/blue.cdf', 331],
-    ['customization/customization_id_manager.iff', 3697], ['misc/object_template_crc_string_table.iff', 128],
-    ['shader/fence.sht', 445], ['texture/fence.dds', 1024],
-    ['defaultLights.iff', 24], ['footstep_surface_map.json', 22926],
-    ['pbr_materials.json', 27316], ['reverb_zones.json', 2733894],
-  ];
-  const rows = [...f.rows];
-  for (const [name, bytes] of extra) {
-    if (name.includes('/')) mkdirSync(join(f.game, ...name.split('/').slice(0, -1)), { recursive: true });
-    const data = Buffer.alloc(bytes, rows.length + 1);
-    writeFileSync(join(f.game, name), data);
-    rows.push({ name, bytes, sha256: sha(data) });
-  }
-  rows.sort((a, b) => a.name < b.name ? -1 : 1);
-  writeFileSync(join(f.app, 'loose.json'), JSON.stringify(rows));
-  const { archive, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
-  const catalog = await (await archive('manifest')).json();
-  assert.deepEqual(catalog.loose.map(r => r.name), rows.map(r => r.name));
-  const picked = catalog.loose.find(r => r.name === 'defaultLights.iff');
-  const res = await archive(picked.id, { Range: 'bytes=0-23' });
-  assert.equal(res.status, 206);
-  assert.equal(res.headers.get('content-range'), 'bytes 0-23/24');
-  assert.deepEqual(Buffer.from(await res.arrayBuffer()), readFileSync(join(f.game, picked.name)));
-  const added = [], m = { HEAPU8: new Uint8Array(1024), _malloc: () => 16, _free: () => {},
-    _swg_archive_add: (at, token, size) => {
-      const end = m.HEAPU8.indexOf(0, at);
-      added.push([new TextDecoder().decode(m.HEAPU8.slice(at, end)), size]);
-      return 1;
-    }, _swg_archive_count: () => 0, _swg_archive_seal: () => added.length };
-  bindArchives(m, catalog);
-  assert.deepEqual(added.slice(catalog.files.length), rows.map(r => [r.name, r.bytes]));
-  state.edition = 'historical';
-  assert.equal((await (await archive('manifest')).json()).loose, undefined);
-  // R2-FILES-08: the running HD client keeps its unchanged loose file.
-  assert.equal((await archive(picked.id, { Range: 'bytes=0-23' })).status, 206);
-});
-
-test('HD resource selection rejects machine state, arbitrary root files and extension or size mismatches', async t => {
-  const f = looseFixture(t);
-  const { archive } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'hd' });
-  for (const [name, bytes] of [
-    ['local_machine_options.iff', 512], ['defaultlights.iff', 24], ['defaultLights.iff', 25],
-    ['reverb_zones.json', 80], ['something.json', 180], ['prefs.iff', 80],
-    ['user.cfg', 1024], ['misc/state.json', 128], ['texture/overlay.inc', 256],
-    ['shader/a.dll', 96], ['clientdata/a.cdf', 24], ['appearance/test.iff', 128],
-  ]) {
-    if (name.includes('/')) mkdirSync(join(f.game, name.split('/')[0]), { recursive: true });
-    const data = Buffer.alloc(bytes, 7);
-    writeFileSync(join(f.game, name), data);
-    writeFileSync(join(f.app, 'loose.json'), JSON.stringify([{ name, bytes, sha256: sha(data) }]));
-    assert.equal((await archive('manifest')).status, 409, name);
-  }
 });
 
 test('attachUserProfile mounts SWGUSERFS at /swg and per-edition IDBFS /profile together when available', async () => {

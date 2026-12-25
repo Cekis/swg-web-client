@@ -57,7 +57,7 @@ test('createBootTelemetry records stage durations, metadata, and totalMs with ex
   });
 
   telemetry.setConfig({
-    edition: 'hd',
+    edition: 'source',
     present: 'draw',
     cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
     bootId: 'f'.repeat(32),
@@ -79,7 +79,7 @@ test('createBootTelemetry records stage durations, metadata, and totalMs with ex
 
   const done = telemetry.finalize();
   assert.deepEqual(done, {
-    edition: 'hd',
+    edition: 'source',
     present: 'draw',
     memory64: true,
     stages: {
@@ -185,9 +185,9 @@ test('bindArchives reports Memory64 pointer mode and total sealed archive + loos
   };
   const catalog = {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'sku0_client.toc', id: 'a'.repeat(32), bytes: 72, priority: 0 }],
-    loose: [{ name: 'texture/track.dds', id: 'b'.repeat(32), bytes: 128 }],
+    playerFiles: [{ name: 'texture/track.dds', id: 'b'.repeat(32), bytes: 128 }],
   };
   const mounts = bindArchives(m, catalog, info => { reported = info; });
   assert.deepEqual(mounts, [{ name: 'sku0_client.toc', priority: 0 }]);
@@ -250,20 +250,20 @@ test('boot() publishes globalThis.__swgBootTelemetry with stage timings and zero
   const config = {
     ready: true,
     bootId,
-    edition: 'hd',
+    edition: 'source',
     entry,
     present: 'draw',
     cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
-    args: ['--', '@custom.cfg', '@remaster_gfx.cfg'],
+    args: ['--'],
     profileNamespace,
     udp,
     archives: true,
   };
   const manifest = {
     version: 1,
-    edition: 'hd',
+    edition: 'source',
     files: [{ name: 'sku0_client.toc', id: archiveId, bytes: 72, priority: 0 }],
-    loose: [{ name: 'texture/panel.dds', id: looseId, bytes: 128 }],
+    playerFiles: [{ name: 'texture/panel.dds', id: looseId, bytes: 128 }],
   };
 
   t.mock.method(globalThis, 'fetch', async url => {
@@ -282,7 +282,7 @@ test('boot() publishes globalThis.__swgBootTelemetry with stage timings and zero
   assert.ok(telemetry, 'expected globalThis.__swgBootTelemetry to be set');
   assert.deepEqual(Object.keys(telemetry).sort(), TOP_KEYS);
   assert.deepEqual(Object.keys(telemetry.stages).sort(), STAGE_KEYS);
-  assert.equal(telemetry.edition, 'hd');
+  assert.equal(telemetry.edition, 'source');
   assert.equal(telemetry.present, 'draw');
   assert.equal(telemetry.memory64, true);
   assert.equal(telemetry.profileMode, 'idbfs');

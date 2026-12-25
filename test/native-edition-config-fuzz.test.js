@@ -14,15 +14,16 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gateway } from '../server.js';
 import {
-  HD_CFG_NAMES,
   MAX_RANGE,
   NATIVE_ARGS,
-  NATIVE_ARGS_HISTORICAL,
   createNativeApp,
   looseProgramSizes,
-  looseRootSizes,
   nativeHeaders,
 } from '../lib/native-app.js';
+
+// What the folder's saved state may still say, and settings files that a player may still have: neither changes the start.
+const OLD_EDITIONS = ['hd', 'source', 'legacy', 'HD', '', null, undefined];
+const ADDED_CFG_NAMES = ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg'];
 
 const ARCHIVE_HEADER = { 'X-SWG-Archive': 'range-v1' };
 const MAX_LOOSE_JSON_BYTES = 524288;
@@ -66,10 +67,9 @@ function makeCso(length, isVertex, seed) {
   return buf;
 }
 
-function expectedNamespace(folder, edition) {
+function expectedNamespace(folder) {
   const canonical = realpathSync.native(folder);
-  const norm = edition === 'hd' ? 'hd' : 'historical';
-  return `swg-v1-${norm}-${sha256(Buffer.from(canonical)).slice(0, 12)}`;
+  return `swg-v1-historical-${sha256(Buffer.from(canonical)).slice(0, 12)}`;
 }
 
 function collectForbiddenPaths(root, extras = []) {
@@ -208,7 +208,7 @@ function makeWorkspace(t, { withPins = true, withLoose = false } = {}) {
   if (withLoose) {
     const quadSize = looseProgramSizes.get('shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso');
     const defs = [
-      ['defaultLights.iff', makePattern(looseRootSizes.get('defaultLights.iff'), 901)],
+      ['defaultLights.iff', makePattern(24, 901)],
       ['shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso', makeCso(quadSize, true, 902)],
       ['ui/ui_fuzz.ui', makePattern(160, 903)],
     ];
@@ -231,15 +231,9 @@ function makeWorkspace(t, { withPins = true, withLoose = false } = {}) {
 
 async function startGateway(t, { appDir, present = 'canvas', folder, edition = 'historical', ready = true }) {
   const state = { ready, folder, edition };
-  let editionApiCalls = 0;
   const game = {
     status: async () => ({ ready: state.ready, folder: state.folder, edition: state.edition }),
     requireAssets: async () => ({ edition: state.edition }),
-    selectEdition: async next => {
-      editionApiCalls += 1;
-      state.edition = next;
-      return { ready: state.ready, folder: state.folder, edition: state.edition };
-    },
   };
   const native = present === undefined ? { appDir } : { appDir, present };
   const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native });
@@ -267,19 +261,11 @@ async function startGateway(t, { appDir, present = 'canvas', folder, edition = '
     get,
     archive,
     setEditionApi,
-    getEditionApiCalls: () => editionApiCalls,
   };
 }
 
-function normEdition(raw) {
-  return raw === 'hd' ? 'hd' : 'historical';
-}
-
 function listAllManifestIds(manifest) {
-  return [
-    ...manifest.files.map(row => row.id),
-    ...(Array.isArray(manifest.loose) ? manifest.loose.map(row => row.id) : []),
-  ];
+  return manifest.files.map(row => row.id);
 }
 
 test('deterministic 160-step sequential edition/folder/cfg fuzz loop (present=canvas)', async t => {
@@ -303,7 +289,7 @@ test('deterministic 160-step sequential edition/folder/cfg fuzz loop (present=ca
   let prevArchiveIds = [];
   const everSeenIds = new Set();
   let histChecks = 0;
-  let hdChecks = 0;
+  let oldStateChecks = 0, refusedFlips = 0;
   let unreadyChecks = 0;
 
   for (let step = 0; step < 160; step += 1) {
@@ -318,11 +304,12 @@ test('deterministic 160-step sequential edition/folder/cfg fuzz loop (present=ca
     ]);
 
     if (op === 'flip-api') {
-      const next = gw.state.edition === 'hd' ? 'historical' : 'hd';
-      const r = await gw.setEditionApi(next);
-      assert.equal(r.status, 200, `step ${step}: /api/game-files edition flip`);
-      const body = await r.text();
-      assert.equal(JSON.parse(body).edition, next);
+      const before = gw.state.edition;
+      const r = await gw.setEditionApi(rng() < 0.5 ? 'historical' : 'hd');
+      assert.equal(r.status, 400, `step ${step}: /api/game-files has no such action`);
+      assert.deepEqual(await r.json(), { error: 'invalid' });
+      assert.equal(gw.state.edition, before);
+      refusedFlips += 1;
     } else if (op === 'flip-direct') {
       gw.state.edition = gw.state.edition === 'hd' ? 'historical' : 'hd';
     } else if (op === 'switch-folder') {
@@ -335,7 +322,7 @@ test('deterministic 160-step sequential edition/folder/cfg fuzz loop (present=ca
     } else if (op === 'toggle-ready') {
       gw.state.ready = !gw.state.ready;
     } else if (op === 'weird-edition') {
-      gw.state.edition = pick(rng, ['source', 'legacy', 'HD', '', null, undefined, 'hd']);
+      gw.state.edition = pick(rng, OLD_EDITIONS);
       gw.state.ready = true;
     } else if (op === 'mutate-cfg') {
       const target = pick(rng, folders);
@@ -389,18 +376,18 @@ test('deterministic 160-step sequential edition/folder/cfg fuzz loop (present=ca
       continue;
     }
 
-    const effEdition = normEdition(gw.state.edition);
-    const curKey = `${gw.state.folder}|${effEdition}`;
+    const curKey = gw.state.folder;
+    if (gw.state.edition !== 'historical') oldStateChecks += 1;
     const switched = prevKey !== null && prevKey !== curKey;
 
     assert.equal(cfg.ready, true);
-    assert.equal(cfg.edition, effEdition);
+    assert.equal(cfg.edition, 'historical');
     assert.equal(cfg.present, 'canvas');
     assert.equal(status.present, 'canvas');
-    assert.equal(status.edition, effEdition);
+    assert.equal(status.edition, 'historical');
     assert.deepEqual(status.cfgs, cfg.cfgs);
     assert.deepEqual(status.args, cfg.args);
-    assert.equal(cfg.profileNamespace, expectedNamespace(gw.state.folder, effEdition));
+    assert.equal(cfg.profileNamespace, expectedNamespace(gw.state.folder));
     assert.equal(status.profileNamespace, cfg.profileNamespace);
     assert.match(cfg.bootId, /^[0-9a-f]{32}$/);
     assert.equal(cfg.cfgs.includes('rogue.cfg'), false);
@@ -428,7 +415,7 @@ test('deterministic 160-step sequential edition/folder/cfg fuzz loop (present=ca
     const manRaw = await manRes.text();
     assertNoHostPathLeak(manRaw, `step ${step}: manifest`, ws.forbidden);
     const man = JSON.parse(manRaw);
-    assert.equal(man.edition, effEdition);
+    assert.equal(man.edition, 'historical');
 
     const curIds = listAllManifestIds(man);
     assert.equal(new Set(curIds).size, curIds.length, `step ${step}: duplicate ids within manifest`);
@@ -446,44 +433,23 @@ test('deterministic 160-step sequential edition/folder/cfg fuzz loop (present=ca
     const rogueRes = await gw.get('/native/cfg/rogue.cfg', { 'X-SWG-Boot': cfg.bootId });
     assert.equal(rogueRes.status, 404);
 
-    if (effEdition === 'historical') {
-      histChecks += 1;
-      for (const hdCfg of HD_CFG_NAMES) {
-        assert.equal(cfg.cfgs.includes(hdCfg), false, `step ${step}: historical leaked ${hdCfg} in cfgs`);
-        assert.equal(cfg.args.includes(`@${hdCfg}`), false, `step ${step}: historical leaked @${hdCfg} in args`);
-        const r = await gw.get(`/native/cfg/${hdCfg}`, { 'X-SWG-Boot': cfg.bootId });
-        assert.equal(r.status, 404, `step ${step}: historical must 404 on ${hdCfg}`);
-      }
-      assert.equal(man.files.some(row => row.name === 'hd_fuzz.tre' || row.name === 'source_fuzz.tre'), false);
-      assert.equal(man.loose, undefined, `step ${step}: historical must omit loose entries`);
-      const histRes = await gw.get('/native/cfg/historical.cfg', { 'X-SWG-Boot': cfg.bootId });
-      assert.equal(histRes.status, 200);
-      const histText = await histRes.text();
-      assert.equal(histText.includes('decoy-disk-historical'), false);
-      assert.equal(histText.includes('hdOnlyCustom'), false);
-      assert.equal(histText.includes('hdOnlyRemaster'), false);
-      assert.equal(histText.includes('hdOnlyNextgen'), false);
-      assertNoHostPathLeak(histText, `step ${step}: historical.cfg`, ws.forbidden);
-    } else {
-      hdChecks += 1;
-      assert.equal(cfg.cfgs.includes('historical.cfg'), false);
-      assert.equal(cfg.args.includes('@historical.cfg'), false);
-      const histDenied = await gw.get('/native/cfg/historical.cfg', { 'X-SWG-Boot': cfg.bootId });
-      assert.equal(histDenied.status, 404);
-      assert.deepEqual(
-        cfg.args.slice(0, NATIVE_ARGS.length),
-        NATIVE_ARGS,
-        `step ${step}: hd base args mismatch`,
-      );
-      if (cfg.cfgs.includes('nextgen.cfg')) {
-        assert.deepEqual(cfg.args, [...NATIVE_ARGS]);
-      } else {
-        assert.deepEqual(cfg.args, NATIVE_ARGS);
-      }
-      assert.equal(man.files.some(row => row.name === 'hd_fuzz.tre'), true);
-      assert.equal(man.files.some(row => row.name === 'source_fuzz.tre'), true);
-      assert.equal(Array.isArray(man.loose) && man.loose.length === ws.looseRows.length, true);
+    histChecks += 1;
+    for (const added of ADDED_CFG_NAMES) {
+      assert.equal(cfg.cfgs.includes(added), false, `step ${step}: historical leaked ${added} in cfgs`);
+      assert.equal(cfg.args.includes(`@${added}`), false, `step ${step}: historical leaked @${added} in args`);
+      const r = await gw.get(`/native/cfg/${added}`, { 'X-SWG-Boot': cfg.bootId });
+      assert.equal(r.status, 404, `step ${step}: historical must 404 on ${added}`);
     }
+    assert.equal(man.files.some(row => row.name === 'hd_fuzz.tre' || row.name === 'source_fuzz.tre'), false);
+    assert.equal(man.loose, undefined, `step ${step}: historical must omit loose entries`);
+    const histRes = await gw.get('/native/cfg/historical.cfg', { 'X-SWG-Boot': cfg.bootId });
+    assert.equal(histRes.status, 200);
+    const histText = await histRes.text();
+    assert.equal(histText.includes('decoy-disk-historical'), false);
+    assert.equal(histText.includes('hdOnlyCustom'), false);
+    assert.equal(histText.includes('hdOnlyRemaster'), false);
+    assert.equal(histText.includes('hdOnlyNextgen'), false);
+    assertNoHostPathLeak(histText, `step ${step}: historical.cfg`, ws.forbidden);
 
     // Read a deterministic byte slice from one archive entry.
     const sampleEntry = pick(rng, man.files);
@@ -499,9 +465,9 @@ test('deterministic 160-step sequential edition/folder/cfg fuzz loop (present=ca
   }
 
   assert.ok(histChecks >= 30, `expected >=30 historical checks, got ${histChecks}`);
-  assert.ok(hdChecks >= 30, `expected >=30 hd checks, got ${hdChecks}`);
+  assert.ok(oldStateChecks >= 30, `expected >=30 checks with another saved edition, got ${oldStateChecks}`);
   assert.ok(unreadyChecks >= 5, `expected >=5 unready checks, got ${unreadyChecks}`);
-  assert.ok(gw.getEditionApiCalls() >= 5, 'expected /api/game-files edition flips to be exercised');
+  assert.ok(refusedFlips >= 5, 'expected /api/game-files edition flips to be exercised');
 });
 
 test('present=draw validation, 120-step fuzz with missing folder, 403 archive gate, and 503 noCatalog', async t => {
@@ -583,9 +549,9 @@ test('present=draw validation, 120-step fuzz with missing folder, 403 archive ga
       assert.equal(cfgRes.status, 200);
       const cfg = JSON.parse(cfgRaw);
       assert.equal(cfg.present, 'draw');
-      assert.equal(cfg.edition, edition);
+      assert.equal(cfg.edition, 'historical');
       assert.equal(manRes.status, 200);
-      assert.equal(JSON.parse(manRaw).edition, edition);
+      assert.equal(JSON.parse(manRaw).edition, 'historical');
     }
 
     // noCatalog gateway checks: 503 when ready + valid folder, 409 when unready/missing.
@@ -612,15 +578,13 @@ test('present=draw validation, 120-step fuzz with missing folder, 403 archive ga
         const parsed = JSON.parse(npStatusRaw);
         assert.equal(parsed.present, 'draw');
         assert.equal(parsed.archivesConfigured, false);
-        if (ready && edition === 'historical') {
-          assert.deepEqual(parsed.args, NATIVE_ARGS_HISTORICAL);
-        }
+        if (ready) assert.deepEqual(parsed.args, NATIVE_ARGS);
       }
     }
   }
 });
 
-test('loose.json and indices.json tamper fuzzing across edition switches', async t => {
+test('loose.json and indices.json tamper fuzzing', async t => {
   const ws = makeWorkspace(t, { withPins: true, withLoose: true });
   const gw = await startGateway(t, {
     appDir: ws.appDir,
@@ -630,93 +594,33 @@ test('loose.json and indices.json tamper fuzzing across edition switches', async
     ready: true,
   });
 
+  // A loose.json from another version is never read: whatever it holds, the list stays the same.
   const loosePath = join(ws.appDir, 'loose.json');
-  const validLooseJson = JSON.stringify(ws.looseRows);
-  const baseRow = ws.looseRows[0];
-  const quadRow = ws.looseRows.find(r => r.name.endsWith('.cso'));
-  const quadPath = join(ws.folderA, quadRow.name);
-  const origQuad = makeCso(looseProgramSizes.get(quadRow.name), true, 902);
-  const rng = createRng(0xf5272003);
-
-  // Confirm healthy HD baseline.
-  const initialRes = await gw.archive('manifest');
-  assert.equal(initialRes.status, 200);
-  const initialIds = listAllManifestIds(await initialRes.json());
-
-  const looseTampers = [
-    ['truncated json', '{not-json'],
-    ['empty array', '[]'],
-    ['object instead of array', '{}'],
-    ['duplicate row', JSON.stringify([baseRow, baseRow])],
-    ['reverse sorted', JSON.stringify([...ws.looseRows].reverse())],
-    ['bad sha256 length', JSON.stringify([{ ...baseRow, sha256: 'a'.repeat(63) }])],
-    ['uppercase sha256', JSON.stringify([{ ...baseRow, sha256: baseRow.sha256.toUpperCase() }])],
-    ['wrong sha256 digest', JSON.stringify([{ ...baseRow, sha256: '0'.repeat(64) }])],
-    ['wrong root file bytes', JSON.stringify([{ ...baseRow, bytes: baseRow.bytes + 1 }])],
-    ['traversal name', JSON.stringify([{ name: 'ui/../defaultLights.iff', bytes: 24, sha256: '0'.repeat(64) }])],
-    ['disallowed extension', JSON.stringify([{ name: 'ui/hack.js', bytes: 64, sha256: '0'.repeat(64) }])],
-    ['oversized loose.json', ' '.repeat(MAX_LOOSE_JSON_BYTES + 1)],
-    ['extra loose entry', JSON.stringify([...ws.looseRows, { name: 'ui/zzz_missing.ui', bytes: 64, sha256: '0'.repeat(64) }])],
-  ];
-
-  // Deterministic shuffled order of tamper vectors.
-  for (let i = looseTampers.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
-    [looseTampers[i], looseTampers[j]] = [looseTampers[j], looseTampers[i]];
-  }
-
-  for (const [label, payload] of looseTampers) {
-    // Flip historical -> hd to force catalog rebuild on every tamper.
-    gw.state.edition = 'historical';
-    const histOk = await gw.archive('manifest');
-    assert.equal(histOk.status, 200, `tamper ${label}: historical must stay 200`);
-    const histMan = await histOk.json();
-    assert.equal(histMan.loose, undefined, `tamper ${label}: historical omits loose`);
-
-    writeFileSync(loosePath, payload);
-    gw.state.edition = 'hd';
-    const badRes = await gw.archive('manifest');
-    assert.equal(badRes.status, 409, `tamper ${label}: hd must return 409`);
-    const badRaw = await badRes.text();
-    { const { missing, ...rest } = JSON.parse(badRaw); assert.deepEqual(rest, { error: 'archives' }); assert.ok(missing === undefined || missing.every(n => /^[\w.-]+\.(tre|toc)$/.test(n))); }
-    assertNoHostPathLeak(badRaw, `tamper ${label}`, ws.forbidden);
-  }
-
-  // Symlinked loose.json rejected in HD while Historical stays healthy.
-  const outsideLoose = join(ws.root, 'outside-loose.json');
-  writeFileSync(outsideLoose, validLooseJson);
-  rmSync(loosePath, { force: true });
-  symlinkSync(outsideLoose, loosePath);
-  gw.state.edition = 'historical';
-  assert.equal((await gw.archive('manifest')).status, 200);
-  gw.state.edition = 'hd';
-  assert.equal((await gw.archive('manifest')).status, 409);
-
-  // Restore regular loose.json and tamper the CSO shader header magic.
-  rmSync(loosePath, { force: true });
-  writeFileSync(loosePath, validLooseJson);
-  const badCso = Buffer.from(origQuad);
-  badCso.writeUInt32LE(0xffff0300, 0); // wrong stage magic (ps instead of vs)
-  writeFileSync(quadPath, badCso);
-  // Force sha256 to match the bad-magic file so checkLooseProgram itself is exercised.
-  const csoTamperRows = ws.looseRows.map(r => (r.name === quadRow.name ? { ...r, sha256: sha256(badCso) } : r));
-  writeFileSync(loosePath, JSON.stringify(csoTamperRows));
-  gw.state.edition = 'historical';
-  assert.equal((await gw.archive('manifest')).status, 200);
-  gw.state.edition = 'hd';
-  assert.equal((await gw.archive('manifest')).status, 409, 'wrong CSO stage magic must reject');
-
-  // Restore valid CSO + valid loose.json -> HD recovers with brand new IDs.
-  writeFileSync(quadPath, origQuad);
-  writeFileSync(loosePath, validLooseJson);
-  gw.state.edition = 'historical';
-  assert.equal((await gw.archive('manifest')).status, 200);
-  gw.state.edition = 'hd';
-  const recoveredRes = await gw.archive('manifest');
-  assert.equal(recoveredRes.status, 200);
-  const recoveredIds = listAllManifestIds(await recoveredRes.json());
-  for (const id of recoveredIds) {
-    assert.equal(initialIds.includes(id), false, 'recovered HD catalog must mint fresh IDs');
+  const first = await gw.archive('manifest');
+  assert.equal(first.status, 200);
+  const firstText = await first.text();
+  assert.equal(JSON.parse(firstText).loose, undefined);
+  const outside = join(ws.root, 'outside-loose.json');
+  writeFileSync(outside, JSON.stringify(ws.looseRows));
+  for (const [label, write] of [
+    ['truncated json', () => writeFileSync(loosePath, '{not-json')],
+    ['empty array', () => writeFileSync(loosePath, '[]')],
+    ['traversal name', () => writeFileSync(loosePath, JSON.stringify([{ name: 'ui/../defaultLights.iff', bytes: 24, sha256: '0'.repeat(64) }]))],
+    ['oversized', () => writeFileSync(loosePath, ' '.repeat(MAX_LOOSE_JSON_BYTES + 1))],
+    ['link', () => symlinkSync(outside, loosePath)],
+    ['the valid list', () => writeFileSync(loosePath, JSON.stringify(ws.looseRows))],
+  ]) {
+    rmSync(loosePath, { force: true });
+    write();
+    // A fresh gateway too, as the list would be read at its start.
+    const fresh = await startGateway(t, { appDir: ws.appDir, present: 'draw', folder: ws.folderA, edition: 'hd' });
+    for (const server of [gw, fresh]) {
+      const res = await server.archive('manifest');
+      assert.equal(res.status, 200, `${label}: the list is served`);
+      const list = await res.json();
+      assert.equal(list.loose, undefined, `${label}: no separate files`);
+      assert.deepEqual(list.files.map(row => row.name), JSON.parse(firstText).files.map(row => row.name));
+    }
   }
 
   // Tampering indices.json at runtime does NOT crash or alter the already-started gateway.
@@ -764,7 +668,7 @@ test('concurrent mid-switch HTTP stress across 60 deterministic waves', async t 
   });
   const rng = createRng(0xf5272004);
   const folders = [ws.folderA, ws.folderB, ws.folderC];
-  const allowedStatuses = new Set([200, 206, 403, 404, 409, 416]);
+  const allowedStatuses = new Set([200, 206, 400, 403, 404, 409, 416]);
 
   let lastBootId = '0'.repeat(32);
   let lastIds = ['1'.repeat(32)];
@@ -790,6 +694,7 @@ test('concurrent mid-switch HTTP stress across 60 deterministic waves', async t 
         tasks.push(
           Promise.resolve().then(async () => {
             gw.state.folder = targetFolder;
+            gw.state.edition = targetEdition;
             const res = await gw.setEditionApi(targetEdition);
             return { kind: 'api', res };
           }),
@@ -811,20 +716,16 @@ test('concurrent mid-switch HTTP stress across 60 deterministic waves', async t 
       // Verify internal consistency of every 200 JSON payload.
       if (res.status === 200 && contentType.includes('application/json') && raw.startsWith('{')) {
         const obj = JSON.parse(raw);
-        if (Array.isArray(obj.cfgs) && obj.edition === 'historical') {
-          for (const hdCfg of HD_CFG_NAMES) {
-            assert.equal(obj.cfgs.includes(hdCfg), false, `wave ${wave}: historical cfgs leaked ${hdCfg}`);
-            assert.equal(obj.args.includes(`@${hdCfg}`), false, `wave ${wave}: historical args leaked @${hdCfg}`);
+        if (Array.isArray(obj.cfgs)) {
+          for (const added of ADDED_CFG_NAMES) {
+            assert.equal(obj.cfgs.includes(added), false, `wave ${wave}: historical cfgs leaked ${added}`);
+            assert.equal(obj.args.includes(`@${added}`), false, `wave ${wave}: historical args leaked @${added}`);
           }
           assert.match(obj.profileNamespace, /^swg-v1-historical-[0-9a-f]{12}$/);
         }
-        if (Array.isArray(obj.files) && obj.edition === 'historical') {
+        if (Array.isArray(obj.files)) {
           assert.equal(obj.loose, undefined, `wave ${wave}: historical manifest leaked loose`);
           assert.equal(obj.files.some(row => row.name === 'hd_fuzz.tre'), false);
-        }
-        if (Array.isArray(obj.cfgs) && obj.edition === 'hd') {
-          assert.equal(obj.cfgs.includes('historical.cfg'), false, `wave ${wave}: hd cfgs leaked historical.cfg`);
-          assert.match(obj.profileNamespace, /^swg-v1-hd-[0-9a-f]{12}$/);
         }
         if (obj.ready === true && obj.bootId) {
           assert.equal(obj.present, 'canvas');
@@ -835,15 +736,11 @@ test('concurrent mid-switch HTTP stress across 60 deterministic waves', async t 
     // Settled post-wave verification: config/status/manifest agree cleanly.
     const settledCfg = await (await gw.get('/native/config.json')).json();
     const settledMan = await (await gw.archive('manifest', { 'X-SWG-Boot': settledCfg.bootId })).json();
-    assert.equal(settledCfg.edition, targetEdition);
-    assert.equal(settledMan.edition, targetEdition);
-    assert.equal(settledCfg.profileNamespace, expectedNamespace(targetFolder, targetEdition));
-    if (targetEdition === 'historical') {
-      assert.equal(settledMan.loose, undefined);
-      assert.equal(settledMan.files.some(row => row.name === 'hd_fuzz.tre'), false);
-    } else {
-      assert.equal(settledMan.files.some(row => row.name === 'hd_fuzz.tre'), true);
-    }
+    assert.equal(settledCfg.edition, 'historical');
+    assert.equal(settledMan.edition, 'historical');
+    assert.equal(settledCfg.profileNamespace, expectedNamespace(targetFolder));
+    assert.equal(settledMan.loose, undefined);
+    assert.equal(settledMan.files.some(row => row.name === 'hd_fuzz.tre'), false);
 
     lastBootId = settledCfg.bootId;
     lastIds = listAllManifestIds(settledMan);
@@ -851,7 +748,7 @@ test('concurrent mid-switch HTTP stress across 60 deterministic waves', async t 
 });
 
 test(
-  'concurrent currentCatalog() race must not poison historical catalog with HD entries',
+  'concurrent currentCatalog() race must not serve the list of one folder for another',
   async t => {
     const ws = makeWorkspace(t, { withPins: true, withLoose: true });
     const resolvers = [];
@@ -881,20 +778,20 @@ test(
       return route(req, res).then(() => out);
     };
 
-    // p1 enters currentCatalog() and resolves as HD; p2 enters and flips current to historical
+    // p1 enters currentCatalog() and resolves folder A; p2 enters and switches to folder B
     // in the same microtask turn, clearing catalog before p1 resumes to write the shared catalog.
     const p1 = invoke('/native/archive/manifest');
     const p2 = invoke('/native/archive/00000000000000000000000000000000');
     resolvers[0]({ ready: true, folder: ws.folderA, edition: 'hd' });
-    resolvers[1]({ ready: true, folder: ws.folderA, edition: 'historical' });
+    resolvers[1]({ ready: true, folder: ws.folderB, edition: 'historical' });
     const [r1] = await Promise.all([p1, p2]);
     assert.equal(r1.status, 409);
     assert.deepEqual(JSON.parse(r1.body), { error: 'selection' });
 
-    // A subsequent historical manifest request (even with a valid historical bootId)
-    // must receive historical only, never the poisoned HD catalog.
+    // A subsequent historical manifest request (with a valid bootId)
+    // must receive the list of folder B, never the one of folder A.
     let autoMode = true;
-    let settledState = { ready: true, folder: ws.folderA, edition: 'historical' };
+    let settledState = { ready: true, folder: ws.folderB, edition: 'historical' };
     let cursor = resolvers.length;
     const pump = async promise => {
       let done = false;
@@ -919,48 +816,27 @@ test(
     assert.equal(man3.loose, undefined);
     assert.equal(man3.files.some(row => row.name === 'hd_fuzz.tre'), false);
 
-    // Reverse direction: stale historical must not poison HD.
-    autoMode = false;
-    const rHistIdx = resolvers.length;
-    const p4 = invoke('/native/archive/manifest');
-    const p5 = invoke('/native/archive/00000000000000000000000000000000');
-    resolvers[rHistIdx]({ ready: true, folder: ws.folderA, edition: 'historical' });
-    resolvers[rHistIdx + 1]({ ready: true, folder: ws.folderA, edition: 'hd' });
-    const [r4] = await Promise.all([p4, p5]);
-    assert.equal(r4.status, 409);
-    assert.deepEqual(JSON.parse(r4.body), { error: 'selection' });
-
-    autoMode = true;
-    settledState = { ready: true, folder: ws.folderA, edition: 'hd' };
-    cursor = resolvers.length;
-    const hdCfg = JSON.parse((await pump(invoke('/native/config.json'))).body);
-    const r6 = await pump(invoke('/native/archive/manifest', { 'x-swg-boot': hdCfg.bootId }));
-    assert.equal(r6.status, 200);
-    const man6 = JSON.parse(r6.body);
-    assert.equal(man6.edition, 'hd');
-    assert.equal(man6.files.some(row => row.name === 'hd_fuzz.tre'), true);
-
-    // Folder switch race: stale folderA must not poison folderB (and IDs must rotate).
+    // And back, with another saved edition at the same time.
     autoMode = false;
     const rFldIdx = resolvers.length;
     const p7 = invoke('/native/archive/manifest');
     const p8 = invoke('/native/archive/00000000000000000000000000000000');
-    resolvers[rFldIdx]({ ready: true, folder: ws.folderA, edition: 'hd' });
-    resolvers[rFldIdx + 1]({ ready: true, folder: ws.folderB, edition: 'hd' });
+    resolvers[rFldIdx]({ ready: true, folder: ws.folderB, edition: 'historical' });
+    resolvers[rFldIdx + 1]({ ready: true, folder: ws.folderA, edition: 'hd' });
     const [r7] = await Promise.all([p7, p8]);
     assert.equal(r7.status, 409);
     assert.deepEqual(JSON.parse(r7.body), { error: 'selection' });
 
     autoMode = true;
-    settledState = { ready: true, folder: ws.folderB, edition: 'hd' };
+    settledState = { ready: true, folder: ws.folderA, edition: 'hd' };
     cursor = resolvers.length;
     const fldCfg = JSON.parse((await pump(invoke('/native/config.json'))).body);
-    assert.equal(fldCfg.profileNamespace, expectedNamespace(ws.folderB, 'hd'));
+    assert.equal(fldCfg.profileNamespace, expectedNamespace(ws.folderA));
     const r9 = await pump(invoke('/native/archive/manifest', { 'x-swg-boot': fldCfg.bootId }));
     assert.equal(r9.status, 200);
     const man9 = JSON.parse(r9.body);
-    assert.equal(man9.edition, 'hd');
-    const idsA = new Set(listAllManifestIds(man6));
+    assert.equal(man9.edition, 'historical');
+    const idsA = new Set(listAllManifestIds(man3));
     assert.equal(listAllManifestIds(man9).some(id => idsA.has(id)), false);
   },
 );

@@ -6,7 +6,6 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { looseRootSizes } from '../lib/native-app.js';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const flywheelSrc = join(repoRoot, 'tools', 'flywheel-eval.mjs');
@@ -50,18 +49,12 @@ function readJsonLines(path) {
   return text.split('\n').map(line => JSON.parse(line));
 }
 
-function makeLoosePins() {
-  return [...looseRootSizes.entries()]
-    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-    .map(([name, bytes]) => ({ name, bytes, sha256: sha256(Buffer.alloc(bytes, 5)) }));
-}
-
 function makeIndexPins() {
   const stock = Buffer.alloc(64, 1);
   const hd = Buffer.alloc(64, 2);
   return [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: stock.length, head: stock.length, sha256: sha256(stock), indexHash: null },
-    { name: 'hd_patch.toc', role: 'hd', priority: 10, bytes: hd.length, head: hd.length, sha256: sha256(hd), indexHash: null },
+    { name: 'hd_patch.toc', role: 'source', priority: 10, bytes: hd.length, head: hd.length, sha256: sha256(hd), indexHash: null },
   ];
 }
 
@@ -103,7 +96,7 @@ before(() => {
   );
 
   // Initialize a synthetic git repo with locked origin=no_push and valid fork.
-  runGit(fakeRepo, ['init', '-b', 'hd-remaster-64bit']);
+  runGit(fakeRepo, ['init', '-b', 'work-branch']);
   runGit(fakeRepo, ['config', 'user.name', 'Test User']);
   runGit(fakeRepo, ['config', 'user.email', 'test@example.invalid']);
   runGit(fakeRepo, ['add', 'test/smoke.test.js']);
@@ -113,9 +106,8 @@ before(() => {
   runGit(fakeRepo, ['remote', 'add', 'fork', VALID_FORK_URL]);
   expectedHead = runGit(fakeRepo, ['rev-parse', '--short', 'HEAD']);
 
-  // Synthetic sidecar fixtures: --indices, --loose, --counts, --reports.
+  // Synthetic sidecar fixtures: --indices, --counts, --reports.
   writeFileSync(join(fixturesDir, 'indices.json'), JSON.stringify(makeIndexPins()), 'utf8');
-  writeFileSync(join(fixturesDir, 'loose.json'), JSON.stringify(makeLoosePins()), 'utf8');
   writeFileSync(join(fixturesDir, 'counts.json'), JSON.stringify({ owned: 42, unowned: 3, parityPct: 93.3 }), 'utf8');
 
   const reportsDir = join(fixturesDir, 'reports');
@@ -138,7 +130,7 @@ after(() => {
 });
 
 test('CLI rejects flags missing values or immediately followed by another flag', async () => {
-  const flags = ['--indices', '--loose', '--counts', '--reports', '--report'];
+  const flags = ['--indices', '--counts', '--reports', '--report'];
   const checks = await Promise.all(flags.flatMap(flag => [
     runFlywheelAsync(fakeRepo, fakeScript, [flag]).then(res => ({ flag, kind: 'missing', res })),
     runFlywheelAsync(fakeRepo, fakeScript, [flag, '--report', reportPath]).then(res => ({ flag, kind: 'next', res })),
@@ -149,15 +141,13 @@ test('CLI rejects flags missing values or immediately followed by another flag',
   }
 });
 
-test('CLI writes valid scorecard JSON, appends history.jsonl with looseCount, and prints summary', () => {
+test('CLI writes valid scorecard JSON, appends history.jsonl, and prints summary', () => {
   const indicesPath = join(fixturesDir, 'indices.json');
-  const loosePath = join(fixturesDir, 'loose.json');
   const countsPath = join(fixturesDir, 'counts.json');
   const reportsDir = join(fixturesDir, 'reports');
 
   const run1 = runFlywheel(fakeRepo, fakeScript, [
     '--indices', indicesPath,
-    '--loose', loosePath,
     '--counts', countsPath,
     '--reports', reportsDir,
     '--report', reportPath,
@@ -166,8 +156,8 @@ test('CLI writes valid scorecard JSON, appends history.jsonl with looseCount, an
   assert.match(
     run1.stdout.trim(),
     new RegExp(
-      `^flywheel: PASS head=${expectedHead} branch=hd-remaster-64bit tests=1/1 fail=0 skip=0 ` +
-      `nativeProbe=true remotes=true pins=2 loose=4 report=${reportPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+      `^flywheel: PASS head=${expectedHead} branch=work-branch tests=1/1 fail=0 skip=0 ` +
+      `nativeProbe=true remotes=true pins=2 report=${reportPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
     ),
   );
 
@@ -176,7 +166,7 @@ test('CLI writes valid scorecard JSON, appends history.jsonl with looseCount, an
   assert.ok(!Number.isNaN(Date.parse(scorecard.timestamp)));
   assert.equal(scorecard.ok, true);
   assert.equal(scorecard.head, expectedHead);
-  assert.equal(scorecard.branch, 'hd-remaster-64bit');
+  assert.equal(scorecard.branch, 'work-branch');
 
   assert.deepEqual(
     {
@@ -192,8 +182,8 @@ test('CLI writes valid scorecard JSON, appends history.jsonl with looseCount, an
   assert.equal(typeof scorecard.gates.tests.durationMs, 'number');
 
   assert.equal(scorecard.gates.nativeProbe.ok, true);
-  for (const gate of ['overlayRange', 'stockProfile', 'stockArgs', 'retiredBoot', 'stockOnly',
-    'retiredOverlay', 'stockMounts', 'noHdConfig', 'hdRestored']) {
+  for (const gate of ['archiveRange', 'otherProfile', 'retiredBoot', 'otherManifest', 'retiredRange', 'mounts',
+    'noExtraConfig', 'restored']) {
     assert.equal(scorecard.gates.nativeProbe.checks[gate], true, gate);
   }
   for (const [k, v] of Object.entries(scorecard.gates.nativeProbe.checks)) {
@@ -204,13 +194,12 @@ test('CLI writes valid scorecard JSON, appends history.jsonl with looseCount, an
     ok: true,
     targets: ['fork', 'disabled'],
     head: expectedHead,
-    branch: 'hd-remaster-64bit',
+    branch: 'work-branch',
   });
 
   assert.deepEqual(scorecard.gates.pins, {
     ok: true,
-    indices: { path: indicesPath, count: 2, hdCount: 1 },
-    loose: { path: loosePath, count: 4 },
+    indices: { path: indicesPath, count: 2 },
   });
 
   assert.deepEqual(scorecard.parity, { owned: 42, unowned: 3, parityPct: 93.3 });
@@ -234,14 +223,13 @@ test('CLI writes valid scorecard JSON, appends history.jsonl with looseCount, an
       nativeProbeOk: hist1[0].nativeProbeOk,
       remotesOk: hist1[0].remotesOk,
       indicesCount: hist1[0].indicesCount,
-      looseCount: hist1[0].looseCount,
       wave3Patches: hist1[0].wave3Patches,
       wave4Patches: hist1[0].wave4Patches,
     },
     {
       ok: true,
       head: expectedHead,
-      branch: 'hd-remaster-64bit',
+      branch: 'work-branch',
       tests: 1,
       pass: 1,
       fail: 0,
@@ -249,7 +237,6 @@ test('CLI writes valid scorecard JSON, appends history.jsonl with looseCount, an
       nativeProbeOk: true,
       remotesOk: true,
       indicesCount: 2,
-      looseCount: 4,
       wave3Patches: 2,
       wave4Patches: 1,
     },
@@ -260,18 +247,15 @@ test('CLI writes valid scorecard JSON, appends history.jsonl with looseCount, an
   // Second run without optional flags must append a second JSONL row and default counts to 0.
   const run2 = runFlywheel(fakeRepo, fakeScript, ['--report', reportPath]);
   assert.equal(run2.status, 0, run2.stderr || run2.stdout);
-  assert.match(run2.stdout.trim(), /pins=0 loose=0 report=/);
+  assert.match(run2.stdout.trim(), /pins=0 report=/);
 
   const scorecard2 = JSON.parse(readFileSync(reportPath, 'utf8'));
   assert.equal(scorecard2.gates.pins.indices, null);
-  assert.equal(scorecard2.gates.pins.loose, null);
   assert.equal(scorecard2.parity, null);
   assert.deepEqual(scorecard2.waves, {});
 
   const hist2 = readJsonLines(historyPath);
   assert.equal(hist2.length, 2);
-  assert.equal(hist2[0].looseCount, 4);
-  assert.equal(hist2[1].looseCount, 0);
   assert.equal(hist2[1].indicesCount, 0);
   assert.equal(hist2[1].wave3Patches, 0);
   assert.equal(hist2[1].wave4Patches, 0);
@@ -315,9 +299,9 @@ test('requested pin checks cannot silently disappear from a passing report', () 
   writeFileSync(report, 'previous');
   for (const [args, expected] of [
     [['--indices', missing], /Missing --indices file/],
-    [['--loose', missing], /Missing --loose file/],
+    [['--loose', missing], /Unknown option --loose/],
     [['--indexes', missing], /Unknown option --indexes/],
-    [['--loose', missing, '--loose', missing], /Duplicate option --loose/],
+    [['--counts', missing, '--counts', missing], /Duplicate option --counts/],
     [['indices', missing], /Unexpected positional argument/],
   ]) {
     const run = runFlywheel(fakeRepo, fakeScript, [...args, '--report', report]);
@@ -328,12 +312,12 @@ test('requested pin checks cannot silently disappear from a passing report', () 
   }
 });
 
-test('CLI fails with exit 1 on malformed --loose sidecar', () => {
-  const badLoose = join(fixturesDir, 'bad-loose.json');
-  writeFileSync(badLoose, JSON.stringify([{ name: 'invalid.bin', bytes: 10 }]), 'utf8');
-  const res = runFlywheel(fakeRepo, fakeScript, ['--loose', badLoose, '--report', reportPath]);
+test('CLI fails with exit 1 on a malformed --indices sidecar', () => {
+  const bad = join(fixturesDir, 'bad-indices.json');
+  writeFileSync(bad, JSON.stringify([{ name: 'invalid.bin', bytes: 10 }]), 'utf8');
+  const res = runFlywheel(fakeRepo, fakeScript, ['--indices', bad, '--report', reportPath]);
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /invalid loose file row/);
+  assert.match(res.stderr, /invalid archive pin/);
 });
 
 test('CLI parses test counts when caller env has NODE_TEST_CONTEXT=child-v8', () => {
@@ -342,7 +326,7 @@ test('CLI parses test counts when caller env has NODE_TEST_CONTEXT=child-v8', ()
   assert.equal(res.status, 0, res.stderr || res.stdout);
   assert.match(
     res.stdout.trim(),
-    new RegExp(`^flywheel: PASS head=${expectedHead} branch=hd-remaster-64bit tests=1/1 fail=0 skip=0 `),
+    new RegExp(`^flywheel: PASS head=${expectedHead} branch=work-branch tests=1/1 fail=0 skip=0 `),
   );
   const scorecard = JSON.parse(readFileSync(report, 'utf8'));
   assert.equal(scorecard.ok, true);
@@ -376,7 +360,7 @@ function createIsolatedEvalRepo(testFiles) {
   for (const [name, src] of Object.entries(testFiles)) {
     writeFileSync(join(repo, 'test', name), src, 'utf8');
   }
-  runGit(repo, ['init', '-b', 'hd-remaster-64bit']);
+  runGit(repo, ['init', '-b', 'work-branch']);
   runGit(repo, ['config', 'user.name', 'Test User']);
   runGit(repo, ['config', 'user.email', 'test@example.invalid']);
   runGit(repo, ['add', 'test']);

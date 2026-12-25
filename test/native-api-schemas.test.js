@@ -64,7 +64,7 @@ const configReadySchema = (edition, port) => strictObj({
   present: oneOf(PRESENTS),
   cfgs: arrayOf(regex(CFG_NAME_RE), { min: 1 }),
   args: arrayOf(regex(ARG_RE), { min: 1 }),
-  profileNamespace: regex(new RegExp(`^swg-v1-${edition}-[0-9a-f]{12}$`)),
+  profileNamespace: regex(new RegExp(`^swg-v1-${edition === 'source' ? 'hd' : edition}-[0-9a-f]{12}$`)),
   udp: exact(`ws://127.0.0.1:${port}/udp`),
   archives: bool,
   bootId: regex(HEX32),
@@ -89,7 +89,7 @@ const statusReadySchema = (edition, port) => strictObj({
   present: oneOf(PRESENTS),
   cfgs: arrayOf(regex(CFG_NAME_RE), { min: 1 }),
   args: arrayOf(regex(ARG_RE), { min: 1 }),
-  profileNamespace: regex(new RegExp(`^swg-v1-${edition}-[0-9a-f]{12}$`)),
+  profileNamespace: regex(new RegExp(`^swg-v1-${edition === 'source' ? 'hd' : edition}-[0-9a-f]{12}$`)),
   archivesConfigured: bool,
   udp: exact(`ws://127.0.0.1:${port}/udp`),
 });
@@ -124,7 +124,7 @@ const manifestSchema = (edition, { withLoose = false } = {}) => strictObj({
   version: exact(1),
   edition: exact(edition),
   files: arrayOf(MANIFEST_FILE_SCHEMA, { min: 1, max: 512 }),
-  ...(withLoose ? { loose: arrayOf(MANIFEST_LOOSE_SCHEMA, { min: 1, max: 1024 }) } : {}),
+  ...(withLoose ? { playerFiles: arrayOf(MANIFEST_LOOSE_SCHEMA, { min: 1, max: 1024 }) } : {}),
 });
 
 function assertNoHostPaths(rawBody, f) {
@@ -147,15 +147,25 @@ function assertUniqueIds(manifest) {
     assert.equal(seen.has(row.id), false, `duplicate archive id: ${row.id}`);
     seen.add(row.id);
   }
-  if (manifest.loose) {
+  if (manifest.playerFiles) {
     let last = '';
-    for (const row of manifest.loose) {
-      assert.equal(seen.has(row.id), false, `duplicate loose id: ${row.id}`);
-      assert.ok(row.name > last, `loose rows must be strictly sorted: ${row.name} <= ${last}`);
+    for (const row of manifest.playerFiles) {
+      assert.equal(seen.has(row.id), false, `duplicate id of a separate file: ${row.id}`);
+      assert.ok(row.name > last, `separate files must be strictly sorted: ${row.name} <= ${last}`);
       seen.add(row.id);
       last = row.name;
     }
   }
+}
+
+// The header of an archive table with one member, over the first bytes of made-up data.
+function tableHeader(buf, member) {
+  buf.fill(0, 0, 36);
+  buf.write(' COT1000', 0, 'latin1');
+  buf.writeUInt32LE(1, 28);
+  buf.writeUInt32LE(member.length + 1, 32);
+  buf.write(member + '\0', 36, 'latin1');
+  return buf;
 }
 
 function makeFixture(t, { withPins = true, withLoose = false } = {}) {
@@ -169,20 +179,22 @@ function makeFixture(t, { withPins = true, withLoose = false } = {}) {
   writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(app, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
-  const toc = Buffer.from('TOC schema fixture\n'.repeat(6));
+  const toc = tableHeader(Buffer.from('TOC schema fixture\n'.repeat(6)), 'data_schema_00.tre');
   const tre = Buffer.alloc(4096 + 256);
   for (let i = 0; i < tre.length; i++) tre[i] = (i * 31) & 0xff;
+  tre.write('EERT5000', 0, 'latin1');
   tre.writeUInt32LE(4096, 12);
   tre.writeUInt32LE(100, 20);
   tre.writeUInt32LE(28, 28);
-  const srcTre = Buffer.alloc(64, 0x22);
+  const srcTre = Buffer.alloc(64);
+  srcTre.write('EERT5000', 0, 'latin1');
   const hdTre = Buffer.alloc(64, 0x55);
 
   writeFileSync(join(game, 'sku0_client.toc'), toc);
   writeFileSync(join(game, 'data_schema_00.tre'), tre);
   writeFileSync(join(game, 'source_schema_00.tre'), srcTre);
   writeFileSync(join(game, 'hd_schema_00.tre'), hdTre);
-  writeFileSync(join(game, 'client.cfg'), '.include "login.cfg"\n');
+  writeFileSync(join(game, 'client.cfg'), '.include "login.cfg"\n[SharedFile]\nmaxSearchPriority=20\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=data_schema_00.tre\nsearchTree_00_20=source_schema_00.tre\n');
   writeFileSync(join(game, 'custom.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
   writeFileSync(join(game, 'remaster_gfx.cfg'), '[ClientGraphics]\n');
   writeFileSync(join(game, 'nextgen.cfg'), '[NextGen]\n');
@@ -211,10 +223,6 @@ function makeFixture(t, { withPins = true, withLoose = false } = {}) {
     mkdirSync(join(game, 'ui'), { recursive: true });
     writeFileSync(join(game, 'defaultLights.iff'), defaultLights);
     writeFileSync(join(game, 'ui/ui_schema_test.ui'), uiFile);
-    writeFileSync(join(app, 'loose.json'), JSON.stringify([
-      { name: 'defaultLights.iff', bytes: defaultLights.length, sha256: sha(defaultLights) },
-      { name: 'ui/ui_schema_test.ui', bytes: uiFile.length, sha256: sha(uiFile) },
-    ]));
   }
 
   return { root, app, game };
@@ -223,7 +231,7 @@ function makeFixture(t, { withPins = true, withLoose = false } = {}) {
 async function startGateway(t, f, { ready = true, edition = 'historical', present = 'canvas' } = {}) {
   const state = { ready, folder: f.game, edition };
   const game = { requireAssets: async () => ({ edition: state.edition }), status: async () => state };
-  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir: f.app, present } });
+  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir: f.app, present, followGame: edition === 'source' } });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -288,18 +296,18 @@ test('historical mode locks exact schemas and excludes HD/source/loose fields', 
   assert.deepStrictEqual(manifest.files.map(r => r.name), ['sku0_client.toc', 'data_schema_00.tre']);
 });
 
-test('hd mode locks exact schemas without loose.json', async t => {
+test('a start from own settings files locks exact schemas', async t => {
   const f = makeFixture(t, { withLoose: false });
-  const { port, getJson } = await startGateway(t, f, { ready: true, edition: 'hd', present: 'canvas' });
+  const { port, getJson } = await startGateway(t, f, { ready: true, edition: 'source', present: 'canvas' });
 
   const config = await getJson('/native/config.json', 200);
-  configReadySchema('hd', port)(config, 'config.json');
-  assert.deepStrictEqual(config.cfgs, ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
-  assert.deepStrictEqual(config.args, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
+  configReadySchema('source', port)(config, 'config.json');
+  assert.deepStrictEqual(config.cfgs, ['client.cfg']);
+  assert.deepStrictEqual(config.args, ['--']);
   assert.equal(config.archives, true);
 
   const status = await getJson('/native/status.json', 200);
-  statusReadySchema('hd', port)(status, 'status.json');
+  statusReadySchema('source', port)(status, 'status.json');
   assert.equal(status.archivesConfigured, config.archives);
   for (const key of ['ready', 'edition', 'entry', 'present', 'cfgs', 'args', 'profileNamespace', 'udp']) {
     assert.deepStrictEqual(status[key], config[key], `status.${key} != config.${key}`);
@@ -309,30 +317,30 @@ test('hd mode locks exact schemas without loose.json', async t => {
   UDP_STATS_SCHEMA(stats, 'udp-stats.json');
 
   const manifest = await getJson('/native/archive/manifest', 200, { 'X-SWG-Archive': 'range-v1' });
-  manifestSchema('hd', { withLoose: false })(manifest, 'archive/manifest');
+  manifestSchema('source', { withLoose: false })(manifest, 'archive/manifest');
   assertUniqueIds(manifest);
   assert.deepStrictEqual(
     manifest.files.map(r => r.name),
-    ['sku0_client.toc', 'data_schema_00.tre', 'source_schema_00.tre', 'hd_schema_00.tre'],
+    ['sku0_client.toc', 'data_schema_00.tre', 'source_schema_00.tre'],
   );
 });
 
-test('hd mode with loose.json locks exact manifest schema including sorted unique loose rows', async t => {
+test('the manifest names the separate game files, sorted and unique', async t => {
   const f = makeFixture(t, { withLoose: true });
-  const { getJson } = await startGateway(t, f, { ready: true, edition: 'hd' });
+  const { getJson } = await startGateway(t, f, { ready: true, edition: 'source' });
 
   const manifest = await getJson('/native/archive/manifest', 200, { 'X-SWG-Archive': 'range-v1' });
-  manifestSchema('hd', { withLoose: true })(manifest, 'archive/manifest');
+  manifestSchema('source', { withLoose: true })(manifest, 'archive/manifest');
   assertUniqueIds(manifest);
-  assert.deepStrictEqual(manifest.loose.map(r => r.name), ['defaultLights.iff', 'ui/ui_schema_test.ui']);
+  assert.deepStrictEqual(manifest.playerFiles.map(r => r.name), ['defaultLights.iff', 'ui/ui_schema_test.ui']);
 });
 
 test('zero-extra-field guarantee rejects polluted udpStats and reports noCatalog schema cleanly', async t => {
   const f = makeFixture(t, { withPins: false });
-  const { port, getJson } = await startGateway(t, f, { ready: true, edition: 'hd' });
+  const { port, getJson } = await startGateway(t, f, { ready: true, edition: 'historical' });
 
   const status = await getJson('/native/status.json', 200);
-  statusReadySchema('hd', port)(status, 'status.json');
+  statusReadySchema('historical', port)(status, 'status.json');
   assert.equal(status.archivesConfigured, false);
 
   const noCat = await getJson('/native/archive/manifest', 503, { 'X-SWG-Archive': 'range-v1' });

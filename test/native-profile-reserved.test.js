@@ -5,13 +5,13 @@ import { posix } from 'node:path';
 import vm from 'node:vm';
 import { attachUserProfile } from '../public/native/boot.mjs';
 
-for (const edition of ['historical', 'hd']) {
+for (const edition of ['historical', 'source']) {
   test(edition + ' supplies its reserved root names before restoring the user profile', async () => {
-    const profileNamespace = 'swg-v1-' + edition + '-0123456789ab';
+    const profileNamespace = 'swg-v1-' + (edition === 'source' ? 'hd' : edition) + '-0123456789ab';
     const inputs = { 'options.cfg': Uint8Array.of(7), 'user.cfg': Uint8Array.of(3) };
     const reserved = edition === 'historical'
       ? ['historical.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg', 'hd_environment.cfg', 'display_fit.cfg', 'start_page_sign_in.cfg']
-      : ['historical.cfg', 'hd_environment.cfg', 'display_fit.cfg', 'start_page_sign_in.cfg'];
+      : ['historical.cfg', 'hd_environment.cfg', 'display_fit.cfg', 'start_page_sign_in.cfg', 'custom.cfg', 'remaster_gfx.cfg'];
     const calls = [];
     const SWGUSERFS = {
       async attach(options) {
@@ -42,7 +42,7 @@ test('Historical filters mixed root preferences before restore without modifying
   let restore;
   const SWGUSERFS = { async attach(options) { restore = options.mapRestoredFile; } };
   const attach = edition => attachUserProfile({ SWGUSERFS },
-    { edition, profileNamespace: 'swg-v1-' + edition + '-0123456789ab' }, {});
+    { edition, profileNamespace: 'swg-v1-' + (edition === 'source' ? 'hd' : edition) + '-0123456789ab' }, {});
   await attach('historical');
   for (const name of ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg']) {
     const output = restore(name.toUpperCase(), saved);
@@ -57,7 +57,7 @@ test('Historical filters mixed root preferences before restore without modifying
   assert.equal(restore('options.cfg', large), large);
   assert.equal(restore('profile.iff', saved), saved);
   assert.deepEqual(saved, Uint8Array.from(mixed));
-  await attach('hd');
+  await attach('source');
   assert.equal(restore, undefined);
 });
 
@@ -98,7 +98,7 @@ function userStore() {
   });
   async function reload(inputs) {
     await attachUserProfile({ SWGUSERFS }, {
-      edition: 'hd', profileNamespace: 'swg-v1-hd-0123456789ab', cfgs: Object.keys(inputs),
+      edition: 'source', profileNamespace: 'swg-v1-hd-0123456789ab', cfgs: Object.keys(inputs),
     }, inputs);
     return files;
   }
@@ -106,7 +106,7 @@ function userStore() {
 }
 
 for (const root of ['custom.cfg', 'remaster_gfx.cfg']) {
-  test('HD refresh respects a removed ' + root + ' while retaining user settings', async () => {
+  test('a refresh respects a removed ' + root + ' while retaining user settings', async () => {
     const { reload, save, saved } = userStore();
     save(root.toUpperCase(), 9, 1);
     save('profiles/example/options.iff', 3);
@@ -126,10 +126,10 @@ for (const root of ['custom.cfg', 'remaster_gfx.cfg']) {
   });
 }
 
-test('a newly created native nextgen.cfg survives HD refresh without a folder copy', async () => {
+test('a newly created native nextgen.cfg survives a refresh without a folder copy', async () => {
   const { reload, save } = userStore();
   save('nextgen.cfg', 8);
-  const files = await reload({ 'remaster_gfx.cfg': Uint8Array.of(2) });
+  const files = await reload({ 'custom.cfg': Uint8Array.of(2) });
   assert.deepEqual(files.get('/swg/nextgen.cfg'), [8]);
-  assert.deepEqual(files.get('/swg/remaster_gfx.cfg'), [2]);
+  assert.deepEqual(files.get('/swg/custom.cfg'), [2]);
 });

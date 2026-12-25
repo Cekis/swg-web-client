@@ -9,18 +9,6 @@ import {
   normalizeTextureBasename,
 } from '../public/native/audio-zones.mjs';
 
-import {
-  EMISSIVE_SCALE_MAX,
-  PBR_ROUGHNESS_MAX,
-  PBR_ROUGHNESS_MIN,
-  clampRoughness,
-  computeEffectiveF0,
-  createPbrProfileResolver,
-  matchShaderFoliageMarker,
-  normalizeTextureStem,
-  resolveAlphaState,
-  validateSidecar,
-} from '../public/native/pbr-profile.mjs';
 
 import {
   FREE_UBO_SLOTS,
@@ -178,92 +166,6 @@ test('Object.prototype pollution cannot poison audio-zones.mjs', () => {
   });
 });
 
-test('Object.prototype pollution cannot poison pbr-profile.mjs', () => {
-  const poison = {
-    metallic: 0.99,
-    F0: 0.88,
-    F0_from_albedo: true,
-    roughness: 0.11,
-    alphaCutout: true,
-    blendModeHint: 'additive',
-    c7w: -37.0,
-    shaderTags: ['POISON'],
-    pixelProgram: 'ps_poison',
-    albedoLinear: [0.9, 0.9, 0.9],
-    family: 'metal',
-    family_bias: 'metal',
-    roughness_delta: 0.4,
-    coat_bias: 0.5,
-    anisotropy_bias: 0.6,
-    emissiveScale: 7.0,
-    thinFilmWeight: 0.8,
-    roughness_from_inverted_luminance: true,
-    use_spec_map_roughness: true,
-    sss_radius_rgb: [0.7, 0.8, 0.9],
-    specMapInvertToRoughness: false,
-    id: 999,
-    display_name: 'poisoned',
-    families: { metal: { roughness: 0.1 } },
-    family_aliases: { x: 'metal' },
-    curated_overrides: { rock_01: { family: 'metal' } },
-    pattern_rules: [{ regex: 'rock', family: 'metal' }],
-    swg_shader_tag_hints: { POISON: { emissiveScale: 8.0 } },
-    pixel_program_rules: [{ contains: 'poison', emissiveScale: 9.0 }],
-    priority: -50,
-    regex: 'rock',
-    contains: 'poison',
-    0: 0.77,
-    1: 0.77,
-    2: 0.77,
-  };
-
-  withPollutedPrototype(poison, () => {
-    const f0 = computeEffectiveF0({});
-    assert.equal(f0.fresnelPath, 'dielectric');
-    assert.deepEqual(f0.effectiveF0, [0.04, 0.04, 0.04]);
-
-    const sparseAlbedo = new Array(3);
-    sparseAlbedo[2] = 0.5;
-    const f0Sparse = computeEffectiveF0({ F0_from_albedo: true, metallic: 1.0, F0: 0.04 }, sparseAlbedo);
-    assert.deepEqual(f0Sparse.effectiveF0, [0.04, 0.04, 0.5]);
-
-    const alpha = resolveAlphaState({});
-    assert.equal(alpha.alphaCutout, false);
-    assert.equal(alpha.blendModeHint, 'opaque');
-    assert.equal(alpha.effectiveBlendMode, 'opaque');
-    assert.equal(alpha.surfaceClass, 0);
-
-    const check = validateSidecar({ families: { default_dielectric: {} } });
-    assert.equal(check.ok, true);
-    assert.deepEqual(check.errors, []);
-
-    const resolver = createPbrProfileResolver({
-      families: { default_dielectric: {} },
-    });
-    const resolved = resolver.resolve('rock_01.dds', {});
-    assert.equal(resolved.family, 'default_dielectric');
-    assert.equal(resolved.matchedBy, 'fallback');
-    assert.equal(resolved.shaderMarker, null);
-    assert.equal(resolved.roughness, 0.68);
-    assert.equal(resolved.metallic, 0.0);
-    assert.equal(resolved.F0, 0.04);
-    assert.equal(resolved.F0_from_albedo, false);
-    assert.deepEqual(resolved.sss_radius_rgb, [0, 0, 0]);
-    assert.equal(resolved.emissiveScale, 0.0);
-    assert.equal(resolved.alphaCutout, false);
-    assert.equal(resolved.blendModeHint, 'opaque');
-    assert.deepEqual(resolved.appliedTags, []);
-    assert.deepEqual(resolved.appliedPixelRules, []);
-
-    const fam = resolver.resolveFamily('default_dielectric');
-    assert.equal(fam.id, 0);
-    assert.equal(fam.display_name, 'default_dielectric');
-    assert.equal(fam.roughness, 0.68);
-    assert.equal(fam.metallic, 0.0);
-    assert.equal(fam.F0, 0.04);
-  });
-});
-
 test('Object.prototype pollution cannot poison render-graph-slots, v3, or v4 options/validators', () => {
   const poison = {
     strictReservedUbos: true,
@@ -418,7 +320,7 @@ test('audio-zones: Symbol coercion, huge wavCount 32-bit wrap, array efx, empty 
   assert.equal(s.variantIndex, 1073741825);
 });
 
-test('immutability and detachment across audio-zones, pbr-profile, v3, and v4', () => {
+test('immutability and detachment across audio-zones, v3, and v4', () => {
   // audio-zones resolver detaches from caller map and freezes exposed classes
   const fm = {
     fallback_surface: 'stone',
@@ -444,37 +346,6 @@ test('immutability and detachment across audio-zones, pbr-profile, v3, and v4', 
   assert.equal(azRes.sampleFootstep('stone', () => 0.5, 1.0).rawVolume, 0.5);
   assert.deepEqual(azRes.resolveTexture('stone_tile.dds'), { surface: 'stone', matchedBy: 'prefix:stone_' });
   assert.deepEqual(azRes.resolveInteriorAlias('rock'), { surface: 'stone', matchedBy: 'alias:rock' });
-
-  // pbr-profile resolver detaches from caller sidecar and freezes exposed tables
-  const sidecar = {
-    families: {
-      default_dielectric: { roughness: 0.5, sss_radius_rgb: [0.1, 0.2, 0.3] },
-      metal: { roughness: 0.2, metallic: 1.0, F0_from_albedo: true },
-    },
-    family_aliases: { steel: 'metal' },
-    curated_overrides: { chrome: { family: 'metal', roughness: 0.05 } },
-    pattern_rules: [{ regex: 'sword', family: 'missing_fam' }],
-    swg_shader_tag_hints: { DIRT: { roughness_delta: 0.1 } },
-    pixel_program_rules: [{ contains: 'emis', emissiveScale: 2.0 }],
-  };
-  const pbrRes = createPbrProfileResolver(sidecar);
-  assert.throws(() => { pbrRes.families.metal.roughness = 0.99; }, TypeError);
-  assert.throws(() => { pbrRes.aliases.steel = 'default_dielectric'; }, TypeError);
-  assert.throws(() => { pbrRes.curatedOverrides.chrome.roughness = 0.99; }, TypeError);
-  assert.throws(() => { pbrRes.compileErrors.push('injected'); }, TypeError);
-
-  sidecar.families.metal.roughness = 0.99;
-  sidecar.curated_overrides.chrome.roughness = 0.99;
-  sidecar.swg_shader_tag_hints.DIRT.roughness_delta = 0.9;
-  sidecar.pixel_program_rules[0].emissiveScale = 9.0;
-  sidecar.families.default_dielectric.sss_radius_rgb[0] = 0.99;
-
-  assert.equal(pbrRes.resolveFamily('metal').roughness, 0.2);
-  assert.equal(pbrRes.resolve('chrome').roughness, 0.05);
-  assert.ok(Math.abs(pbrRes.resolve('unknown', { shaderTags: ['DIRT'] }).roughness - 0.6) < 1e-12);
-  assert.equal(pbrRes.resolve('unknown', { pixelProgram: 'emis' }).emissiveScale, 2.0);
-  assert.deepEqual(pbrRes.resolveFamily('default_dielectric').sss_radius_rgb, [0.1, 0.2, 0.3]);
-  assert.equal(pbrRes.compileErrors.length, 1);
 
   // v3 & v4 error objects detach allowedTypes and allowedPasses from caller mutable arrays
   for (const [label, mod, texBase, uboBase] of [
@@ -646,20 +517,8 @@ test('deterministic seeded fuzzing across all 5 modules never throws or produces
     assert.ok(Number.isFinite(mapped.lowpassHz));
     assert.ok(mapped.dryGain >= 0.35 && mapped.dryGain <= 1.0);
 
-    const r = clampRoughness(pick());
-    assert.ok(Number.isFinite(r) && r >= PBR_ROUGHNESS_MIN && r <= PBR_ROUGHNESS_MAX);
-    const m = matchShaderFoliageMarker(pick());
-    assert.ok(m === null || m === 'leaf' || m === 'canopy');
-    const stem = normalizeTextureStem(pick());
-    assert.equal(typeof stem, 'string');
     const base = normalizeTextureBasename(pick());
     assert.equal(typeof base, 'string');
-
-    const f0 = computeEffectiveF0({ metallic: pick(), F0: pick(), F0_from_albedo: pick() }, [pick(), pick(), pick()]);
-    assert.ok(f0.effectiveF0.every((c) => Number.isFinite(c) && c >= 0 && c <= 1));
-
-    const alpha = resolveAlphaState({ alphaCutout: pick(), blendModeHint: pick() });
-    assert.equal(typeof alpha.surfaceClass, 'number');
 
     const sRes = validatePassBindings({
       id: pick(),
@@ -686,5 +545,4 @@ test('deterministic seeded fuzzing across all 5 modules never throws or produces
 
   // Keep constants sanity-checked
   assert.equal(DEFAULT_PRESET_GAIN, 0.32);
-  assert.equal(EMISSIVE_SCALE_MAX, 10.0);
 });

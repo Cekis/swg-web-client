@@ -12,13 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  buildCatalog,
-  createNativeApp,
-  looseRootSizes,
-  parsePins,
-  validateLoose,
-} from '../lib/native-app.js';
+import { buildCatalog, createNativeApp, parsePins } from '../lib/native-app.js';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
 
@@ -26,8 +20,6 @@ const INT_MAX = 2147483647;
 const MAX_HEAD = 16 * 1024 * 1024;
 const MAX_INDEX = 8 * 1024 * 1024;
 const SIDECAR_MAX = 524288;
-const MAX_LOOSE_FILE = 4194304;
-const MAX_LOOSE_TOTAL = 33554432;
 const VALID_SHA = 'a'.repeat(64);
 const ALT_SHA = '0123456789abcdef'.repeat(4);
 
@@ -63,7 +55,7 @@ function makeTre({
   return buf;
 }
 
-function makeNativeFixture(t, { withIndices = true, withLoose = false, treData } = {}) {
+function makeNativeFixture(t, { withIndices = true, treData } = {}) {
   const root = makeTempDir(t);
   const app = join(root, 'app');
   const game = join(root, 'game');
@@ -93,18 +85,7 @@ function makeNativeFixture(t, { withIndices = true, withLoose = false, treData }
   const pinsText = JSON.stringify(pins);
   if (withIndices) writeFileSync(join(app, 'indices.json'), pinsText);
 
-  let looseRows;
-  let looseText;
-  if (withLoose) {
-    mkdirSync(join(game, 'ui'), { recursive: true });
-    const uiData = Buffer.alloc(64, 0x55);
-    writeFileSync(join(game, 'ui/root.ui'), uiData);
-    looseRows = [{ name: 'ui/root.ui', bytes: uiData.length, sha256: sha(uiData) }];
-    looseText = JSON.stringify(looseRows);
-    writeFileSync(join(app, 'loose.json'), looseText);
-  }
-
-  return { root, app, game, external, tre, pins, pinsText, looseRows, looseText };
+  return { root, app, game, external, tre, pins, pinsText };
 }
 
 function invokeRoute(route, {
@@ -149,7 +130,7 @@ function invokeRoute(route, {
   });
 }
 
-function createRoute(app, game, edition = 'hd', extra = {}) {
+function createRoute(app, game, edition = 'historical', extra = {}) {
   return createNativeApp({
     appDir: app,
     game: { status: async () => ({ ready: true, folder: game, edition }) },
@@ -427,7 +408,7 @@ test('loadPins handles missing, symlink, empty, oversized, directory, FIFO, and 
 
   // Explicit `pins` parameter bypasses loadPins and propagates raw parsePins errors.
   const directErr = makeNativeFixture(t, { withIndices: false });
-  assert.throws(() => createRoute(directErr.app, directErr.game, 'hd', { pins: '[]' }), /invalid archive pins/);
+  assert.throws(() => createRoute(directErr.app, directErr.game, 'historical', { pins: '[]' }), /invalid archive pins/);
 });
 
 test('loadPins valid file round-trip serves manifest and keeps indices.json private', async t => {
@@ -457,293 +438,10 @@ test('loadPins valid file round-trip serves manifest and keeps indices.json priv
 });
 
 // ---------------------------------------------------------------------------
-// validateLoose() & looseRootSizes
+// buildCatalog() pin enforcement boundaries
 // ---------------------------------------------------------------------------
 
-test('looseRootSizes exposes the four exact case-sensitive HD root profiles', () => {
-  assert.equal(looseRootSizes.size, 4);
-  assert.deepEqual([...looseRootSizes.entries()], [
-    ['defaultLights.iff', 24],
-    ['footstep_surface_map.json', 22926],
-    ['pbr_materials.json', 27316],
-    ['reverb_zones.json', 2733894],
-  ]);
-});
-
-test('validateLoose accepts valid root and looseTypes entries and enforces edition gating', () => {
-  // undefined rows allowed on every edition.
-  for (const edition of ['historical', 'source', 'hd']) {
-    assert.deepEqual(validateLoose(undefined, edition), []);
-  }
-  // Any defined rows rejected outside hd.
-  for (const edition of ['historical', 'source', 'HD', '', undefined]) {
-    assert.throws(() => validateLoose([], edition), /invalid loose file selection/);
-    assert.throws(() => validateLoose([{ name: 'ui/a.ui', bytes: 64 }], edition), /invalid loose file selection/);
-  }
-  // Non-array, empty array, null rows rejected for hd.
-  for (const bad of [null, {}, '[]', 42, []]) {
-    assert.throws(() => validateLoose(bad, 'hd'), /invalid loose file selection/);
-  }
-  for (const badRow of [null, undefined, 0, 'ui/a.ui', []]) {
-    assert.throws(() => validateLoose([badRow], 'hd'), /invalid loose file row/);
-  }
-
-  // All four root files pass with exact lengths (including defaultLights.iff at 24 < 36).
-  const rootEntries = [...looseRootSizes.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([name, bytes]) => ({ name, bytes }));
-  assert.equal(validateLoose(rootEntries, 'hd').length, 4);
-
-  // All 8 looseTypes patterns pass (sorted by UTF-16 code units).
-  const validTyped = [
-    'appearance/mesh/part_01.apt',
-    'appearance/part-02.flr',
-    'appearance/sub/a/b.lod',
-    'appearance/sub/c.msh',
-    'appearance/sub/d.swh',
-    'clientdata/ship/wing_01.cdf',
-    'customization/face_01.iff',
-    'datatables/combat/tbl_01.iff',
-    'misc/config_01.iff',
-    'object/tangible/item_01.iff',
-    'shader/water_01.sht',
-    'string/en/ui_01.stf',
-    'texture/albedo_01.dds',
-    'ui/hud_01.inc',
-    'ui/hud_02.ui',
-  ].map(name => ({ name, bytes: 36 }));
-  assert.equal(validateLoose(validTyped, 'hd').length, validTyped.length);
-});
-
-test('validateLoose rejects traversal, bad extensions, wrong case, size mismatches, duplicates, and unsorted rows', () => {
-  const invalidPaths = [
-    // Traversal and slash tricks.
-    '../ui/a.ui',
-    'ui/../a.ui',
-    'ui/../../a.ui',
-    'ui/./a.ui',
-    'ui//a.ui',
-    '/ui/a.ui',
-    'ui\\a.ui',
-    'appearance/a/../b.msh',
-    'defaultLights.iff/..',
-    // Case sensitivity on root files and typed paths.
-    'defaultlights.iff',
-    'DEFAULTLIGHTS.IFF',
-    'Footstep_surface_map.json',
-    'Pbr_Materials.json',
-    'reverb_zones.JSON',
-    'UI/a.ui',
-    'ui/A.ui',
-    'ui/a.UI',
-    // Bad extensions or disallowed nesting depth.
-    'ui/a.iff',
-    'ui/sub/a.ui',
-    'ui/.ui',
-    'shader/a.dds',
-    'shader/sub/a.sht',
-    'texture/a.png',
-    'texture/sub/a.dds',
-    'customization/sub/a.iff',
-    'misc/sub/a.iff',
-    'appearance/a.obj',
-    'clientdata/a.iff',
-    'string/a.txt',
-    'unknown/a.iff',
-    'a.iff',
-    'a.json',
-    'ui/a.ui\n',
-    'ui/a.ui\0',
-    'ui/a b.ui',
-  ];
-  for (const name of invalidPaths) {
-    assert.throws(
-      () => validateLoose([{ name, bytes: 64 }], 'hd'),
-      /invalid loose file row/,
-      `expected rejection for loose name=${JSON.stringify(name)}`,
-    );
-  }
-
-  // Exact root size mismatch (size - 1 and size + 1).
-  for (const [name, size] of looseRootSizes.entries()) {
-    assert.throws(() => validateLoose([{ name, bytes: size - 1 }], 'hd'), /invalid loose file row/);
-    assert.throws(() => validateLoose([{ name, bytes: size + 1 }], 'hd'), /invalid loose file row/);
-  }
-
-  // Non-root bytes boundaries: 36..4194304.
-  assert.equal(validateLoose([{ name: 'ui/a.ui', bytes: 36 }], 'hd')[0].bytes, 36);
-  assert.equal(validateLoose([{ name: 'ui/a.ui', bytes: MAX_LOOSE_FILE }], 'hd')[0].bytes, MAX_LOOSE_FILE);
-  for (const bytes of [35, 0, -1, 36.5, '64', null, undefined, MAX_LOOSE_FILE + 1]) {
-    assert.throws(
-      () => validateLoose([{ name: 'ui/a.ui', bytes }], 'hd'),
-      /invalid loose file row/,
-      `bytes=${JSON.stringify(bytes)}`,
-    );
-  }
-
-  // Name length boundary: 259 allowed, 260 rejected.
-  const name259 = `object/${'a'.repeat(259 - 'object/'.length - '.iff'.length)}.iff`;
-  const name260 = `object/${'a'.repeat(260 - 'object/'.length - '.iff'.length)}.iff`;
-  assert.equal(name259.length, 259);
-  assert.equal(name260.length, 260);
-  assert.equal(validateLoose([{ name: name259, bytes: 36 }], 'hd')[0].name, name259);
-  assert.throws(() => validateLoose([{ name: name260, bytes: 36 }], 'hd'), /invalid loose file row/);
-
-  // Duplicates and descending order both rejected by name <= last.
-  assert.throws(
-    () => validateLoose([
-      { name: 'ui/a.ui', bytes: 64 },
-      { name: 'ui/a.ui', bytes: 64 },
-    ], 'hd'),
-    /invalid loose file row/,
-  );
-  assert.throws(
-    () => validateLoose([
-      { name: 'ui/b.ui', bytes: 64 },
-      { name: 'ui/a.ui', bytes: 64 },
-    ], 'hd'),
-    /invalid loose file row/,
-  );
-
-  // Total size cap: exact 32 MiB allowed, 32 MiB + 1 (or +24) rejected.
-  const eightMax = Array.from({ length: 8 }, (_, i) => ({
-    name: `texture/t_${i}.dds`,
-    bytes: MAX_LOOSE_FILE,
-  }));
-  assert.equal(eightMax.reduce((s, r) => s + r.bytes, 0), MAX_LOOSE_TOTAL);
-  assert.equal(validateLoose(eightMax, 'hd').length, 8);
-  assert.throws(
-    () => validateLoose([{ name: 'defaultLights.iff', bytes: 24 }, ...eightMax], 'hd'),
-    /invalid loose file row/,
-  );
-
-  // Row count cap: 1024 allowed, 1025 rejected.
-  const rows1024 = Array.from({ length: 1024 }, (_, i) => ({
-    name: `ui/f_${String(i).padStart(4, '0')}.ui`,
-    bytes: 36,
-  }));
-  assert.equal(validateLoose(rows1024, 'hd').length, 1024);
-  assert.throws(
-    () => validateLoose([...rows1024, { name: 'ui/f_1024.ui', bytes: 36 }], 'hd'),
-    /invalid loose file selection/,
-  );
-
-  // Documented behavior: validateLoose does not inspect sha256 (bindLoose enforces it).
-  assert.equal(
-    validateLoose([{ name: 'ui/no_hash.ui', bytes: 64, sha256: 'NOT_A_HASH' }], 'hd').length,
-    1,
-  );
-});
-
-// ---------------------------------------------------------------------------
-// loadLoosePins() (exercised via createNativeApp + /native/archive/manifest)
-// ---------------------------------------------------------------------------
-
-test('loadLoosePins rejects symlink, empty, oversized, directory, FIFO, malformed JSON, and invalid sha256', async t => {
-  const manifestHeaders = { 'x-swg-archive': 'range-v1' };
-
-  // Missing loose.json in HD -> 200 without loose field.
-  const missing = makeNativeFixture(t, { withIndices: true, withLoose: false });
-  const missingRes = await invokeRoute(createRoute(missing.app, missing.game, 'hd'), { headers: manifestHeaders });
-  assert.equal(missingRes.status, 200);
-  assert.equal('loose' in missingRes.json(), false);
-
-  // Symlinked loose.json pointing to valid regular file -> 409 archives.
-  const symValid = makeNativeFixture(t, { withIndices: true, withLoose: true });
-  const extLoose = join(symValid.external, 'loose.json');
-  writeFileSync(extLoose, symValid.looseText);
-  rmSync(join(symValid.app, 'loose.json'));
-  symlinkSync(extLoose, join(symValid.app, 'loose.json'));
-  const symRes = await invokeRoute(createRoute(symValid.app, symValid.game, 'hd'), { headers: manifestHeaders });
-  assert.equal(symRes.status, 409);
-  assert.deepEqual(symRes.json(), { error: 'archives' });
-
-  // Non-hd edition ignores even a symlinked/corrupt loose.json.
-  const histSymRes = await invokeRoute(createRoute(symValid.app, symValid.game, 'historical'), { headers: manifestHeaders });
-  assert.equal(histSymRes.status, 200);
-  assert.equal('loose' in histSymRes.json(), false);
-
-  // Dangling symlink -> 409 archives.
-  const symDang = makeNativeFixture(t, { withIndices: true, withLoose: false });
-  symlinkSync(join(symDang.external, 'missing.json'), join(symDang.app, 'loose.json'));
-  assert.equal((await invokeRoute(createRoute(symDang.app, symDang.game, 'hd'), { headers: manifestHeaders })).status, 409);
-
-  // Empty file -> 409 archives.
-  const empty = makeNativeFixture(t, { withIndices: true, withLoose: false });
-  writeFileSync(join(empty.app, 'loose.json'), '');
-  assert.equal((await invokeRoute(createRoute(empty.app, empty.game, 'hd'), { headers: manifestHeaders })).status, 409);
-
-  // Exact 512 KiB (actual loadLoosePins cap = 524288) -> 200.
-  const exact = makeNativeFixture(t, { withIndices: true, withLoose: true });
-  const padded = exact.looseText + ' '.repeat(SIDECAR_MAX - Buffer.byteLength(exact.looseText));
-  writeFileSync(join(exact.app, 'loose.json'), padded);
-  const exactRes = await invokeRoute(createRoute(exact.app, exact.game, 'hd'), { headers: manifestHeaders });
-  assert.equal(exactRes.status, 200);
-  assert.equal(exactRes.json().loose.length, 1);
-
-  // Oversized: 512 KiB + 1 (loadLoosePins cap) and MAX_INDEX + 1 (8 MiB + 1) -> 409.
-  const over = makeNativeFixture(t, { withIndices: true, withLoose: true });
-  writeFileSync(join(over.app, 'loose.json'), over.looseText + ' '.repeat(SIDECAR_MAX + 1 - Buffer.byteLength(over.looseText)));
-  assert.equal((await invokeRoute(createRoute(over.app, over.game, 'hd'), { headers: manifestHeaders })).status, 409);
-  writeFileSync(join(over.app, 'loose.json'), Buffer.alloc(MAX_INDEX + 1, 0x20));
-  assert.equal((await invokeRoute(createRoute(over.app, over.game, 'hd'), { headers: manifestHeaders })).status, 409);
-
-  // Directory instead of regular file -> 409.
-  const dirCase = makeNativeFixture(t, { withIndices: true, withLoose: false });
-  mkdirSync(join(dirCase.app, 'loose.json'));
-  assert.equal((await invokeRoute(createRoute(dirCase.app, dirCase.game, 'hd'), { headers: manifestHeaders })).status, 409);
-
-  // FIFO (named pipe) -> 409 without blocking (size === 0n).
-  const fifoCase = makeNativeFixture(t, { withIndices: true, withLoose: false });
-  if (spawnSync('mkfifo', [join(fifoCase.app, 'loose.json')]).status === 0) {
-    assert.equal((await invokeRoute(createRoute(fifoCase.app, fifoCase.game, 'hd'), { headers: manifestHeaders })).status, 409);
-  }
-
-  // Malformed JSON, duplicate entries, and invalid/missing sha256 (caught by bindLoose) -> 409.
-  const bad = makeNativeFixture(t, { withIndices: true, withLoose: true });
-  for (const content of [
-    '{broken',
-    '[]',
-    JSON.stringify([bad.looseRows[0], bad.looseRows[0]]),
-    JSON.stringify([{ name: 'ui/root.ui', bytes: 64 }]),
-    JSON.stringify([{ name: 'ui/root.ui', bytes: 64, sha256: 'F'.repeat(64) }]),
-  ]) {
-    writeFileSync(join(bad.app, 'loose.json'), content);
-    assert.equal((await invokeRoute(createRoute(bad.app, bad.game, 'hd'), { headers: manifestHeaders })).status, 409);
-  }
-});
-
-test('loadLoosePins valid file round-trip serves loose range bytes and keeps loose.json private', async t => {
-  const f = makeNativeFixture(t, { withIndices: true, withLoose: true });
-  const route = createRoute(f.app, f.game, 'hd');
-
-  const manifestRes = await invokeRoute(route, { headers: { 'x-swg-archive': 'range-v1' } });
-  assert.equal(manifestRes.status, 200);
-  const manifest = manifestRes.json();
-  assert.equal(manifest.edition, 'hd');
-  assert.equal(manifest.loose.length, 1);
-  assert.equal(manifest.loose[0].name, 'ui/root.ui');
-  assert.equal(manifest.loose[0].bytes, 64);
-  assert.match(manifest.loose[0].id, /^[0-9a-f]{32}$/);
-
-  const chunk = await invokeRoute(route, {
-    url: `/native/archive/${manifest.loose[0].id}`,
-    headers: { 'x-swg-archive': 'range-v1', range: 'bytes=0-15' },
-  });
-  assert.equal(chunk.status, 206);
-  assert.equal(chunk.body.length, 16);
-  assert.ok(chunk.body.equals(Buffer.alloc(16, 0x55)));
-
-  const rawSidecar = await invokeRoute(route, { url: '/native/loose.json' });
-  assert.equal(rawSidecar.status, 404);
-  await route.close?.();
-});
-
-// ---------------------------------------------------------------------------
-// buildCatalog() pin & loose enforcement boundaries
-// ---------------------------------------------------------------------------
-
-test('buildCatalog enforces indexHash head/bounds/MAX_INDEX, loose sha256/symlink/size, and manifest field projection', t => {
+test('buildCatalog enforces indexHash head/bounds/MAX_INDEX, and manifest field projection', t => {
   const root = makeTempDir(t);
   const tre = makeTre({ size: 128, indexOffset: 36, fileCountBytes: 24, nameBytes: 16 });
   writeFileSync(join(root, 'a.tre'), tre);
@@ -759,13 +457,13 @@ test('buildCatalog enforces indexHash head/bounds/MAX_INDEX, loose sha256/symlin
     extraSecret: 'must-not-leak',
   };
   const parsed = parsePins(JSON.stringify([basePin]));
-  const cat = buildCatalog(root, 'hd', parsed);
+  const cat = buildCatalog(root, 'historical', parsed);
   const manifestObj = JSON.parse(cat.manifest.toString('utf8'));
   assert.deepEqual(Object.keys(manifestObj.files[0]).sort(), ['bytes', 'id', 'name', 'priority']);
 
   // head < 32 with indexHash fails in buildCatalog.
   assert.throws(
-    () => buildCatalog(root, 'hd', parsePins(JSON.stringify([{
+    () => buildCatalog(root, 'historical', parsePins(JSON.stringify([{
       ...basePin,
       head: 31,
       sha256: sha(tre.subarray(0, 31)),
@@ -777,7 +475,7 @@ test('buildCatalog enforces indexHash head/bounds/MAX_INDEX, loose sha256/symlin
   const overflowOffset = makeTre({ size: 128, indexOffset: 100, fileCountBytes: 20, nameBytes: 16 });
   writeFileSync(join(root, 'b.tre'), overflowOffset);
   assert.throws(
-    () => buildCatalog(root, 'hd', [{
+    () => buildCatalog(root, 'historical', [{
       name: 'b.tre',
       role: 'stock',
       priority: 0,
@@ -796,7 +494,7 @@ test('buildCatalog enforces indexHash head/bounds/MAX_INDEX, loose sha256/symlin
   writeFileSync(hugePath, hugeIndex);
   truncateSync(hugePath, hugeSize);
   assert.throws(
-    () => buildCatalog(root, 'hd', [{
+    () => buildCatalog(root, 'historical', [{
       name: 'c.tre',
       role: 'stock',
       priority: 0,
@@ -807,30 +505,4 @@ test('buildCatalog enforces indexHash head/bounds/MAX_INDEX, loose sha256/symlin
     }]),
     /required local archive is unavailable or changed/,
   );
-
-  // Loose file: wrong digest, missing sha256, size mismatch, and symlink are rejected; extra fields do not leak.
-  mkdirSync(join(root, 'ui'));
-  const ui = Buffer.alloc(48, 0x77);
-  writeFileSync(join(root, 'ui/ok.ui'), ui);
-  writeFileSync(join(root, 'ui/target.ui'), ui);
-  symlinkSync(join(root, 'ui/target.ui'), join(root, 'ui/link.ui'));
-
-  const okCat = buildCatalog(root, 'hd', parsed, [
-    { name: 'ui/ok.ui', bytes: 48, sha256: sha(ui), extraSecret: 'nope' },
-  ]);
-  const okManifest = JSON.parse(okCat.manifest.toString('utf8'));
-  assert.deepEqual(Object.keys(okManifest.loose[0]).sort(), ['bytes', 'id', 'name']);
-
-  for (const badLoose of [
-    [{ name: 'ui/ok.ui', bytes: 48 }],
-    [{ name: 'ui/ok.ui', bytes: 48, sha256: '0'.repeat(64) }],
-    [{ name: 'ui/ok.ui', bytes: 48, sha256: sha(ui).toUpperCase() }],
-    [{ name: 'ui/ok.ui', bytes: 49, sha256: sha(ui) }],
-    [{ name: 'ui/link.ui', bytes: 48, sha256: sha(ui) }],
-  ]) {
-    assert.throws(
-      () => buildCatalog(root, 'hd', parsed, badLoose),
-      /required local archive is unavailable or changed/,
-    );
-  }
 });

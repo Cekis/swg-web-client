@@ -33,7 +33,6 @@ import {
   validateGraphV4,
 } from '../public/native/render-graph-v4.mjs';
 import { createFootstepResolver } from '../public/native/audio-zones.mjs';
-import { PBR_ROUGHNESS_MAX, PBR_ROUGHNESS_MIN, validateSidecar } from '../public/native/pbr-profile.mjs';
 import { parseOwnRoutes, summarizeRepo } from '../tools/native-repo-summary.mjs';
 import { parseOwnMap } from '../tools/native-modules-check.mjs';
 import { runGateRemotes } from '../tools/flywheel-remotes.mjs';
@@ -163,29 +162,6 @@ test('audio-zones ignores empty prefixes/tokens, lowercases config keys/patterns
 // ---------------------------------------------------------------------------
 // 5. pbr-profile.mjs
 // ---------------------------------------------------------------------------
-
-test('pbr-profile validates roughness against [PBR_ROUGHNESS_MIN, PBR_ROUGHNESS_MAX] and checks curated_overrides fields', () => {
-  assert.equal(PBR_ROUGHNESS_MIN, 0.045);
-  assert.equal(PBR_ROUGHNESS_MAX, 1.0);
-
-  const res = validateSidecar({
-    schema_version: 1,
-    families: {
-      default_dielectric: { roughness: 0.042, metallic: 0.0, blendModeHint: 'opaque' },
-      ok_metal: { roughness: 0.25, metallic: 0.9, blendModeHint: 'opaque' },
-    },
-    curated_overrides: {
-      bad_rough: { family: 'ok_metal', roughness: 0.042 },
-      bad_metal: { family: 'ok_metal', metallic: 1.5 },
-      bad_blend: { family: 'ok_metal', blendModeHint: 'not_a_mode' },
-    },
-  });
-  assert.equal(res.ok, false);
-  assert.ok(res.errors.some((e) => e.includes('family "default_dielectric".roughness=0.042 outside [0.045, 1]')));
-  assert.ok(res.errors.some((e) => e.includes('override "bad_rough".roughness=0.042 outside [0.045, 1]')));
-  assert.ok(res.errors.some((e) => e.includes('override "bad_metal".metallic=1.5 outside [0.0, 1.0]')));
-  assert.ok(res.errors.some((e) => e.includes('override "bad_blend".blendModeHint="not_a_mode" is invalid')));
-});
 
 // ---------------------------------------------------------------------------
 // 6. native-repo-summary.mjs & native-modules-check.mjs

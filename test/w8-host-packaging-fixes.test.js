@@ -124,7 +124,7 @@ test('W8: Windows .cmd wrappers avoid bare powershell.exe, avoid CWD node.exe hi
     assert.match(src, /exit\s+\/b\s+%RESULT%/i, `${rel} missing RESULT exit`);
   }
 
-  for (const rel of ['Check Server.cmd', 'Install HD.cmd',  'Start Web Client Direct.cmd']) {
+  for (const rel of ['Check Server.cmd', 'Start Web Client Direct.cmd']) {
     const src = readUtf8(rel);
     assert.match(src, /setlocal\s+DisableDelayedExpansion/i, `${rel} missing DisableDelayedExpansion`);
     assert.match(src, /set\s+"NoDefaultCurrentDirectoryInExePath=1"/i, `${rel} missing NoDefaultCurrentDirectoryInExePath=1`);
@@ -138,17 +138,6 @@ test('W8: Windows .cmd wrappers avoid bare powershell.exe, avoid CWD node.exe hi
     assert.match(src, /"%NODE_EXE%"\s+/i, `${rel} must invoke resolved NODE_EXE`);
     assert.match(src, /set\s+"RESULT=%ERRORLEVEL%"[\s\S]*?pause[\s\S]*?exit\s+\/b\s+%RESULT%/i, `${rel} must capture RESULT before pause and exit with it`);
   }
-});
-
-test('W8: docs/NATIVE-HTTP-API.md summary table matches lib/native-app.js artwork header gate', () => {
-  const apiDoc = readUtf8('docs/NATIVE-HTTP-API.md');
-  const nativeApp = readUtf8('lib/native-app.js');
-
-  assert.match(nativeApp, /if\s*\(feed\s*\|\|\s*update\.count\)\s*\{[\s\S]*?'X-SWG-Artwork'[\s\S]*?'X-SWG-Artwork-Count'/);
-  const artworkRow = apiDoc.split('\n').find((line) => line.startsWith('| Artwork feed |'));
-  assert.ok(artworkRow, 'expected Artwork feed row in docs/NATIVE-HTTP-API.md');
-  assert.doesNotMatch(artworkRow, /only when `update\.count > 0`/);
-  assert.match(artworkRow, /`feed \\\|\\\| update\.count`/);
 });
 
 test('W8: PowerShell scripts parse cleanly with pwsh when installed', { skip: !hasPwsh && 'needs PowerShell (pwsh) on the PATH' }, () => {

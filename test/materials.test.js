@@ -17,20 +17,20 @@ function bgra() {
   return file;
 }
 
-test('HD deduplicates by key and transfer role, keeps authored mips and disposes each texture once',async()=>{
+test('the cache deduplicates by key and transfer role, keeps authored mips and disposes each texture once',async()=>{
   const calls=[];
-  const cache=textureCache(THREE,async(...args)=>{calls.push(args);return bgra();},true,32);
+  const cache=textureCache(THREE,async(...args)=>{calls.push(args);return bgra();});
   const first=cache.texture('shared',1);
   assert.equal(cache.texture('shared',3),first);
-  const [map,normal]=await Promise.all([first,cache.texture('shared',2,true)]);
-  assert.equal(await cache.texture('shared',4,true),normal);
+  const [map,normal]=await Promise.all([first,cache.texture('shared',2,'actor')]);
+  assert.equal(await cache.texture('shared',4,'actor'),normal);
   assert.notEqual(map,normal);
   assert.deepEqual(calls,[['shared','texture',1],['shared','texture',2]]);
   assert.equal(map.colorSpace,THREE.SRGBColorSpace);
   assert.equal(normal.colorSpace,THREE.NoColorSpace);
   let disposals=0;
   for(const image of [map,normal]){
-    assert.equal(image.anisotropy,16);
+    assert.equal(image.anisotropy,1);
     assert.equal(image.generateMipmaps,false);
     assert.equal(image.mipmaps.length,2);
     assert.equal(image.image.data,image.mipmaps[0].data);
@@ -47,7 +47,7 @@ test('HD deduplicates by key and transfer role, keeps authored mips and disposes
 
 test('stock keeps authored mip levels without anisotropy or general normal requests',async()=>{
   let calls=0;
-  const cache=textureCache(THREE,async()=>{calls++;return bgra();},false,16);
+  const cache=textureCache(THREE,async()=>{calls++;return bgra();});
   const map=await cache.texture('original',1);
   assert.equal(map.generateMipmaps,false);
   assert.equal(map.anisotropy,1);
@@ -65,13 +65,13 @@ test('partial levels recover the base, malformed normals and failed loads stay u
     if(key==='short')return bgra().subarray(0,110);
     if(key==='swap')return swap;
     throw Error('missing');
-  },true,8);
+  });
   const map=await cache.texture('partial',0);
   assert(map.generateMipmaps);
   assert.equal(map.image.width,2);
   assert.equal(map.mipmaps.length,0);
   assert((await cache.texture('swap',0)).isDataTexture);
-  for(const key of ['short','swap','missing'])assert.equal(await cache.texture(key,0,true),null);
+  for(const key of ['short','swap','missing'])assert.equal(await cache.texture(key,0,'actor'),null);
   cache.dispose();
 });
 
@@ -80,8 +80,8 @@ test('releasing the cache while a file is in flight prevents late map allocation
   let allocations=0;
   const cache=textureCache({...THREE,DataTexture:class extends THREE.DataTexture{
     constructor(...args){super(...args);allocations++;}
-  }},()=>pending.promise,true,8);
-  const result=cache.texture('incoming',1,true);
+  }},()=>pending.promise);
+  const result=cache.texture('incoming',1,'actor');
   cache.dispose();
   pending.resolve(bgra().buffer);
   assert.equal(await result,null);

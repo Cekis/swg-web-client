@@ -6,16 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import {
-  CFG_NAMES,
-  DEFAULT_MAX_DEPTH,
-  DEFAULT_MAX_FILE_BYTES,
-  DEFAULT_MAX_FILES,
-  DEFAULT_MAX_TOTAL_BYTES,
-  HD_CFG_NAMES,
-  STOCK_CFG_NAMES,
-  discoverCfgIncludes,
-  extractCfgIncludes,
-  normalizeIncludePath,
+  CFG_NAMES, EXTRA_CFG_NAMES, DEFAULT_MAX_DEPTH, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES,
+  STOCK_CFG_NAMES, discoverCfgIncludes, extractCfgIncludes, normalizeIncludePath,
 } from '../lib/native-cfg-includes.js';
 
 const sha256 = data => createHash('sha256').update(data).digest('hex');
@@ -41,8 +33,8 @@ function writeCfg(root, relPath, content) {
 describe('FILES-06 lib/native-cfg-includes.js', () => {
   it('exports constants matching lib/native-app.js conventions', () => {
     assert.deepEqual(STOCK_CFG_NAMES, ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg']);
-    assert.deepEqual(HD_CFG_NAMES, ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
-    assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, ...HD_CFG_NAMES]);
+    assert.deepEqual(EXTRA_CFG_NAMES, ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
+    assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, ...EXTRA_CFG_NAMES]);
     assert.equal(DEFAULT_MAX_DEPTH, 8);
     assert.equal(DEFAULT_MAX_FILES, 64);
     assert.equal(DEFAULT_MAX_FILE_BYTES, 1024 * 1024);

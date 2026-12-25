@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { format } from 'node:util';
 import { clientTarget } from '../lib/deployment.js';
+import { smallGame } from './fixtures/small-game.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const CPU_ENV = {
@@ -248,16 +249,16 @@ test('native-modules-check.mjs, native-render-graph-summary.mjs, and native-repo
 
 test('generate-native-pins.mjs uses basename instead of host directory path in errors', t => {
   const root = makeTemp(t, 'f5-575-pins-');
-  const hdDir = join(root, 'hd');
-  mkdirSync(hdDir, { recursive: true });
+  const game = smallGame(join(root, 'game'));
   const linkPath = join(root, 'out-link.json');
   symlinkSync(join(root, 'target.json'), linkPath);
 
   const symRes = runTool('tools/generate-native-pins.mjs', [
-    '--hd-dir', hdDir,
+    '--stock-dir', game,
     '--out-indices', linkPath,
   ]);
   assert.equal(symRes.status, 1);
+  assert.match(symRes.stderr, /Refusing to write through symlink/);
   assertNoCanary(symRes.stderr, 'generate-native-pins symlink error', [root]);
 
   const dirAsBase = join(root, 'base-dir.json');

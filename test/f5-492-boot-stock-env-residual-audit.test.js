@@ -2,17 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import {
-  artworkNotice,
-  bindArchives,
-  boot,
-  checkLaunch,
-  screenSnapshot,
-} from '../public/native/boot.mjs';
+import { bindArchives, boot, checkLaunch, screenSnapshot } from '../public/native/boot.mjs';
 import { filterStockConfig, mapStockRestore, stockLines } from '../public/native/stock.mjs';
-import { environmentPreset, environmentProfiles } from '../lib/native-environment.js';
 import { historicalFiles } from '../lib/native-historical.js';
-import { names, make, keys, shaderParts } from '../tools/native-environment-fixture.mjs';
 
 // These tests boot a stub client without archives; the page refuses that unless a test asks for it.
 globalThis.SWG_TEST_BOOT_WITHOUT_ARCHIVES = true;
@@ -29,14 +21,14 @@ const HIST_NS = 'swg-v1-historical-0123456789ab';
 const HD_NS = 'swg-v1-hd-0123456789ab';
 
 function makeBaseLaunch(edition = 'historical', overrides = {}) {
-  const hd = edition === 'hd';
+  const source = edition === 'source';
   return {
     ready: true,
     bootId: VALID_HEX32,
     edition,
-    profileNamespace: hd ? HD_NS : HIST_NS,
-    cfgs: hd ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
-    args: hd ? ['--', '@custom.cfg', '@remaster_gfx.cfg'] : ['--'],
+    profileNamespace: source ? HD_NS : HIST_NS,
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
+    args: ['--'],
     entry: 'client-fixture.mjs',
     present: 'canvas',
     archives: false,
@@ -159,25 +151,6 @@ test('STOCK-4: mapStockRestore normalizes nested dot/dot-dot aliases resolving t
   for (const path of ['profiles/user.cfg', '../user.cfg', 'sub/../../user.cfg', 'sub/../custom.cfg']) {
     assert.equal(mapStockRestore(path, dirty), dirty, `expected passthrough for ${path}`);
   }
-});
-
-test('ENV-1: environmentPreset matches terrain shader regardless of declaration order within one string', () => {
-  const reversedTerrain = 'vec4 terrainValue(vec2 uv) { return vec4(1.0); }\nvec2 tileOffset(vec2 p) { return p; }';
-  const buf = make(names, reversedTerrain);
-  const preset = environmentPreset(buf);
-  assert.ok(typeof preset === 'string' && preset.includes('[ClientTerrain]'));
-
-  // Split across two null-terminated strings must still be rejected.
-  const splitBuf = make(names, 'vec4 terrainValue(vec2 uv) {}\0vec2 tileOffset(vec2 p) {}');
-  assert.equal(environmentPreset(splitBuf), null);
-
-  // Combined profiles also succeed when terrainValue precedes tileOffset.
-  const matBlock = Buffer.from(shaderParts.join('\n') + '\0');
-  const keyBlock = Buffer.from(keys.map(k => k + '\0').join(''));
-  const combined = Buffer.concat([buf, keyBlock, matBlock]);
-  const profiles = environmentProfiles(combined);
-  assert.equal(profiles.terrain, preset);
-  assert.ok(typeof profiles.materials === 'string' && profiles.materials.endsWith('lampEmissionShoulder=1\n'));
 });
 
 test('HIST-1: historicalFiles handles non-zero-offset plain Uint8Array inputs consistently', () => {
@@ -398,8 +371,6 @@ test('BOOT-4: bindArchives rejects non-numeric _malloc returns and handles Memor
 });
 
 test('BOOT-5: artworkNotice null guard, screenSnapshot -0 normalization, onAbort Symbol, and no pagehide leak on bindArchives failure', async t => {
-  assert.equal(artworkNotice(null, new Headers()), '');
-  assert.equal(artworkNotice(undefined, new Headers()), '');
 
   const snap = screenSnapshot({
     swgScreen: { active: true, displayMs: -0, id: -0, shown: -0, failed: -0, width: 1024, height: 768 },

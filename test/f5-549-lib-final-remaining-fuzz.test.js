@@ -6,7 +6,6 @@ import vm from 'node:vm';
 import { buildoutAreas, buildoutNodes } from '../lib/buildout.js';
 import { chaseData, readChase } from '../lib/chase.js';
 import { EntityIndex } from '../lib/entities.js';
-import { inheritedStatic, staticFields } from '../lib/inherited-static.js';
 import { Interactions, menuItems, ownedItems } from '../lib/interactions.js';
 import { Inventory, ItemTemplates } from '../lib/inventory.js';
 import { previewInventory } from '../lib/preview-inventory.js';
@@ -158,7 +157,6 @@ test('asBuffer rejects fake objects, Buffer.prototype spoofs, DataView, detached
 
   // staticFields rejects hostile views & accepts offset Uint8Array
   for (const bad of hostileBuffers(Buffer.alloc(32))) {
-    assert.equal(staticFields(bad), undefined);
   }
 
 });
@@ -295,9 +293,6 @@ test('Scene, StructurePlacement, world-floor, World, rori-records, captive*, dra
 
   return Promise.resolve().then(() => {
 
-    // inheritedStatic
-    assert.equal(inheritedStatic('object/static/structure/naboo/shared_planter_naboo_theed_style_1.iff', Buffer.alloc(16), null), undefined);
-    assert.equal(inheritedStatic(Symbol('t'), Buffer.alloc(16), () => null), undefined);
 
     // world-floor
     const floor = outsideFloor({ info: { mapWidth: 100 }, height: () => 5 }, Symbol('scene'), null);
@@ -357,7 +352,6 @@ test('Scene, StructurePlacement, world-floor, World, rori-records, captive*, dra
       const buf = Buffer.alloc(len);
       for (let j = 0; j < len; j++) buf[j] = Math.floor(rng() * 256);
       assert.equal(readChase(buf), undefined);
-      assert.equal(staticFields(buf), undefined);
       let areas;
       try {
         areas = buildoutAreas(() => buf, 's');

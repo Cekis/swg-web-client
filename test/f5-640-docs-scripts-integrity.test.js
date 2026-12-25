@@ -144,9 +144,6 @@ test('native-modules-check and native-diag entrypoints install promise rejection
   assert.match(diagSrc, /main\(\)\.then\([\s\S]*process\.stderr\.write\(`ERROR: \$\{redactSecrets\(/);
   assert.doesNotMatch(diagSrc, /process\.exitCode\s*=\s*await\s+main\(\)/);
 
-  const artworkSrc = readFileSync(join(REPO_ROOT, 'tools/native-artwork.mjs'), 'utf8');
-  assert.match(artworkSrc, /console\.error\(redactSecrets\(/);
-
   const evalSrc = readFileSync(join(REPO_ROOT, 'tools/flywheel-eval.mjs'), 'utf8');
   assert.doesNotMatch(evalSrc, /appendRegularFileUtf8\(historyPath,[\s\S]*?\)\s*\+\s*'\\n',\s*'utf8'\s*\);/);
 });

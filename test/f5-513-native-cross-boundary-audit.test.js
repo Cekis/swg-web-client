@@ -8,26 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gateway } from '../server.js';
-import {
-  CFG_NAMES,
-  HD_CFG_NAMES,
-  MAX_RANGE,
-  NATIVE_ARGS,
-  NATIVE_ARGS_HISTORICAL,
-  STOCK_CFG_NAMES,
-  createNativeApp,
-  looseProgramSizes,
-  looseRootSizes,
-  validateLoose,
-} from '../lib/native-app.js';
+import { CFG_NAMES, MAX_RANGE, NATIVE_ARGS, STOCK_CFG_NAMES, createNativeApp } from '../lib/native-app.js';
 import { historicalFiles } from '../lib/native-historical.js';
-import { createArtworkFeed } from '../lib/native-artwork-feed.js';
-import { parseArtwork } from '../lib/native-artwork.js';
-import { stageArtwork, statusArtwork } from '../lib/native-artwork-store.js';
-import { readBody, readReleaseMember } from '../lib/native-release-artwork.js';
-import { artworkNotice, checkLaunch, sameLaunch } from '../public/native/boot.mjs';
+import { checkLaunch, sameLaunch } from '../public/native/boot.mjs';
 import { filterStockConfig, mapStockRestore, stockLines } from '../public/native/stock.mjs';
-import { exportArtwork } from '../tools/export-native-artwork.mjs';
 import { collectDiagnostics } from '../tools/native-diag.mjs';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -37,17 +21,6 @@ function makeTemp(t, prefix = 'swg-f513-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
-}
-
-function makeDds(tag = 1) {
-  const dds = Buffer.alloc(132);
-  dds.write('DDS ', 0);
-  dds.writeUInt32LE(124, 4);
-  dds.writeUInt32LE(1, 12);
-  dds.writeUInt32LE(1, 16);
-  dds.writeUInt32LE(32, 76);
-  dds.writeUInt32LE(tag, 128);
-  return dds;
 }
 
 function rawHttp({ port, method = 'GET', path = '/native/status.json', headers = [] }) {
@@ -221,39 +194,9 @@ test('F5-513/2: createNativeApp validates entry identically to boot.mjs checkLau
   assert.equal(sameLaunch(cfg, { ...cfg }), true);
   assert.equal(sameLaunch(cfg, { ...cfg, bootId: '0'.repeat(32) }), false);
   assert.equal(sameLaunch(cfg, { ...cfg, memory64: true }), false);
-  assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, ...HD_CFG_NAMES]);
-  assert.deepEqual(NATIVE_ARGS_HISTORICAL, ['--']);
-  assert.deepEqual(NATIVE_ARGS, ['--', '@custom.cfg', '@remaster_gfx.cfg']);
+  assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, 'custom.cfg', 'remaster_gfx.cfg']);
+  assert.deepEqual(NATIVE_ARGS, ['--']);
   assert.equal(MAX_RANGE, 524288);
-});
-
-test('F5-513/2b: client/server loose-file allow-lists and material switches match verbatim', () => {
-  const appSrc = readFileSync(join(repoRoot, 'lib/native-app.js'), 'utf8');
-  const bootSrc = readFileSync(join(repoRoot, 'public/native/boot.mjs'), 'utf8');
-  const envSrc = readFileSync(join(repoRoot, 'lib/native-environment.js'), 'utf8');
-  const grab = (src, re) => {
-    const m = re.exec(src);
-    assert.ok(m, `missing pattern ${re}`);
-    return m[0].replace(/^export\s+/, '');
-  };
-
-  for (const re of [
-    /(?:export\s+)?const looseTypes = \[[\s\S]*?\];/,
-    /(?:export\s+)?const looseRootSizes = new Map\(\[[\s\S]*?\]\);/,
-    /(?:export\s+)?const looseProgramSizes = new Map\(\[[\s\S]*?\]\);/,
-    /(?:export\s+)?function validateLoose\(rows, edition\) \{[\s\S]*?\n\}/,
-  ]) {
-    assert.equal(grab(appSrc, re), grab(bootSrc, re), `client/server mismatch for ${re}`);
-  }
-
-  const envMats = /const materialSettings = \[([\s\S]*?)\];/.exec(envSrc)?.[1]?.match(/'[^']+'/g);
-  const bootMats = /const suffix = new TextEncoder\(\)\.encode\(\[([\s\S]*?)\]/.exec(bootSrc)?.[1]?.match(/'[^']+'/g);
-  assert.equal(envMats?.length, 23);
-  assert.deepEqual(bootMats, envMats);
-
-  assert.equal(looseRootSizes.size, 4);
-  assert.equal(looseProgramSizes.size, 3);
-  assert.throws(() => validateLoose([{ name: 'defaultLights.iff', bytes: 24 }], 'historical'));
 });
 
 test('F5-513/3: stock.mjs and native-historical.js close BOM/NUL/slash-header/unclosed-section edge cases', () => {
@@ -293,95 +236,6 @@ test('F5-513/3: stock.mjs and native-historical.js close BOM/NUL/slash-header/un
     '[ClientGraphics]',
     'screenWidth=800',
   ]);
-});
-
-test('F5-513/4: artwork regex, BOM rejection, AbortSignal, and notice headers align across boundaries', async t => {
-  const artFiles = [
-    'lib/native-artwork.js',
-    'lib/native-artwork-store.js',
-    'tools/stage-release-artwork.mjs',
-    'tools/index-release-artwork.mjs',
-  ];
-  const regexRe = /const (?:allowed|member|item) = (\/\^\(\?:texture\\\/.*?\$\/);/;
-  const regexes = artFiles.map(f => regexRe.exec(readFileSync(join(repoRoot, f), 'utf8'))?.[1]);
-  assert.ok(regexes[0], 'missing artwork regex');
-  for (const r of regexes) assert.equal(r, regexes[0]);
-
-  // All artwork readers reject BOM-prefixed active.json consistently (including export-native-artwork.mjs).
-  const root = makeTemp(t);
-  const app = join(root, 'app');
-  const from = join(root, 'from');
-  const exported = join(root, 'export');
-  mkdirSync(app);
-  mkdirSync(join(from, 'texture'), { recursive: true });
-  writeFileSync(join(from, 'texture', 'sample.dds'), makeDds(7));
-  const staged = stageArtwork({ app, from });
-  assert.equal(staged.files.length, 1);
-  exportArtwork({ app, to: exported });
-  assert.equal(statusArtwork({ app }).files.length, 1);
-
-  // Inject a UTF-8 BOM into the exported target active.json: exportArtwork must reject it.
-  const targetActive = join(exported, 'active.json');
-  writeFileSync(targetActive, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), readFileSync(targetActive)]));
-  assert.throws(() => exportArtwork({ app, to: exported }), SyntaxError);
-
-  // parseArtwork rejects BOM-prefixed JSON directly.
-  assert.throws(() => parseArtwork('\ufeff{"version":1,"files":[]}'), SyntaxError);
-
-  // AbortSignal cancellation propagates cleanly in readBody, readReleaseMember, and createArtworkFeed.
-  const preAborted = new AbortController();
-  preAborted.abort();
-  let cancelled = false;
-  const fakeRes = {
-    body: {
-      async cancel() { cancelled = true; },
-      async *[Symbol.asyncIterator]() { yield Buffer.from('abc'); },
-    },
-    redirected: false,
-    headers: new Headers({ 'content-encoding': 'identity', 'content-length': '3' }),
-  };
-  await assert.rejects(() => readBody(fakeRes, 16, preAborted.signal));
-  assert.equal(cancelled, true);
-
-  await assert.rejects(() =>
-    readReleaseMember(
-      () => { throw Error('should not fetch after abort'); },
-      {
-        url: 'https://github.com/Akilleez-QA/swg-web-client/releases/download/tag/a.tre',
-        total: 100,
-        offset: 36,
-        packed: 10,
-        method: 0,
-        bytes: 10,
-        sha256: '0'.repeat(64),
-      },
-      preAborted.signal,
-    ),
-  );
-
-  const feed = createArtworkFeed(app, 'https://publisher.example.test/', async () =>
-    new Response(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"version":1,"files":[]}')]), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    }),
-  );
-  const feedRes = await feed(() => {});
-  assert.equal(feedRes.status, 'offline');
-
-  // artworkNotice matches gateway X-SWG-Artwork / X-SWG-Artwork-Count contract.
-  const hdCfg = { edition: 'hd', memory64: true };
-  assert.equal(
-    artworkNotice(hdCfg, new Headers({ 'X-SWG-Artwork': 'current', 'X-SWG-Artwork-Count': '2' })),
-    ' Selected 2 verified artwork files.',
-  );
-  assert.equal(
-    artworkNotice(hdCfg, new Headers({ 'X-SWG-Artwork': 'offline', 'X-SWG-Artwork-Count': '0' })),
-    ' Artwork update unavailable. Using installed files.',
-  );
-  assert.equal(
-    artworkNotice({ edition: 'historical', memory64: true }, new Headers({ 'X-SWG-Artwork': 'current', 'X-SWG-Artwork-Count': '1' })),
-    '',
-  );
 });
 
 test('F5-513/5: docs/ARCHITECTURE-64BIT.md and docs/NATIVE-HTTP-API.md match actual sizes and contracts', () => {

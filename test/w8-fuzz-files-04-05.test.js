@@ -27,14 +27,8 @@ import {
   validateArchiveMagic,
 } from '../lib/native-archives.js';
 import {
-  ALLOWED_EXTENSIONS,
-  BLOCKED_EXTENSIONS,
-  DEFAULT_LOOSE_POLICY,
-  indexLooseOverrides,
-  normalizeLoosePolicy,
-  parseSearchEntries,
-  toLooseManifestRows,
-  validateRelativePath,
+  ALLOWED_EXTENSIONS, BLOCKED_EXTENSIONS, DEFAULT_LOOSE_POLICY, indexLooseOverrides, normalizeLoosePolicy,
+  parseSearchEntries, validateRelativePath,
 } from '../lib/native-loose.js';
 
 // Deterministic Mulberry32 PRNG (no Math.random()).
@@ -697,15 +691,6 @@ test('FILES-05 security: hardlinks, symlinks, FIFOs, case collisions, depth cap,
   assert.equal(names.includes('valueof.dds'), true);
   assert.equal(names.includes('hasownproperty.dds'), true);
 
-  // toLooseManifestRows strips extra props, sorts deterministically, rejects invalid inputs.
-  const rows = toLooseManifestRows(res);
-  assert.equal(rows.length, res.files.length);
-  for (const row of rows) {
-    assert.deepEqual(Object.keys(row).sort(), ['bytes', 'name', 'sha256']);
-  }
-  assert.throws(() => toLooseManifestRows(null), TypeError);
-  assert.throws(() => toLooseManifestRows({}), TypeError);
-  assert.throws(() => toLooseManifestRows({ files: 'bad' }), TypeError);
 
   // Hardlinked and FIFO cfg files rejected cleanly.
   const cfgRoot = makeTempRoot(t, 'w8-fuzz-f05-cfg-');
@@ -725,7 +710,7 @@ test('FILES-05 security: hardlinks, symlinks, FIFOs, case collisions, depth cap,
   const norm = normalizeLoosePolicy(evilPolicy);
   assert.equal(norm.maxFiles, 10);
   const evilRootObj = JSON.parse('{"__proto__":{"polluted":true},"path":"proto","priority":50}');
-  const rootRes = indexLooseOverrides(root, 'hd', { roots: [evilRootObj, null, 42, { path: 'proto', sku: 32 }, { path: 'proto', priority: 10000 }], policy: evilPolicy });
+  const rootRes = indexLooseOverrides(root, 'source', { roots: [evilRootObj, null, 42, { path: 'proto', sku: 32 }, { path: 'proto', priority: 10000 }], policy: evilPolicy });
   assert.equal(rootRes.rejected.some(r => r.reason === 'invalid_sku'), true);
   assert.equal(rootRes.rejected.some(r => r.reason === 'invalid_priority'), true);
   assertPrototypeClean();
@@ -742,7 +727,7 @@ test('FILES-05 fuzz: enforces MAX_MOUNTS (256), blocked/double extensions, and s
     writeRel(root, `${dirName}/a.dds`, Buffer.alloc(4, i & 0xff));
     cfgLines.push(`searchPath_00_${i}=${dirName}`);
   }
-  const mountRes = indexLooseOverrides(root, 'hd', { configText: cfgLines.join('\n') });
+  const mountRes = indexLooseOverrides(root, 'source', { configText: cfgLines.join('\n') });
   const maxMountRejects = mountRes.rejected.filter(r => r.reason === 'max_mounts');
   assert.equal(maxMountRejects.length, 9);
   assert.equal(mountRes.files.length, 1);
@@ -763,7 +748,7 @@ test('FILES-05 fuzz: enforces MAX_MOUNTS (256), blocked/double extensions, and s
   writeRel(extRoot, 'ov/ok2.msh', Buffer.alloc(10, 3));
   writeRel(extRoot, 'ov/ok3.sht', Buffer.alloc(10, 4));
 
-  const extRes = indexLooseOverrides(extRoot, 'hd', {
+  const extRes = indexLooseOverrides(extRoot, 'source', {
     roots: ['ov'],
     policy: { maxFileBytes: 15, maxTotalBytes: 20 },
   });
@@ -792,7 +777,7 @@ test('FILES-05 BUG repro: parseSearchEntries trims VT/FF control chars before va
 test('FILES-05 BUG repro: isBlockedFileName double-extension check ignores policy.extraBlocked', t => {
   const root = makeTempRoot(t);
   writeRel(root, 'ov/a.custom.dds', 'payload');
-  const res = indexLooseOverrides(root, 'hd', {
+  const res = indexLooseOverrides(root, 'source', {
     roots: ['ov'],
     policy: { blockedExtensions: ['.custom'] },
   });
