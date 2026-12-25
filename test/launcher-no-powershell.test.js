@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listenerPid, nativeAppArgs, startUrls, taskImage, webPort } from '../tools/launcher.mjs';
+import { folderAnswer, listenerPid, nativeAppArgs, startUrls, taskImage, webPort } from '../tools/launcher.mjs';
 import { PICKER_COMMAND } from '../lib/game-files.js';
 
 test('listenerPid finds the owner of the loopback listener only', () => {
@@ -73,7 +73,7 @@ test('a native app without indices.json is refused at packaging and accepted at 
   assert.doesNotMatch(readFileSync('server.js', 'utf8'), /indices\.json/, 'the gateway starts without it and says nothing');
 });
 
-test('start opens /native/ with a valid native-app folder, / otherwise, and names both', t => {
+test('start opens the start page, also with a valid native-app folder, and names both', t => {
   assert.deepEqual(startUrls(8787, []), { web: 'http://127.0.0.1:8787/', native: null, open: 'http://127.0.0.1:8787/' });
   const root = mkdtempSync(join(tmpdir(), 'swg-launcher-open-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -81,9 +81,16 @@ test('start opens /native/ with a valid native-app folder, / otherwise, and name
   writeFileSync(join(root, 'native-app', 'SwgClient.mjs'), '');
   writeFileSync(join(root, 'native-app', 'SwgClient.wasm'), '');
   assert.deepEqual(startUrls(8787, nativeAppArgs(root)),
-    { web: 'http://127.0.0.1:8787/', native: 'http://127.0.0.1:8787/native/', open: 'http://127.0.0.1:8787/native/' });
+    { web: 'http://127.0.0.1:8787/', native: 'http://127.0.0.1:8787/native/', open: 'http://127.0.0.1:8787/' });
   const src = readFileSync('tools/launcher.mjs', 'utf8');
   assert.match(src, /console\.log\('SWG Web Client  %s', urls\.web\)/);
   assert.match(src, /console\.log\('Native client   %s', urls\.native\)/);
   assert.match(src, /openBrowser\(urls\.open\)/);
+});
+
+test('Set Game Folder says what each client needs, and never counts what it did not count', () => {
+  assert.deepEqual(folderAnswer({ ready: true, issue: 'startup', detail: 'client.cfg' }, true), [1, 'Cannot use that game folder (client.cfg). Choose the folder your game starts from.']);
+  assert.match(folderAnswer({ ready: false, issue: 'index', detail: 'sku0_client.toc' }, false)[1], /^Cannot use that SWG installation \(sku0_client\.toc\)\./);
+  assert.deepEqual(folderAnswer({ ready: true, archives: 3, folder: 'C:\\SWG' }, true), [0, 'Found 3 game archives. Saved C:\\SWG']);
+  assert.deepEqual(folderAnswer({ ready: true, count: 9, archives: 3, folder: 'C:\\SWG' }, false), [0, 'Verified 9 assets in 3 archives. Saved C:\\SWG']);
 });

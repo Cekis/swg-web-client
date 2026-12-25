@@ -48,10 +48,6 @@ same gateway directly with the bundled Node runtime. Press Ctrl+C in its
 command window to stop it.
 Read docs/PLAYING.md for details. Keep this prototype on your own computer.
 
-If Start Web Client.cmd is unavailable, Start Web Client Direct.cmd runs the
-same gateway directly with the bundled Node runtime. Press Ctrl+C in its
-command window to stop it.
-
 Third-party licenses and notices:
 - THIRD-PARTY-NOTICES.txt — notices for Three.js and optional /native/ components
 - COPYING.LGPLv2.1        — GNU Lesser General Public License v2.1 (FFmpeg)

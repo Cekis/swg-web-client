@@ -111,12 +111,20 @@ function openBrowser(url) {
   child.unref();
 }
 
-// Where the browser opens: /native/ when this package has a valid native-app folder, / otherwise.
-// The start page itself never links to /native/ (isolation), so the launcher is the way in.
+// The browser opens the start page: game folder, server and sign-in. With a valid native-app folder, signing in there
+// opens the original client; its own page needs a game folder first.
 export function startUrls(port, nativeArgs) {
   const web = `http://127.0.0.1:${port}/`;
   const native = nativeArgs.length ? web + 'native/' : null;
-  return { web, native, open: native ?? web };
+  return { web, native, open: web };
+}
+
+// What Set Game Folder says: exit code and text.
+export function folderAnswer(result, native) {
+  const what = result.detail || result.issue;
+  if (result.issue) return [1, native ? `Cannot use that game folder (${what}). Choose the folder your game starts from.`
+    : `Cannot use that SWG installation (${what}). Check the game folder, sku0_client.toc and TRE archives.`];
+  return [0, (Number.isFinite(result.count) ? `Verified ${result.count} assets in ${result.archives} archives.` : `Found ${result.archives} game archives.`) + ` Saved ${result.folder}`];
 }
 
 async function start(port) {
@@ -177,23 +185,25 @@ async function folder(port) {
   const answer = (await rl.question('Paste the game folder path (Explorer: Shift+right-click > Copy as path),\nor press Enter to pick it in a window: ')).trim();
   rl.close();
   const { GameFiles, installationFolder } = await import('../lib/game-files.js');
+  const native = nativeAppArgs(ROOT).length > 0;
   let path;
   if (answer) {
-    path = installationFolder(answer, 'win32', nativeAppArgs(ROOT).length > 0);
+    path = installationFolder(answer, 'win32', native);
     if (!path) {
       console.error('That is not a full folder path (a drive letter, then the folders).');
       return 1;
     }
   }
-  const files = new GameFiles({ native: nativeAppArgs(ROOT).length > 0 });
+  const files = new GameFiles({ native });
   try {
     const previous = await files.status();
     const result = await files.choose(undefined, path);
     if (result === previous) console.log('Folder selection cancelled.');
-    else if (result.issue) {
-      console.error('Cannot use that SWG installation (%s). Check the game folder, sku0_client.toc and TRE archives.', result.detail || result.issue);
-      return 1;
-    } else console.log('Verified %d assets in %d archives. Saved %s', result.count, result.archives, result.folder);
+    else {
+      const [code, text] = folderAnswer(result, native);
+      console[code ? 'error' : 'log'](text);
+      return code;
+    }
     return 0;
   } finally { files.close(); }
 }

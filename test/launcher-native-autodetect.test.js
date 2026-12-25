@@ -20,6 +20,7 @@ test('WebClient.ps1 auto-detects confined native-app/SwgClient.mjs with shared p
 test('host/Portable.txt documents optional native WASM client cleanly', () => {
   const text = readFileSync('host/Portable.txt', 'utf8');
   assert.match(text, /Optional native WASM client:/);
+  assert.equal(text.split('If Start Web Client.cmd is unavailable').length, 2, 'said once');
   assert.match(text, /native-app/);
   assert.match(text, /\/native\//);
   assert.doesNotMatch(text, /\/home\/|\/mnt\/|\/Users\/|\/tmp\//);
