@@ -1921,7 +1921,8 @@ function watchRuntimeErrors(config, onFault) {
   };
 }
 // LOST-CARD-01: the browser took the graphics card away (driver reset, sleep, card full). The game cannot draw any more, so it is
-// ended as after a crash: its connections close, the relay says goodbye to the server for it, and no character stays behind.
+// ended as after a crash: its connections close and the relay sends the native client's goodbye packet for it. That is no safe
+// logout: the server decides how long the character stays (three minutes by default), so the message promises nothing.
 // A second loss within a few minutes gets advice instead of another start. The tab remembers only the time of the loss.
 const CARD_LOST_KEY = 'swgCardLost', CARD_LOST_AGAIN_MS = 5 * 60 * 1000;
 function noteCardLost(now = Date.now()) {
@@ -1930,7 +1931,7 @@ function noteCardLost(now = Date.now()) {
   return last > 0 && now >= last && now - last < CARD_LOST_AGAIN_MS;
 }
 function cardLostText({ again, hd }) {
-  const what = 'The connection to the server was closed, so your character does not stay behind.';
+  const what = 'The connection to the server was closed. As after any lost connection, your character may stay in the world for a few minutes.';
   if (again) return `The graphics card was lost again within a few minutes. ${what} The card is probably short of memory. ` +
     `Close other programs and tabs that use it, then play in a smaller window${hd ? ', or start in Classic, which needs far less memory. Your HD files stay, and the game\'s graphics options turn HD on again' : ''}.`;
   return `The browser lost the graphics card, so the game had to stop. ${what} After the restart you sign in again and choose your character.`;

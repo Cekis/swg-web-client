@@ -69,7 +69,8 @@ test('a lost card: message, one button, the client is ended once, no restart by 
   g.els.canvas.fire('webglcontextlost');
   assert.equal(state.ended, 1, 'the threads and with them the connection end');
   assert.match(g.els.status.textContent, /lost the graphics card/);
-  assert.match(g.els.status.textContent, /connection to the server was closed/);
+  assert.match(g.els.status.textContent, /connection to the server was closed\. As after any lost connection, your character may stay in the world for a few minutes\./);
+  assert.doesNotMatch(g.els.status.textContent, /stay behind|logged out/, 'the server decides that, not the page');
   assert.match(g.els.status.textContent, /you sign in again and choose your character/);
   assert.equal(g.els.status.hidden, false);
   assert.equal(g.els.status.attributes.role, 'alert');
