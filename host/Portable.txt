@@ -49,7 +49,7 @@ command window to stop it.
 Read docs/PLAYING.md for details. Keep this prototype on your own computer.
 
 Third-party licenses and notices:
-- THIRD-PARTY-NOTICES.txt — notices for Three.js and optional /native/ components
-- COPYING.LGPLv2.1        — GNU Lesser General Public License v2.1 (FFmpeg)
-- runtime/LICENSE         — bundled Node.js runtime license
-- node_modules/three/LICENSE — bundled Three.js MIT license
+- THIRD-PARTY-NOTICES.txt - notices for Three.js and optional /native/ components
+- COPYING.LGPLv2.1        - GNU Lesser General Public License v2.1 (FFmpeg)
+- runtime/LICENSE         - bundled Node.js runtime license
+- node_modules/three/LICENSE - bundled Three.js MIT license

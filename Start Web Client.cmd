@@ -2,6 +2,12 @@
 setlocal DisableDelayedExpansion
 set "NoDefaultCurrentDirectoryInExePath=1"
 if not defined SystemRoot exit /b 1
+if not exist "%~dp0tools\launcher.mjs" (
+    echo Please unpack the ZIP first: right-click it and choose Extract All.
+    echo Then run this file again from the new folder.
+    pause
+    exit /b 1
+)
 rem Runs tools\launcher.mjs with node.exe, so it works under the default Windows script policy.
 set "NODE_EXE="
 set "NODE_ATTR="

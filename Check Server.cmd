@@ -2,6 +2,12 @@
 setlocal DisableDelayedExpansion
 set "NoDefaultCurrentDirectoryInExePath=1"
 if not defined SystemRoot exit /b 1
+if not exist "%~dp0check.js" (
+    echo Please unpack the ZIP first: right-click it and choose Extract All.
+    echo Then run this file again from the new folder.
+    pause
+    exit /b 1
+)
 set "NODE_EXE="
 if exist "%~dp0runtime\node.exe" (
     set "NODE_EXE=%~dp0runtime\node.exe"
