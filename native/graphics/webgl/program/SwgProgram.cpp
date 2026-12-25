@@ -122,14 +122,21 @@ extern "C" void swg_program_opacity(float a){opacity=a;}
 extern "C" void swg_program_quick(bool on){quick=on;}
 // R5-GROUND-07: the next links are for a pass whose alpha test is off. Their pixel text loses the line of that test. It did
 // nothing, but with a "discard" in the text a chip that draws in tiles must compute pixels which something nearer covers later.
+#ifdef __EMSCRIPTEN__
+#define SWG_SAID_KEEP __attribute__((used,visibility("default")))
+#else
+#define SWG_SAID_KEEP
+#endif
 static bool untested=false;static unsigned freed=0,kept=0; // texts without the line, and those where it was not found
 extern "C" void swg_program_untested(bool on){untested=on;}
-extern "C" unsigned swg_program_untested_count(int what){return what?kept:freed;}
+extern "C" SWG_SAID_KEEP unsigned swg_program_untested_count(int what){return what?kept:freed;}
+// One line at 1, 2, 4, 8 ... texts, so that a tester can see in the console that the switch does something.
+static void sayUntested(){unsigned const n=freed+kept;if(!(n&(n-1)))fprintf(stderr,"SWG untestedPrograms: %u programs without the test, line not found in %u\n",freed,kept);}
 static void dropTest(SwgGLSL&ps){
  static char const from[]="if(cmp==1||(cmp==2&&a>=ref)",to[]="(cmp==7&&a<ref))discard;";
  char*const at=ps.bytes?strstr(ps.bytes,from):nullptr,*const end=at?strstr(at,to):nullptr;
- if(!end||memchr(at,'\n',size_t(end-at))||strstr(end+1,from)){++kept;return;}
- memset(at,' ',size_t(end-at)+sizeof to-1);++freed;
+ if(!end||memchr(at,'\n',size_t(end-at))||strstr(end+1,from)){++kept;sayUntested();return;}
+ memset(at,' ',size_t(end-at)+sizeof to-1);++freed;sayUntested();
 }
 static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char* pn,const void* p,size_t np,const NativeMaterial::Case* enhanced,unsigned mode,bool
 #ifdef SWG_NATIVE_TERRAIN

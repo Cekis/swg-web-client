@@ -528,6 +528,7 @@ static void compare(UnitState const&k,UnitState const&o,UnitState::Result r,Stat
 template<class T> bool bindUnit(int unitNo,StaticShader const&s,T const&stage,Tex**out=nullptr,PS const*pixel=nullptr,Known*known=nullptr){
  UnitState o;auto r=UnitState::Good;
  bool const again=known&&Knowing::recall(*known,unitNo,stage,*pixel,o);
+ if(known)Knowing::saw(again);
  if(!again||Knowing::how()==2){
   UnitState const k=o;o=UnitState();
   r=unitState(unitNo,s,stage,out!=nullptr,pixel,o);
@@ -771,7 +772,7 @@ static void apply(Shader&state,StaticShader const&s,Pass const&p,unsigned role){
 // the same. Asked once, before the first link: a pass keeps the program it was linked with.
 extern "C" void swg_program_untested(bool);
 struct Untested{
- static bool on(){static bool const v=ConfigFile::getKeyBool("NextGen/Renderer","untestedPrograms",false);return v;}
+ static bool on(){static bool const v=[]{bool const b=ConfigFile::getKeyBool("NextGen/Renderer","untestedPrograms",false);fprintf(stderr,"SWG untestedPrograms %s\n",b?"on":"off");return b;}();return v;}
  explicit Untested(bool testEnabled){swg_program_untested(on()&&!testEnabled);}
  ~Untested(){swg_program_untested(false);}
 };

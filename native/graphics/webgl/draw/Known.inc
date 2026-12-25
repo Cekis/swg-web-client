@@ -25,7 +25,14 @@ namespace Knowing {
  static struct{double asked,known,compared,differ,colours,coloursDiffer,global;}count={};
  static int how(){
   static int const &v=SwgLive::keep("rememberedPictures",ConfigFile::getKeyInt("NextGen/Renderer","rememberedPictures",0));
+  static bool const said=std::fprintf(stderr,"SWG rememberedPictures %d\n",v)>0;(void)said;
   return v;
+ }
+ // For a tester, with 1 as well as 2: a line at 1000, 8000, 64000 ... asked units. Never reached with 0.
+ static double units=0,remembered=0,nextLine=1000;
+ static void saw(bool again){
+  units++;if(again)remembered++;
+  if(units>=nextLine){nextLine*=8;std::fprintf(stderr,"SWG rememberedPictures: %.0f of %.0f units remembered\n",remembered,units);}
  }
  static bool regular(Texture const&t){return !t.isRenderTarget()&&!t.isCubeMap()&&!t.isVolumeMap()&&t.getMipmapLevelCount()>=2;}
  static void tell(){
@@ -37,3 +44,4 @@ namespace Knowing {
  }
 }
 }
+extern "C" EMSCRIPTEN_KEEPALIVE double swg_remembered_pictures(int what){return what?Web::Knowing::units:Web::Knowing::remembered;}
