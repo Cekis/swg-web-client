@@ -272,6 +272,7 @@ if (typeof document.addEventListener === 'function') {
 }
 
 let filesReady = false;
+let nativeStops = false;   // a file is missing without which the native client stops; the browser client may still work
 let selectingFolder = false;
 
 function fileIssue({ issue, detail, ready }) {
@@ -287,6 +288,8 @@ function fileIssue({ issue, detail, ready }) {
     templates: 'The game archives are missing a readable object template table.',
     reader: 'The model reader could not load a character mesh. Check the installation and try again.',
     unreadable: 'These game files could not be read. Check the installation and folder permissions.',
+    files: /, | and /.test(detail) ? 'These game files are missing from the folder: ' + detail + '. Add them, or choose the folder that has them.'
+      : 'This game file is missing from the folder: ' + detail + '. Add it, or choose the folder that has it.',
     settings: 'Could not read game-folders.json. Choose the installation again.',
     save: 'Cannot save the folder. Extract the web client to a writable folder and try again.',
   };
@@ -297,6 +300,7 @@ function fileIssue({ issue, detail, ready }) {
 function displayFiles(result) {
   const { ready, folder, count, archives } = result;
   filesReady = Boolean(ready);
+  nativeStops = Boolean(ready && result.missing && preset?.native);
   const section = $('client-files');
   section.classList.toggle('ready', filesReady);
   section.setAttribute('aria-busy', 'false');
@@ -314,9 +318,14 @@ function displayFiles(result) {
   $('choose-folder').className = filesReady ? 'link' : 'primary';
   $('choose-folder').querySelector('span').textContent = filesReady ? 'Change folder' : 'Choose client folder';
   $('recheck-folder').hidden = filesReady;
+  if (nativeStops) {
+    $('files-label').textContent = 'Game files missing';
+    $('folder-error').textContent = [error, fileIssue({ issue: 'files', detail: result.missing })].filter(Boolean).join(' ');
+    $('folder-error').hidden = $('recheck-folder').hidden = false;
+  }
   if (preset?.native) showNativeSignIn();
   $('sign-in-fields').hidden = $('sign-in-fields').disabled = !filesReady;
-  submit.disabled = !filesReady || checking || !preset;
+  submit.disabled = !filesReady || nativeStops || checking || !preset;
 }
 
 // With the native client installed, signing in here opens it and signs in to the game, with the
@@ -606,7 +615,7 @@ function serverChanged() {
 function setServerBusy(busy) {
   serverBusy = Boolean(busy);
   for (const control of [host, port, useLocal, $('refresh'), $('check')]) control.disabled = busy;
-  submit.disabled = busy || !filesReady || selectingFolder;
+  submit.disabled = busy || !filesReady || nativeStops || selectingFolder;
   syncSelectButtons();
 }
 

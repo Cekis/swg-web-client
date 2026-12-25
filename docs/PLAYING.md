@@ -15,7 +15,7 @@ Use **Change folder** to switch installations. If a drive was disconnected or fi
 
 **With the original client,** any folder it can start from is accepted:
 
-- It reads `client.cfg` and the settings files it includes, and uses the archives they name. No archive is required by name, and an archive that is named but absent is skipped. An archive that a `.toc` file needs must be there; the page names it if it is not.
+- It reads `client.cfg` and the settings files it includes, and uses the archives they name. No archive is required by name, and an archive that is named but absent is skipped. An archive that a `.toc` file needs must be there, and so must the `.toc` file that lists the game's start files (usually `sku0_client.toc`); the start page names what is missing, and **Sign in** stays off until it is there.
 - Separate game files in subfolders, such as `texture/` or `string/`, are used and win over the archives.
 - The folder may be a link, or one level above or below the real game folder.
 - On Windows, a shared folder (`\\computer\share\SWG`) or a network drive is accepted.

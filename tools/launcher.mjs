@@ -133,7 +133,8 @@ export function folderAnswer(result, native) {
   const what = result.detail || result.issue;
   if (result.issue) return [1, native ? `Cannot use that game folder (${what}). Choose the folder your game starts from.`
     : `Cannot use that SWG installation (${what}). Check the game folder, sku0_client.toc and TRE archives.`];
-  return [0, (Number.isFinite(result.count) ? `Verified ${result.count} assets in ${result.archives} archives.` : `Found ${result.archives} game archives.`) + ` Saved ${result.folder}`];
+  return [0, (Number.isFinite(result.count) ? `Verified ${result.count} assets in ${result.archives} archives.` : `Found ${result.archives} game archives.`) + ` Saved ${result.folder}` +
+    (native && result.missing ? ` Missing: ${result.missing}. The game cannot start without that.` : '')];
 }
 
 async function start(port) {
