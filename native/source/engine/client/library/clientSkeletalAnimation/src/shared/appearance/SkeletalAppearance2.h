@@ -84,6 +84,15 @@ public:
 
 	static void   setContainsDestroyedAttachmentWearableCallback(ContainsDestroyedAttachmentWearableCallback callback);
 
+	/// Says whether the mesh of a person may wait for its turn, see ClientSkeletalAnimation/personBuildMilliseconds.
+	enum BuildTurn { BT_mayWait, BT_atOnce, BT_mustWait };
+	typedef BuildTurn (*BuildTurnFunction)(Object const &object);
+	static void   setBuildTurnFunction(BuildTurnFunction function);
+	static void   getBuildTurnCounts(int &built, int &waited, int &timeLimitReached, float &longestWait);
+	bool          isWaitingForBuildTurn() const;
+	bool          isHeldBackUntilItsTurn() const;
+	bool          hasBeenDrawn() const;
+
 	static void   getMaximumDesiredDetailLevel(bool &enabled, int &lodIndex);
 	static void   setMaximumDesiredDetailLevel(bool enabled, int lodIndex);
 
@@ -356,6 +365,8 @@ private:
 	void                              fetchOwnedMeshGeneratorsForDetailLevel(const SkeletalAppearanceTemplate &appearanceTemplate, int lodIndex, MeshGeneratorVector &meshGenerators);
 	bool                              areAllMeshGeneratorsReadyForDetailLevel(int lodIndex) const;
 	bool                              areShaderPrimitivesReadyForDetailLevel(int lodIndex) const;
+	void                              setExtentWhileWaiting() const;
+	bool                              isItsTurnToBuild(int lodIndex) const;
 
 	void                              buildCompositeMesh(CompositeMesh &compositeMesh, int lodIndex) const;
 	void                              addSkeletonSegments(Skeleton &skeleton, int lodIndex);

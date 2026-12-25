@@ -1151,7 +1151,8 @@ void CuiObjectTextManager::computeBestFitBoxExtent (const Object & foundObject, 
 	
 	if (skelApp)
 	{
-		const Skeleton * const skeleton = skelApp->getDisplayLodSkeleton ();
+		//-- Asking for the skeleton of somebody who is not built yet would build him now, only for his name.
+		const Skeleton * const skeleton = skelApp->isHeldBackUntilItsTurn () ? 0 : skelApp->getDisplayLodSkeleton ();
 		static const ConstCharCrcString s_head ("head");
 		const Transform * const headTransform = (skeleton ? skeleton->findTransform (s_head) : 0);
 		if (headTransform)

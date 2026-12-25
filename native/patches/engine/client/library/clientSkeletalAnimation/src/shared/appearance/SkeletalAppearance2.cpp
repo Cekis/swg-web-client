@@ -61,6 +61,7 @@
 #include "sharedDebug/Profiler.h"
 #include "sharedDebug/ProfilerTimer.h"
 #include "sharedFoundation/ConstCharCrcLowerString.h"
+#include "sharedFile/AsynchronousLoader.h"
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/FrameRule.h"
@@ -185,6 +186,85 @@ namespace SkeletalAppearance2Namespace
 	int   s_maximumDesiredDetailLevelIndex;
 
 	bool  s_uiContextEnabled;
+
+	// Building a person's mesh takes milliseconds.  With personBuildMilliseconds > 0 the people who come into view
+	// share that time per picture, largest on the screen first; the others are drawn some pictures later, complete.
+	struct BuildWait
+	{
+		double since;      // seconds
+		int    picture;    // last picture in which it was asked for
+		float  size;       // on the screen
+		bool   mustWait;   // for somebody else, however large he is himself
+		Vector heldMaximum; // of the size he was given while he waits
+		float  heldScale;
+	};
+	typedef std::map<SkeletalAppearance2 const *, BuildWait>  BuildWaitMap;
+
+	SkeletalAppearance2::BuildTurnFunction  s_buildTurnFunction;
+	BuildWaitMap  s_buildWaits;
+	int           s_buildPicture = -1;
+	double        s_buildSpentMilliseconds;     // for all meshes made in this picture, whoever asked for them
+	float         s_buildSmallestNext;          // size of the last one who may be built in this picture while larger ones wait
+	bool          s_buildAskedByDrawing;
+	float         s_buildAskedSize;
+	int           s_buildCount;
+	int           s_buildWaitedCount;
+	int           s_buildLimitCount;
+	float         s_buildLongestWait;
+
+	float getBuildMilliseconds()
+	{
+		static float const s_milliseconds = ConfigFile::getKeyFloat("ClientSkeletalAnimation", "personBuildMilliseconds", 0.0f);
+		return s_milliseconds;
+	}
+
+	double getBuildClockSeconds()
+	{
+		ProfilerTimer::Type now;
+		ProfilerTimer::Type frequency;
+		ProfilerTimer::getCalibratedTime(now, frequency);
+		return frequency > 0 ? static_cast<double>(now) / static_cast<double>(frequency) : 0.0;
+	}
+
+	// Once per picture: forget who is no longer asked for, and find the size from which on somebody may be built.
+	void beginBuildPicture()
+	{
+		int const picture = Os::getNumberOfUpdates();
+		if (picture == s_buildPicture)
+			return;
+
+		std::vector<float> sizes;
+		for (BuildWaitMap::iterator it = s_buildWaits.begin(); it != s_buildWaits.end();)
+		{
+			if (it->second.picture < picture - 1)
+				s_buildWaits.erase(it++);
+			else
+			{
+				// Who waits for somebody else must not keep him back.
+				if (!it->second.mustWait)
+					sizes.push_back(it->second.size);
+				++it;
+			}
+		}
+
+		// The largest few of the last picture go first.
+		size_t const first = 4;
+		s_buildSmallestNext = 0.0f;
+		if (sizes.size() > first)
+		{
+			std::sort(sizes.begin(), sizes.end());
+			s_buildSmallestNext = 0.9f * sizes[sizes.size() - first]; // they move while they wait
+		}
+
+		s_buildPicture           = picture;
+		s_buildSpentMilliseconds = 0.0;
+	}
+
+	struct BuildAskedByDrawing
+	{
+		explicit BuildAskedByDrawing(float size) { s_buildAskedByDrawing = true; s_buildAskedSize = size; }
+		~BuildAskedByDrawing() { s_buildAskedByDrawing = false; }
+	};
 
 	int const totalShaderColors = 3;
 	int const qualityPerShader = 4;
@@ -1204,6 +1284,9 @@ SkeletalAppearance2::SkeletalAppearance2(const SkeletalAppearanceTemplate *newAp
 
 SkeletalAppearance2::~SkeletalAppearance2(void)
 {
+	if (!s_buildWaits.empty())
+		s_buildWaits.erase(this);
+
 	if(m_blueGlowieShaderTemplate)
 	{
 		m_blueGlowieShaderTemplate->release();
@@ -1582,6 +1665,7 @@ void SkeletalAppearance2::render() const
 	}
 
 	bool skipRender = (screenDiameterFraction <= noRenderScreenFraction);
+	BuildAskedByDrawing const buildAskedByDrawing(screenDiameterFraction);
 
 	/*if(s_maximumDesiredDetailLevelEnabled)
 	{
@@ -1691,11 +1775,14 @@ void SkeletalAppearance2::render() const
 			bool const readyForRender = const_cast<SkeletalAppearance2*>(this)->rebuildOrAdjustDisplayLodIndex();
 			if (!readyForRender)
 			{
+				// Somebody who only waits for his turn starts to fade in when he is there, as if he had come now.
+				bool const waitsForTurn = isWaitingForBuildTurn();
+
 				// This appearance simply is not ready to render right now.  At least one of its owned or worn
 				// mesh generators is not finished asynchronously loading.
 
 				//-- Handle fade-in state trigger.
-				if (m_fadeState == FS_uninitialized)
+				if (m_fadeState == FS_uninitialized && !waitsForTurn)
 				{
 					// This is the first time this appearance is trying to render itself.
 					// Move fade in to "waiting for async loading to complete" state.
@@ -2185,6 +2272,8 @@ bool SkeletalAppearance2::rebuildIfDirtyAndAvailable()
 
 void SkeletalAppearance2::rebuildMesh(int lodIndex)
 {
+	double const buildStart = getBuildMilliseconds() > 0.0f ? getBuildClockSeconds() : 0.0;
+
 	FileEdition::Scope const editionScope(m_fileEdition);
 
 	NP_PROFILER_AUTO_BLOCK_DEFINE("SkeletalAppearance2::rebuildMesh");
@@ -2349,6 +2438,21 @@ void SkeletalAppearance2::rebuildMesh(int lodIndex)
 
 	//-- Update extent.
 	updateExtentWithLod(m_extent, lodIndex);
+
+	if (getBuildMilliseconds() > 0.0f)
+	{
+		beginBuildPicture();
+		double const now = getBuildClockSeconds();
+		s_buildSpentMilliseconds += (now - buildStart) * 1000.0;
+		++s_buildCount;
+		BuildWaitMap::iterator const it = s_buildWaits.find(this);
+		if (it != s_buildWaits.end())
+		{
+			++s_buildWaitedCount;
+			s_buildLongestWait = std::max(s_buildLongestWait, static_cast<float>(now - it->second.since));
+			s_buildWaits.erase(it);
+		}
+	}
 
 #if PRODUCTION == 0
 	//-- Stop recording time spent in function.
@@ -4279,6 +4383,15 @@ void SkeletalAppearance2::updateExtentWithLod(BoxExtent &extent, int lodIndex) c
 {
 	//-- Ensure mesh and skeleton data is up to date for specified LOD.
 	VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(0, lodIndex, static_cast<int>(m_appearanceDirty.size()));
+	if (!isItsTurnToBuild(lodIndex))
+	{
+		// Whoever is visible keeps the size he has.  Who has never been built gets the size of his bones at rest, never an
+		// empty one: who cannot be seen is never asked to draw himself, and would never be built.
+		if (!hasBeenDrawn())
+			setExtentWhileWaiting();
+		m_lodIsReady = false;
+		return;
+	}
 	m_lodIsReady = const_cast<SkeletalAppearance2*>(this)->rebuildIfDirtyAndAvailable(lodIndex);
 
 	if (!m_lodIsReady)
@@ -4374,6 +4487,201 @@ void SkeletalAppearance2::updateExtentWithLod(BoxExtent &extent, int lodIndex) c
 
 // ----------------------------------------------------------------------
 
+/**
+ * Give somebody who has never been built the size of his bones at rest, with a margin for the flesh around them.
+ *
+ * It serves for all who ask for his size before he is drawn: visibility, collision, targeting, name height.
+ * The skeleton itself is no help, it may have no pose yet.
+ */
+
+void SkeletalAppearance2::setExtentWhileWaiting() const
+{
+	//-- Once per person is enough, unless his scale changed or he was given another size meanwhile.
+	BuildWaitMap::iterator const wait = s_buildWaits.find(this);
+	if ((wait != s_buildWaits.end()) && (wait->second.heldScale == m_scale) && (wait->second.heldMaximum == m_extent.getMax()))
+		return;
+
+	Vector minimum(-0.5f, 0.0f, -0.5f);
+	Vector maximum(0.5f, 1.0f, 0.5f);
+
+	SkeletalAppearanceTemplate const &appearanceTemplate = m_animationResolver->getSkeletalAppearanceTemplate();
+	if (appearanceTemplate.getSkeletonTemplateCount() > 0)
+	{
+		SkeletonTemplate const *const skeletonTemplate = SkeletonTemplateList::fetch(appearanceTemplate.getSkeletonTemplateName(appearanceTemplate.getSkeletonTemplateInfo(0)));
+		BasicSkeletonTemplate const *const bones = skeletonTemplate->fetchBasicSkeletonTemplate(0);
+
+		int const         count       = bones->getJointCount();
+		int const *const  parents     = bones->getJointParentIndexArray();
+		std::vector<Transform> jointToRoot(static_cast<size_t>(count));
+		for (int i = 0; i < count; ++i)
+		{
+			Quaternion const rotation = bones->getPostMultiplyRotations()[i] * (bones->getBindPoseRotations()[i] * bones->getPreMultiplyRotations()[i]);
+			Transform jointToParent(Transform::IF_none);
+			rotation.getTransformPreserveTranslation(&jointToParent);
+			jointToParent.setPosition_p(bones->getBindPoseTranslations()[i]);
+
+			Transform &transform = jointToRoot[static_cast<size_t>(i)];
+			if (parents[i] < 0)
+				transform = jointToParent;
+			else
+				transform.multiply(jointToRoot[static_cast<size_t>(parents[i])], jointToParent);
+
+			Vector const position = transform.getPosition_p();
+			minimum.set(std::min(minimum.x, position.x), std::min(minimum.y, position.y), std::min(minimum.z, position.z));
+			maximum.set(std::max(maximum.x, position.x), std::max(maximum.y, position.y), std::max(maximum.z, position.z));
+		}
+
+		bones->release();
+		skeletonTemplate->release();
+	}
+
+	Vector const margin = (maximum - minimum) * 0.1f;
+	m_extent.setMin((minimum - Vector(margin.x, 0.0f, margin.z)) * m_scale);
+	m_extent.setMax((maximum + margin) * m_scale);
+	m_extent.calculateCenterAndRadius();
+	updateDpvsTestObjectWithExtents();
+	if (wait != s_buildWaits.end())
+	{
+		wait->second.heldScale   = m_scale;
+		wait->second.heldMaximum = m_extent.getMax();
+	}
+#if PRODUCTION == 0
+	if (!s_disableSphereTreeUpdates)
+#endif
+		extentChanged();
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Whether his mesh is still to be built and may wait for its turn.  Who only wants to know something about him, like the
+ * height of his name, must not ask for his skeleton then: that would build him at once.
+ */
+
+bool SkeletalAppearance2::isHeldBackUntilItsTurn() const
+{
+	return (getBuildMilliseconds() > 0.0f) && !hasBeenDrawn() && getOwner() && s_buildTurnFunction
+		&& (m_displayLodIndex >= 0) && m_appearanceDirty[static_cast<BoolVector::size_type>(m_displayLodIndex)]
+		&& ((*s_buildTurnFunction)(*getOwner()) != BT_atOnce);
+}
+
+// ----------------------------------------------------------------------
+
+bool SkeletalAppearance2::hasBeenDrawn() const
+{
+	return (m_fadeState != FS_uninitialized) && (m_fadeState != FS_waitingForLoadCompletion);
+}
+
+// ----------------------------------------------------------------------
+
+bool SkeletalAppearance2::isWaitingForBuildTurn() const
+{
+	if (s_buildWaits.empty())
+		return false;
+	BuildWaitMap::const_iterator const it = s_buildWaits.find(this);
+	return (it != s_buildWaits.end()) && (it->second.picture >= Os::getNumberOfUpdates() - 1);
+}
+
+// ----------------------------------------------------------------------
+
+void SkeletalAppearance2::setBuildTurnFunction(BuildTurnFunction function)
+{
+	s_buildTurnFunction = function;
+}
+
+// ----------------------------------------------------------------------
+
+void SkeletalAppearance2::getBuildTurnCounts(int &built, int &waited, int &timeLimitReached, float &longestWait)
+{
+	built            = s_buildCount;
+	waited           = s_buildWaitedCount;
+	timeLimitReached = s_buildLimitCount;
+	longestWait      = s_buildLongestWait;
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Whether the mesh of this detail level may be built now, if it has to be built at all.
+ *
+ * Asked by drawing and by the size of the person only.  Everybody else (hardpoints, skeleton, collision,
+ * customization) cannot do without the mesh and gets it at once.
+ */
+
+bool SkeletalAppearance2::isItsTurnToBuild(int lodIndex) const
+{
+	float const milliseconds = getBuildMilliseconds();
+	if (!(milliseconds > 0.0f))
+		return true;
+
+	if ((lodIndex < 0) || (lodIndex > m_maxAvailableDetailLevelIndex) || !m_appearanceDirty[static_cast<BoolVector::size_type>(lodIndex)])
+		return true;
+
+	if (s_uiContextEnabled || m_userControlledDetailLevel || !getOwner() || !s_buildTurnFunction || !AsynchronousLoader::isEnabled())
+		return true;
+
+	// Files that are missing are the business of the asynchronous loader.
+	if (!areAllMeshGeneratorsReadyForDetailLevel(lodIndex))
+		return true;
+
+	bool const drawnBefore = hasBeenDrawn();
+	if (drawnBefore)
+	{
+		// He is visible: he may only wait while another detail level can be drawn as it is.  After a change of clothes there is none.
+		if (!s_buildAskedByDrawing)
+			return true;
+
+		bool other = false;
+		for (int i = 0; !other && (i <= m_maxAvailableDetailLevelIndex); ++i)
+			other = !m_appearanceDirty[static_cast<BoolVector::size_type>(i)] && areShaderPrimitivesReadyForDetailLevel(i);
+		if (!other)
+			return true;
+	}
+
+	BuildTurn const turn = (*s_buildTurnFunction)(*getOwner());
+	if (turn == BT_atOnce)
+		return true;
+
+	// Something put into his hand before he is ever drawn asks for his size only: no mesh for that.
+	if (!s_buildAskedByDrawing)
+		return false;
+
+	beginBuildPicture();
+
+	double const now = getBuildClockSeconds();
+	BuildWaitMap::iterator it = s_buildWaits.find(this);
+	if (it != s_buildWaits.end())
+	{
+		if (it->second.picture == s_buildPicture)
+			return false; // already sent back in this picture
+
+		static float const s_limit = ConfigFile::getKeyFloat("ClientSkeletalAnimation", "personBuildLongestWait", 1.0f);
+		if (now - it->second.since >= s_limit)
+		{
+			++s_buildLimitCount;
+			return true;
+		}
+	}
+
+	bool const allowed = (turn != BT_mustWait)
+		&& (s_buildSpentMilliseconds < milliseconds) // so the first one always may, however long he takes
+		&& (s_buildAskedSize >= s_buildSmallestNext);
+	if (allowed)
+		return true;
+
+	if (it == s_buildWaits.end())
+	{
+		BuildWait wait;
+		wait.since     = now;
+		wait.heldScale = 0.0f;
+		it = s_buildWaits.insert(BuildWaitMap::value_type(this, wait)).first;
+	}
+	it->second.picture  = s_buildPicture;
+	it->second.size     = s_buildAskedSize;
+	it->second.mustWait = (turn == BT_mustWait);
+	return false;
+}
+
+// ----------------------------------------------------------------------
+
 bool SkeletalAppearance2::rebuildIfDirtyAndAvailable(int lodIndex)
 {
 	//-- Can be less than zero in the viewer if only the skeleton.
@@ -4424,6 +4732,10 @@ bool SkeletalAppearance2::rebuildOrAdjustDisplayLodIndex()
 
 	int  testDetailIndex = m_displayLodIndex;
 
+	// Somebody who has never been drawn appears with the detail level meant for him, not with another one first.
+	if (!hasBeenDrawn() && !isItsTurnToBuild(testDetailIndex))
+		return false;
+
 	do
 	{
 		//-- Check if detail level being tested needs to be built.
@@ -4442,7 +4754,7 @@ bool SkeletalAppearance2::rebuildOrAdjustDisplayLodIndex()
 		{
 			// Mesh is dirty.  Check if mesh generators are ready for use.  If not, they could be async loading.
 			if (meshIsDirty)
-				generatorsAreReady = areAllMeshGeneratorsReadyForDetailLevel(testDetailIndex);
+				generatorsAreReady = areAllMeshGeneratorsReadyForDetailLevel(testDetailIndex) && isItsTurnToBuild(testDetailIndex);
 			else
 				generatorsAreReady = true;
 
@@ -4617,7 +4929,8 @@ void SkeletalAppearance2::handleFade(float elapsedTime)
 			{
 				//-- Check if display lod's mesh generators are all ready.  If so, start
 				//   the fade in timer, transitioning to state FS_fadingIn.
-				if ((m_displayLodIndex >= 0) && isDetailLevelAvailable(m_displayLodIndex))
+				//   Somebody who waits for his turn starts when he is built.
+				if ((m_displayLodIndex >= 0) && isDetailLevelAvailable(m_displayLodIndex) && (!(getBuildMilliseconds() > 0.0f) || !m_appearanceDirty[static_cast<BoolVector::size_type>(m_displayLodIndex)]))
 				{
 					// Transition to the fade-in state, start timer.
 					setFadeState(FS_fadingIn, 0.0f);

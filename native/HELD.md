@@ -830,6 +830,8 @@ The options of the ground and the camera are made known before the first save by
 
 The echo of the room (`[ClientAudio] roomEcho`, off) is part of the held sound: `Audio.cpp`, `GameAudio.cpp`, the new file `RoomEcho.h`, the call in `GameMusicManager.cpp` and one line of the build, which gives `AudioCatalogData.cpp` to clientAudio. None of it is published yet.
 
+Who may wait when many people arrive at once (`personBuildMilliseconds`, off) is asked by `Game.cpp`, which gives the rules in `PersonBuildTurn.h` to `SkeletalAppearance2`. The rules and the waiting are published. Without the call nobody ever waits. The numbers about people that arrive are read in `Game.cpp` and taken in `GroundScene.cpp`; without these calls they stay at zero.
+
 | Path | State |
 |---|---|
 | `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |
