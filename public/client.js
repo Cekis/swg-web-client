@@ -316,7 +316,8 @@ function displayFiles(result) {
   $('recheck-folder').hidden = filesReady;
   if (preset?.native) showNativeSignIn();
   $('sign-in-fields').hidden = $('sign-in-fields').disabled = !filesReady;
-  submit.disabled = !filesReady || checking || !preset;
+  submit.disabled = $('start-classic').disabled = !filesReady || checking || !preset;
+  offerClassic();
 }
 
 // With the native client installed, signing in here opens it and signs in to the game, with the
@@ -343,6 +344,40 @@ async function openNative() {
 }
 let signingIn = false;
 let unlockTimer;
+
+// Only while the next start would be in HD: a way back to the original artwork for a computer where HD does not get far
+// enough to reach the game's own options. It saves the same choice as those options and keeps the HD files.
+const hdChoice = post => fetch(preset.native + 'hd-choice.json', {
+  mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+  ...(post && { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SWG-HD': '1' }, body: JSON.stringify(post) }),
+}).then(async response => {
+  const now = await response.json();
+  if (!response.ok || typeof now?.hd !== 'boolean') throw new Error('internal');
+  return now;
+});
+async function offerClassic() {
+  const button = $('start-classic');
+  button.hidden = true;
+  if (!preset?.native || !filesReady) return;
+  try {
+    const now = await hdChoice();
+    button.hidden = !(now.hd && now.installed === true);
+  } catch {}
+}
+$('start-classic').onclick = async () => {
+  const button = $('start-classic');
+  if (button.disabled || !filesReady || selectingFolder || submit.disabled || signingIn) return;
+  button.disabled = true;
+  $('notice').hidden = true;
+  try {
+    if ((await hdChoice({ hd: false })).hd) throw new Error('internal');
+    button.hidden = true;
+    await openNative();
+  } catch {
+    $('notice').textContent = 'Classic could not be saved. Try again in a moment.';
+    $('notice').hidden = false;
+  } finally { button.disabled = submit.disabled; }
+};
 function lockSignIn(on) {
   clearTimeout(unlockTimer);
   signingIn = account.readOnly = $('password').readOnly = on;
@@ -605,7 +640,7 @@ function serverChanged() {
 function setServerBusy(busy) {
   serverBusy = Boolean(busy);
   for (const control of [host, port, useLocal, $('refresh'), $('check')]) control.disabled = busy;
-  submit.disabled = busy || !filesReady || selectingFolder;
+  submit.disabled = $('start-classic').disabled = busy || !filesReady || selectingFolder;
   syncSelectButtons();
 }
 

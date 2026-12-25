@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 const src = process.env.HD_CHOICE_PAGE ?? new URL('../public/native/boot.mjs', import.meta.url);
 const code = readFileSync(src, 'utf8');
-const hdChoice = new Function('BASE', /^const HD_STATES = .*$/m.exec(code)[0] + '\n' + /^async function hdChoice\([\s\S]*?^\}$/m.exec(code)[0] + '\nreturn hdChoice;')('/native/');
+const hdChoice = new Function('BASE', /^const HD_STATES = .*$/m.exec(code)[0] + '\n' + /^async function askHd\([\s\S]*?^async function hdChoice\([\s\S]*?^\}$/m.exec(code)[0] + '\nreturn hdChoice;')('/native/');
 
 function fake(now) {
   const g = { now: { hd: false, installed: false, state: 'none', bytesDone: 0, bytesTotal: 56.2e9, freeBytes: 200.9e9, enoughSpace: true, ...now }, posts: [], refuse: false };

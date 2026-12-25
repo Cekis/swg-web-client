@@ -142,7 +142,7 @@ test('only the page itself may choose, and files as they arrive cannot be asked 
 
 test('the page part and the gateway together: OK downloads, pause and resume, the next start uses HD', async t => {
   const src = readFileSync(new URL('../public/native/boot.mjs', import.meta.url), 'utf8');
-  const hdChoice = new Function('BASE', /^const HD_STATES = .*$/m.exec(src)[0] + '\n' + /^async function hdChoice\([\s\S]*?^\}$/m.exec(src)[0] + '\nreturn hdChoice;')('/native/');
+  const hdChoice = new Function('BASE', /^const HD_STATES = .*$/m.exec(src)[0] + '\n' + /^async function askHd\([\s\S]*?^async function hdChoice\([\s\S]*?^\}$/m.exec(src)[0] + '\nreturn hdChoice;')('/native/');
   const s = await setup(t); let g = await s.gateway({ online: false }); const load = (path, init) => fetch(g.at + path, init); await g.start();
   let c = await hdChoice(false, load); assert.deepEqual([c.state, c.enoughSpace, c.wanted], [1, true, false]);
   c.wanted = true; await c.save(); assert.deepEqual([c.state, c.notSaved], [2, false]);

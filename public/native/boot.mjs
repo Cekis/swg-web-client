@@ -892,14 +892,15 @@ export function renderSize(config, stage, { devicePixelRatio = globalThis.device
 // The gateway keeps the choice, downloads, and decides the edition at the next start; this run keeps its files.
 // state: 0 no such choice here (the rows stay hidden), 1 not installed, 2 downloading, 3 paused, 4 complete.
 const HD_STATES = { none: 1, downloading: 2, paused: 3, complete: 4 };
+async function askHd(post, load = fetch) {
+  const response = await load(BASE + 'hd-choice.json', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(5000),
+    ...(post && { method: 'POST', headers: { 'content-type': 'application/json', 'x-swg-hd': '1' }, body: JSON.stringify(post) }) });
+  const now = await response.json();
+  if (!response.ok || typeof now?.hd !== 'boolean' || !HD_STATES[now.state]) throw Error('hd choice');
+  return now;
+}
 async function hdChoice(inUse, load = fetch) {
-  const call = async post => {
-    const response = await load(BASE + 'hd-choice.json', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(5000),
-      ...(post && { method: 'POST', headers: { 'content-type': 'application/json', 'x-swg-hd': '1' }, body: JSON.stringify(post) }) });
-    const now = await response.json();
-    if (!response.ok || typeof now?.hd !== 'boolean' || !HD_STATES[now.state]) throw Error('hd choice');
-    return now;
-  };
+  const call = post => askHd(post, load);
   let saved = inUse, failed = false, busy = false, last = Promise.resolve();
   const choice = { state: 0, percent: 0, gigabytes: 0, gigabytesFree: 0, enoughSpace: false, paused: false, failed: false, leftOut: 0, inUse, wanted: inUse,
     get notSaved() { return failed && choice.wanted === saved; }, save() {}, pause() {}, ask() {} };
@@ -1931,10 +1932,10 @@ function noteCardLost(now = Date.now()) {
 function cardLostText({ again, hd }) {
   const what = 'The connection to the server was closed, so your character does not stay behind.';
   if (again) return `The graphics card was lost again within a few minutes. ${what} The card is probably short of memory. ` +
-    `Close other programs and tabs that use it, then ${hd ? 'choose Classic on the start page or play in a smaller window' : 'play in a smaller window'}.`;
+    `Close other programs and tabs that use it, then play in a smaller window${hd ? ', or start in Classic, which needs far less memory. Your HD files stay, and the game\'s graphics options turn HD on again' : ''}.`;
   return `The browser lost the graphics card, so the game had to stop. ${what} After the restart you sign in again and choose your character.`;
 }
-function offerRestart(doc, status, again) {
+function offerRestart(doc, status, again, hd) {
   const button = doc.createElement('button');
   button.type = 'button';
   button.textContent = again ? 'Go to the start page' : 'Restart the game';
@@ -1945,7 +1946,26 @@ function offerRestart(doc, status, again) {
     else globalThis.location.reload();   // no sign-in is kept for this: the game asks for it again
   });
   status.append(' ', button);
+  if (again && hd) status.append(' ', classicButton(doc));
   button.focus?.();
+}
+// The same saved choice as "HD models and textures" in the game's options, for a card that fails before the player gets there.
+function classicButton(doc) {
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Start in Classic';
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      if ((await askHd({ hd: false })).hd) throw Error('still HD');
+      globalThis.location.reload();
+    } catch {
+      button.textContent = 'Classic could not be saved. Try again';
+      button.disabled = false;
+    }
+  });
+  return button;
 }
 function watchContextLoss(canvases, onLost, onRestored) {
   const attached = [];
@@ -2373,7 +2393,7 @@ export async function boot(doc = document) {
     say(cardLostText({ again, hd: config.edition === 'hd' }), 'error');
     clientEnded = true;   // the browser has its keys back
     try { doc.exitPointerLock?.(); } catch {}
-    offerRestart(doc, status, again);
+    offerRestart(doc, status, again, config.edition === 'hd');
   };
   const klid = await klidPromise;
   assertCurrent();
