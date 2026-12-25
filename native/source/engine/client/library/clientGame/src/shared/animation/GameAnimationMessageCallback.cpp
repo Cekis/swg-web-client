@@ -26,6 +26,7 @@
 #include "sharedCollision/Footprint.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/InstallTimer.h"
+#include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/ConstCharCrcLowerString.h"
 #include "sharedGame/SharedObjectTemplate.h"
 #include "sharedGame/SharedTerrainSurfaceObjectTemplate.h"
@@ -38,6 +39,8 @@
 #include "sharedObject/SlottedContainer.h"
 #include "sharedTerrain/TerrainObject.h"
 #include "sharedUtility/FileName.h"
+
+#include "FloorSurfaces.h"
 
 #include <string>
 
@@ -91,6 +94,7 @@ namespace GameAnimationMessageCallbackNamespace
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 	const char* getSurfaceType(const Object* const object);
+	bool playFloorStep(Object* object, const CrcLowerString& hardpoint);
 	bool        getEmbeddedNameWithTrail(const char *sourceBuffer, char *destBuffer, size_t bufferLength, const char *& endEmbeddedName);
 
 	Object     *getDefaultWeaponObject(Object *holder);
@@ -165,6 +169,37 @@ const char* GameAnimationMessageCallbackNamespace::getSurfaceType(const Object* 
 	}
 
 	return 0;
+}
+
+// ----------------------------------------------------------------------
+
+// The step for a room that the original has no row for, from the HD floor table. False where the original decides, and for a
+// body without that sound: only the players' bodies have steps for metal, wood and carpet.
+bool GameAnimationMessageCallbackNamespace::playFloorStep(Object* const object, const CrcLowerString& hardpoint)
+{
+	if (!object || !ConfigFile::getKeyBool ("ClientAudio", "footstepsFromFloor", false))
+		return false;
+
+	const CellProperty* const cellProperty = object->getParentCell ();
+	if (!cellProperty || cellProperty == CellProperty::getWorldCellProperty ())
+		return false;
+
+	const PortalProperty* const portalProperty = cellProperty->getPortalProperty ();
+	if (!portalProperty)
+		return false;
+
+	const char* const building = portalProperty->getPobShortName ();
+	const char* const room     = cellProperty->getCellName ();
+	if (InteriorEnvironmentBlockManager::getEnvironmentBlock (building, room) != InteriorEnvironmentBlockManager::getDefaultEnvironmentBlock ())
+		return false;
+
+	const char* const surface = FloorSurfaces::find (building, room);
+	if (!surface)
+		return false;
+
+	char buffer [128];
+	snprintf (buffer, sizeof (buffer), "%s_%s", cms_footstepEventName, surface);
+	return ClientEventManager::playEvent (CrcLowerString (buffer), object, hardpoint);
 }
 
 // ----------------------------------------------------------------------
@@ -307,7 +342,8 @@ void GameAnimationMessageCallback::animationMessageToClientEventCallback(void *c
 			}
 
 			DEBUG_REPORT_LOG(!ms_ignoreFootstepAnimationEvents && ms_logAnimationEvents, ("ANIM: %s firing event [%s].\n", object ? object->getObjectTemplateName() : "invalid object", cMessageName + cms_eventMessageNamePrefixLength));
-			IGNORE_RETURN(ClientEventManager::playEvent(CrcLowerString(buffer), object, CrcLowerString::empty));
+			if (!playFloorStep (object, CrcLowerString::empty))
+				IGNORE_RETURN(ClientEventManager::playEvent(CrcLowerString(buffer), object, CrcLowerString::empty));
 		}
 		else
 		{
@@ -356,7 +392,8 @@ void GameAnimationMessageCallback::animationMessageToClientEventCallback(void *c
 			}
 
 			DEBUG_REPORT_LOG(!ms_ignoreFootstepAnimationEvents && ms_logAnimationEvents, ("ANIM: %s firing hardpoint event [%s] at hardpoint [%s].\n", object ? object->getObjectTemplateName() : "invalid object", endHardpointName + 1, hardpointName));
-			IGNORE_RETURN(ClientEventManager::playEvent(CrcLowerString(buffer), object, hardpointCrcName));
+			if (!playFloorStep (object, hardpointCrcName))
+				IGNORE_RETURN(ClientEventManager::playEvent(CrcLowerString(buffer), object, hardpointCrcName));
 		}
 		else
 		{
