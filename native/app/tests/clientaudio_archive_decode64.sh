@@ -7,7 +7,7 @@ M=${SWG_PORT_ROOT}
 MA=$M/third_party/miniaudio-0.11.23
 W=$M/replacement/clientAudio/src/engine/client/library/clientAudio/src/win32
 T=$M/replacement/clientAudio/tests
-GAME=${GAME:-$M/app/online/install-hd-v29-login}
+GAME=${GAME:?set GAME to the folder of your game}
 O=$M/logs/wasm64-tests/clientaudio_archive_decode64.build; LOG=$M/logs/wasm64-tests/clientaudio_archive_decode64.log; mkdir -p $O
 source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1
 em++ -sMEMORY64=1 -std=c++17 -O2 -pthread -I$MA -I$W $W/GameAudio.cpp $T/audiotest_port.cpp --pre-js $T/silent_webaudio.js \

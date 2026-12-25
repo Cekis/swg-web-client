@@ -48,7 +48,7 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 - `external/3rd/application/UiFontBuilder`
 - `external/3rd/application/UnicodeTester`
 
-## Files held (753)
+## Files held (746)
 
 | Path | Why held |
 |---|---|

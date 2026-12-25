@@ -87,6 +87,9 @@ Also open: `libMozilla` (2 SOE wrapper headers, `libMozilla.h`, inside a Gecko S
   can be named with `SWG_UPSTREAM_SRC`.
 - bash, GNU coreutils, rsync, flock, python3 (3.10+), jq, node 20+ (tests and harnesses).
 - The pinned third-party sources: `third_party/fetch-third-party.sh` (miniaudio, PCRE, libxml2, FFmpeg 8.1.4).
+- For `app/tests/inflate_fast_test.sh` only: the unchanged zlib 1.2.3 from https://www.zlib.net/fossils/zlib-1.2.3.tar.gz.
+  Unpack it and set `ZLIB_STOCK` to the folder `zlib-1.2.3`. The copy under `source/` has a faster `inffast.c`; the test
+  checks that both give the same result.
 - For the format gate (`check-format64.sh`): the Python bindings of libclang (`python3 -c "import clang.cindex"`).
 
 ## Environment

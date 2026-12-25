@@ -11,7 +11,7 @@ export SWG_WASM64=1
 M=${SWG_PORT_ROOT}
 T=$(readlink -f ${SWG_SRC_TREE:-$M/src}); R=external/3rd/library/zlib-1.2.3
 NEW=${INFFAST:-$T/$R/inffast.c}; Z=${ZLIB_STOCK:-}
-[ -f "$Z/inffast.c" ] || { echo "inflate_fast_test: set ZLIB_STOCK to a folder with the unchanged zlib 1.2.3" >&2; exit 2; }
+[ -f "$Z/inffast.c" ] || { echo "inflate_fast_test: stopped: it compares with the unchanged zlib 1.2.3, which is not in this repository. Get https://www.zlib.net/fossils/zlib-1.2.3.tar.gz, unpack it and set ZLIB_STOCK to the folder zlib-1.2.3." >&2; exit 2; }
 SRC=$(dirname "$(readlink -f "$0")")/inflate_fast_test.c
 n=inflate_fast_test; OUT=${OUT:-$M/logs/wasm64-tests}; mkdir -p $OUT; LOG=$OUT/$n.out; ROUNDS=${ROUNDS:-12000}
 O=$(mktemp -d "${TMPDIR:-/tmp}/$n.XXXX"); trap 'rm -rf "$O"' EXIT

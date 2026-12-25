@@ -16,6 +16,7 @@ LINK="-O2 -sENVIRONMENT=node,worker -sEXIT_RUNTIME=1 -sPROXY_TO_PTHREAD=1 -sALLO
 FF=$M/third_party/prefix-ffmpeg8-w64
 FFL="$FF/lib/libavformat.a $FF/lib/libavcodec.a $FF/lib/libswscale.a $FF/lib/libswresample.a $FF/lib/libavutil.a"
 n=movie_playback_test
+[ -s $M/replacement/tests/rows-sku0.txt ] || { echo "$n: stopped: it plays the 13 movies of your own game, and replacement/tests/rows-sku0.txt, which says where they are, is not in this repository. One line a movie: <archive .tre> <offset in bytes> <size in bytes> <name>; the movies are stored there uncompressed." >&2; exit 2; }
 if em++ $CXXFLAGS $INC $T/$n.cpp -I$R/engine/client/library/clientGraphics/src/Bink -sNODERAWFS=1 $L/libswgmovie.a $FFL -o $OUT/$n.js $LINK -Wl,--start-group $LIBS -Wl,--end-group $LDFLAGS 2> $OUT/$n.build.log; then
   if timeout 600 node $OUT/$n.js > $OUT/$n.out 2>&1; then echo "$n=PASS ($L)"; exit 0; fi
   echo "$n=FAIL ($L)"; exit 1

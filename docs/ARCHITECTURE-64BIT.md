@@ -272,7 +272,7 @@ excluded proprietary SDKs and held files).
   and build/diff files 3), `clientGraphics` Bink movie path (FFmpeg: 11 files), top-level movie
   `tests/` (4), `overlay.sh` (1), and diff files (3).
 - **Held & excluded (`native/HELD.md`):** `41` proprietary third-party SDK directories omitted and
-  `738` files held (assets/binaries, files over `5 MB`, and lab-only QA controls).
+  `746` files held (assets/binaries, files over `5 MB`, and lab-only QA controls).
 
 ### Mirror normalization and parity contract
 
