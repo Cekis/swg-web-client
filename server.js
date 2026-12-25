@@ -1,7 +1,6 @@
 import manifest from './package.json' with { type: 'json' };
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { homedir } from 'node:os';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { clientTarget } from './lib/deployment.js';
@@ -16,10 +15,6 @@ import { attachUdpRelay, parseRelayAllowList, relayPolicy } from './lib/udp-rela
 import { createServerNamed } from './lib/server-named.js';
 import { DEFAULT_NATIVE_PRESENT, createNativeApp, loadArchiveIdSecret, hasDuplicateHost, nativeHeaders, readConfinedFile } from './lib/native-app.js';
 import { GameFiles, installationFolder, listFolders } from './lib/game-files.js';
-import { recipes as recipeCatalog, release as hdRelease } from './lib/hd-release.js';
-import { libraryRoot } from './lib/hd-library.js';
-import { createHdPacks } from './lib/hd-recipe-packs.js';
-import { createHd } from './lib/hd-setup.js';
 import { previewScene } from './lib/scene.js';
 
 const ROOT_DIR = fileURLToPath(new URL('./', import.meta.url));
@@ -64,7 +59,6 @@ const files = new Map([
   ['/world-sky.js', ['world-sky.js', 'text/javascript']],
   ['/world-landscape.js', ['world-landscape.js', 'text/javascript']],
   ['/original-wall.js', ['original-wall.js', 'text/javascript']],
-  ['/hd-actor.js', ['hd-actor.js','text/javascript']],
   ['/original-actor.js', ['original-actor.js', 'text/javascript']],
   ['/cell-lights.js', ['cell-lights.js', 'text/javascript']],
   ['/viewport.js', ['viewport.js', 'text/javascript']],
@@ -834,10 +828,7 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
       }
       if (req.url === '/api/game-files') {
         let folder;
-        if (data.action === 'edition') {
-          if (!['historical','hd'].includes(data.edition) || Object.keys(data).length !== 2)
-            throw new LoginError('invalid');
-        } else if (data.action === 'use' || data.action === 'browse') {
+        if (data.action === 'use' || data.action === 'browse') {
           const drives = data.action === 'browse' && data.folder === '';
           folder = drives ? '' : installationFolder(data.folder, process.platform, Boolean(native));
           // Only Windows has a drive list to start from.
@@ -858,23 +849,16 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
         choosing = true;
         try {
           let result;
-          if (data.action === 'edition') result = await game.selectEdition(data.edition, controller.signal);
-          else if (data.action === 'recheck') result = await game.recheck(controller.signal);
+          if (data.action === 'recheck') result = await game.recheck(controller.signal);
           else result = await game.choose(controller.signal, folder);
           if (!res.destroyed) json(200, result);
           return;
         } finally { choosing = false; }
       }
-      const sceneAssets = async () => {
-        const assets = await game.requireAssets();
-        const mode = req.headers['x-visual-edition'];
-        if (mode != null && mode !== (assets.edition ?? 'historical')) throw new LoginError('gameFiles');
-        return assets;
-      };
       if (req.url === '/api/preview') {
         if (active) return json(409, { error: 'inWorld' });
         if (choosing || (pending && pending !== '/api/check')) return json(409, { error: 'busy' });
-        const assets=await sceneAssets();
+        const assets=await game.requireAssets();
         if (data.scene !== undefined) return json(400, { error:'noScene' });
         return json(200, previewScene(assets, data.room));
       }
@@ -900,7 +884,7 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
       pending = req.url;
       try {
         const target = await resolveDestination(named, resolveHost);
-        let assets = req.url === '/api/check' ? undefined : await sceneAssets();
+        let assets = req.url === '/api/check' ? undefined : await game.requireAssets();
         if (req.url === '/api/enter') {
           const { id, galaxyId, ...credentials } = payload;
           if (typeof id !== 'string' || !/^[1-9]\d{0,18}$/.test(id) || !Number.isInteger(galaxyId)) {
@@ -913,7 +897,7 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
             if (!res.headersSent && !res.writableEnded) res.setHeader('Connection', 'close');
             return json(503, { error: 'offline' });
           }
-          try { assets = await sceneAssets(); }
+          try { assets = await game.requireAssets(); }
           catch (error) { ticket.token.fill(0); throw error; }
           if (controller.signal.aborted || res.destroyed) return ticket.token.fill(0);
           if (closing) {
@@ -1006,31 +990,14 @@ if (isMain) {
       throw Object.assign(new Error(`Invalid --native-app directory (${code}). Check --native-app or SWG_NATIVE_APP: it must be the folder that contains SwgClient.mjs and SwgClient.wasm.`), { code });
     }
   }
-  // HD on demand: only the list, our option rows and the graphics settings ship with the app. SWG_HD_STREAM=0 turns it off.
-  const hd = nativeApp && process.env.SWG_HD_STREAM !== '0'
-    ? createHd({ cacheDir: process.env.SWG_HD_CACHE || fileURLToPath(new URL('./runtime/hd-files/', import.meta.url)) }) : {};
   const native = nativeApp ? {
-    ...hd, editionButton: process.env.SWG_EDITION_BUTTON === '1',   // Classic <-> HD in the game's options while playing; off by default, a test setting
     followGame: true, appDir: nativeApp, present: process.env.SWG_NATIVE_PRESENT || DEFAULT_NATIVE_PRESENT,
-    artworkUrl: process.env.SWG_NATIVE_ARTWORK_URL,
     // Archive ids stay valid across gateway restarts while their files are unchanged.
     archiveIdSecret: loadArchiveIdSecret(process.env.SWG_NATIVE_ID_KEY ||
       fileURLToPath(new URL('./runtime/native-archive-id.key', import.meta.url))),
     // ?perf=1 frame records stay on this machine, in a folder git never tracks.
     perfDir: process.env.SWG_NATIVE_PERF_DIR || fileURLToPath(new URL('./runtime/perf/', import.meta.url)),
-    // HD packs built from recipes: only with SWG_HD_RECIPES=1 and a published catalog. Otherwise nothing changes.
-    hdPacks: process.env.SWG_HD_RECIPES === '1' && recipeCatalog?.published && recipeCatalog.packs?.length
-      // Our own folders only: the player's game installation is read, never written.
-      ? createHdPacks({ catalog: recipeCatalog, workDir: process.env.SWG_HD_RECIPE_DIR ||
-          fileURLToPath(new URL('./runtime/hd-recipes/', import.meta.url)),
-        packDir: process.env.SWG_HD_PACK_DIR || fileURLToPath(new URL('./runtime/hd-packs/', import.meta.url)) })
-      : null,
-    // HD packs from the installer: the folder it noted, or its usual one when it never finished.
-    hdLibrary: () => libraryRoot() ?? join(homedir(), '.swg-web-client', hdRelease.tag),
   } : undefined;
-  // Without indices.json the client uses what the player's settings files name; only the HD packs need the list.
-  if (native && !existsSync(join(native.appDir, 'indices.json')))
-    console.error('Native client: the native app folder has no indices.json. HD packs already on this computer are not used where they are; the HD download in the game works and takes files from them.');
   const watch = process.argv.indexOf('--native-coverage');
   if (watch > 0) {
     if (!native || watch !== process.argv.lastIndexOf('--native-coverage'))
