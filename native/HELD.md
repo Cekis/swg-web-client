@@ -826,6 +826,8 @@ The rules of the ground thread have their other part in `ClientProceduralTerrain
 
 The change of the ground a part at a time has its main part in `ClientProceduralTerrainAppearance.cpp` (`exchangeChunks`, `finishEditionExchange` and the second value of `changeEditionNext`). The header and the calls in `EditionSwap.cpp` are published. It belongs to the change while playing, which is off by default.
 
+The options of the ground and the camera are made known before the first save by two calls: `LevelOfDetail::install` in `ClientProceduralTerrainAppearance.cpp` and `FreeChaseCamera::install` in `GroundScene.cpp`. The two functions are published. Without the calls these options are known only when the first ground and the first camera are made, as before.
+
 | Path | State |
 |---|---|
 | `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |

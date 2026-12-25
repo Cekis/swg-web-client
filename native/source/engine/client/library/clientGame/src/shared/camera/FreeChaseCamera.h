@@ -25,6 +25,8 @@ class FreeChaseCamera : public GameCamera
 {
 public:
 
+	static void   install ();
+
 	FreeChaseCamera ();
 	virtual ~FreeChaseCamera ();
 

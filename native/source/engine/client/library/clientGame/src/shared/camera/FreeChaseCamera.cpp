@@ -128,6 +128,32 @@ float        FreeChaseCamera::ms_vehicleCameraOffsetY = 0.0f;
 // PUBLIC FreeChaseCamera
 //===================================================================
 
+// Called before the first save of the options, which comes when a character is chosen, before the first camera:
+// a save writes only the options it knows.
+
+void FreeChaseCamera::install ()
+{
+	if (s_installed)
+		return;
+
+	ms_spinYawPerSecond = convertDegreesToRadians (ConfigFile::getKeyFloat ("ClientGame", "spinYawDegreesPerSecond", convertRadiansToDegrees (ms_spinYawPerSecond)));
+	ms_cameraZoomSpeed = ConfigClientGame::getFreeChaseCameraZoomSpeed ();
+
+	const char * const section = "ClientGame/FreeChaseCamera";
+	LocalMachineOptionManager::registerOption (ms_cameraMode,      section, "cameraMode", 1);
+	LocalMachineOptionManager::registerOption (ms_currentSetting,  section, "currentSetting");
+	LocalMachineOptionManager::registerOption (ms_pitch,           section, "pitch");
+	LocalMachineOptionManager::registerOption (ms_cameraZoomSpeed, section, "cameraZoomSpeed");
+	LocalMachineOptionManager::registerOption (ms_cameraSimpleCollision, section, "cameraSimpleCollision");
+
+	ms_turnSpeed  = ConfigFile::getKeyBool (section, "quickTurn", false) ? 12.0f : 0.0f;
+	ms_glideSpeed = ConfigFile::getKeyBool (section, "quickGlide", false) ? 8.0f : 0.0f;
+
+	s_installed = true;
+}
+
+//----------------------------------------------------------------------
+
 //lint -esym(1926, FreeChaseCamera::m_offsets) // (Note -- Symbol 'FreeChaseCamera::m_offsets's default constructor implicitly called -- Effective C++ #12) // C-style arrays cannot appear in constructor list.
 
 FreeChaseCamera::FreeChaseCamera () : 
@@ -165,23 +191,7 @@ FreeChaseCamera::FreeChaseCamera () :
 	DebugFlags::registerFlag (ms_renderPivotFrame, "ClientGame/FreeChaseCamera", "renderPivotFrame");
 #endif
 
-	if (!s_installed)
-	{
-		ms_spinYawPerSecond = convertDegreesToRadians (ConfigFile::getKeyFloat ("ClientGame", "spinYawDegreesPerSecond", convertRadiansToDegrees (ms_spinYawPerSecond)));
-		ms_cameraZoomSpeed = ConfigClientGame::getFreeChaseCameraZoomSpeed ();
-
-		const char * const section = "ClientGame/FreeChaseCamera";
-		LocalMachineOptionManager::registerOption (ms_cameraMode,      section, "cameraMode", 1);
-		LocalMachineOptionManager::registerOption (ms_currentSetting,  section, "currentSetting");
-		LocalMachineOptionManager::registerOption (ms_pitch,           section, "pitch");
-		LocalMachineOptionManager::registerOption (ms_cameraZoomSpeed, section, "cameraZoomSpeed");
-		LocalMachineOptionManager::registerOption (ms_cameraSimpleCollision, section, "cameraSimpleCollision");
-
-		ms_turnSpeed  = ConfigFile::getKeyBool (section, "quickTurn", false) ? 12.0f : 0.0f;
-		ms_glideSpeed = ConfigFile::getKeyBool (section, "quickGlide", false) ? 8.0f : 0.0f;
-
-		s_installed = true;
-	}
+	install ();
 
 	Iff iff;
 	if (iff.open ("camera/freechasecamera.iff"))

@@ -22,6 +22,8 @@ class Volume;
 
 struct ClientProceduralTerrainAppearance::LevelOfDetail
 {
+	static void   install ();
+
 	explicit LevelOfDetail (ClientProceduralTerrainAppearance& cpta);
 	~LevelOfDetail ();
 

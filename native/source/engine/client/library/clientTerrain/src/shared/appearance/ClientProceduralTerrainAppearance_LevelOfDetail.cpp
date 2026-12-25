@@ -179,6 +179,38 @@ int       ClientProceduralTerrainAppearance::LevelOfDetail::ms_heightBiasMax;
 
 // ======================================================================
 
+// The options have to be known before the first save. The client saves them when a character is chosen,
+// before the first planet makes a LevelOfDetail, and a save writes only the options it knows.
+
+void ClientProceduralTerrainAppearance::LevelOfDetail::install ()
+{
+	if (s_installed)
+		return;
+
+	ConfigFileEdition::read([]
+	{
+		ms_useHeightBias     = !ConfigClientTerrain::getHeightBiasDisabled ();
+		ms_threshold          = ConfigClientTerrain::getThreshold ();
+		ms_heightBiasMax      = ConfigClientTerrain::getHeightBiasMax ();
+		ms_heightBiasFactor   = ConfigClientTerrain::getHeightBiasFactor ();
+		ms_forceHighThreshold = ConfigClientTerrain::getHighLevelOfDetailThreshold ();
+
+		const char * const section = "ClientProceduralTerrainAppearance_LevelOfDetail";
+		LocalMachineOptionManager::registerOption (ms_useHeightBias,       section, "useHeightBias");
+		LocalMachineOptionManager::registerOption (ms_forceHighThreshold,  section, "forceHighThreshold");
+		LocalMachineOptionManager::registerOption (ms_threshold,           section, "threshold");
+		LocalMachineOptionManager::registerOption (ms_heightBiasFactor,    section, "heightBiasFactor");
+		LocalMachineOptionManager::registerOption (ms_heightBiasMax,       section, "heightBiasMax");
+	
+	});
+	s_keepSelection      = ConfigFile::getKeyInt ("ClientTerrain", "keepTerrainSelection", 2);
+	SwgLive::at("keepTerrainSelection", s_keepSelection);
+
+	s_installed = true;
+}
+
+//-------------------------------------------------------------------
+
 ClientProceduralTerrainAppearance::LevelOfDetail::LevelOfDetail (ClientProceduralTerrainAppearance& cpta) :
 	m_cpta (cpta),
 	m_chunkRequestInfoList (new ChunkRequestInfoList),
@@ -206,29 +238,7 @@ ClientProceduralTerrainAppearance::LevelOfDetail::LevelOfDetail (ClientProcedura
 	m_previousChangeCount (0),
 	m_mayKeepBlocks (false)
 {
-	if (!s_installed)
-	{
-		ConfigFileEdition::read([]
-		{
-			ms_useHeightBias     = !ConfigClientTerrain::getHeightBiasDisabled ();
-			ms_threshold          = ConfigClientTerrain::getThreshold ();
-			ms_heightBiasMax      = ConfigClientTerrain::getHeightBiasMax ();
-			ms_heightBiasFactor   = ConfigClientTerrain::getHeightBiasFactor ();
-			ms_forceHighThreshold = ConfigClientTerrain::getHighLevelOfDetailThreshold ();
-
-			const char * const section = "ClientProceduralTerrainAppearance_LevelOfDetail";
-			LocalMachineOptionManager::registerOption (ms_useHeightBias,       section, "useHeightBias");
-			LocalMachineOptionManager::registerOption (ms_forceHighThreshold,  section, "forceHighThreshold");
-			LocalMachineOptionManager::registerOption (ms_threshold,           section, "threshold");
-			LocalMachineOptionManager::registerOption (ms_heightBiasFactor,    section, "heightBiasFactor");
-			LocalMachineOptionManager::registerOption (ms_heightBiasMax,       section, "heightBiasMax");
-		
-		});
-		s_keepSelection      = ConfigFile::getKeyInt ("ClientTerrain", "keepTerrainSelection", 2);
-		SwgLive::at("keepTerrainSelection", s_keepSelection);
-
-		s_installed = true;
-	}
+	install ();
 	
 	//-- set these to reset the internal precalculations
 	setThreshold          (ms_threshold);
