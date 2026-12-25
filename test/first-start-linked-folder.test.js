@@ -1,7 +1,7 @@
 // A linked game folder is followed once, to the real folder; the page names that one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -31,4 +31,29 @@ test('a symlinked game folder leads to the real one', async t => {
 
 test('a path that is not whole gets advice that fits a typed Mac path', () => {
   assert.match(fileIssue({ issue: 'invalid' }), /not a full folder path.* \/ on Mac and Linux \(no ~ and no backslashes there\)\./);
+});
+
+test('a wrong choice leaves the working game folder in use, and a folder that may not be read is named as such', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'swg-second-folder-'))), game = join(root, 'game'), shut = join(root, 'shut');
+  t.after(() => { chmodSync(shut, 0o700); rmSync(root, { recursive: true, force: true }); });
+  mkdirSync(game); mkdirSync(shut); mkdirSync(join(root, 'empty'));
+  writeFileSync(join(game, 'client.cfg'), '[SharedFile]\nsearchTree_00_1=a.tre\n');
+  writeFileSync(join(game, 'a.tre'), Buffer.concat([Buffer.from('EERT5000'), Buffer.alloc(56)]));
+  const files = new GameFiles({ file: join(root, 'game-folders.json'), client: '', native: true });
+  t.after(() => files.close());
+  assert.equal((await files.choose(undefined, game)).ready, true);
+  const wrong = await files.choose(undefined, join(root, 'empty'));
+  assert.equal(wrong.issue, 'startup');
+  assert.equal(wrong.ready, true, 'the working folder stays in use');
+  assert.equal(wrong.folder, game);
+  assert.match(fileIssue(wrong), /Your current folder is still in use\.$/);
+  assert.deepEqual(files.status().issue, undefined);
+  if (process.platform !== 'win32' && process.getuid() !== 0) {
+    chmodSync(shut, 0);
+    assert.equal((await files.choose(undefined, shut)).issue, 'folder');
+  }
+  renameSync(game, join(root, 'gone'));
+  const gone = await files.status(true);
+  assert.equal(gone.ready, false, 'a folder that is gone is not kept');
+  assert.equal(gone.issue, 'folder');
 });
