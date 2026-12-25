@@ -38,7 +38,6 @@ namespace OptionManagerNamespace
 	const Tag TAG_UNIS = TAG (U,N,I,S);
 
 	bool ms_optionManagersEnabled = true;
-	bool ms_searchingAgain = false;   // after a switch of the edition
 
 	// The choices that each edition has for itself: OPTIONS_OWN of the page (boot.mjs), the same names.
 	struct Name { char const * section; char const * name; };
@@ -491,10 +490,6 @@ bool OptionManager::findBool (char const * const section, char const * const nam
 	if (saved && shipped)
 		return value;
 
-	// The first search wrote its result into the settings, as a line that no file has. It is not the value of now.
-	if (ms_searchingAgain && !shipped)
-		return value;
-
 	if (section && name && ConfigFile::isInstalled ())
 		return ConfigFile::getKeyBool (section, name, value, true);
 
@@ -525,10 +520,6 @@ float OptionManager::findFloat (char const * const section, char const * const n
 	if (saved && shipped)
 		return value;
 
-	// The first search wrote its result into the settings, as a line that no file has. It is not the value of now.
-	if (ms_searchingAgain && !shipped)
-		return value;
-
 	if (section && name && ConfigFile::isInstalled ())
 		return ConfigFile::getKeyFloat (section, name, value, true);
 
@@ -557,10 +548,6 @@ int OptionManager::findInt (char const * const section, char const * const name,
 
 	// The settings file is only the default: what the player saved wins over it.
 	if (saved && shipped)
-		return value;
-
-	// The first search wrote its result into the settings, as a line that no file has. It is not the value of now.
-	if (ms_searchingAgain && !shipped)
 		return value;
 
 	if (section && name && ConfigFile::isInstalled ())
@@ -728,9 +715,17 @@ void OptionManager::findAgain (Option & option)
 
 void OptionManager::readAgain ()
 {
-	ms_searchingAgain = true;
-	ConfigFileEdition::readAgain ();
+	// A search writes its result into the settings, as a line that no file has. Such a line is of the last time this
+	// edition was on. Without it the search below finds, and writes, what a start in this edition would.
 	OptionList::iterator iter = m_registeredOptionList->begin ();
+	for (; iter != m_registeredOptionList->end (); ++iter)
+		if (iter->getType () <= Option::T_int && !namedInSettingsFile (iter->m_section, iter->m_name))
+			if (ConfigFile::Section * const lines = ConfigFile::getSection (iter->m_section))
+				if (lines->findKey (iter->m_name))
+					lines->removeKey (iter->m_name);
+
+	ConfigFileEdition::readAgain ();
+	iter = m_registeredOptionList->begin ();
 	for (; iter != m_registeredOptionList->end (); ++iter)
 	{
 		// The editions may keep one option in different variables. The variable of the other edition can have a second
@@ -743,7 +738,6 @@ void OptionManager::readAgain ()
 		if (!iter->m_readAgain && !iter->m_rests)
 			findAgain (*iter);
 	}
-	ms_searchingAgain = false;
 }
 
 //-------------------------------------------------------------------
