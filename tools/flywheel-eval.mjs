@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Rapid local CPU-only flywheel evaluator for the 64-bit HD Remaster web client fork.
+// Rapid local CPU-only flywheel evaluator for the 64-bit web client.
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,8 +9,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runGateRemotes } from './flywheel-remotes.mjs';
 import { gateway } from '../server.js';
-import { looseRootSizes, parsePins, validateLoose } from '../lib/native-app.js';
-import { parseUniqueJson } from '../lib/native-artwork.js';
+import { parsePins } from '../lib/native-app.js';
+import { parseUniqueJson } from '../lib/unique-json.js';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const defaultReport = join(repoRoot, '.local', 'flywheel', 'latest.json');
@@ -56,7 +56,7 @@ function parseArgs(argv) {
     const k = a.slice(2);
     const v = argv[i + 1];
     if (!v || v.startsWith('--')) throw Error(`Missing value for --${redactSecrets(k)}`);
-    if (!['report', 'reports', 'counts', 'indices', 'loose'].includes(k)) throw Error('Unknown option --' + redactSecrets(k));
+    if (!['report', 'reports', 'counts', 'indices'].includes(k)) throw Error('Unknown option --' + redactSecrets(k));
     if (Object.hasOwn(out, k)) throw Error('Duplicate option --' + k);
     if (v.includes('\0')) throw Error(`Invalid value for --${k}`);
     out[k] = v;
@@ -535,37 +535,28 @@ async function runGateNativeProbe() {
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   try {
-    const app = join(root, 'app'), game = join(root, 'game');
-    mkdirSync(app); mkdirSync(game);
+    const app = join(root, 'app');
+    mkdirSync(app);
     writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
     writeFileSync(join(app, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
-    const toc = Buffer.alloc(64, 1);
-    writeFileSync(join(game, 'sku0_client.toc'), toc);
-    writeFileSync(join(game, 'client.cfg'), '[Client]\n');
-    writeFileSync(join(game, 'custom.cfg'), '[SharedFile]\n');
-    writeFileSync(join(game, 'remaster_gfx.cfg'), '[ClientGraphics]\n');
-    writeFileSync(join(game, 'nextgen.cfg'), '[NextGen]\n');
-    const pins = [{ name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha256(toc), indexHash: null }];
-    const detail = Buffer.alloc(64, 2);
-    writeFileSync(join(game, 'detail.tre'), detail);
-    pins.push({ name: 'detail.tre', role: 'hd', priority: 8, bytes: detail.length, head: detail.length, sha256: sha256(detail) });
-    writeFileSync(join(app, 'indices.json'), JSON.stringify(pins));
-    const looseRows = [];
-    for (const [name, bytes] of [...looseRootSizes.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
-      const data = Buffer.alloc(bytes, 3);
-      writeFileSync(join(game, name), data);
-      looseRows.push({ name, bytes, sha256: sha256(data) });
+    // Two installations of one archive each, whose client.cfg names it.
+    const archive = Buffer.alloc(64), folders = ['first', 'second'].map(name => join(root, name));
+    archive.write('EERT5000', 0, 'latin1');
+    for (const folder of folders) {
+      mkdirSync(folder);
+      writeFileSync(join(folder, 'detail.tre'), archive);
+      writeFileSync(join(folder, 'client.cfg'), '[SharedFile]\nmaxSearchPriority=1\nsearchTree_00_1=detail.tre\n');
     }
-    validateLoose(looseRows, 'hd');
-    writeFileSync(join(app, 'loose.json'), JSON.stringify(looseRows));
+    writeFileSync(join(app, 'indices.json'), JSON.stringify([
+      { name: 'detail.tre', role: 'stock', priority: 1, bytes: archive.length, head: archive.length, sha256: sha256(archive) }]));
 
-    let edition = 'hd';
+    let folder = folders[0];
     const gameApi = {
-      requireAssets: async () => ({ edition }),
-      status: async () => ({ ready: true, folder: game, edition }),
+      requireAssets: async () => ({}),
+      status: async () => ({ ready: true, folder }),
     };
     if (interruptedSignal) return { ok: false, checks: {} };
-    srv = gateway({ host: '127.0.0.1', port: 41002 }, gameApi, { native: { appDir: app, present: 'draw' } });
+    srv = gateway({ host: '127.0.0.1', port: 41002 }, gameApi, { native: { appDir: app, present: 'draw', followGame: true } });
     if (!srv || interruptedSignal) return { ok: false, checks: {} };
     await new Promise((ok, bad) => {
       const s = srv;
@@ -630,10 +621,9 @@ async function runGateNativeProbe() {
     const cfgRes = await httpGet(port, '/native/config.json');
     const cfg = parseJson200(cfgRes);
     checks.cfg200 = cfgRes.status === 200;
-    checks.editionHd = cfg?.edition === 'hd';
+    checks.edition = cfg?.edition === 'source';
     checks.hasProfileNs = /^swg-v1-hd-[0-9a-f]{12}$/.test(cfg?.profileNamespace ?? '');
-    // Like the native launchers, HD never passes @nextgen.cfg.
-    checks.noNextgenArg = Array.isArray(cfg?.args) && !cfg.args.includes('@nextgen.cfg');
+    checks.args = Array.isArray(cfg?.args) && cfg.args.join(' ') === '--';
 
     const manifest = launch => launch?.bootId
       ? httpGet(port, '/native/archive/manifest', { 'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': launch.bootId })
@@ -648,41 +638,34 @@ async function runGateNativeProbe() {
     const man = parseJson200(manRes);
     const manFiles = Array.isArray(man?.files) ? man.files : [];
     checks.manifest200 = manRes.status === 200;
-    checks.manifestLoose4 = Array.isArray(man?.loose) && man.loose.length === 4;
+    const played = manFiles.find(file => file?.name === 'detail.tre');
+    const first = played && await readFirst(played);
+    checks.archiveRange = first?.status === 206 && first.body.equals(archive.subarray(0, 1));
 
-    const overlay = manFiles.find(file => file?.name === 'detail.tre');
-    const first = overlay && await readFirst(overlay);
-    checks.overlayRange = first?.status === 206 && first.body.equals(detail.subarray(0, 1));
-
-    // Switch editions in the same gateway, including the return trip. The previous profile
-    // does not follow the switch; opaque file handles stay valid while their files are unchanged.
-    edition = 'historical';
+    // Choose another folder in the same gateway, and come back. The previous profile does not follow
+    // the switch; opaque file handles stay valid while their files are unchanged.
+    folder = folders[1];
     const readConfig = async () => parseJson200(await httpGet(port, '/native/config.json'));
-    const stock = await readConfig();
-    checks.stockProfile = stock?.edition === 'historical' &&
-      /^swg-v1-historical-[0-9a-f]{12}$/.test(stock.profileNamespace ?? '') && stock.bootId !== cfg?.bootId;
-    checks.stockArgs = Array.isArray(stock?.args) && stock.args.join(' ') === '-- @historical.cfg';
-    checks.retiredBoot = !!cfg?.bootId && (await manifest(cfg)).status === 409 && (await cfgRead(cfg, 'custom.cfg')).status === 409;
-    const stockMan = parseJson200(await manifest(stock));
-    const stockFiles = Array.isArray(stockMan?.files) ? stockMan.files : [];
-    checks.stockOnly = stockMan?.edition === 'historical' && !stockMan.loose &&
-      stockFiles.length === 1 && stockFiles[0]?.name === 'sku0_client.toc';
-    // A running HD client keeps its unchanged overlay after another tab switches.
-    checks.retiredOverlay = !!overlay && (await readFirst(overlay)).status === 206;
-    const mounts = await cfgRead(stock, 'historical.cfg');
-    checks.stockMounts = mounts.status === 200 && mounts.body.toString() ===
-      '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n';
-    checks.noHdConfig = !!stock?.bootId && (await cfgRead(stock, 'nextgen.cfg')).status === 404;
+    const other = await readConfig();
+    checks.otherProfile = /^swg-v1-hd-[0-9a-f]{12}$/.test(other?.profileNamespace ?? '') &&
+      other.profileNamespace !== cfg?.profileNamespace && other.bootId !== cfg?.bootId;
+    checks.retiredBoot = !!cfg?.bootId && (await manifest(cfg)).status === 409 && (await cfgRead(cfg, 'client.cfg')).status === 409;
+    const otherMan = parseJson200(await manifest(other));
+    const otherFiles = Array.isArray(otherMan?.files) ? otherMan.files : [];
+    checks.otherManifest = otherFiles.length === 1 && otherFiles[0]?.name === 'detail.tre' && otherFiles[0].id !== played?.id;
+    checks.retiredRange = !!played && (await readFirst(played)).status === 206;
+    const mounts = await cfgRead(other, 'client.cfg');
+    checks.mounts = mounts.status === 200 && mounts.body.toString().includes('searchTree_00_1=detail.tre');
+    checks.noExtraConfig = !!other?.bootId && (await cfgRead(other, 'nextgen.cfg')).status === 404;
 
-    edition = 'hd';
+    folder = folders[0];
     const again = await readConfig();
-    const restored = parseJson200(await manifest(again));
-    const restoredFiles = Array.isArray(restored?.files) ? restored.files : [];
-    checks.hdRestored = !!again && !!cfg && !!stock &&
+    const restoredFiles = parseJson200(await manifest(again))?.files;
+    checks.restored = !!again && !!cfg && !!other &&
       again.profileNamespace === cfg.profileNamespace && again.bootId !== cfg.bootId &&
-      (await manifest(stock)).status === 409 && (await cfgRead(again, 'nextgen.cfg')).status === 200 &&
-      restored?.loose?.length === 4 && restoredFiles.some(file => file?.name === 'detail.tre' && file.id !== overlay?.id) &&
-      stockFiles.length === 1 && (await readFirst(stockFiles[0])).status === 206;
+      (await manifest(other)).status === 409 && (await cfgRead(again, 'client.cfg')).status === 200 &&
+      Array.isArray(restoredFiles) && restoredFiles.some(file => file?.name === 'detail.tre') &&
+      otherFiles.length === 1 && (await readFirst(otherFiles[0])).status === 206;
 
     const ok = Object.values(checks).every(Boolean);
     return { ok, checks };
@@ -695,17 +678,12 @@ async function runGateNativeProbe() {
   }
 }
 
-function runGatePins(indicesPath, loosePath) {
-  const result = { ok: true, indices: null, loose: null };
+function runGatePins(indicesPath) {
+  const result = { ok: true, indices: null };
   if (indicesPath) {
     const raw = readRegularFileUtf8(indicesPath, '--indices');
     parseUniqueJson(raw);
-    const rows = parsePins(raw);
-    result.indices = { path: indicesPath, count: rows.length, hdCount: rows.filter(r => r.role === 'hd').length };
-  }
-  if (loosePath) {
-    const rows = validateLoose(parseUniqueJson(readRegularFileUtf8(loosePath, '--loose')), 'hd');
-    result.loose = { path: loosePath, count: rows.length };
+    result.indices = { path: indicesPath, count: parsePins(raw).length };
   }
   return result;
 }
@@ -716,7 +694,6 @@ async function main() {
   const reportsDir = args.reports && resolve(args.reports);
   const countsPath = args.counts && resolve(args.counts);
   const indicesPath = args.indices || null;
-  const loosePath = args.loose || null;
   const historyPath = join(dirname(reportPath), 'history.jsonl');
   const reportStopRoots = buildParentStopRoots(reportPath, args.report);
 
@@ -742,7 +719,7 @@ async function main() {
   } catch (err) {
     if (err?.code !== 'ENOENT') throw err;
   }
-  const pins = runGatePins(indicesPath, loosePath);
+  const pins = runGatePins(indicesPath);
   const parity = countsPath ? parseUniqueJson(readRegularFileUtf8(countsPath, '--counts')) : null;
   const testsGate = await runGateTests(repoRoot);
   if (testsGate.parentSignal) {
@@ -792,7 +769,6 @@ async function main() {
     nativeProbeOk: gates.nativeProbe.ok,
     remotesOk: gates.remotes.ok,
     indicesCount: gates.pins.indices?.count ?? 0,
-    looseCount: gates.pins.loose?.count ?? 0,
     wave3Patches: waves.wave3?.patches ?? 0,
     wave4Patches: waves.wave4?.patches ?? 0,
   }) + '\n');
@@ -801,7 +777,7 @@ async function main() {
     gates.tests.cancelled ? `cancel=${gates.tests.cancelled}` : '',
     gates.tests.todo ? `todo=${gates.tests.todo}` : '',
   ].filter(Boolean).join(' ');
-  console.log(`flywheel: ${ok ? 'PASS' : 'FAIL'} head=${scorecard.head} branch=${scorecard.branch} tests=${gates.tests.pass}/${gates.tests.tests} fail=${gates.tests.fail} skip=${gates.tests.skipped}${extraCounts ? ' ' + extraCounts : ''} nativeProbe=${gates.nativeProbe.ok} remotes=${gates.remotes.ok} pins=${gates.pins.indices?.count ?? 0} loose=${gates.pins.loose?.count ?? 0} report=${reportPath}`);
+  console.log(`flywheel: ${ok ? 'PASS' : 'FAIL'} head=${scorecard.head} branch=${scorecard.branch} tests=${gates.tests.pass}/${gates.tests.tests} fail=${gates.tests.fail} skip=${gates.tests.skipped}${extraCounts ? ' ' + extraCounts : ''} nativeProbe=${gates.nativeProbe.ok} remotes=${gates.remotes.ok} pins=${gates.pins.indices?.count ?? 0} report=${reportPath}`);
   process.exitCode = ok ? 0 : 1;
 }
 

@@ -10,7 +10,6 @@
   "config": { "webPort": 8787 },
   "scripts": {
     "start": "node server.js",
-    "hd": "node tools/hd-library.mjs",
     "flywheel": "node tools/flywheel-eval.mjs",
     "flywheel:ship": "node tools/flywheel-ship.mjs",
     "flywheel:doctor": "node tools/flywheel-doctor.mjs",

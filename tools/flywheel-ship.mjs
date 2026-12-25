@@ -357,7 +357,7 @@ function main() {
     rebased = true;
   }
 
-  // Fast-forward push to fork/main and fork/hd-remaster-64bit (retry up to 3x on concurrent push)
+  // Fast-forward push to fork/main (retry up to 3x on concurrent push)
   let attempts = 0;
   while (true) {
     attempts++;
@@ -367,17 +367,12 @@ function main() {
     checkDestinations();
     const pushMain = run('git', ['push', 'fork', `${head}:refs/heads/main`], { allowFail: true });
     if (pushMain.status === 0 && !pushMain.error && !pushMain.signal) {
-      checkDestinations();
-      const pushHd = run('git', ['push', 'fork', `${head}:refs/heads/hd-remaster-64bit`], { allowFail: true });
-      if (pushHd.status !== 0 || pushHd.error || pushHd.signal) {
-        throw Error(redactSecrets(`Partial push: fork/main was already pushed to ${short}, but git push fork ${head}:refs/heads/hd-remaster-64bit failed (${formatStatus(pushHd)}):\n${pushHd.stdout || ''}\n${pushHd.stderr || ''}`));
-      }
       try {
         updateLocalFlywheelBranch(head);
       } catch (err) {
-        throw Error(redactSecrets(`Remote push complete (${short} -> fork/main & fork/hd-remaster-64bit), but updating local/akilleez-flywheel failed: ${err.message}`));
+        throw Error(redactSecrets(`Remote push complete (${short} -> fork/main), but updating local/akilleez-flywheel failed: ${err.message}`));
       }
-      console.log(`flywheel:ship: PUSHED ${short} -> fork/main & fork/hd-remaster-64bit (rebased=${rebased}, attempts=${attempts}, origin=${originState})`);
+      console.log(`flywheel:ship: PUSHED ${short} -> fork/main (rebased=${rebased}, attempts=${attempts}, origin=${originState})`);
       break;
     }
     const err = (pushMain.stderr || '') + (pushMain.stdout || '');

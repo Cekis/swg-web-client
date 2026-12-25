@@ -3,7 +3,7 @@
 import { fstatSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { parseUniqueJson } from '../lib/native-artwork.js';
+import { parseUniqueJson } from '../lib/unique-json.js';
 import { screenSnapshot } from '../public/native/boot.mjs';
 
 const limit = 2 ** 20;

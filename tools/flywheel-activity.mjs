@@ -212,7 +212,7 @@ const help = `Usage: node tools/flywheel-activity.mjs [--from COMMIT] [--to COMM
 Read local Git history and print aggregate development activity as JSON.
 Use --svg to print a self-contained infographic instead.
 The starting commit is excluded. The ending commit is included.
-Defaults to the web client HD baseline through HEAD. Accepts 7–40 hex digits or HEAD.
+Defaults to the web client baseline through HEAD. Accepts 7–40 hex digits or HEAD.
 `;
 
 const isMain = import.meta.main ?? (() => {

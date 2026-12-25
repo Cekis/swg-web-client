@@ -1,20 +1,19 @@
 #!/usr/bin/env node
-// Generate verified 64-bit HD Remaster pin manifests (indices.json and loose.json)
-// strictly validated against lib/native-app.js parsePins() and validateLoose().
+// Generate the verified list of game archives (indices.json),
+// strictly validated against lib/native-app.js parsePins().
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkLooseProgram, looseProgramAltSizes, looseProgramSizes, looseProgramUntranslatedSizes, looseRootSizes, parsePins, validateLoose } from '../lib/native-app.js';
-import { parseUniqueJson } from '../lib/native-artwork.js';
+import { parsePins } from '../lib/native-app.js';
+import { parseUniqueJson } from '../lib/unique-json.js';
 import { MAX_HEAD_BYTES, normalizeArchiveRelPath, parseSharedFileCfg, validateArchiveMagic } from '../lib/native-archives.js';
-import { HD_CFG_NAMES, discoverCfgIncludes } from '../lib/native-cfg-includes.js';
+import { EXTRA_CFG_NAMES, discoverCfgIncludes } from '../lib/native-cfg-includes.js';
 import { sameRealPath } from '../lib/native-cfg-includes.js';
 
 const INT_MAX = 2147483647;
 const MAX_INDEX = 8 * 1024 * 1024;
 const MAX_PIN_FILE = 512 * 1024;
-const MAX_CFG_FILE = 1024 * 1024;
 const HEAD_BYTES = 36;
 const MAGIC_TRE5 = Buffer.from('EERT5000', 'ascii');
 const MAGIC_TRE6 = Buffer.from('EERT6000', 'ascii');
@@ -53,18 +52,11 @@ function redactSecrets(text) {
 }
 
 function parseArgs(argv) {
-  const options = new Set(['base-indices', 'stock-dir', 'hd-dir', 'pbr-dir', 'mount-cfg', 'hash-dir', 'out-indices',
-    'base-loose', 'loose-dir', 'out-loose']);
-  const flags = new Set(['skip-non-hd']);
+  const options = new Set(['base-indices', 'stock-dir', 'hash-dir', 'out-indices']);
   const out = {};
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const key = arg.slice(2);
-    if (arg.startsWith('--') && flags.has(key)) {
-      if (Object.hasOwn(out, key)) throw Error('Duplicate pin option: ' + redactSecrets(arg));
-      out[key] = true;
-      continue;
-    }
     const val = argv[i + 1];
     if (!arg.startsWith('--') || !options.has(key)) throw Error('Unknown pin option: ' + redactSecrets(arg));
     if (!val || val.startsWith('--') || val.includes('\0')) throw Error(`Missing value for --${key}`);
@@ -192,59 +184,8 @@ function pinFiles(dir, rows, inputs) {
   }
 }
 
-const material = /^akilleez_hd_pbr_orm_(\d{2})\.tre$/;
-const texture = /^akilleez_hd_core_tex_(\d{2})\.tre$/;
-const geometry = /^akilleez_hd_wave2_geom_(\d{2})\.tre$/;
-const SPECS_GEOM5 = [[texture, 60, 22], [geometry, 84, 5], [material, 90, 10]];
-const SPECS_EXTENDED = [[texture, 60, 26], [geometry, 95, 4], [material, 85, 10]];
-const SPECS_EXTENDED_PBR = [[texture, 59, 26], [geometry, 95, 4], [material, 85, 10]];
-
-// Native extended layout (no geom_05, no PBR): core_tex 01..26 -> 60..85,
-// wave2_geom 01..04 -> 95..98, compat_source -> 99. With core_tex_26 + PBR:
-// core_tex 01..26 -> 59..84, pbr_orm 01..10 -> 85..94, wave2_geom 01..04 -> 95..98,
-// compat_source -> 99. Current layout (with geom_05): core_tex 01..22 -> 60..81,
-// wave2_geom 01..05 -> 84..88, compat_source -> 89, pbr_orm 01..10 -> 90..99.
-function nativePriority(name, geom5 = false, tex26WithPbr = false) {
-  const specs = geom5 ? SPECS_GEOM5 : (tex26WithPbr ? SPECS_EXTENDED_PBR : SPECS_EXTENDED);
-  for (const [pattern, start, count] of specs) {
-    const match = pattern.exec(name);
-    if (!match) continue;
-    const n = Number(match[1]);
-    if (n >= 1 && n <= count) return start + n - 1;
-    throw Error('Unknown native shard number: ' + name);
-  }
-  if (name.startsWith('akilleez_hd_web_')) throw Error('No native mount priority for ' + name + '. Supply --mount-cfg.');
-  return null;
-}
-
-// Optional flat HD overlay only. TreeFile reads the actual [SharedFile] keys,
-// so a pin cannot invent a missing mount. Do not follow includes or paths here.
-function mountMap(file) {
-  const trees = new Map();
-  let shared = false, max;
-  for (const raw of readRegularText(file, MAX_CFG_FILE, 'Mount configuration').split(/\r?\n/)) {
-    const line = raw.replace(/[#;].*$/, '').trim();
-    if (!line) continue;
-    if (line.startsWith('.')) throw Error('Expected a flat mount configuration');
-    if (/^\[[^\]]+\]$/.test(line)) { shared = line === '[SharedFile]'; continue; }
-    if (!shared) continue;
-    const limit = /^maxSearchPriority\s*=\s*(\d{1,2})$/.exec(line);
-    if (limit && max === undefined) { max = Number(limit[1]); continue; }
-    const entry = /^searchTree_00_(0|[1-9]\d?)\s*=\s*([a-z0-9_][a-z0-9_.-]{0,90}\.tre)$/.exec(line);
-    if (!entry || trees.has(entry[2]) || entry[2].includes('..')) throw Error('Expected unique, flat HD searchTree mounts');
-    trees.set(entry[2], Number(entry[1]));
-  }
-  if (!trees.size || max === undefined || [...trees.values()].some(p => p > max))
-    throw Error('Missing or unreachable HD mounts in [SharedFile]');
-  return trees;
-}
-
-function isHdArchiveName(name, pbr, mounts) {
-  if (mounts) return mounts.has(name);
-  if (pbr) return material.test(name) || name.startsWith('pbr_orm_sidecar_');
-  if (name.startsWith('akilleez_hd_web_')) return false;
-  return name.startsWith('akilleez_hd_') || name.startsWith('full_hd_');
-}
+// Settings and archives that players add beside the game. They are not part of the installation this list describes.
+const EXTRA_ARCHIVE = /^(?:akilleez_hd_|full_hd_|pbr_orm_sidecar_)/;
 
 // One TREE archive: header and index pins, no payload read. An archive reached only through a
 // TOC (`member`) is pinned by its header: a TREE 0006 file has no index of its own.
@@ -297,43 +238,6 @@ function readTreRow(dir, name, role, inputs, member = false) {
   };
 }
 
-function scanTreDir(dir, pbr, skipNames, mounts, skipNonHd = false, layout = {}, inputs = null) {
-  const abs = realpathSync.native(resolve(dir));
-  const files = readdirSync(abs, { withFileTypes: true })
-    .filter(e => e.name.toLowerCase().endsWith('.tre'))
-    .map(e => e.name)
-    .sort();
-  const rows = [];
-  let skipped = 0;
-  for (const name of files) {
-    if (skipNames.has(name)) continue;
-    // Both native groups can share a directory.
-    if (pbr ? name.startsWith('akilleez_hd_') && !material.test(name) : material.test(name)) continue;
-    if (skipNonHd && !isHdArchiveName(name, pbr, mounts)) {
-      skipped++;
-      continue;
-    }
-    rows.push(readTreRow(abs, name, 'hd', inputs));
-  }
-  if (skipped > 0) console.error(`Skipped ${skipped} non-HD archive(s) in ${basename(dir)}`);
-  if (!rows.length) throw Error('No new TRE archives found in the selected directory');
-  if (mounts) return rows;
-  const regular = rows.filter(row => !row.name.includes('compat_source'));
-  if (pbr && regular.length > 10) throw Error(`Priority overflow in ${basename(dir)}: 95 > 94`);
-  const { hasGeom5 = false, hasPbr = false } = layout;
-  const geom5 = hasGeom5 || (!pbr && regular.some(row => row.name === 'akilleez_hd_wave2_geom_05.tre'));
-  const tex26WithPbr = !geom5 && !pbr && hasPbr && regular.some(row => row.name === 'akilleez_hd_core_tex_26.tre');
-  const priorities = regular.map(row => nativePriority(row.name, geom5, tex26WithPbr));
-  if (!pbr && regular.length > 25 && priorities.includes(null))
-    throw Error(`Too many full_hd shards (${regular.length} > 25)`);
-  regular.forEach((row, i) => {
-    // Retain the original compact layout for custom archives.
-    row.priority = priorities[i] ?? (pbr ? (geom5 ? 90 : 85) + i : i < 21 ? 60 + i : 95 + i - 21);
-  });
-  for (const row of rows) if (row.priority === null) row.priority = geom5 ? 89 : 99;
-  return rows;
-}
-
 // Archives of a SKU TOC with the byte count each must have at least. A 36-byte header (record
 // count at 12, archive count at 28, name table size at 32) precedes the NUL-terminated archive
 // names and the 24-byte records. Same layout as indexToc() in lib/assets.js.
@@ -382,28 +286,28 @@ function scanStockDir(dir, inputs) {
 
   const found = discoverCfgIncludes(root, { seeds: ['client.cfg'], rejectHardlinks: false, includeBuffers: true });
   if (found.missing.some(row => row.relPath === 'client.cfg')) throw Error('No client.cfg in --stock-dir. Choose the folder of the installed game, the one with client.cfg and sku0_client.toc.');
-  const hdCfgs = new Set();
+  const extraCfgs = new Set();
   for (const file of found.files) {
-    if (HD_CFG_NAMES.includes(file.relPath.toLowerCase()) || hdCfgs.has(file.includedBy)) hdCfgs.add(file.relPath);
+    if (EXTRA_CFG_NAMES.includes(file.relPath.toLowerCase()) || extraCfgs.has(file.includedBy)) extraCfgs.add(file.relPath);
   }
   const problems = [
     ...found.rejected.map(row => [row.relPath ?? row.raw, row.reason, row.includedBy]),
     ...found.cycles.map(row => [row.relPath, 'include cycle', row.includedBy]),
-  ].filter(([, , by]) => !hdCfgs.has(by));
+  ].filter(([, , by]) => !extraCfgs.has(by));
   if (problems.length) {
     const [name, reason, by] = problems[0];
     throw Error(`Cannot read configuration${by ? ` included by ${by}` : ''} (${reason}): ${name}`);
   }
   for (const row of found.missing) {
-    if (!hdCfgs.has(row.includedBy)) console.error(`Note: ${row.includedBy} includes ${row.relPath}, which does not exist`);
+    if (!extraCfgs.has(row.includedBy)) console.error(`Note: ${row.includedBy} includes ${row.relPath}, which does not exist`);
   }
-  if (hdCfgs.size) console.error(`Note: skipped HD configuration ${[...hdCfgs].join(', ')}; pin HD archives with --hd-dir`);
+  if (extraCfgs.size) console.error(`Note: skipped added settings ${[...extraCfgs].join(', ')}`);
 
   const mounts = new Map();
   let max;
   for (const file of found.files) {
     protect(file.relPath);
-    if (hdCfgs.has(file.relPath)) continue;
+    if (extraCfgs.has(file.relPath)) continue;
     const parsed = parseSharedFileCfg(file.buffer, { source: file.relPath });
     if (parsed.rejected.length) {
       const { rawPath, reason } = parsed.rejected[0];
@@ -415,8 +319,8 @@ function scanStockDir(dir, inputs) {
       const reason = !norm.ok ? norm.reason : norm.parts.length !== 1 ? 'archives must be directly in the game folder'
         : entry.priority > 99 ? 'priority is above 99' : null;
       if (reason) throw Error(`Invalid mount in ${file.relPath} (${reason}): ${entry.rawPath}`);
-      if (isHdArchiveName(norm.name, false) || isHdArchiveName(norm.name, true)) {
-        console.error(`Note: skipped HD archive ${norm.name} mounted in ${file.relPath}; pin it with --hd-dir or --pbr-dir`);
+      if (EXTRA_ARCHIVE.test(norm.name)) {
+        console.error(`Note: skipped added archive ${norm.name} mounted in ${file.relPath}`);
         continue;
       }
       const earlier = mounts.get(norm.name);
@@ -477,190 +381,51 @@ function scanStockDir(dir, inputs) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (!args['out-indices'] && !args['out-loose']) {
-    throw Error('Usage: generate-native-pins.mjs [--base-indices <file> | --stock-dir <game-dir>] [--hd-dir <dir>] [--pbr-dir <dir>] [--mount-cfg <file>] [--skip-non-hd] [--hash-dir <game-dir>] [--out-indices <file>] [--loose-dir <dir>] [--base-loose <file>] [--out-loose <file>]');
+  if (!args['out-indices']) {
+    throw Error('Usage: generate-native-pins.mjs (--base-indices <file> | --stock-dir <game-dir>) [--hash-dir <game-dir>] --out-indices <file>');
   }
 
   const archiveInputs = new Set();
-  if (args['hash-dir'] && !args['out-indices']) throw Error('--hash-dir requires --out-indices');
-  if (args['mount-cfg'] && !args['out-indices']) throw Error('--mount-cfg requires --out-indices');
-  if (args['stock-dir'] && !args['out-indices']) throw Error('--stock-dir requires --out-indices');
   if (args['stock-dir'] && args['base-indices']) throw Error('Use --stock-dir or --base-indices, not both');
-  if (args['base-loose'] && !args['out-loose']) throw Error('--base-loose requires --out-loose');
-  if (args['out-loose'] && args['out-indices'] && resolve(args['out-loose']) === resolve(args['out-indices']))
-    throw Error('Use separate paths for each pin list');
+  if (!args['stock-dir'] && !args['base-indices']) throw Error('Give the game folder with --stock-dir, or an existing list with --base-indices');
   const outputs = [];
   const indexRows = [];
-  if (args['out-indices']) {
-    const existingNames = new Set();
-    const mounts = args['mount-cfg'] && mountMap(args['mount-cfg']);
-    if (args['base-indices']) {
-      const baseText = readRegularText(args['base-indices'], MAX_PIN_FILE, 'Base indices');
-      let rawBase;
-      try {
-        rawBase = parseUniqueJson(baseText);
-      } catch (err) {
-        if (err instanceof SyntaxError) throw Error('Base indices contains invalid JSON');
-        throw Error('Base indices contains invalid JSON number or duplicate key');
-      }
-      if (Array.isArray(rawBase)) {
-        for (const row of rawBase) {
-          if (row && typeof row === 'object' && !Array.isArray(row) &&
-              (Object.hasOwn(row, '__proto__') || Object.hasOwn(row, 'constructor') || Object.hasOwn(row, 'prototype'))) {
-            throw Error('invalid archive pin');
-          }
+  if (args['base-indices']) {
+    const baseText = readRegularText(args['base-indices'], MAX_PIN_FILE, 'Base indices');
+    let rawBase;
+    try {
+      rawBase = parseUniqueJson(baseText);
+    } catch (err) {
+      if (err instanceof SyntaxError) throw Error('Base indices contains invalid JSON');
+      throw Error('Base indices contains invalid JSON number or duplicate key');
+    }
+    if (Array.isArray(rawBase)) {
+      for (const row of rawBase) {
+        if (row && typeof row === 'object' && !Array.isArray(row) &&
+            (Object.hasOwn(row, '__proto__') || Object.hasOwn(row, 'constructor') || Object.hasOwn(row, 'prototype'))) {
+          throw Error('invalid archive pin');
         }
       }
-      const base = parsePins(baseText);
-      // The old 26th texture and the first PBR map can both be at 85.
-      // Use published archive names first, legacy custom slots otherwise.
-      // Refreshing one group must retain the other and its original pins.
-      for (const row of base) {
-        const pbr = material.test(row.name) ||
-          (!row.name.startsWith('akilleez_hd_') && row.priority >= 85 && row.priority <= 94);
-        if (row.role === 'hd' && args[pbr ? 'pbr-dir' : 'hd-dir']) continue;
-        indexRows.push(row);
-        existingNames.add(row.name);
-      }
     }
-    if (args['stock-dir']) {
-      for (const row of scanStockDir(args['stock-dir'], archiveInputs)) {
-        indexRows.push(row);
-        existingNames.add(row.name);
-      }
-    }
-    let hasGeom5 = indexRows.some(row => row.role === 'hd' && row.name === 'akilleez_hd_wave2_geom_05.tre');
-    const hasPbr = Boolean(args['pbr-dir']) || indexRows.some(row => row.role === 'hd' && (
-      material.test(row.name) || (!row.name.startsWith('akilleez_hd_') && row.priority >= 85 && row.priority <= 94)
-    ));
-    for (const key of ['hd-dir', 'pbr-dir']) {
-      if (!args[key]) continue;
-      const scanned = scanTreDir(args[key], key === 'pbr-dir', existingNames, mounts, Boolean(args['skip-non-hd']), { hasGeom5, hasPbr }, archiveInputs);
-      for (const row of scanned) {
-        indexRows.push(row);
-        existingNames.add(row.name);
-      }
-      if (key === 'hd-dir' && scanned.some(row => row.name === 'akilleez_hd_wave2_geom_05.tre')) {
-        hasGeom5 = true;
-      }
-    }
-    const reserved = new Map();
-    for (const row of indexRows) {
-      if (row.role !== 'hd' && row.priority !== null) reserved.set(row.priority, row.name);
-    }
-    if (mounts) {
-      for (const [name, value] of mounts) {
-        if (reserved.has(value)) {
-          throw Error(`Mount conflicts with retained archive at priority ${value}: ${name} vs ${reserved.get(value)}`);
-        }
-      }
-      const hd = indexRows.filter(row => row.role === 'hd');
-      if (hd.length !== mounts.size || hd.some(row => !mounts.has(row.name)))
-        throw Error('HD pins and configured searchTree names differ');
-      for (const row of hd) row.priority = mounts.get(row.name);
-    }
-    if (mounts || args['hd-dir'] || args['pbr-dir']) {
-      const seen = new Map();
-      for (const row of indexRows) {
-        if (row.role !== 'hd' || row.priority === null) continue;
-        if (reserved.has(row.priority)) {
-          throw Error(`Conflicting HD mount priority ${row.priority}: ${row.name} vs ${reserved.get(row.priority)}`);
-        }
-        if (seen.has(row.priority)) {
-          throw Error(`Conflicting HD mount priority ${row.priority}: ${seen.get(row.priority)} vs ${row.name}`);
-        }
-        seen.set(row.priority, row.name);
-      }
-    }
-    let serialized = JSON.stringify(indexRows, null, 2) + '\n';
-    if (Buffer.byteLength(serialized) > MAX_PIN_FILE) throw Error('Indices catalog exceeds the size limit');
-    const validated = parsePins(serialized);
-    if (args['hash-dir']) {
-      pinFiles(args['hash-dir'], validated, archiveInputs);
-      serialized = JSON.stringify(validated, null, 2) + '\n';
-      if (Buffer.byteLength(serialized) > MAX_PIN_FILE) throw Error('Whole-file pins exceed the catalog size limit');
-      parsePins(serialized);
-    }
-    outputs.push(['indices', serialized, validated.length]);
+    const base = parsePins(baseText);
+    // Only rows of the installation: a list made for another version may have more.
+    indexRows.push(...base.filter(row => row.role !== 'hd'));
   }
-
-  if (args['out-loose']) {
-    if (!args['loose-dir']) throw Error('--out-loose requires --loose-dir');
-    const baseDir = realpathSync.native(resolve(args['loose-dir']));
-    // Start from reviewed names, never a recursive walk of the install.
-    const sizes = new Map(looseRootSizes);
-    if (args['base-loose']) {
-      const baseLooseText = readRegularText(args['base-loose'], MAX_PIN_FILE, 'Base loose');
-      let rawLoose;
-      try {
-        rawLoose = parseUniqueJson(baseLooseText);
-      } catch (err) {
-        if (err instanceof SyntaxError) throw Error('Base loose contains invalid JSON');
-        throw Error('Base loose contains invalid JSON number or duplicate key');
-      }
-      const rows = validateLoose(rawLoose, 'hd');
-      for (const { name } of rows) {
-        if (!sizes.has(name)) sizes.set(name, looseProgramSizes.get(name));
-      }
-    }
-    const programStats = new Map();
-    for (const [name, size] of looseProgramSizes) {
-      const st = lstatSync(join(baseDir, name), { bigint: true, throwIfNoEntry: false });
-      if (st) {
-        sizes.set(name, size);
-        programStats.set(name, st);
-      }
-    }
-    const looseRows = [];
-    for (const [name, expectedBytes] of [...sizes].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-      const full = join(baseDir, name);
-      const stat = programStats.get(name) ?? lstatSync(full, { bigint: true, throwIfNoEntry: false });
-      // The reviewed root files are optional (not published; the client runs without them).
-      if (!stat && looseRootSizes.has(name)) continue;
-      if (!stat) throw Error(`ENOENT: missing loose root file: ${basename(full)}`);
-      if (!stat.isFile() || stat.nlink !== 1n || !sameRealPath(full, realpathSync.native(full))) throw Error(`Loose root file is not a regular file: ${basename(full)}`);
-      archiveInputs.add(process.platform === 'win32' ? full.toLowerCase() : full);
-      archiveInputs.add(`${stat.dev}:${stat.ino}`);
-      const bytes = Number(stat.size);
-      if (stat.size !== BigInt(bytes)) throw Error(`Loose root file size out of bounds for ${name}`);
-      // The 4840-byte program is left out: the client draws with its own program anyway.
-      if (looseProgramUntranslatedSizes.get(name)?.includes(bytes)) continue;
-      const allowedBytes = expectedBytes === undefined ? undefined
-        : [expectedBytes, ...(looseProgramAltSizes.get(name) ?? [])];
-      if (allowedBytes && !allowedBytes.includes(bytes)) throw Error(`Loose root file size mismatch for ${name}: got ${bytes}, expected ${allowedBytes.join(' or ')}`);
-      validateLoose([{ name, bytes }], 'hd');
-      const beforeStamp = stamp(stat);
-      const fd = openSync(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
-      let data;
-      let hasError = false;
-      try {
-        const fdBefore = fstatSync(fd, { bigint: true });
-        if (!fdBefore.isFile() || fdBefore.nlink !== 1n || fdBefore.size !== BigInt(bytes) || stamp(fdBefore) !== beforeStamp) {
-          throw Error(`Loose root file changed during read: ${name}`);
-        }
-        data = readSliceFd(fd, name, 0, bytes, fdBefore.size);
-        const fdAfter = fstatSync(fd, { bigint: true });
-        const pathAfter = lstatSync(full, { bigint: true });
-        if (stamp(fdAfter) !== beforeStamp || stamp(pathAfter) !== beforeStamp || !sameRealPath(full, realpathSync.native(full))) {
-          throw Error(`Loose root file changed during read: ${name}`);
-        }
-      } catch (err) {
-        hasError = true;
-        throw err;
-      } finally {
-        try { closeSync(fd); } catch (closeErr) { if (!hasError) throw closeErr; }
-      }
-      checkLooseProgram(name, data);
-      looseRows.push({ name, bytes, sha256: sha256(data) });
-    }
-    if (!looseRows.length) throw Error('No loose files to pin: leave out --out-loose (the gateway runs without loose.json).');
-    validateLoose(looseRows, 'hd');
-    const looseSerialized = JSON.stringify(looseRows, null, 2) + '\n';
-    if (Buffer.byteLength(looseSerialized) > MAX_PIN_FILE) throw Error('Loose catalog exceeds the size limit');
-    outputs.push(['loose', looseSerialized, looseRows.length]);
+  if (args['stock-dir']) {
+    indexRows.push(...scanStockDir(args['stock-dir'], archiveInputs));
   }
+  let serialized = JSON.stringify(indexRows, null, 2) + '\n';
+  if (Buffer.byteLength(serialized) > MAX_PIN_FILE) throw Error('Indices catalog exceeds the size limit');
+  const validated = parsePins(serialized);
+  if (args['hash-dir']) {
+    pinFiles(args['hash-dir'], validated, archiveInputs);
+    serialized = JSON.stringify(validated, null, 2) + '\n';
+    if (Buffer.byteLength(serialized) > MAX_PIN_FILE) throw Error('Whole-file pins exceed the catalog size limit');
+    parsePins(serialized);
+  }
+  outputs.push(['indices', serialized, validated.length]);
 
-  // Validate all selections and output targets before changing either list.
+  // Validate all selections and output targets before writing.
   const targets = [];
   const canonicalPaths = new Set();
   const existingIds = new Set();

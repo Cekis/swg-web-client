@@ -114,14 +114,13 @@ foreach ($name in @(
     'server.js','package.json','README.md','docs/PLAYING.md','THIRD-PARTY-NOTICES.txt','COPYING.LGPLv2.1','check.js','WebClient.ps1','ChooseGameFolder.ps1','Start Web Client.cmd',
     'Start Web Client Direct.cmd',
     'Stop Web Client.cmd','Set Game Folder.cmd','Check Server.cmd',
-    'Install HD.cmd','tools/launcher.mjs','tools/hd-library.mjs','tools/generate-native-pins.mjs',
+    'tools/launcher.mjs','tools/generate-native-pins.mjs',
     'tools/check-native-presentation.mjs',
-    'hd/list-recipes.bin','hd/options.inc','hd/remaster_gfx.cfg',
     'node_modules/three/LICENSE','node_modules/three/build/three.core.js','node_modules/three/build/three.module.js'
 )) {
     $files[$name] = Assert-ConfinedPath $root (Join-Path $root $name) $name
 }
-foreach ($folder in 'lib','lib/parity','lib/terrain','public','public/hd-packs','public/native') {
+foreach ($folder in 'lib','lib/parity','lib/terrain','public','public/native') {
     $folderPath = Assert-ConfinedPath $root (Join-Path $root $folder) $folder
     foreach ($item in (Get-ChildItem -LiteralPath $folderPath -File | Sort-Object -Property Name)) {
         if ($item.Extension -cin '.js','.mjs','.css','.html','.png','.svg') {
@@ -155,12 +154,7 @@ if ($PSBoundParameters.ContainsKey('NativeAppDir')) {
     if (-not (Test-Path -LiteralPath $indicesPath -PathType Leaf)) {
         throw 'NativeAppDir has no indices.json. Generate it with tools/generate-native-pins.mjs (npm run pins) before packaging.'
     }
-    foreach ($opt in 'indices.json','loose.json') {
-        $optPath = Join-Path $nativeRoot $opt
-        if (Test-Path -LiteralPath $optPath -PathType Leaf) {
-            $files["native-app/$opt"] = Assert-ConfinedPath $nativeRoot $optPath "native-app/$opt"
-        }
-    }
+    $files['native-app/indices.json'] = Assert-ConfinedPath $nativeRoot $indicesPath 'native-app/indices.json'
     foreach ($notice in 'THIRD-PARTY-NOTICES.txt','COPYING.LGPLv2.1') {
         $files["native-app/$notice"] = Assert-ConfinedPath $root (Join-Path $root $notice) "native-app/$notice"
     }

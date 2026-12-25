@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseUniqueJson } from '../lib/native-artwork.js';
+import { parseUniqueJson } from '../lib/unique-json.js';
 import { runGateRemotes } from './flywheel-remotes.mjs';
 
 const thisFile = fileURLToPath(import.meta.url);
@@ -118,7 +118,7 @@ export function parseHistory(text) {
     try {
       parsed = parseUniqueJson(trimmed);
     } catch (err) {
-      const detail = err?.message === 'Invalid native artwork update.'
+      const detail = err?.message === 'Invalid JSON.'
         ? 'duplicate JSON key or non-finite number'
         : 'Invalid JSON line.';
       throw Error(`Invalid JSON on line ${i + 1}: ${detail}`);
