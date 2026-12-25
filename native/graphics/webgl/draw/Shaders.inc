@@ -696,6 +696,14 @@ static void apply(Shader&state,StaticShader const&s,Pass const&p,unsigned role){
 }
 }
 #endif
+// untestedPrograms, off: a pass that never tests alpha gets a program without that test (SwgProgram.cpp, dropTest). The picture is
+// the same. Asked once, before the first link: a pass keeps the program it was linked with.
+extern "C" void swg_program_untested(bool);
+struct Untested{
+ static bool on(){static bool const v=ConfigFile::getKeyBool("NextGen/Renderer","untestedPrograms",false);return v;}
+ explicit Untested(bool testEnabled){swg_program_untested(on()&&!testEnabled);}
+ ~Untested(){swg_program_untested(false);}
+};
 #ifdef SWG_NATIVE_COMPANIONS
 namespace FernCompanion {
 extern "C" void swg_companion_link(const char*,const void*,size_t,const char*,const void*,size_t,unsigned,unsigned,GLuint,GLuint*,bool);
@@ -948,6 +956,7 @@ static GLuint resolve(Shader&state,Pair&pair,PS const&ps,StaticShader const&s,Pa
   auto&f=*p.m_pixelShader->m_program;
   swg_program_sampler_cubes(pair.cubes);
   swg_program_sampler_volumes(pair.volumes);
+  Untested const untested(p.m_alphaTestEnable);
   swg_companion_link(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps.data,ps.length,
     ps.materialMode,ps.companionFlags,pair.id,pair.extras,false);
  }
@@ -1067,7 +1076,7 @@ bool setupShader(bool transformed,int uvMap[8],bool points){
  if(!pair->attempted){
   pair->attempted=true;pair->cubes=cubes;
   pair->volumes=volumes;
-  pair->id=linkPair(v,f,*vs,*ps,cubes,volumes,pair->cloud);
+  {Untested const untested(p.m_alphaTestEnable);pair->id=linkPair(v,f,*vs,*ps,cubes,volumes,pair->cloud);}
 #ifdef SWG_NATIVE_MATERIALS
   if(pair->id&&(ps->materialMode&32u))pair->leafRole=swg_leaf_role(pair->id);
 #endif

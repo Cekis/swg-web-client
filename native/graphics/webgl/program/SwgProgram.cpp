@@ -120,6 +120,17 @@ extern "C" void swg_program_tests(int enabled,unsigned argb,int cmp,unsigned tes
 }
 extern "C" void swg_program_opacity(float a){opacity=a;}
 extern "C" void swg_program_quick(bool on){quick=on;}
+// R5-GROUND-07: the next links are for a pass whose alpha test is off. Their pixel text loses the line of that test. It did
+// nothing, but with a "discard" in the text a chip that draws in tiles must compute pixels which something nearer covers later.
+static bool untested=false;static unsigned freed=0,kept=0; // texts without the line, and those where it was not found
+extern "C" void swg_program_untested(bool on){untested=on;}
+extern "C" unsigned swg_program_untested_count(int what){return what?kept:freed;}
+static void dropTest(SwgGLSL&ps){
+ static char const from[]="if(cmp==1||(cmp==2&&a>=ref)",to[]="(cmp==7&&a<ref))discard;";
+ char*const at=ps.bytes?strstr(ps.bytes,from):nullptr,*const end=at?strstr(at,to):nullptr;
+ if(!end||memchr(at,'\n',size_t(end-at))||strstr(end+1,from)){++kept;return;}
+ memset(at,' ',size_t(end-at)+sizeof to-1);++freed;
+}
 static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char* pn,const void* p,size_t np,const NativeMaterial::Case* enhanced,unsigned mode,bool
 #ifdef SWG_NATIVE_TERRAIN
  ,const NativeTerrain::Pair* terrain=nullptr,const TerrainOptions44* options=nullptr
@@ -127,7 +138,7 @@ static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char*
  ,int cloud=0
 ){
  error[0]=0;
- Ahead::Key key={v,nv,p,np,samplerCubes,samplerVolumes,mode,enhanced,nullptr,cloud,{},!enhanced&&!cloud&&Rooms::pair(vn,pn),Particles::asked};
+ Ahead::Key key={v,nv,p,np,samplerCubes,samplerVolumes,mode,enhanced,nullptr,cloud,{},!enhanced&&!cloud&&Rooms::pair(vn,pn),Particles::asked,untested};
 #ifdef SWG_NATIVE_TERRAIN
  key.terrain=terrain;
 #endif
@@ -170,6 +181,7 @@ static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char*
    fail("sampler dimension mismatch at s%d",i);return 0;
   }
  }
+ if(untested)dropTest(ps);
  unsigned role=0;if(enhanced){auto flags=NativeMaterial::policy(*enhanced,mode);role=flags.canopy?2u:flags.leaf?1u:0u;}
  if(Ahead::on&&Ahead::starting){
   if(!Ahead::start(key,vs,ps,role))return 0;
