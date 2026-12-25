@@ -67,6 +67,11 @@ public:
 	void                      applySkeletonModifications(Skeleton &skeleton) const;
 	void                      addShaderPrimitives(Appearance &appearance, int lodIndex, const TransformNameMap &transformNameMap, ShaderPrimitiveVector &shaderPrimitives) const;
 
+	// mesh construction, one mesh generator after the other, each in several steps
+	class Progress;
+	void                      doNextStep(Appearance &appearance, int lodIndex, const TransformNameMap &transformNameMap, Progress &progress, ShaderPrimitiveVector &shaderPrimitives) const;
+	bool                      isMadeOfTheSame(const CompositeMesh &other) const;
+
 private:
 
 	struct GeneratorLayer;

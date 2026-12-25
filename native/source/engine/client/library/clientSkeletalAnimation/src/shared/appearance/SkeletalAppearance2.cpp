@@ -45,6 +45,8 @@
 #include "clientSkeletalAnimation/MeshGenerator.h"
 #include "clientSkeletalAnimation/MeshGeneratorTemplateList.h"
 #include "clientSkeletalAnimation/SkeletalAppearanceTemplate.h"
+#include "clientSkeletalAnimation/SkeletalMeshGeneratorTemplate.h"
+#include "CompositeMeshProgress.h"
 #include "clientSkeletalAnimation/Skeleton.h"
 #include "clientSkeletalAnimation/SkeletonTemplate.h"
 #include "clientSkeletalAnimation/SkeletonTemplateList.h"
@@ -211,11 +213,103 @@ namespace SkeletalAppearance2Namespace
 	int           s_buildWaitedCount;
 	int           s_buildLimitCount;
 	float         s_buildLongestWait;
+	int           s_buildCountInPicture;
+	bool          s_buildOverdue;               // somebody has waited for the longest time allowed: he goes before all others
+	double        s_buildMillisecondsPerVertex; // measured on this machine, 0 as long as nobody was built
+	int const     cs_buildVerticesPerPerson = 500; // what a person costs besides his vertices, in vertices (measured)
 
 	float getBuildMilliseconds()
 	{
 		static float const s_milliseconds = ConfigFile::getKeyFloat("ClientSkeletalAnimation", "personBuildMilliseconds", 0.0f);
 		return s_milliseconds;
+	}
+
+	// With personBuildInParts somebody who has never been drawn is built part by part, over several pictures if need be.
+	// He is drawn when all parts are there.  Whatever changes meanwhile throws the finished parts away.
+	bool isBuildingInParts()
+	{
+		static bool const s_inParts = ConfigFile::getKeyBool("ClientSkeletalAnimation", "personBuildInParts", false);
+		return s_inParts;
+	}
+
+	struct PartsBuilt
+	{
+		explicit PartsBuilt(int lod) : lodIndex(lod), compositeMesh(), progress(), shaderPrimitives(), milliseconds(0.0) {}
+		~PartsBuilt() { std::for_each(shaderPrimitives.begin(), shaderPrimitives.end(), PointerDeleter()); }
+
+		bool isComplete() const { return progress.m_next >= compositeMesh.getMeshGeneratorCount(); }
+
+		int                             lodIndex;
+		CompositeMesh                   compositeMesh;
+		CompositeMesh::Progress         progress;
+		std::vector<ShaderPrimitive *>  shaderPrimitives;
+		double                          milliseconds;
+
+	private:
+		PartsBuilt(PartsBuilt const &);
+		PartsBuilt &operator =(PartsBuilt const &);
+	};
+	typedef std::map<SkeletalAppearance2 const *, PartsBuilt *>  PartsBuiltMap;
+	PartsBuiltMap  s_partsBuilt;
+
+	PartsBuilt *findPartsBuilt(SkeletalAppearance2 const *person)
+	{
+		if (s_partsBuilt.empty())
+			return 0;
+		PartsBuiltMap::iterator const it = s_partsBuilt.find(person);
+		return it != s_partsBuilt.end() ? it->second : 0;
+	}
+
+	void forgetPartsBuilt(SkeletalAppearance2 const *person)
+	{
+		if (s_partsBuilt.empty())
+			return;
+		PartsBuiltMap::iterator const it = s_partsBuilt.find(person);
+		if (it == s_partsBuilt.end())
+			return;
+		PartsBuilt *const parts = it->second;
+		s_partsBuilt.erase(it);
+		delete parts;
+	}
+
+	int getVertexCount(MeshGenerator const &meshGenerator)
+	{
+		SkeletalMeshGeneratorTemplate const *const meshTemplate = dynamic_cast<SkeletalMeshGeneratorTemplate const *>(&meshGenerator.getMeshGeneratorTemplate());
+		return meshTemplate ? meshTemplate->getVertexCount() : 0;
+	}
+
+	// With personBuildPictureMilliseconds > 0 somebody is only begun if he is expected to be finished within this time.
+	float getBuildPictureMilliseconds()
+	{
+		static float const s_milliseconds = ConfigFile::getKeyFloat("ClientSkeletalAnimation", "personBuildPictureMilliseconds", 0.0f);
+		return s_milliseconds;
+	}
+
+	float getBuildLongestWait()
+	{
+		static float const s_limit = ConfigFile::getKeyFloat("ClientSkeletalAnimation", "personBuildLongestWait", 1.0f);
+		return s_limit;
+	}
+
+	void learnBuildTime(int vertices, double milliseconds)
+	{
+		double const measured = milliseconds / static_cast<double>(vertices + cs_buildVerticesPerPerson);
+		if (!(s_buildMillisecondsPerVertex > 0.0))
+			s_buildMillisecondsPerVertex = measured;
+		else if (measured < s_buildMillisecondsPerVertex) // the first ones take much longer than all later ones
+			s_buildMillisecondsPerVertex += 0.3 * (measured - s_buildMillisecondsPerVertex);
+		else // one build that was interrupted must not hold up all others
+			s_buildMillisecondsPerVertex += 0.1 * (std::min(measured, 2.0 * s_buildMillisecondsPerVertex) - s_buildMillisecondsPerVertex);
+	}
+
+	bool fitsIntoBuildPicture(int vertices, int besides = cs_buildVerticesPerPerson)
+	{
+		if (s_buildCountInPicture == 0)
+			return true; // one per picture always, however long he takes
+		if (!(s_buildMillisecondsPerVertex > 0.0))
+			return false;
+		double const margin = 1.25; // half of all builds take longer than expected
+		return s_buildSpentMilliseconds + margin * s_buildMillisecondsPerVertex * static_cast<double>(vertices + besides) <= static_cast<double>(getBuildPictureMilliseconds());
 	}
 
 	double getBuildClockSeconds()
@@ -233,22 +327,33 @@ namespace SkeletalAppearance2Namespace
 		if (picture == s_buildPicture)
 			return;
 
+		bool const   byPicture = getBuildPictureMilliseconds() > 0.0f;
+		double const now       = byPicture ? getBuildClockSeconds() : 0.0;
+		s_buildOverdue         = false;
+
 		std::vector<float> sizes;
 		for (BuildWaitMap::iterator it = s_buildWaits.begin(); it != s_buildWaits.end();)
 		{
 			if (it->second.picture < picture - 1)
+			{
+				forgetPartsBuilt(it->first);
 				s_buildWaits.erase(it++);
+			}
 			else
 			{
 				// Who waits for somebody else must not keep him back.
 				if (!it->second.mustWait)
+				{
 					sizes.push_back(it->second.size);
+					if (byPicture && (now - it->second.since >= getBuildLongestWait()))
+						s_buildOverdue = true;
+				}
 				++it;
 			}
 		}
 
 		// The largest few of the last picture go first.
-		size_t const first = 4;
+		size_t const first = byPicture ? 2 : 4;
 		s_buildSmallestNext = 0.0f;
 		if (sizes.size() > first)
 		{
@@ -258,6 +363,7 @@ namespace SkeletalAppearance2Namespace
 
 		s_buildPicture           = picture;
 		s_buildSpentMilliseconds = 0.0;
+		s_buildCountInPicture    = 0;
 	}
 
 	struct BuildAskedByDrawing
@@ -1286,6 +1392,7 @@ SkeletalAppearance2::~SkeletalAppearance2(void)
 {
 	if (!s_buildWaits.empty())
 		s_buildWaits.erase(this);
+	forgetPartsBuilt(this);
 
 	if(m_blueGlowieShaderTemplate)
 	{
@@ -1666,6 +1773,8 @@ void SkeletalAppearance2::render() const
 
 	bool skipRender = (screenDiameterFraction <= noRenderScreenFraction);
 	BuildAskedByDrawing const buildAskedByDrawing(screenDiameterFraction);
+	if (!s_partsBuilt.empty())
+		beginBuildPicture(); // lets go of who is no longer asked for, also when nobody else has to be built
 
 	/*if(s_maximumDesiredDetailLevelEnabled)
 	{
@@ -2333,33 +2442,20 @@ void SkeletalAppearance2::rebuildMesh(int lodIndex)
 	// @todo first clear out a composite mesh.
 	CompositeMesh &compositeMesh = getCompositeMesh();
 
+	//-- Go on with what is there already, if it was made for the same.
+	PartsBuilt *parts = findPartsBuilt(this);
+	if (parts && ((parts->lodIndex != lodIndex) || !isMadeOf(parts->compositeMesh, lodIndex)))
+	{
+		forgetPartsBuilt(this);
+		parts = 0;
+	}
+
 	//-- Note: I do not clear out the existing MeshGenerators in the CompositeMesh because I do it
 	//         at the tail end of processing.  If I didn't do it at the tail end of processing, there
 	//         would be MeshGenerator leaks caused at exit time.
 
-	buildCompositeMesh(compositeMesh, lodIndex);
-
-	//-- Get this LOD's skeleton.
-	const int       usedSkeletonIndex = std::min(lodIndex, static_cast<int>(m_skeletons->size()) - 1);
-	VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(0, usedSkeletonIndex, static_cast<int>(m_skeletons->size()));
-	Skeleton *const skeleton          = (*m_skeletons)[static_cast<SkeletonVector::size_type>(usedSkeletonIndex)];
+	Skeleton *const skeleton = parts ? (*m_skeletons)[static_cast<SkeletonVector::size_type>(std::min(lodIndex, static_cast<int>(m_skeletons->size()) - 1))] : prepareSkeletonForMesh(compositeMesh, lodIndex);
 	NOT_NULL(skeleton);
-
-	//-- Modify the LOD skeleton as necessary for each MeshGenerator.
-	skeleton->beginSkeletonModification();
-
-	// Build the LOD skeleton from this base appearance and all wearables.
-	addSkeletonSegments(*skeleton, usedSkeletonIndex);
-
-	// Apply the skeleton modifications.
-	compositeMesh.applySkeletonModifications(*skeleton);
-
-	// We're done modifying the LOD skeleton
-	skeleton->endSkeletonModification();
-
-	// Find the transform indices for all attached appearances at this detail level.  The indices
-	// may have changed when we rebuilt the skeleton if any hardpoints or segments were added or removed.
-	lookupAttachmentTransformIndices(lodIndex);
 
 	//-- Handle building the mesh data for shader primitives so long as there's any mesh detail levels.
 	if (!m_perLodShaderPrimitives->empty())
@@ -2374,7 +2470,14 @@ void SkeletalAppearance2::rebuildMesh(int lodIndex)
 		MemoryManager::ByteCount const spBytesAllocatedBefore = MemoryManager::getCurrentNumberOfBytesAllocated();
 #endif
 
-		compositeMesh.addShaderPrimitives(*this, lodIndex, skeleton->getTransformNameMap(), workingShaderPrimitives);
+		if (parts)
+		{
+			while (!parts->isComplete())
+				parts->compositeMesh.doNextStep(*this, lodIndex, skeleton->getTransformNameMap(), parts->progress, parts->shaderPrimitives);
+			workingShaderPrimitives.swap(parts->shaderPrimitives);
+		}
+		else
+			compositeMesh.addShaderPrimitives(*this, lodIndex, skeleton->getTransformNameMap(), workingShaderPrimitives);
 
 		// Stop tracking memory usage.
 #ifdef _DEBUG
@@ -2405,6 +2508,8 @@ void SkeletalAppearance2::rebuildMesh(int lodIndex)
 
 	//-- Clear out all MeshGenerator instances so we don't leak these MeshGenerator instances.
 	compositeMesh.removeAllMeshGenerators();
+	double const partsMilliseconds = parts ? parts->milliseconds : 0.0;
+	forgetPartsBuilt(this);
 
 	//-- Attach transform modifiers.
 	if (m_attachedTransformModifiers)
@@ -2445,6 +2550,9 @@ void SkeletalAppearance2::rebuildMesh(int lodIndex)
 		double const now = getBuildClockSeconds();
 		s_buildSpentMilliseconds += (now - buildStart) * 1000.0;
 		++s_buildCount;
+		++s_buildCountInPicture;
+		if (getBuildPictureMilliseconds() > 0.0f)
+			learnBuildTime(getVertexCountToBuild(lodIndex), (now - buildStart) * 1000.0 + partsMilliseconds);
 		BuildWaitMap::iterator const it = s_buildWaits.find(this);
 		if (it != s_buildWaits.end())
 		{
@@ -4265,6 +4373,8 @@ void SkeletalAppearance2::markAsDirty()
 	// Remember that the appearance (both skeleton and mesh) are now invalidated.
 	// I'll rebuild later (lazy eval); this way, multiple wear/unwear calls can be executed
 	// with a single appearance rebuild.
+	forgetPartsBuilt(this);
+
 	const BoolVector::iterator endIt = m_appearanceDirty.end();
 	for (BoolVector::iterator it = m_appearanceDirty.begin(); it != endIt; ++it)
 		*it = true; //lint !e1058 // error 1058: (Error -- Initializing a non-const reference '_STL::_Bit_reference &' with a non-lvalue) // This is the class interface.
@@ -4646,6 +4756,11 @@ bool SkeletalAppearance2::isItsTurnToBuild(int lodIndex) const
 
 	beginBuildPicture();
 
+	// Asked again in this picture after his last part was built.
+	PartsBuilt const *const parts = drawnBefore ? 0 : findPartsBuilt(this);
+	if (parts && (parts->lodIndex == lodIndex) && parts->isComplete())
+		return true;
+
 	double const now = getBuildClockSeconds();
 	BuildWaitMap::iterator it = s_buildWaits.find(this);
 	if (it != s_buildWaits.end())
@@ -4653,17 +4768,25 @@ bool SkeletalAppearance2::isItsTurnToBuild(int lodIndex) const
 		if (it->second.picture == s_buildPicture)
 			return false; // already sent back in this picture
 
-		static float const s_limit = ConfigFile::getKeyFloat("ClientSkeletalAnimation", "personBuildLongestWait", 1.0f);
-		if (now - it->second.since >= s_limit)
+		if ((now - it->second.since >= getBuildLongestWait()) && (!(getBuildPictureMilliseconds() > 0.0f)
+			|| ((!drawnBefore && isBuildingInParts()) ? const_cast<SkeletalAppearance2 *>(this)->buildNextParts(lodIndex) : fitsIntoBuildPicture(getVertexCountToBuild(lodIndex)))))
 		{
 			++s_buildLimitCount;
 			return true;
 		}
 	}
 
-	bool const allowed = (turn != BT_mustWait)
-		&& (s_buildSpentMilliseconds < milliseconds) // so the first one always may, however long he takes
-		&& (s_buildAskedSize >= s_buildSmallestNext);
+	bool allowed = (turn != BT_mustWait) && (s_buildAskedSize >= s_buildSmallestNext);
+	if (getBuildPictureMilliseconds() > 0.0f)
+	{
+		// Who has been begun is finished first, though somebody larger came meanwhile.
+		bool const begun = !drawnBefore && (findPartsBuilt(this) != 0);
+		allowed = (allowed || (begun && (turn != BT_mustWait))) && !s_buildOverdue;
+		if (allowed)
+			allowed = (!drawnBefore && isBuildingInParts()) ? const_cast<SkeletalAppearance2 *>(this)->buildNextParts(lodIndex) : fitsIntoBuildPicture(getVertexCountToBuild(lodIndex));
+	}
+	else
+		allowed = allowed && (s_buildSpentMilliseconds < milliseconds); // so the first one always may, however long he takes
 	if (allowed)
 		return true;
 
@@ -4678,6 +4801,141 @@ bool SkeletalAppearance2::isItsTurnToBuild(int lodIndex) const
 	it->second.size     = s_buildAskedSize;
 	it->second.mustWait = (turn == BT_mustWait);
 	return false;
+}
+
+// ----------------------------------------------------------------------
+
+/**
+ * Collect what the mesh of this detail level is made of, and give its skeleton all segments and hardpoints for that.
+ */
+
+Skeleton *SkeletalAppearance2::prepareSkeletonForMesh(CompositeMesh &compositeMesh, int lodIndex)
+{
+	buildCompositeMesh(compositeMesh, lodIndex);
+
+	//-- Get this LOD's skeleton.
+	const int       usedSkeletonIndex = std::min(lodIndex, static_cast<int>(m_skeletons->size()) - 1);
+	VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(0, usedSkeletonIndex, static_cast<int>(m_skeletons->size()));
+	Skeleton *const skeleton          = (*m_skeletons)[static_cast<SkeletonVector::size_type>(usedSkeletonIndex)];
+	NOT_NULL(skeleton);
+
+	//-- Modify the LOD skeleton as necessary for each MeshGenerator.
+	skeleton->beginSkeletonModification();
+
+	// Build the LOD skeleton from this base appearance and all wearables.
+	addSkeletonSegments(*skeleton, usedSkeletonIndex);
+
+	// Apply the skeleton modifications.
+	compositeMesh.applySkeletonModifications(*skeleton);
+
+	// We're done modifying the LOD skeleton
+	skeleton->endSkeletonModification();
+
+	// Find the transform indices for all attached appearances at this detail level.  The indices
+	// may have changed when we rebuilt the skeleton if any hardpoints or segments were added or removed.
+	lookupAttachmentTransformIndices(lodIndex);
+
+	return skeleton;
+}
+
+// ----------------------------------------------------------------------
+
+bool SkeletalAppearance2::isMadeOf(CompositeMesh const &compositeMesh, int lodIndex) const
+{
+	CompositeMesh now;
+	buildCompositeMesh(now, lodIndex);
+	return now.isMadeOfTheSame(compositeMesh);
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Build as many parts as still fit into this picture.  The mesh itself is put together by rebuildMesh().
+ *
+ * @return true if all parts are there
+ */
+
+bool SkeletalAppearance2::buildNextParts(int lodIndex)
+{
+	if (m_skeletons->empty() || m_perLodShaderPrimitives->empty())
+		return true;
+
+	FileEdition::Scope const editionScope(m_fileEdition);
+
+	double start = getBuildClockSeconds();
+	removeDeletedWearables();
+
+	PartsBuilt *parts = findPartsBuilt(this);
+	if (parts && ((parts->lodIndex != lodIndex) || !isMadeOf(parts->compositeMesh, lodIndex)))
+	{
+		forgetPartsBuilt(this);
+		parts = 0;
+	}
+
+	if (!parts)
+	{
+		// The outermost part comes with everything a person needs besides his parts.
+		if ((s_buildCountInPicture > 0) && !fitsIntoBuildPicture(0))
+			return false;
+
+		parts = new PartsBuilt(lodIndex);
+		s_partsBuilt[this] = parts;
+		IGNORE_RETURN(prepareSkeletonForMesh(parts->compositeMesh, lodIndex));
+	}
+
+	Skeleton *const skeleton = (*m_skeletons)[static_cast<SkeletonVector::size_type>(std::min(lodIndex, static_cast<int>(m_skeletons->size()) - 1))];
+	NOT_NULL(skeleton);
+
+	for (;;)
+	{
+		double const now = getBuildClockSeconds();
+		double const milliseconds = (now - start) * 1000.0;
+		start = now;
+		s_buildSpentMilliseconds += milliseconds;
+		parts->milliseconds      += milliseconds;
+
+		if (parts->isComplete())
+			return true;
+
+		int layer = 0;
+		MeshGenerator const *meshGenerator = 0;
+		parts->compositeMesh.getMeshGenerator(parts->progress.m_next, &layer, &meshGenerator);
+		if (!fitsIntoBuildPicture(parts->progress.getNextVertexCount(getVertexCount(*meshGenerator)), 0))
+			return false;
+
+		parts->compositeMesh.doNextStep(*this, lodIndex, skeleton->getTransformNameMap(), parts->progress, parts->shaderPrimitives);
+		++s_buildCountInPicture;
+	}
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Of everything that goes into the mesh of this detail level: his own and what he wears, as buildCompositeMesh() takes it.
+ */
+
+int SkeletalAppearance2::getVertexCountToBuild(int lodIndex) const
+{
+	int count = 0;
+	if ((lodIndex >= 0) && (lodIndex < static_cast<int>(m_ownedMeshGenerators->size())))
+	{
+		MeshGeneratorVector const &meshGenerators = getOwnedMeshGeneratorsForDetailLevel(lodIndex);
+		for (MeshGeneratorVector::const_iterator it = meshGenerators.begin(); it != meshGenerators.end(); ++it)
+		{
+			if (*it)
+				count += getVertexCount(**it);
+		}
+	}
+
+	if (m_wornAppearanceObjects)
+		for (WatcherObjectVectorVector::iterator it = m_wornAppearanceObjects->begin(); it != m_wornAppearanceObjects->end(); ++it)
+		{
+			Object const *const object = (*it).first.getPointer();
+			Appearance const *const appearance = (object && object->getShouldBakeIntoMesh()) ? object->getAppearance() : 0;
+			SkeletalAppearance2 const *const worn = appearance ? appearance->asSkeletalAppearance2() : 0;
+			if (worn)
+				count += worn->getVertexCountToBuild(lodIndex);
+		}
+
+	return count;
 }
 
 // ----------------------------------------------------------------------
@@ -4754,7 +5012,8 @@ bool SkeletalAppearance2::rebuildOrAdjustDisplayLodIndex()
 		{
 			// Mesh is dirty.  Check if mesh generators are ready for use.  If not, they could be async loading.
 			if (meshIsDirty)
-				generatorsAreReady = areAllMeshGeneratorsReadyForDetailLevel(testDetailIndex) && isItsTurnToBuild(testDetailIndex);
+				// Who has never been drawn is built at the level meant for him only: asking would build the parts of the other ones too.
+				generatorsAreReady = areAllMeshGeneratorsReadyForDetailLevel(testDetailIndex) && ((testDetailIndex == m_displayLodIndex) || hasBeenDrawn() || !isBuildingInParts()) && isItsTurnToBuild(testDetailIndex);
 			else
 				generatorsAreReady = true;
 
@@ -4881,6 +5140,8 @@ void SkeletalAppearance2::unloadUnusedResources()
 
 void SkeletalAppearance2::unloadLevel(int const lodIndex)
 {
+	forgetPartsBuilt(this);
+
 	//-- Free the mesh generators.
 	if (lodIndex < static_cast<int>(m_ownedMeshGenerators->size()))
 	{

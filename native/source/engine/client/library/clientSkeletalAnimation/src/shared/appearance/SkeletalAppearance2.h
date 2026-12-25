@@ -367,6 +367,10 @@ private:
 	bool                              areShaderPrimitivesReadyForDetailLevel(int lodIndex) const;
 	void                              setExtentWhileWaiting() const;
 	bool                              isItsTurnToBuild(int lodIndex) const;
+	int                               getVertexCountToBuild(int lodIndex) const;
+	Skeleton                         *prepareSkeletonForMesh(CompositeMesh &compositeMesh, int lodIndex);
+	bool                              buildNextParts(int lodIndex);
+	bool                              isMadeOf(CompositeMesh const &compositeMesh, int lodIndex) const;
 
 	void                              buildCompositeMesh(CompositeMesh &compositeMesh, int lodIndex) const;
 	void                              addSkeletonSegments(Skeleton &skeleton, int lodIndex);

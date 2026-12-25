@@ -78,6 +78,11 @@ public:
 	void                           applySkeletonModifications(const IntVector *blendValues, Skeleton &skeleton) const;
 	void                           addShaderPrimitives(Appearance &appearance, int lodIndex, CustomizationData *customizationData, const IntVector *blendValues, const TransformNameMap &transformNameMap, const OcclusionZoneSet &zonesCurrentlyOccluded, OcclusionZoneSet &zonesOccludedByThisLayer, ShaderPrimitiveVector &shaderPrimitives) const;
 
+	// The steps of addShaderPrimitives().  A mesh construction helper that is still in use must not be given to another mesh.
+	void                           collectMesh(MeshConstructionHelper &meshConstructionHelper, Appearance &appearance, const IntVector *blendValues, const TransformNameMap &transformNameMap, const OcclusionZoneSet &zonesCurrentlyOccluded, OcclusionZoneSet &zonesOccludedByThisLayer) const;
+	static void                    addShaderPrimitive(const MeshConstructionHelper &meshConstructionHelper, int shaderIndex, Appearance &appearance, int lodIndex, CustomizationData *customizationData, ShaderPrimitiveVector &shaderPrimitives);
+	static void                    addTextureRenderers(const MeshConstructionHelper &meshConstructionHelper, size_t shaderPrimitiveBaseIndex, Appearance &appearance, CustomizationData *customizationData, ShaderPrimitiveVector &shaderPrimitives);
+
 	Appearance                    *createAppearance() const;
 
 	int                            getReferencedSkeletonTemplateCount() const;
@@ -89,6 +94,7 @@ public:
 	void                           addCustomizationVariables(CustomizationData &customizationData) const;
 
 	bool                           isLoaded() const;
+	int                            getVertexCount() const;
 
 	void                           fillIndexedTriangleList(IndexedTriangleList &list) const;
 

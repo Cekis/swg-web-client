@@ -423,6 +423,7 @@ public:
 	void  load_0004(Iff &iff, const VectorVector &positions, int &zeroAreaTriCount);
 
 	bool  isCollidableShaderTemplate() const;
+	int   getVertexCount() const { return m_vertexCount; }
 
 private:
 
@@ -3446,43 +3447,69 @@ void SkeletalMeshGeneratorTemplate::addShaderPrimitives(
 	ShaderPrimitiveVector  &shaderPrimitives
 	) const
 {
-	//-- -TRF- handle adding static mesh data here
-
-	//-- fill mesh construction helper with dynamic data
-	fillMeshConstructionHelper(*ms_meshConstructionHelper, blendValues, transformNameMap, zonesCurrentlyOccluded, zonesOccludedByThisLayer, appearance.asSkeletalAppearance2());
-
-	//-- generate the shader primitives
-	ms_meshConstructionHelper->prepareForReading();
+	collectMesh(*ms_meshConstructionHelper, appearance, blendValues, transformNameMap, zonesCurrentlyOccluded, zonesOccludedByThisLayer);
 
 	const size_t shaderPrimitiveBaseIndex = shaderPrimitives.size();
 
-	{
-		//-- make sure our appearance is a SkeletalAppearance
-		SkeletalAppearance2 *skeletalAppearance = appearance.asSkeletalAppearance2();
-		NOT_NULL(skeletalAppearance);
+	const int shaderCount = ms_meshConstructionHelper->getShaderCount();
+	for (int i = 0; i < shaderCount; ++i)
+		addShaderPrimitive(*ms_meshConstructionHelper, i, appearance, lodIndex, customizationData, shaderPrimitives);
 
-		const int shaderCount = ms_meshConstructionHelper->getShaderCount();
-		for (int i = 0; i < shaderCount; ++i)
-		{
-			//-- create the shader primitive
-			ShaderPrimitive *const newShaderPrimitive = new SoftwareBlendSkeletalShaderPrimitive(*skeletalAppearance, lodIndex, *ms_meshConstructionHelper, i);
+	addTextureRenderers(*ms_meshConstructionHelper, shaderPrimitiveBaseIndex, appearance, customizationData, shaderPrimitives);
 
-			//-- set its customization data
-			newShaderPrimitive->setCustomizationData(customizationData);
+	//-- Clean up MeshConstructionHelper for next caller usage.
+	ms_meshConstructionHelper->clearAllData();
+}
 
-			//-- add to list
-			shaderPrimitives.push_back(newShaderPrimitive);
-		}
-	}
+// ----------------------------------------------------------------------
+/**
+ * First step of addShaderPrimitives(): everything the shader primitives are made of.
+ */
 
+void SkeletalMeshGeneratorTemplate::collectMesh(MeshConstructionHelper &meshConstructionHelper, Appearance &appearance, const IntVector *blendValues, const TransformNameMap &transformNameMap, const OcclusionZoneSet &zonesCurrentlyOccluded, OcclusionZoneSet &zonesOccludedByThisLayer) const
+{
+	//-- -TRF- handle adding static mesh data here
+
+	//-- fill mesh construction helper with dynamic data
+	fillMeshConstructionHelper(meshConstructionHelper, blendValues, transformNameMap, zonesCurrentlyOccluded, zonesOccludedByThisLayer, appearance.asSkeletalAppearance2());
+
+	//-- generate the shader primitives
+	meshConstructionHelper.prepareForReading();
+}
+
+// ----------------------------------------------------------------------
+
+void SkeletalMeshGeneratorTemplate::addShaderPrimitive(const MeshConstructionHelper &meshConstructionHelper, int shaderIndex, Appearance &appearance, int lodIndex, CustomizationData *customizationData, ShaderPrimitiveVector &shaderPrimitives)
+{
+	//-- make sure our appearance is a SkeletalAppearance
+	SkeletalAppearance2 *skeletalAppearance = appearance.asSkeletalAppearance2();
+	NOT_NULL(skeletalAppearance);
+
+	//-- create the shader primitive
+	ShaderPrimitive *const newShaderPrimitive = new SoftwareBlendSkeletalShaderPrimitive(*skeletalAppearance, lodIndex, meshConstructionHelper, shaderIndex);
+
+	//-- set its customization data
+	newShaderPrimitive->setCustomizationData(customizationData);
+
+	//-- add to list
+	shaderPrimitives.push_back(newShaderPrimitive);
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Last step of addShaderPrimitives(), when the shader primitives of all shaders are there.
+ */
+
+void SkeletalMeshGeneratorTemplate::addTextureRenderers(const MeshConstructionHelper &meshConstructionHelper, size_t shaderPrimitiveBaseIndex, Appearance &appearance, CustomizationData *customizationData, ShaderPrimitiveVector &shaderPrimitives)
+{
 	//-- properly handle texture renderers
 	{
-		const int textureRendererCount = ms_meshConstructionHelper->getTextureRendererCount();
+		const int textureRendererCount = meshConstructionHelper.getTextureRendererCount();
 		for (int i = 0; i < textureRendererCount; ++i)
 		{
 			//-- get the TextureRendererTemplate
-			const MeshConstructionHelper::PerTextureRendererData *ptrd = ms_meshConstructionHelper->getPerTextureRendererData(i);
-			const TextureRendererTemplate *textureRendererTemplate = TextureRendererList::fetch(ms_meshConstructionHelper->getTextureRendererTemplateName(ptrd));
+			const MeshConstructionHelper::PerTextureRendererData *ptrd = meshConstructionHelper.getPerTextureRendererData(i);
+			const TextureRendererTemplate *textureRendererTemplate = TextureRendererList::fetch(meshConstructionHelper.getTextureRendererTemplateName(ptrd));
 
 			if (!textureRendererTemplate)
 			{
@@ -3491,7 +3518,7 @@ void SkeletalMeshGeneratorTemplate::addShaderPrimitives(
 			}
 
 			//-- create a new texture renderer and assign its texture for each shader to which the TR template is applied
-			const int affectedShaderCount = ms_meshConstructionHelper->getAffectedShaderCount(ptrd);
+			const int affectedShaderCount = meshConstructionHelper.getAffectedShaderCount(ptrd);
 
 			for (int affectedShaderIndex = 0; affectedShaderIndex < affectedShaderCount; ++affectedShaderIndex)
 			{
@@ -3499,8 +3526,8 @@ void SkeletalMeshGeneratorTemplate::addShaderPrimitives(
 				int  shaderIndex      = -1;
 				Tag  shaderTextureTag = TAG(N,O,N,E);
 
-				ms_meshConstructionHelper->getAffectedShaderData(ptrd, affectedShaderIndex, &shaderIndex, &shaderTextureTag);
-				VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(0, shaderIndex, ms_meshConstructionHelper->getShaderCount());
+				meshConstructionHelper.getAffectedShaderData(ptrd, affectedShaderIndex, &shaderIndex, &shaderTextureTag);
+				VALIDATE_RANGE_INCLUSIVE_EXCLUSIVE(0, shaderIndex, meshConstructionHelper.getShaderCount());
 
 				//-- piggy-back the TextureRendererShaderPrimitive if it doesn't already exist
 				const size_t  shaderPrimitiveIndex = shaderPrimitiveBaseIndex + static_cast<size_t>(shaderIndex);
@@ -3579,9 +3606,6 @@ void SkeletalMeshGeneratorTemplate::addShaderPrimitives(
 			textureRendererTemplate->release();
 		}
 	}
-
-	//-- Clean up MeshConstructionHelper for next caller usage.
-	ms_meshConstructionHelper->clearAllData();
 }
 
 // ----------------------------------------------------------------------
@@ -3694,6 +3718,19 @@ void SkeletalMeshGeneratorTemplate::addCustomizationVariables(CustomizationData 
 bool SkeletalMeshGeneratorTemplate::isLoaded() const
 {
 	return m_isLoaded;
+}
+
+// ----------------------------------------------------------------------
+/**
+ * Before anything is hidden under clothes.  0 as long as the file is not loaded.
+ */
+
+int SkeletalMeshGeneratorTemplate::getVertexCount() const
+{
+	int count = 0;
+	for (PerShaderDataVector::const_iterator it = m_perShaderData.begin(); it != m_perShaderData.end(); ++it)
+		count += (*it)->getVertexCount();
+	return count;
 }
 
 // ----------------------------------------------------------------------

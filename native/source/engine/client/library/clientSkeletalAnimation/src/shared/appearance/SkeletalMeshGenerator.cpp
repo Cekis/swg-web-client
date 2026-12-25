@@ -99,6 +99,13 @@ void SkeletalMeshGenerator::addShaderPrimitives(Appearance &appearance, int lodI
 
 // ----------------------------------------------------------------------
 
+void SkeletalMeshGenerator::collectMesh(MeshConstructionHelper &meshConstructionHelper, Appearance &appearance, const TransformNameMap &transformNameMap, const OcclusionZoneSet &zonesCurrentlyOccluded, OcclusionZoneSet &zonesOccludedByThisLayer) const
+{
+	getSkeletalMeshGeneratorTemplate().collectMesh(meshConstructionHelper, appearance, m_blendValues, transformNameMap, zonesCurrentlyOccluded, zonesOccludedByThisLayer);
+}
+
+// ----------------------------------------------------------------------
+
 void SkeletalMeshGenerator::setCustomizationData(CustomizationData *customizationData)
 {
 	//-- check for assignment of same CustomizationData instance.

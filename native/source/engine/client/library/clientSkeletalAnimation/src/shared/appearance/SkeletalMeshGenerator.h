@@ -44,6 +44,7 @@ public:
 	virtual int            getOcclusionLayer() const;
 	virtual void           applySkeletonModifications(Skeleton &skeleton) const;
 	virtual void           addShaderPrimitives(Appearance &appearance, int lodIndex, CustomizationData *customizationData, const TransformNameMap &transformNameMap, const OcclusionZoneSet &zonesCurrentlyOccluded, OcclusionZoneSet &zonesOccludedByThisLayer, ShaderPrimitiveVector &shaderPrimitives) const;
+	void                   collectMesh(MeshConstructionHelper &meshConstructionHelper, Appearance &appearance, const TransformNameMap &transformNameMap, const OcclusionZoneSet &zonesCurrentlyOccluded, OcclusionZoneSet &zonesOccludedByThisLayer) const;
 	virtual void           setCustomizationData(CustomizationData *customizationData);
 
 	virtual Appearance    *createAppearance() const;

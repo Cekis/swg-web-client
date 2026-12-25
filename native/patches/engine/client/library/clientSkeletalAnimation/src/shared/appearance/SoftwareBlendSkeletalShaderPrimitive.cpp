@@ -48,6 +48,7 @@
 #include "clientSkeletalAnimation/SkeletalAppearance2.h"
 #include "clientSkeletalAnimation/Skeleton.h"
 #include "clientSkeletalAnimation/PoseModelTransform.h"
+#include "TriangleSort.h"
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedDebug/Profiler.h"
 #include "sharedFoundation/ExitChain.h"
@@ -1381,43 +1382,6 @@ void SoftwareBlendSkeletalShaderPrimitive::_initialize(const MeshConstructionHel
 }
 
 // ----------------------------------------------------------------------
-struct IndexedTriangle
-{
-	IndexedTriangle() {}
-
-	IndexedTriangle(int i_i0, int i_i1, int i_i2)
-	{
-		indeces[0]=i_i0;
-		indeces[1]=i_i1;
-		indeces[2]=i_i2;
-	}
-
-	bool operator<(const IndexedTriangle &o) const
-	{
-		if (indeces[0]<o.indeces[0])
-		{
-			return true;
-		}
-		else if (indeces[0]>o.indeces[0])
-		{
-			return false;
-		}
-		else if (indeces[1]<o.indeces[1])
-		{
-			return true;
-		}
-		else if (indeces[1]>o.indeces[1])
-		{
-			return false;
-		}
-		else
-		{
-			return indeces[2]<o.indeces[2];
-		}
-
-	}
-	int indeces[3];
-};
 
 void SoftwareBlendSkeletalShaderPrimitive::buildIndexBufferAndRenderCommands(const MeshConstructionHelper &mesh, int perShaderDataIndex)
 {
@@ -1486,15 +1450,8 @@ void SoftwareBlendSkeletalShaderPrimitive::buildIndexBufferAndRenderCommands(con
 					}
 				}
 
-				std::sort(tempIndexBuffer.begin(), tempIndexBuffer.end());
-
-				for (unsigned i=0;i<tempIndexBuffer.size();i++)
-				{
-					const IndexedTriangle &itri = tempIndexBuffer[i];
-					indexData[currentIndex++] = static_cast<Index>(itri.indeces[0]);
-					indexData[currentIndex++] = static_cast<Index>(itri.indeces[1]);
-					indexData[currentIndex++] = static_cast<Index>(itri.indeces[2]);
-				}
+				TriangleSort::writeSorted(tempIndexBuffer, indexData + currentIndex);
+				currentIndex += 3 * triCount;
 
 				//-- create the primitive
 				RenderCommand *const renderCommand = RenderCommand::createTriList(static_cast<int>(minVbIndex), static_cast<int>((maxVbIndex - minVbIndex) + 1), firstTriListIndex, triCount);

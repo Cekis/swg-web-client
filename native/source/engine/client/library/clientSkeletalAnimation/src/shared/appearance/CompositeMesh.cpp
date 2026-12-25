@@ -7,15 +7,20 @@
 
 #include "clientSkeletalAnimation/FirstClientSkeletalAnimation.h"
 #include "clientSkeletalAnimation/CompositeMesh.h"
+#include "CompositeMeshProgress.h"
 
 #include "boost/smart_ptr.hpp"
 #include "clientGraphics/Graphics.h"
 #include "clientSkeletalAnimation/MeshConstructionHelper.h"
 #include "clientSkeletalAnimation/MeshGenerator.h"
 #include "clientSkeletalAnimation/OcclusionZoneSet.h"
+#include "clientSkeletalAnimation/SkeletalMeshGenerator.h"
+#include "clientSkeletalAnimation/SkeletalMeshGeneratorTemplate.h"
+#include "clientGraphics/ShaderPrimitive.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/ConstCharCrcLowerString.h"
+#include "sharedFoundation/PointerDeleter.h"
 
 #include <vector>
 
@@ -35,6 +40,8 @@ namespace
 {
 	static bool                    ms_installed;
 	static MeshConstructionHelper *ms_meshConstructionHelper;
+
+	std::vector<MeshConstructionHelper *>  s_emptyMeshConstructionHelpers; // see fetchMeshConstructionHelper()
 
 #if ADD_ALWAYS_OCCLUSION_ZONE
 	static int                     ms_alwaysOcclusionZoneId;
@@ -217,6 +224,9 @@ void CompositeMesh::remove()
 
 	delete ms_meshConstructionHelper;
 	ms_meshConstructionHelper = 0;
+
+	std::for_each(s_emptyMeshConstructionHelpers.begin(), s_emptyMeshConstructionHelpers.end(), PointerDeleter());
+	s_emptyMeshConstructionHelpers.clear();
 
 	ms_installed = false;
 }
@@ -439,6 +449,135 @@ void CompositeMesh::addShaderPrimitives(Appearance &appearance, int lodIndex, co
 	DEBUG_REPORT_LOG(true, ("CM: total: [%d] runs, [%d] primitives produced.\n", runCount, static_cast<int>(shaderPrimitives.size())));
 	DEBUG_REPORT_LOG(true, ("CM: =====\n"));
 #endif
+}
+
+// ----------------------------------------------------------------------
+/**
+ * What was collected for a half finished part stays with its person.  A few empty helpers are kept, for their memory.
+ */
+
+namespace
+{
+	MeshConstructionHelper *fetchMeshConstructionHelper()
+	{
+		if (s_emptyMeshConstructionHelpers.empty())
+			return new MeshConstructionHelper();
+		MeshConstructionHelper *const helper = s_emptyMeshConstructionHelpers.back();
+		s_emptyMeshConstructionHelpers.pop_back();
+		return helper;
+	}
+
+	void releaseMeshConstructionHelper(MeshConstructionHelper *const helper)
+	{
+		if (ms_installed && (s_emptyMeshConstructionHelpers.size() < 2))
+		{
+			helper->clearAllData();
+			s_emptyMeshConstructionHelpers.push_back(helper);
+		}
+		else
+			delete helper;
+	}
+}
+
+// ----------------------------------------------------------------------
+
+CompositeMesh::Progress::Progress() :
+	m_next(0),
+	m_zonesCurrentlyOccluded(),
+	m_zonesOccludedByThisLayer(),
+	m_collected(0),
+	m_unfinished()
+{
+}
+
+// ----------------------------------------------------------------------
+
+CompositeMesh::Progress::~Progress()
+{
+	std::for_each(m_unfinished.begin(), m_unfinished.end(), PointerDeleter());
+	if (m_collected)
+		releaseMeshConstructionHelper(m_collected);
+}
+
+// ----------------------------------------------------------------------
+
+int CompositeMesh::Progress::getNextVertexCount(int const vertexCount) const
+{
+	// Measured: collecting takes a little more than half of the time, making the shader primitives the rest.
+	if (!m_collected)
+		return (vertexCount * 55) / 100;
+	return (m_collected->getVertexCount(m_collected->getPerShaderData(static_cast<int>(m_unfinished.size()))) * 45) / 100;
+}
+
+// ----------------------------------------------------------------------
+/**
+ * One step of addShaderPrimitives(): calling it once for every mesh generator, with the same progress, gives the same result.
+ *
+ * The mesh generators must not have changed since the first step.
+ */
+
+void CompositeMesh::doNextStep(Appearance &appearance, int lodIndex, const TransformNameMap &transformNameMap, Progress &progress, ShaderPrimitiveVector &shaderPrimitives) const
+{
+	NOT_NULL(m_meshGenerators);
+	GeneratorContainer::ContainerType &container = m_meshGenerators->m_container;
+
+	size_t const index = static_cast<size_t>(progress.m_next);
+	if (index >= container.size())
+		return;
+
+#if ADD_ALWAYS_OCCLUSION_ZONE
+	if (index == 0)
+		progress.m_zonesCurrentlyOccluded.addZone(ms_alwaysOcclusionZoneId);
+#endif
+
+	GeneratorLayer const &layer = container[index];
+	SkeletalMeshGenerator const *const skeletalMeshGenerator = dynamic_cast<SkeletalMeshGenerator const *>(layer.m_meshGenerator);
+	if (!skeletalMeshGenerator)
+		layer.m_meshGenerator->addShaderPrimitives(appearance, lodIndex, layer.m_customizationData, transformNameMap, progress.m_zonesCurrentlyOccluded, progress.m_zonesOccludedByThisLayer, shaderPrimitives);
+	else
+	{
+		if (!progress.m_collected)
+		{
+			progress.m_collected = fetchMeshConstructionHelper();
+			skeletalMeshGenerator->collectMesh(*progress.m_collected, appearance, transformNameMap, progress.m_zonesCurrentlyOccluded, progress.m_zonesOccludedByThisLayer);
+		}
+		else
+			SkeletalMeshGeneratorTemplate::addShaderPrimitive(*progress.m_collected, static_cast<int>(progress.m_unfinished.size()), appearance, lodIndex, layer.m_customizationData, progress.m_unfinished);
+
+		if (static_cast<int>(progress.m_unfinished.size()) < progress.m_collected->getShaderCount())
+			return;
+
+		//-- All there: from now on they belong to the mesh.
+		SkeletalMeshGeneratorTemplate::addTextureRenderers(*progress.m_collected, 0, appearance, layer.m_customizationData, progress.m_unfinished);
+		shaderPrimitives.insert(shaderPrimitives.end(), progress.m_unfinished.begin(), progress.m_unfinished.end());
+		progress.m_unfinished.clear();
+		releaseMeshConstructionHelper(progress.m_collected);
+		progress.m_collected = 0;
+	}
+	++progress.m_next;
+
+	// two meshes applied at the same layer do not occlude one another
+	if ((index + 1 < container.size()) && (container[index + 1].m_layer != layer.m_layer))
+	{
+		progress.m_zonesCurrentlyOccluded.insertSet(progress.m_zonesOccludedByThisLayer);
+		progress.m_zonesOccludedByThisLayer.clear();
+	}
+}
+
+// ----------------------------------------------------------------------
+
+bool CompositeMesh::isMadeOfTheSame(const CompositeMesh &other) const
+{
+	GeneratorContainer::ContainerType const &mine   = m_meshGenerators->m_container;
+	GeneratorContainer::ContainerType const &theirs = other.m_meshGenerators->m_container;
+	if (mine.size() != theirs.size())
+		return false;
+
+	for (size_t i = 0; i < mine.size(); ++i)
+		if (!(mine[i] == theirs[i]) || (mine[i].m_customizationData != theirs[i].m_customizationData))
+			return false;
+
+	return true;
 }
 
 // ======================================================================
