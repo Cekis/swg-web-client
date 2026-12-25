@@ -11,6 +11,9 @@
 
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/InstallTimer.h"
+#ifdef __EMSCRIPTEN__
+#include "sharedDebug/SwgPeopleMade.h"
+#endif
 #include "sharedFile/TreeFile.h"
 #include "sharedObject/ObjectTemplate.h"
 #include "sharedObject/Object.h"
@@ -94,6 +97,10 @@ void ObjectTemplateList::logLoadedObjectTemplates()
 const ObjectTemplate *ObjectTemplateList::fetch(const std::string &filename)
 {
 	DEBUG_REPORT_LOG(ms_logFetch, ("[fetch] ObjectTemplateList::fetch: %s\n", filename.c_str()));
+#ifdef __EMSCRIPTEN__
+	if (SwgPeopleMade::handling)
+		SwgPeopleMade::askedForTemplate(ObjectTemplateListDataResourceList::isLoaded(filename));
+#endif
 	return ObjectTemplateListDataResourceList::fetch(filename);
 }	
 
@@ -102,6 +109,10 @@ const ObjectTemplate *ObjectTemplateList::fetch(const std::string &filename)
 const ObjectTemplate *ObjectTemplateList::fetch(const char *filename)
 {
 	DEBUG_REPORT_LOG(ms_logFetch, ("[fetch] ObjectTemplateList::fetch: %s\n", filename));
+#ifdef __EMSCRIPTEN__
+	if (SwgPeopleMade::handling)
+		SwgPeopleMade::askedForTemplate(ObjectTemplateListDataResourceList::isLoaded(filename));
+#endif
 	return ObjectTemplateListDataResourceList::fetch(filename);
 }	
 
@@ -117,6 +128,10 @@ const ObjectTemplate *ObjectTemplateList::fetch(Iff &source)
 const ObjectTemplate *ObjectTemplateList::fetch(const CrcString &filename)
 {
 	DEBUG_REPORT_LOG(ms_logFetch, ("[fetch] ObjectTemplateList::fetch: %s\n", filename.getString()));
+#ifdef __EMSCRIPTEN__
+	if (SwgPeopleMade::handling)
+		SwgPeopleMade::askedForTemplate(ObjectTemplateListDataResourceList::isLoaded(filename.getString()));
+#endif
 	return ObjectTemplateListDataResourceList::fetch(filename);
 }	
 
@@ -124,6 +139,10 @@ const ObjectTemplate *ObjectTemplateList::fetch(const CrcString &filename)
 
 const ObjectTemplate *ObjectTemplateList::fetch(uint32 crc)
 {
+#ifdef __EMSCRIPTEN__
+	if (SwgPeopleMade::handling)
+		SwgPeopleMade::askedForTemplate(ObjectTemplateListDataResourceList::isLoaded(lookUp(crc).getString()));
+#endif
 	return ObjectTemplateListDataResourceList::fetch(lookUp(crc));
 }
 

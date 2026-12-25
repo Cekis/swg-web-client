@@ -1,5 +1,6 @@
 // SwgPerfParts.cpp (browser client only): see SwgPerfParts.h.
 #include "SwgPerfParts.h"
+#include "SwgPeopleMade.h"
 #include <stdlib.h>
 
 #ifdef __EMSCRIPTEN__
@@ -326,3 +327,98 @@ extern "C" void swg_perf_parts_end(int previous, double now)
 		hand = 0;
 	}
 }
+
+// ======================================================================
+// SwgPeopleMade.h.  Game thread only, but for the numbers the page reads.
+
+namespace SwgPeopleMade
+{
+	__thread bool handling = false;
+
+	namespace
+	{
+		double number[NumberCount];
+
+		int    picture = -1;
+		double pictureMs, picturePeople;
+
+		double start, fileStart;
+		double fileMs, templates, held;   // of the running message
+		bool   inFile, person;
+		int    made;
+	}
+
+	void Message::begin(int const now)
+	{
+		if (now != picture)
+		{
+			picture = now;
+			pictureMs = picturePeople = 0;
+		}
+		fileMs = templates = held = 0;
+		inFile = person = false;
+		made = 0;
+		handling = true;
+		start = SWG_PERF_NOW();
+	}
+
+	void Message::isPerson(int const howMany)
+	{
+		person = true;
+		made = howMany;
+	}
+
+	void Message::end()
+	{
+		handling = false;
+		if (!person)
+			return;
+
+		double const ms = SWG_PERF_NOW() - start;
+		double const before = pictureMs;
+		bool const first = picturePeople == 0 && before == 0;
+		pictureMs += ms;
+		picturePeople += made;
+
+		number[People] += made;
+		number[Ms] += ms;
+		number[FileMs] += fileMs;
+		number[Templates] += templates;
+		number[TemplatesHeld] += held;
+		number[Pictures] += first;
+		number[PicturesOver4] += before <= 4 && pictureMs > 4;
+		number[PicturesOver16] += before <= 16 && pictureMs > 16;
+		if (picturePeople > number[MostPeople]) number[MostPeople] = picturePeople;
+		if (pictureMs > number[MostMs]) number[MostMs] = pictureMs;
+	}
+
+	bool File::beginFile()
+	{
+		if (inFile)
+			return false;
+		inFile = true;
+		fileStart = SWG_PERF_NOW();
+		return true;
+	}
+
+	void File::endFile()
+	{
+		fileMs += SWG_PERF_NOW() - fileStart;
+		inFile = false;
+	}
+
+	void askedForTemplate(bool const isHeld)
+	{
+		templates += 1;
+		held += isHeld;
+	}
+}
+
+// Ten numbers in the order of SwgPeopleMade::Number, since the client was started.
+#ifdef __EMSCRIPTEN__
+extern "C" __attribute__((used, visibility("default"))) void swg_people_made_stats(double *out)
+{
+	for (int i = 0; i != SwgPeopleMade::NumberCount; ++i)
+		out[i] = SwgPeopleMade::number[i];
+}
+#endif

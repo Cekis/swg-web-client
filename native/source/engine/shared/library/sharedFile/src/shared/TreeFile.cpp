@@ -9,6 +9,9 @@
 
 #include "sharedFile/FirstSharedFile.h"
 #include "sharedFile/TreeFile.h"
+#ifdef __EMSCRIPTEN__
+#include "sharedDebug/SwgPeopleMade.h"
+#endif
 #include "sharedFile/TreeFile_SearchNode.h"
 
 #include "sharedDebug/DebugFlags.h"
@@ -586,6 +589,10 @@ TreeFile::SearchNode *TreeFile::find(const char *fileName)
 
 bool TreeFile::exists(const char *fileName)
 {
+#ifdef __EMSCRIPTEN__
+	SwgPeopleMade::File const file;
+#endif
+
 	char fixedFileName[Os::MAX_PATH_LENGTH];
 	fixUpFileName(fixedFileName, fileName, true);
 
@@ -799,6 +806,10 @@ bool TreeFile::getPathName(const char *fileName, char *pathName, int pathNameLen
 
 AbstractFile* TreeFile::open(const char *fileName, AbstractFile::PriorityType priority, bool allowFail)
 {
+#ifdef __EMSCRIPTEN__
+	SwgPeopleMade::File const timeForPeople;
+#endif
+
 	AbstractFile *file = NULL;
 
 	char fixedFileName[Os::MAX_PATH_LENGTH];
