@@ -73,3 +73,20 @@ test('the browser lets Sign in through with an empty server field only for the n
   assert.deepEqual(blocked(native, '', '44453'), [true, false]);
   assert.deepEqual(blocked({}, '', ''), [true, true]);
 });
+
+test('a second Sign in with the same wrong server name shows its answer anew', async () => {
+  const source = readFileSync(new URL('../public/client.js', import.meta.url), 'utf8');
+  const body = /^async function chooseServerForPlay\(\) \{\n[^]*?^\}/m.exec(source)[0];
+  const shown = [], note = { hidden: true, textContent: '', animate(frames, ms) { shown.push([this.hidden, this.textContent, frames.at(-1).opacity, ms > 0]); } };
+  const choose = new Function('note', `
+    let selectingServer = false, serverBusy = false, preset = { native: '/native/' }, selectToken = '', selectMutationEpoch = 0;
+    const selectErrors = { nameNotFound: 'not found', internal: 'internal' };
+    const formTarget = () => ({ host: 'no-such-host.invalid', port: 44453 }), validPort = () => true, syncSelectButtons = () => {}, $ = () => note;
+    const postSelectApi = async () => ({ ok: false, data: { error: 'nameNotFound' } });
+    ${body}
+    return chooseServerForPlay;`)(note);
+  await choose();
+  await choose();
+  const answer = [false, 'not found', 1, true];
+  assert.deepEqual(shown, [answer, answer]);
+});

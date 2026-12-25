@@ -228,6 +228,7 @@ async function chooseServerForPlay() {
   } finally {
     selectingServer = false;
     syncSelectButtons();
+    note.animate?.([{ opacity: 0 }, { opacity: 1 }], 600);   // the same answer again is seen as a new one
   }
 }
 
