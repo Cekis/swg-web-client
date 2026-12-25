@@ -264,3 +264,49 @@ test('the page prepares the options after an import and before the game starts',
   const at = ['const optionsBefore = hasUserFs ? savedOptions(FS) : null;', 'if (await openFilesPanel(doc, Module, config, bootSignal))', 'if (hasUserFs) editionOptions(FS, config.edition, optionsBefore,', 'Module.callMain(launchArgs)'].map(s => src.indexOf(s));
   assert.ok(at.every((x, i) => x > (at[i - 1] ?? 0)), String(at));
 });
+
+// A run that has HD at hand and begins in Classic (SWG_EDITION_BUTTON=1): config.edition is hd, and the game shows Classic first.
+function button(FS, change, { importing, cfgs = [HD_CFG] } = {}) {
+  const before = savedOptions(FS);
+  importing?.();
+  editionOptions(FS, 'hd', before, cfgs, true);
+  const run = game(FS, 'source', change); run.save(); return graphics(run.shown);
+}
+const waits = FS => { const at = memFs({ [MAIN]: FS.map.get(OTHER) }); return graphics(game(at, 'hd').shown); };   // what the game shows after the change to HD
+const HERS = { 'Game|groundGamma': 1.25, 'ClientObject|renderShadows': 0 }, HIS = { 'Game|groundGamma': 0.75, 'ClientGame|cameraFarPlane': 4000 };
+
+test('a run that begins in Classic: Classic has its own values, and HD finds its own at the change', () => {
+  for (const last of ['hd', 'source']) {
+    const FS = memFs(); play(FS, 'source', HIS); play(FS, 'hd', { ...shipped('hd'), ...HERS }); play(FS, last);
+    assert.deepEqual(button(FS), shipped('source', HIS), last);
+    assert.deepEqual(waits(FS), shipped('hd', HERS), last);
+    sees(FS, 'source', HIS); sees(FS, 'hd', HERS);
+  }
+});
+test('a run that begins in Classic: first time, no file, and an old mixed file', () => {
+  const fresh = memFs(); assert.deepEqual(button(fresh), shipped('source')); assert.deepEqual(waits(fresh), shipped('hd'));
+  const old = mixed(), one = mixed(); play(one, 'hd'); play(one, 'source');
+  assert.deepEqual(button(old), graphics(play(one, 'source'))); assert.deepEqual(waits(old), shipped('hd'));
+  assert.ok(Object.keys(read(old.map.get(MAIN))).every(key => !key.startsWith('RemasterFlora|')));
+});
+test('a run that begins in Classic: sound and texts stay, and a second start writes nothing', () => {
+  const FS = memFs(), loud = { 'ClientAudio|masterVolume': 0.25 }; play(FS, 'hd', loud);
+  button(FS); assert.equal(read(FS.map.get(MAIN))['ClientAudio|masterVolume'], 0.25);
+  editionOptions(FS, 'hd', savedOptions(FS), [HD_CFG], true); FS.writes.length = 0;
+  editionOptions(FS, 'hd', savedOptions(FS), [HD_CFG], true); assert.deepEqual(FS.writes, []);
+});
+test('a run that begins in Classic: each write can fail, and everything is as before', () => {
+  for (const path of [MAIN, OTHER, BACKUP]) {
+    const FS = memFs(); play(FS, 'source', HIS); play(FS, 'hd', HERS); FS.map.delete(BACKUP);
+    const all = () => [...FS.map].map(([p, b]) => p + sum(b)).sort(), was = all(); let once = true;
+    FS.fail = p => p === path && once && !(once = false);
+    assert.equal(quiet(() => editionOptions(FS, 'hd', savedOptions(FS), [HD_CFG], true)).length, 1, path); assert.deepEqual(all(), was, path);
+  }
+});
+test('a run that begins in Classic: an options file from elsewhere', () => {
+  const FS = memFs(); play(FS, 'hd', HERS); const old = mixed().map.get(MAIN);
+  assert.deepEqual(button(FS, {}, { importing: () => FS.map.set(MAIN, old) }), shipped('source')); assert.deepEqual(waits(FS), shipped('hd'));
+});
+test('the page says where the run begins when it prepares the options', () => {
+  assert.match(src, /if \(hasUserFs\) editionOptions\(FS, config\.edition, optionsBefore, .*, Boolean\(config\.beginClassic\)\);/);
+});

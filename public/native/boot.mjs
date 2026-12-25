@@ -1347,11 +1347,14 @@ function optionNote(name, value) {
 const savedOptions = FS => [OPTIONS_FILE, OPTIONS_OTHER].map(path => { try { return FS.readFile(path); } catch { return null; } });
 
 // before: the two files as they were before the player could import others. hdCfgs: HD's settings files.
+// beginClassic: the run has HD at hand and begins in Classic. Classic's values belong in the options file, and HD's beside it as
+// a start in HD would find them, because the game takes them from there when the player changes to HD.
 // All writes happen in one turn, and the browser's store takes the changes of one turn together or not at all.
-function editionOptions(FS, edition, before, hdCfgs = []) {
+function editionOptions(FS, edition, before, hdCfgs = [], beginClassic = false) {
   if (edition !== 'hd' && edition !== 'source') return;   // Historical Preservation has a store of its own
-  const hd = edition === 'hd', now = savedOptions(FS), same = (a, b) => a === b || Boolean(a && b && sameBytes(a, b));
-  if (!hd && !now[1]) return;   // HD was never here
+  const steps = edition === 'hd' ? beginClassic ? [true, false] : [true] : [false];   // for HD?
+  const now = savedOptions(FS), same = (a, b) => a === b || Boolean(a && b && sameBytes(a, b));
+  if (!steps[0] && !now[1]) return;   // HD was never here
   const written = [];
   try {
     const write = (path, data, old) => {
@@ -1364,29 +1367,35 @@ function editionOptions(FS, edition, before, hdCfgs = []) {
       if (same(disk, before[0])) side = before[1];        // the note came without the options file it belongs to
       else if (same(side, before[1])) side = null;        // an options file from elsewhere: nobody knows whose values it has
     }
-    const rows = optionRows(disk), note = optionRows(side), noted = name => note?.find(row => row.key === 'PageOptions\0' + name)?.value;
-    const common = (rows ?? []).filter(row => !OPTIONS_OWN.has(row.key)), old = (rows ?? []).filter(row => OPTIONS_OWN.has(row.key));
-    let own = old, other = (note ?? []).filter(row => OPTIONS_OWN.has(row.key)), live = noted('live'), cleaned = noted('cleaned') === 1;
     const named = hdCfgs.some(cfg => cfg && /^[ \t]*\[SharedUtility\/WorldSnapshot\][^[]*^[ \t]*detailLevelBias[ \t]*=/im.test(new TextDecoder().decode(cfg)));
-    if (live !== 0 && live !== 1) { live = rows ? 0 : +hd; other = own; cleaned = false; }   // both begin with what is there
-    // Another window, or an earlier version of this page, saved last: the file has the values of the edition that wrote it.
-    else if (live === 0 && old.some(byHd)) { live = 1; other = old.some(byClassic) ? own : []; }
-    else if (live === 1 && (!hd || named) && old.some(byClassic) && !old.some(byHd)) { live = 0; other = own; }
-    const changes = live !== +hd;
-    if (changes) [own, other] = [other, own];
-    if (!hd) own = own.filter(row => !byHd(row));
-    // Not only once: an earlier version of this page may have run in between.
-    if (hd && own.some(byClassic) && (!cleaned || named)) {
-      if (!changes) other = own;
-      own = own.filter(row => OPTIONS_OWN.get(row.key) !== row.value);
+    const canonical = bytes => { const rows = optionRows(bytes) ?? []; return optionBytes([...rows.filter(row => !OPTIONS_OWN.has(row.key)), ...rows.filter(row => OPTIONS_OWN.has(row.key))]); };
+    for (const [step, hd] of steps.entries()) {
+      const rows = optionRows(disk), note = optionRows(side), noted = name => note?.find(row => row.key === 'PageOptions\0' + name)?.value;
+      const common = (rows ?? []).filter(row => !OPTIONS_OWN.has(row.key)), old = (rows ?? []).filter(row => OPTIONS_OWN.has(row.key));
+      let own = old, other = (note ?? []).filter(row => OPTIONS_OWN.has(row.key)), live = noted('live'), cleaned = noted('cleaned') === 1;
+      if (live !== 0 && live !== 1) { live = rows ? 0 : +hd; other = own; cleaned = false; }   // both begin with what is there
+      else if (step) {}   // the first step wrote it
+      // Another window, or an earlier version of this page, saved last: the file has the values of the edition that wrote it.
+      else if (live === 0 && old.some(byHd)) { live = 1; other = old.some(byClassic) ? own : []; }
+      else if (live === 1 && (!hd || named) && old.some(byClassic) && !old.some(byHd)) { live = 0; other = own; }
+      const changes = live !== +hd;
+      if (changes) [own, other] = [other, own];
+      if (!hd) own = own.filter(row => !byHd(row));
+      // Not only once: an earlier version of this page may have run in between.
+      if (hd && own.some(byClassic) && (!cleaned || named)) {
+        if (!changes) other = own;
+        own = own.filter(row => OPTIONS_OWN.get(row.key) !== row.value);
+      }
+      // A damaged file is left to the game, unless this edition's values wait beside it.
+      if (!sameBytes(optionBytes(own), optionBytes(old))) disk = optionBytes([...common, ...own]);
+      side = optionBytes([optionNote('live', +hd), optionNote('cleaned', +(hd || cleaned)), ...other]);
     }
-    // A damaged file is left to the game, unless this edition's values wait beside it.
-    if (!sameBytes(optionBytes(own), optionBytes(old))) {
-      if (disk) { try { FS.readFile(OPTIONS_BACKUP); } catch { write(OPTIONS_BACKUP, disk, null); } }
-      write(OPTIONS_FILE, optionBytes([...common, ...own]), now[0]);
+    if (steps.length > 1 && same(disk, canonical(now[0]))) disk = now[0];   // there and back
+    if (!same(disk, now[0])) {
+      if (now[0]) { try { FS.readFile(OPTIONS_BACKUP); } catch { write(OPTIONS_BACKUP, now[0], null); } }
+      write(OPTIONS_FILE, disk, now[0]);
     }
-    const next = optionBytes([optionNote('live', +hd), optionNote('cleaned', +(hd || cleaned)), ...other]);
-    if (!same(next, now[1])) write(OPTIONS_OTHER, next, now[1]);
+    if (!same(side, now[1])) write(OPTIONS_OTHER, side, now[1]);
   } catch (error) {
     for (const [path, data] of written) { try { if (data) FS.writeFile(path, data); else FS.unlink(path); } catch {} }
     console.warn('native client: the graphics options of this edition were not prepared:', safeErrorText(error));
@@ -2520,7 +2529,7 @@ export async function boot(doc = document) {
       assertCurrent();
       input.focus({ preventScroll: true });
     }
-    if (hasUserFs) editionOptions(FS, config.edition, optionsBefore, ['custom.cfg', 'remaster_gfx.cfg'].map(n => inputs[n]));
+    if (hasUserFs) editionOptions(FS, config.edition, optionsBefore, ['custom.cfg', 'remaster_gfx.cfg'].map(n => inputs[n]), Boolean(config.beginClassic));
     if (terrain) {
       // The native command-line parser silently ignores missing @files.
       const staged = FS.readFile('/swg/' + TERRAIN_CFG);
