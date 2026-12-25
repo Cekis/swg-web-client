@@ -83,6 +83,8 @@ vec3 riverColor(vec2 uv, float z, float tolerance, float waterZ, vec3 missing
  return c.a > 0.01 ? c.rgb/max(0.01,c.a) : missing;
 }
 vec2 screenUV(vec4 p) {return p.xy / max(0.001,p.w) * vec2(0.5,-0.5) + 0.5;}
+// A reflection that leaves the picture at the left or right goes on as the mirror image of that side: no edge there.
+vec2 sideUV(vec4 p) {vec2 u=screenUV(p);u.x=u.x<0.?-u.x:u.x>1.?2.-u.x:u.x;return u;}
 void main(){
  vec4 wp=worldTime;
  vec3 eye=toEye;
@@ -129,13 +131,14 @@ void main(){
   vec2 reflectionUV = uv;
   float hitDistance = 0.0;
   float confidence = 0.0;
+  float beyond = 0.5;
   float previous = 0.0;
   float front = waterZ + max(0.008,0.0005*waterZ);
   for (int i=0; i<20; ++i)
   {
    float distanceRatio = 0.015 * (exp2(float(i+1)*0.55) - 1.0);
    vec4 probe = surface + ray * distanceRatio;
-   vec2 probeUV = screenUV(probe);
+   vec2 probeUV = sideUV(probe);
    if (ray.w <= 0.0 || probe.w >= viewport.w || any(lessThan(probeUV,vec2(0.))) || any(greaterThan(probeUV,vec2(1.)))) break;
    float hitZ = sceneDistance(probeUV);
    if (hitZ <= front) break;
@@ -146,17 +149,18 @@ void main(){
     {
      float mid = 0.5 * (lo+hi);
      vec4 q = surface + ray * mid;
-     float zMid = sceneDistance(screenUV(q));
+     float zMid = sceneDistance(sideUV(q));
      if (zMid > q.w) lo=mid; else hi=mid;
     }
     vec4 refined = surface + ray * hi;
-    vec2 sampleUV = screenUV(refined);
+    vec2 sampleUV = sideUV(refined);
     float sampleZ = sceneDistance(sampleUV);
     float tolerance = max(0.045,0.016*refined.w);
     if (sampleZ > front && abs(sampleZ-refined.w) < tolerance)
     {
      float ratio = clamp((sampleZ-waterZ)/max(ray.w,0.0001),lo,hi);
-     reflectionUV = screenUV(surface+ray*ratio);
+     reflectionUV = sideUV(surface+ray*ratio);
+     beyond = screenUV(surface+ray*ratio).x;
      hitDistance = sampleZ;
      confidence = 1.0;
     }
@@ -166,12 +170,13 @@ void main(){
   }
   if (hitDistance == 0.0)
   {
-   reflectionUV = screenUV(ray);
+   reflectionUV = sideUV(ray);
+   beyond = screenUV(ray).x;
    hitDistance = viewport.w;
    confidence = ray.w > 0.0 ? 1.0 : 0.0;
   }
-  vec2 margin = min(reflectionUV,1.0-reflectionUV);
-  confidence *= smoothstep(0.002,0.030,min(margin.x,margin.y));
+  float margin = min(reflectionUV.y,1.0-reflectionUV.y);
+  confidence *= smoothstep(0.002,0.030,margin)*(1.0-smoothstep(0.10,0.35,max(-beyond,beyond-1.0)));
   vec3 missing = scatter;
   vec3 reflected = riverColor(clamp(reflectionUV,0.,1.),hitDistance,
     max(0.05,0.012*hitDistance),front,missing
@@ -229,6 +234,8 @@ vec3 riverColor(vec2 uv, float z, float tolerance, float waterZ, vec3 missing
  return c.rgb+(1.0-c.a)*missing;
 }
 vec2 screenUV(vec4 p) {return p.xy / max(0.001,p.w) * vec2(0.5,-0.5) + 0.5;}
+// A reflection that leaves the picture at the left or right goes on as the mirror image of that side: no edge there.
+vec2 sideUV(vec4 p) {vec2 u=screenUV(p);u.x=u.x<0.?-u.x:u.x>1.?2.-u.x:u.x;return u;}
 )GLSL"
 #ifdef SWG_GL07_RIVER_OCCLUSION
 R"GLSL(// Only finite geometry immediately outside a contiguous foreground
@@ -338,6 +345,7 @@ R"GLSL(void main(){
   vec2 reflectionUV = uv;
   float hitDistance = 0.0;
   float confidence = 0.0;
+  float beyond = 0.5;
   float previous = 0.0;
 )GLSL"
 #ifdef SWG_GL07_RIVER_OCCLUSION
@@ -351,7 +359,7 @@ R"GLSL(  bool skipped=false;
   {
    float distanceRatio = 0.015 * (exp2(float(i+1)*0.55) - 1.0);
    vec4 probe = surface + ray * distanceRatio;
-   vec2 probeUV = screenUV(probe);
+   vec2 probeUV = sideUV(probe);
    if (ray.w <= 0.0 || probe.w >= viewport.w || any(lessThan(probeUV,vec2(0.))) || any(greaterThan(probeUV,vec2(1.)))) break;
    float hitZ = sceneDistance(probeUV);
    if (hitZ <= front) {
@@ -380,11 +388,11 @@ R"GLSL(    if (skipped) break;
     {
      float mid = 0.5 * (lo+hi);
      vec4 q = surface + ray * mid;
-     float zMid = sceneDistance(screenUV(q));
+     float zMid = sceneDistance(sideUV(q));
      if (zMid > q.w) lo=mid; else hi=mid;
     }
     vec4 refined = surface + ray * hi;
-    vec2 sampleUV = screenUV(refined);
+    vec2 sampleUV = sideUV(refined);
     float sampleZ = sceneDistance(sampleUV);
 )GLSL"
 #ifdef SWG_GL07_RIVER_OCCLUSION
@@ -398,7 +406,8 @@ R"GLSL(    float tolerance = max(0.045,0.016*refined.w);
     if (sampleZ > front && abs(sampleZ-refined.w) < tolerance)
     {
      float ratio = clamp((sampleZ-waterZ)/max(ray.w,0.0001),lo,hi);
-     reflectionUV = screenUV(surface+ray*ratio);
+     reflectionUV = sideUV(surface+ray*ratio);
+     beyond = screenUV(surface+ray*ratio).x;
      hitDistance = sampleZ;
      confidence = 1.-smoothstep(.40,1.,abs(sampleZ-refined.w)/tolerance);
     }
@@ -408,12 +417,13 @@ R"GLSL(    float tolerance = max(0.045,0.016*refined.w);
   }
   if (hitDistance == 0.0)
   {
-   reflectionUV = screenUV(ray);
+   reflectionUV = sideUV(ray);
+   beyond = screenUV(ray).x;
    hitDistance = viewport.w;
    confidence = ray.w > 0.0 ? 1.0 : 0.0;
   }
-  vec2 margin = min(reflectionUV,1.0-reflectionUV);
-  confidence *= smoothstep(0.002,0.030,min(margin.x,margin.y));
+  float margin = min(reflectionUV.y,1.0-reflectionUV.y);
+  confidence *= smoothstep(0.002,0.030,margin)*(1.0-smoothstep(0.10,0.35,max(-beyond,beyond-1.0)));
   vec3 missing = scatter;
   vec3 outgoing=reflect(-view,mirrorN);
   confidence *= saturate(40.*outgoing.y);
