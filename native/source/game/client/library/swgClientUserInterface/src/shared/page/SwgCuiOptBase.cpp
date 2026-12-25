@@ -204,18 +204,24 @@ public:
 		slider->SetUpperLimit (SLIDER_RANGE);
 		slider->SetLowerLimit (0);
 
-		const float f_range = _end - _start;
+		limitAllowed ();
+	}
 
-		if (f_range > 0.0f && _endAllowed < _end)
+	//----------------------------------------------------------------------
+
+	void limitAllowed ()
+	{
+		const float f_range = valueFloat.end - valueFloat.start;
+
+		if (f_range > 0.0f && valueFloat.endAllowed < valueFloat.end)
 		{
-			const float f_rangeAllowed = _endAllowed - _start;
+			const float f_rangeAllowed = valueFloat.endAllowed - valueFloat.start;
 
 			slider->SetUpperLimitAllowedEnabled (true);
 			slider->SetUpperLimitAllowed (static_cast<long>(SLIDER_RANGE * (f_rangeAllowed / f_range)));
 		}
 		else
 			slider->SetUpperLimitAllowedEnabled (false);
-
 	}
 
 	//----------------------------------------------------------------------
@@ -876,6 +882,29 @@ void SwgCuiOptBase::registerSlider   (UISliderbar & slider, StaticSetterFloat se
 	SliderData * const data = new SliderData (*this, slider, setter, getter, getterDefault, start, endAllowed, end, func, funcRaw);
 
 	m_controlDataBaseMap->insert (std::make_pair (&slider, data));
+}
+
+//----------------------------------------------------------------------
+
+void SwgCuiOptBase::setSliderRange   (UISliderbar & slider, StaticGetterFloat getterDefault, float endAllowed, float end)
+{
+	const ControlDataBaseMap::iterator it = m_controlDataBaseMap->find (&slider);
+	if (it == m_controlDataBaseMap->end ())
+		return;
+
+	SliderData * const data = static_cast<SliderData *>((*it).second);
+	if (!data->valueFloat.ok)
+		return;
+
+	data->valueFloat.getterDefault = getterDefault;
+	data->valueFloat.endAllowed    = endAllowed;
+	data->valueFloat.end           = end;
+
+	// not a move of the slider by the player
+	const bool oldIgnoreNotification = data->m_ignoreNotification;
+	data->m_ignoreNotification = true;
+	data->limitAllowed ();
+	data->m_ignoreNotification = oldIgnoreNotification;
 }
 
 //----------------------------------------------------------------------

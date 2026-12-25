@@ -20,6 +20,8 @@ static void page(float bushStart) { typedef ClientProceduralTerrainAppearance A;
 int main() { typedef ClientProceduralTerrainAppearance A; typedef SwgCuiOptBase O; char const *g = "sliderFloraNearRadialDistance", *b = "sliderFloraNonCollidableDistance"; 
  ConfigFile::v.clear(); page(64); is("stock: grass slider end", O::sliders[g].hi, 64); is("stock: bush slider end", O::sliders[b].hi, 128);
  { UIPage p; SwgCuiOptTerrain t(p); t.resetDefaults(true); } is("stock: Defaults grass", A::grass, 32); is("stock: Defaults bush", A::bush, 64);
+ // opening the page again reads the ends and defaults again and sets no option
+ { UIPage p; SwgCuiOptTerrain t(p); O::sliders[g].hi = O::sliders[b].hi = 1; A::grass = 20; A::bush = 40; t.performActivate(); is("opened again: grass slider end", O::sliders[g].hi, 64); is("opened again: bush slider end", O::sliders[b].hi, 128); is("opened again: grass kept", A::grass, 20); is("opened again: bush kept", A::bush, 40); }
  printf("terrain_options_test: %d checks, %d failures\n", n, f); return f ? 1 : 0; }
 C
 clang++ -std=c++14 -w -include cstdlib -I$O $O/main.cpp $F -o $O/t || { echo "terrain_options_test=BUILD-FAIL"; exit 1; }

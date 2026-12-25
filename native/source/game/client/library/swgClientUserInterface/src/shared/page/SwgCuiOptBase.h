@@ -70,6 +70,10 @@ protected:
 	void registerSlider   (UISliderbar & slider, StaticSetterInt   setter, StaticGetterInt   getter, StaticGetterInt   getterDefault, int start,   int end,   SliderFuncInt memberFunc = 0,   SliderFuncRaw memberFuncRaw = 0);
 	void registerSlider   (UISliderbar & slider, StaticSetterFloat setter, StaticGetterFloat getter, StaticGetterFloat getterDefault, float start, float end, SliderFuncFloat memberFunc = 0, SliderFuncRaw memberFuncRaw = 0);
 
+	// The shipped ends and defaults of some sliders can change while the game runs, and a page outlives such a change:
+	// a page with such sliders calls this each time it opens, before the values are shown. No option is set by it.
+	void setSliderRange   (UISliderbar & slider, StaticGetterFloat getterDefault, float endAllowed, float end);
+
 	void registerCheckbox (UICheckbox & checkbox, StaticSetterBool  setter, StaticGetterBool  getter, StaticGetterBool  getterDefault, CheckboxFunc memberFunc = 0);
 
 	void registerComboBox (UIComboBox & checkbox, ComboSetterFunc  setter, ComboGetterFunc  getter, ComboGetterFunc  getterDefault);

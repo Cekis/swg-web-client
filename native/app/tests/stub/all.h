@@ -30,5 +30,6 @@ class SwgCuiOptBase { public: struct S { void (*set)(float); float (*get)(); flo
  template <class R> void registerSlider(UISliderbar &, void (*s)(float), float (*g)(), float (*d)(), float lo, float hi, SliderFuncFloat, R) { S x = {s, g, d, lo, hi}; sliders[last] = x; }
  void registerSlider(UISliderbar &, void (*s)(float), float (*g)(), float (*d)(), float lo, float hi, float) { S x = {s, g, d, lo, hi}; sliders[last] = x; }
  void registerCheckbox(UICheckbox &, void (*)(bool), bool (*)(), bool (*)()) {}
+ void setSliderRange(UISliderbar &, float (*d)(), float, float hi) { sliders[last].def = d; sliders[last].hi = hi; } virtual void performActivate() {}
  virtual void queryWidgetValues() {} virtual void resetDefaults(bool c) { if (c) for (auto &i : sliders) i.second.set(i.second.def()); } };
-class SwgCuiOptTerrain : public SwgCuiOptBase { public: explicit SwgCuiOptTerrain(UIPage &); void queryWidgetValues(); void resetDefaults(bool); ~SwgCuiOptTerrain() {} };
+class SwgCuiOptTerrain : public SwgCuiOptBase { public: explicit SwgCuiOptTerrain(UIPage &); void queryWidgetValues(); void resetDefaults(bool); void performActivate(); ~SwgCuiOptTerrain() {} };

@@ -78,6 +78,18 @@ namespace
 		return akhdShippedOption ("ClientProceduralTerrainAppearance_LevelOfDetail", "threshold", ConfigClientTerrain::getThreshold ());
 	}
 
+	typedef float (*DefaultFunc) ();
+
+	float highEndAllowed () { return atLeast (ClientProceduralTerrainAppearance::getMaximumThresholdHigh (), shippedHighThreshold ()); }
+	float highEnd        () { return atLeast (30.0f, shippedHighThreshold ()); }
+	float lowEndAllowed  () { return atLeast (ClientProceduralTerrainAppearance::getMaximumThreshold (), shippedThreshold ()); }
+	float lowEnd         () { return atLeast (8.0f, shippedThreshold ()); }
+	float grassEnd       (UISliderbar const & slider) { return longRange (slider) ? 640.f : 64.f; }
+	float brushEnd       (UISliderbar const & slider) { return longRange (slider) ? 640.f : 128.f; }
+
+	DefaultFunc grassDefault () { return rangeMenu () ? nearDefault : ConfigClientTerrain::getDynamicNearFloraDistanceDefault; }
+	DefaultFunc bushDefault  () { return rangeMenu () ? brushDefault : ConfigClientTerrain::getStaticNonCollidableFloraDistanceDefault; }
+
 	// Show the area of the requested disk, not a frame-rate prediction.
 	void updateRange(SwgCuiOptBase const &, UISliderbar const & slider)
 	{
@@ -104,10 +116,10 @@ SwgCuiOptBase ("SwgCuiOptTerrain", page)
 	UICheckbox * checkbox = 0;
 
 	getCodeDataObject (TUISliderbar, slider, "sliderTerrainThresholdHigh");
-	registerSlider (*slider, TerrainObject::setHighLevelOfDetailThreshold, TerrainObject::getHighLevelOfDetailThreshold, shippedHighThreshold, 1.f, atLeast (ClientProceduralTerrainAppearance::getMaximumThresholdHigh (), shippedHighThreshold ()), atLeast (30.0f, shippedHighThreshold ()));
+	registerSlider (*slider, TerrainObject::setHighLevelOfDetailThreshold, TerrainObject::getHighLevelOfDetailThreshold, shippedHighThreshold, 1.f, highEndAllowed (), highEnd ());
 
 	getCodeDataObject (TUISliderbar, slider, "sliderTerrainThreshold");
-	registerSlider (*slider, TerrainObject::setLevelOfDetailThreshold, TerrainObject::getLevelOfDetailThreshold, shippedThreshold, 1.f, atLeast (ClientProceduralTerrainAppearance::getMaximumThreshold (), shippedThreshold ()), atLeast (8.0f, shippedThreshold ()));
+	registerSlider (*slider, TerrainObject::setLevelOfDetailThreshold, TerrainObject::getLevelOfDetailThreshold, shippedThreshold, 1.f, lowEndAllowed (), lowEnd ());
 
 	getCodeDataObject (TUICheckbox, checkbox, "checkFloraFarRadial");
 	registerCheckbox (*checkbox, ClientProceduralTerrainAppearance::setDynamicFarFloraEnabled, ClientProceduralTerrainAppearance::getDynamicFarFloraEnabled, ConfigClientTerrain::getDynamicFarFloraEnabled);
@@ -119,11 +131,11 @@ SwgCuiOptBase ("SwgCuiOptTerrain", page)
 	registerCheckbox (*checkbox, ClientProceduralTerrainAppearance::setStaticNonCollidableFloraEnabled, ClientProceduralTerrainAppearance::getStaticNonCollidableFloraEnabled, ConfigClientTerrain::getStaticNonCollidableFloraEnabled);
 
 	getCodeDataObject (TUISliderbar, slider, "sliderFloraNearRadialDistance");
-	registerSlider (*slider, ClientProceduralTerrainAppearance::setDynamicNearFloraDistance, ClientProceduralTerrainAppearance::getDynamicNearFloraDistance, (rangeMenu() ? nearDefault : ConfigClientTerrain::getDynamicNearFloraDistanceDefault), 16.f, longRange(*slider) ? 640.f : 64.f, static_cast<SliderFuncFloat>(0), updateRange);
+	registerSlider (*slider, ClientProceduralTerrainAppearance::setDynamicNearFloraDistance, ClientProceduralTerrainAppearance::getDynamicNearFloraDistance, grassDefault (), 16.f, grassEnd (*slider), static_cast<SliderFuncFloat>(0), updateRange);
 	updateRange(*this,*slider);
 
 	getCodeDataObject (TUISliderbar, slider, "sliderFloraNonCollidableDistance");
-	registerSlider (*slider, ClientProceduralTerrainAppearance::setStaticNonCollidableFloraDistance, ClientProceduralTerrainAppearance::getStaticNonCollidableFloraDistance, (rangeMenu() ? brushDefault : ConfigClientTerrain::getStaticNonCollidableFloraDistanceDefault), 32.f, longRange(*slider) ? 640.f : 128.f, static_cast<SliderFuncFloat>(0), updateRange);
+	registerSlider (*slider, ClientProceduralTerrainAppearance::setStaticNonCollidableFloraDistance, ClientProceduralTerrainAppearance::getStaticNonCollidableFloraDistance, bushDefault (), 32.f, brushEnd (*slider), static_cast<SliderFuncFloat>(0), updateRange);
 	updateRange(*this,*slider);
 
 	getCodeDataObject (TUICheckbox, checkbox, "checkSpecular");
@@ -144,6 +156,24 @@ SwgCuiOptBase ("SwgCuiOptTerrain", page)
 	}
 	else
 		checkbox->SetEnabled(true);
+}
+
+//======================================================================
+
+void SwgCuiOptTerrain::performActivate()
+{
+	// The page was built in the edition the game started in; the player may have changed it since.
+	UISliderbar * slider = 0;
+	getCodeDataObject (TUISliderbar, slider, "sliderTerrainThresholdHigh");
+	setSliderRange (*slider, shippedHighThreshold, highEndAllowed (), highEnd ());
+	getCodeDataObject (TUISliderbar, slider, "sliderTerrainThreshold");
+	setSliderRange (*slider, shippedThreshold, lowEndAllowed (), lowEnd ());
+	getCodeDataObject (TUISliderbar, slider, "sliderFloraNearRadialDistance");
+	setSliderRange (*slider, grassDefault (), grassEnd (*slider), grassEnd (*slider));
+	getCodeDataObject (TUISliderbar, slider, "sliderFloraNonCollidableDistance");
+	setSliderRange (*slider, bushDefault (), brushEnd (*slider), brushEnd (*slider));
+
+	SwgCuiOptBase::performActivate();
 }
 
 //======================================================================

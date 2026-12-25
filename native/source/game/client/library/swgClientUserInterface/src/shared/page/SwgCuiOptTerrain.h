@@ -20,6 +20,7 @@ public:
 	~SwgCuiOptTerrain () {}
 	void queryWidgetValues ();
 	void resetDefaults (bool confirmed);
+	void performActivate ();
 
 private:
 
