@@ -9,7 +9,6 @@
 #include "clientTextureRenderer/FirstClientTextureRenderer.h"
 #include "clientTextureRenderer/BlueprintSharedTextureRenderer.h"
 
-#include "clientGraphics/Graphics.h"
 #include "clientGraphics/Shader.h"
 #include "clientGraphics/ShaderTemplate.h"
 #include "clientGraphics/Texture.h"
@@ -29,24 +28,6 @@ namespace
 
 	// all living ones, for composeAgain()
 	std::vector<BlueprintSharedTextureRenderer *> s_all;
-
-	// A graphics card that was lost and filled again holds none of the composed pictures. All at once, before the
-	// next picture is drawn: composeAgain() would take 16 in a frame, and the others would be seen empty.
-	void composeAll()
-	{
-		for (size_t i = 0; i < s_all.size(); ++i)
-			TextureRendererManager::submitTextureRenderer(s_all[i]);
-	}
-
-	void watchDevice()
-	{
-		static bool watched = false;
-		if (!watched)
-		{
-			watched = true;
-			Graphics::addDeviceRestoredCallback(composeAll);
-		}
-	}
 }
 
 // the renderer's Room.inc: the card refused storage while this picture was composed, so it may be black or blurred.
@@ -66,7 +47,6 @@ BlueprintSharedTextureRenderer::BlueprintSharedTextureRenderer(const BlueprintTe
 	if (m_size == CompositeDetail::Large)
 		++s_largeCount;
 
-	watchDevice();
 	s_all.push_back(this);
 
 	//-- create the shaders

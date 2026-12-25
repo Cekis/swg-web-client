@@ -198,7 +198,7 @@ struct Shader final:StaticShaderGraphicsData {
 }
 #include "ParticleForm.inc"
 namespace Web { namespace Ahead { void created(Web::Pass const*); } }
-class Direct3d9_ShaderImplementationData final:public ShaderImplementationGraphicsData,public Web::Living<Direct3d9_ShaderImplementationData> {
+class Direct3d9_ShaderImplementationData final:public ShaderImplementationGraphicsData {
 public:
  // A pixel input the vertex program never writes is 0 (COLOR0 is 1), as the reference DXVK reads it; native draws
  // those pairs (c_punchout.eft, membrane.sht, holonet.sht, intro_text.eft), so no implementation is declined here.
@@ -345,12 +345,11 @@ static bool bindNullStage(int slot,int dimension,bool mismatch=false) {
 #include "MaterialTable.h"
 // materialTable: a picture without a map of its own gets the roughness and metal of its family, by its name. The shader
 // reads a map of one value; two texels wide, because one texel means that there is none.
-static GLuint familyFinish[sizeof MaterialTable::rows/sizeof MaterialTable::rows[0]]={},familySampler=0; // names on the card: forgetResources() drops them
 static bool bindFamilyFinish(Tex&main,char const*name){
  if(main.finish==-2)main.finish=short(MaterialTable::find(name));
  if(main.finish<0)return false;
- GLuint&slot=familySampler;
- GLuint&id=familyFinish[main.finish];
+ static GLuint made[sizeof MaterialTable::rows/sizeof MaterialTable::rows[0]]={},slot=0;
+ GLuint&id=made[main.finish];
  glActiveTexture(GL_TEXTURE15);
  if(!id){
   glGenTextures(1,&id);
@@ -371,7 +370,6 @@ static bool bindFamilyFinish(Tex&main,char const*name){
 }
 // The HD material map of the MAIN texture on unit 15. A character part can carry another MAIN texture than its
 // template, so the names must still belong together. Without a map the unit gets the one-texel stage.
-static GLuint materialSampler=0;
 static bool bindMaterialMap(StaticShader const&s){
  SWG_KEPT(bool, on, ConfigFile::getKeyBool("NextGen/Materials","materialMaps",false)||ConfigFile::getKeyBool("NextGen/Materials","eyeMaps",false));
  SWG_KEPT(bool, table, ConfigFile::getKeyBool("NextGen/Materials","materialTable",false));
@@ -385,7 +383,7 @@ static bool bindMaterialMap(StaticShader const&s){
    Tex*t=texture(*map.texture);
    if(t&&t->valid&&t!=g.target&&!t->active&&t->type==GL_TEXTURE_2D){
     glActiveTexture(GL_TEXTURE15);Demand::unit=15;if(eye){Demand::needWhole(*t);if(Tex*m=texture(*main.texture))Demand::needWhole(*m);} /* looked at through the eye's lens */Demand::use(*t);glBindTexture(GL_TEXTURE_2D,t->id);
-    GLuint&slot=materialSampler;
+    static GLuint slot=0;
     if(!slot){
      glGenSamplers(1,&slot);
      glSamplerParameteri(slot,GL_TEXTURE_WRAP_S,GL_REPEAT);glSamplerParameteri(slot,GL_TEXTURE_WRAP_T,GL_REPEAT);

@@ -36,12 +36,6 @@ static void forget(Gl08TextureData&),settle(Gl08TextureData&);
 static bool readSmall(Gl08TextureData&,TextureGraphicsData::LockData&),readDone(Gl08TextureData&,TextureGraphicsData::LockData&);
 static TextureGraphicsData*make(Texture const&,TextureFormat const*,int);
 }
-namespace Life { // Life.inc: a picture without a file keeps a copy of what was written into it
-struct Part{GLenum target=0;int m=0,x=0,y=0,z=0,w=0,h=0,d=0,times=0;GLenum component=0;Bytes bytes;};
-static bool may();
-void copy(Gl08TextureData&,GLenum,int m,int x,int y,int z,int w,int h,int d,GLenum component,void const*,size_t);
-void noCopy(Gl08TextureData&);
-}
 namespace Room { // Room.inc: what happens when the card has no room
 static unsigned frame=1;static bool careful=false;static int taken=0,planning=0;static bool proved();
 static int planned(Gl08TextureData const&);static void composing(Gl08TextureData&,int),ingredient(bool,bool);
@@ -49,7 +43,7 @@ static void leave(Gl08TextureData&),need(Gl08TextureData&),retry(Gl08TextureData
 static void keep(Gl08TextureData&,int,void const*,size_t);
 static TextureGraphicsData*create(Texture const&,TextureFormat const*,int,GLenum);
 }}
-class Gl08TextureData final:public TextureGraphicsData,public Web::Living<Gl08TextureData> {
+class Gl08TextureData final:public TextureGraphicsData {
 public:
  int w,h,d,levels;
  bool render,compressed=false,valid=false;
@@ -68,7 +62,6 @@ public:
  // Room.inc. cut: its storage starts at this level (levels and more: one colour). borrowed: the id is shared. missing: refused, no storage.
  int cut=0,changes=0,filed=-1,young=-1;unsigned order=0,seen=0,tried=0;bool room=false,borrowed=false,missing=false,suspect=false,whole=false;unsigned char tries=0;
  Web::Bytes small; // its levels of 64 texels and less as the card takes them (2 to 21 KB), so that it can be made small without its file
- bool copies=false;std::vector<Web::Life::Part> parts; // Life.inc
  signed char pattern=-1; // R5-PAVING: 1 = ground picture with a man-made pattern (GroundPatterns.inc), -1 not looked up
  short finish=-2; // MaterialTable.h: row by name, -1 none, -2 not looked up
  short closeup=-2; // R5-CLOSEUP: row of the material table, -1 none, -2 not looked up
@@ -229,7 +222,6 @@ void Gl08TextureData::unlock(LockData&l){
    if(array)glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY,m,x,y,into->place.layer,width,height,1,internal,GLsizei(stagingBytes),data);
    else glCompressedTexSubImage2D(target,m-cut,x,y,width,height,internal,GLsizei(stagingBytes),data);
    if(!array&&filed>=0&&width==mipDim(w,m)&&height==mipDim(h,m))Room::keep(*this,m,data,stagingBytes);
-   if(!array&&copies)Life::copy(*this,target,m,x,y,0,width,height,1,0,data,stagingBytes);
    if(!glCheck("texture upload"))valid=false;
    if(m==levels-1&&x==0&&y==0){
     int slot=type==GL_TEXTURE_CUBE_MAP?int(l.m_cubeFace):0;
@@ -260,7 +252,6 @@ void Gl08TextureData::unlock(LockData&l){
     else if(type==GL_TEXTURE_3D)glTexSubImage3D(target,m-cut,x,y,z,width,height,depth,GL_RGBA,component,pixels);
     else glTexSubImage2D(target,m-cut,x,y,width,height,GL_RGBA,component,pixels);
     if(!array&&filed>=0&&component==GL_UNSIGNED_BYTE&&width==mipDim(w,m)&&height==mipDim(h,m))Room::keep(*this,m,pixels,4*texels);
-    if(!array&&copies)Life::copy(*this,target,m,x,y,z,width,height,depth,component,pixels,texels*(component==GL_UNSIGNED_BYTE?4:component==GL_HALF_FLOAT?8:16));
     if(!glCheck("texture upload"))valid=false;
    }
   }else fail("texture upload","incompatible BC source");
@@ -281,7 +272,7 @@ void Gl08TextureData::copyFrom(int m,TextureGraphicsData const&rhs,int sx,int sy
    !inRange(dx,dw_,mipDim(w,m))||!inRange(dy,dh_,mipDim(h,m))){
   fail("copyFrom","invalid texture region");return;
  }
- writes=1000;if(copies)Life::noCopy(*this);if(wanted)keptReleased(*this); // no longer the picture of its file, nor is its copy
+ writes=1000;if(wanted)keptReleased(*this); // no longer the picture of its file, nor is its copy
  GLuint src=0,dst=0;
  if(accessFace(r,type,m,GL_READ_FRAMEBUFFER,src)&&accessFace(*this,type,m,GL_DRAW_FRAMEBUFFER,dst)){
    const bool clipped=glIsEnabled(GL_SCISSOR_TEST);
