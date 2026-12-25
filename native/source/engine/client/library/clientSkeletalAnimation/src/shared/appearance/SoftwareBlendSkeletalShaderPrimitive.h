@@ -166,6 +166,7 @@ private:
 	SkinningMode            m_skinningMode;
 	mutable bool            m_hasBeenSkinned;
 	mutable uint32          m_skinRevision;  ///< counts the times m_systemStream was bent
+	mutable unsigned        m_sentLife;      ///< the life of the graphics card it was sent in
 	mutable uint32          m_sentRevision;  ///< the revision m_dynamicStream holds
 	mutable bool            m_onCard;        ///< the graphics card bends: m_systemStream and m_boxExtent are old
 	mutable uint32          m_copyRevision;  ///< the pose they were brought up to since, see updateProcessorCopy()

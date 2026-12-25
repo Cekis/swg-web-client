@@ -42,7 +42,7 @@ static void configure(){
  }
 }
 static bool proved(){ // no refusal among the calls since the last question
- bool good=true;for(int i=0;i<8;i++){if(!glGetError())break;good=false;}return good;
+ bool good=true;for(int i=0;i<8;i++){GLenum const e=glGetError();if(!e)break;if(e!=0x9242)good=false;}return good;
 }
 static void note(){
  double const fits=onCard()*.95;if(most<=0||fits<most)most=fits;
@@ -212,6 +212,7 @@ static TextureGraphicsData*create(Texture const&v,TextureFormat const*formats,in
  if(reading){fresh=t;return t;}
  if(!t->valid&&!t->missing)return t; // not a question of room
  if(file){t->file=name;t->filed=int(files.size());files.push_back(t);if(t->cut)++reduced;}
+ else if(!v.isDynamic()&&!t->render)t->copies=Life::may();
  if(t->missing){help(*t);t->order=t->id;}
  else if(careful)confirmed();
  if(t->valid&&!t->borrowed)grown(*t);

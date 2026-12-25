@@ -307,6 +307,20 @@ static void readLook(){
  Closeup::configure();
 #endif
 }
+// What a new context needs, at the start and after the card was lost (Life.inc).
+static void openContext(){
+ g.floatRT=emscripten_webgl_enable_extension(g.handle,"EXT_color_buffer_float");
+ // Found in testing: WebGL2 treats a LINEAR-filtered RGBA32F texture as incomplete (samples
+ // black) unless OES_texture_float_linear is enabled. D3D9 filters 32F on the hardware SWG targets.
+ g.floatLinear=emscripten_webgl_enable_extension(g.handle,"OES_texture_float_linear");
+ g.s3tc=emscripten_webgl_enable_extension(g.handle,"WEBGL_compressed_texture_s3tc");
+ g.rgtc=emscripten_webgl_enable_extension(g.handle,"EXT_texture_compression_rgtc");
+ g.anisotropy=emscripten_webgl_enable_extension(g.handle,"EXT_texture_filter_anisotropic");
+ if(g.anisotropy)glGetFloatv(0x84ff,&g.maxAnisotropy);
+ fromBuffer=0;glGenVertexArrays(1,&g.vao);glBindVertexArray(g.vao);GlState::mainVertexArray(g.vao);
+ glPixelStorei(GL_PACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+}
+namespace Life { static void listen(); static bool after(); }
 bool install(Gl_install*p){
  if(!p||g.handle||p->width<=0||p->height<=0)return fail("install","invalid parameters");
  g.handle=emscripten_webgl_get_current_context();g.owns=!g.handle;
@@ -332,16 +346,7 @@ bool install(Gl_install*p){
  SwgLive::at("exactCameraSums", exactCameraSums);
  emscripten_set_webglcontextlost_callback(SWG_CANVAS,nullptr,false,lostCallback);
  emscripten_set_webglcontextrestored_callback(SWG_CANVAS,nullptr,false,restoredCallback);
- g.floatRT=emscripten_webgl_enable_extension(g.handle,"EXT_color_buffer_float");
- // Found in testing: WebGL2 treats a LINEAR-filtered RGBA32F texture as incomplete (samples
- // black) unless OES_texture_float_linear is enabled. D3D9 filters 32F on the hardware SWG targets.
- g.floatLinear=emscripten_webgl_enable_extension(g.handle,"OES_texture_float_linear");
- g.s3tc=emscripten_webgl_enable_extension(g.handle,"WEBGL_compressed_texture_s3tc");
- g.rgtc=emscripten_webgl_enable_extension(g.handle,"EXT_texture_compression_rgtc");
- g.anisotropy=emscripten_webgl_enable_extension(g.handle,"EXT_texture_filter_anisotropic");
- if(g.anisotropy)glGetFloatv(0x84ff,&g.maxAnisotropy);
- fromBuffer=0;glGenVertexArrays(1,&g.vao);glBindVertexArray(g.vao);GlState::mainVertexArray(g.vao);
- glPixelStorei(GL_PACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+ openContext();
  p->windowed=true;p->colorBufferBitDepth=24;
  glGetIntegerv(GL_ALPHA_BITS,&p->alphaBufferBitDepth);
  glGetIntegerv(GL_DEPTH_BITS,&p->zBufferBitDepth);
@@ -369,6 +374,7 @@ bool install(Gl_install*p){
  hiddenPause=ConfigFile::getKeyBool("Direct3d9","hiddenPause",true);
  SwgLive::at("hiddenPause", hiddenPause);
 #endif
+ Life::listen();
  keptConfigure();
  if(!p->skipInitialClearViewport)clear(true,0xff000000,true,1,true,0);
  ConfigFileEdition::read(readLook);
@@ -401,6 +407,7 @@ void end(){
 bool present(){
  contextEvents();
  GlState::newFrame(g.vao);
+ if(g.handle&&g.lost)return Life::after();
  if(!g.handle||g.scene||g.target||g.lost||g.lock)return fail("present","invalid state");
  PerfBlock::begin();
  Primary::Canvas const canvas;
@@ -427,7 +434,7 @@ bool present(){
  PerfBlock::direct(SwgScreen::direct);
 #endif
  PerfBlock::end();
- return true;
+ return Life::after();
 }
 #ifdef SWG_TRANSFER_PRESENT
 // HIDDEN-04: one pixel of the canvas read back: returns when the card has done what was sent (as the copy of a picture does).

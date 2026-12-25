@@ -426,6 +426,7 @@ SoftwareBlendSkeletalShaderPrimitive::SoftwareBlendSkeletalShaderPrimitive(class
 	m_skinningMode(SM_softSkinning),
 	m_hasBeenSkinned(false),
 	m_skinRevision(0),
+	m_sentLife(0),
 	m_sentRevision(0),
 	m_onCard(false),
 	m_copyRevision(0),
@@ -775,17 +776,22 @@ void SoftwareBlendSkeletalShaderPrimitive::updateProcessorCopy() const
  * m_systemStream stays the reference: collision, the batcher and volume shadows read it.
  */
 
+// Rises when the graphics card was lost and filled again: what was sent only to the card is gone then.
+extern "C" __attribute__((weak)) unsigned swg_card_life();
+
 void SoftwareBlendSkeletalShaderPrimitive::sendSkinnedData() const
 {
 	if (ConfigClientSkeletalAnimation::getSendSkinnedDirectly())
 	{
 		//-- Not bent since the last time (half-rate or no bending): the graphics layer still holds these vertices.
-		if (m_sentRevision == m_skinRevision)
+		unsigned const life = swg_card_life ? swg_card_life() : 0;
+		if (m_sentRevision == m_skinRevision && m_sentLife == life)
 			return;
 
 		if (m_dynamicStream->upload(m_vertexCount, m_systemStream->beginReadOnly().getDataPointer()))
 		{
 			m_sentRevision = m_skinRevision;
+			m_sentLife = life;
 			return;
 		}
 	}

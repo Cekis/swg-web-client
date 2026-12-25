@@ -128,7 +128,7 @@ namespace Ahead { void restart(); }
 void forgetResources(){
  if(g.handle&&!g.lost)swg_ahead_dispose();
  Ahead::restart();
- Closeup::sampler=0;reliefSampler=0;
+ Closeup::sampler=0;reliefSampler=0;materialSampler=familySampler=0;for(GLuint&name:familyFinish)name=0;
  for(auto&name:nullStage)name=0;
  swg_program_forget_all();ff=0;for(auto &s:samples)s={};
  emitters.clear();memset(ambient,0,sizeof(ambient));

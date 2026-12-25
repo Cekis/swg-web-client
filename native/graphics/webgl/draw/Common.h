@@ -12,6 +12,13 @@ namespace Web {
  using Tex=Gl08TextureData;
  struct Buffer;
  struct Shader;
+ // All living objects of a kind, so that they can be made again on a new card (Life.inc). Game thread only.
+ template<class T> struct Living {
+  static inline T*living=nullptr;T*before=nullptr,*after=nullptr;
+  Living(){after=living;if(living)living->before=static_cast<T*>(this);living=static_cast<T*>(this);}
+  ~Living(){if(before)before->after=after;else living=after;if(after)after->before=before;}
+  Living(Living const&)=delete;
+ };
  struct Target;
  struct Context {
   EMSCRIPTEN_WEBGL_CONTEXT_HANDLE handle=0;
@@ -71,6 +78,7 @@ namespace Web {
  void glCheckFrame(char const *op){
   g.sinceCheck=0;
   GLenum error=glGetError();
+  if(error==0x9242)error=glGetError(); // the card is gone: no mistake, and not a refusal (Life.inc)
   if(error&&cardAsked){ // refused storage isn't a mistake of a call: Demand.inc makes room. The uploads into it fail too, and may be told first.
    GLenum other=0;bool full=false;
    for(int i=0;i<8&&error;++i){if(error==GL_OUT_OF_MEMORY)full=true;else if(!other)other=error;error=glGetError();}

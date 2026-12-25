@@ -109,7 +109,9 @@ static bool attach(bool wanted) {
             }
             if (msg && msg.swgLost === id && stats.active) {
                 // To #canvas, not #draw: the engine's own handlers sit on #draw and would run in the middle of a frame.
-                canvas.dispatchEvent(new Event('webglcontextlost'));
+                // how (LOST-CARD-02): 0 for good, 1 the game waits for the card, 2 for good and not the first time, 3 the card is back.
+                var how = msg.how || 0;
+                canvas.dispatchEvent(new CustomEvent(how === 3 ? 'webglcontextrestored' : 'webglcontextlost', ({ detail: ({ wait: how === 1, again: how === 2 }) })));
                 return;
             }
             if (!msg || msg.swgPresent !== id || !msg.credit) return;
@@ -179,11 +181,13 @@ static void stopDirect(char const *why) {
     EM_ASM({ var s=Module['swgTransfer']; if (s) { s.resend=true; self.postMessage({swgDirect:s.id, stop:UTF8ToString($0)}); } }, why);
 }
 // Shows the picture in the drawing buffer. Returns after the browser took it (direct), or after the copy.
+static void tellLost(int how) { EM_ASM({ var s=Module['swgTransfer']; if (s) self.postMessage({swgLost:s.id, how:$0}); }, how); }
+static bool restores();   // Life.inc: the card is waited for at the end of present()
 static bool send(int w,int h) {
     // BACKEND-01: after a graphics reset the picture is frozen, and the browser tells only the worker's canvas, not
     // the page. isContextLost() is answered here in the worker. The page already has the message for the player.
     static bool told=false;
-    if (!told) told=EM_ASM_INT({
+    if (!told && !restores()) told=EM_ASM_INT({
         if (!GLctx.isContextLost()) return 0;
         var s=Module['swgTransfer']; if (s) self.postMessage({swgLost:s.id});
         return 1;

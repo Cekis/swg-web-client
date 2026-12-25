@@ -37,7 +37,7 @@ static bool streamRing(){static bool const v=ConfigFile::getKeyBool("NextGen/Ren
 struct Buffer;struct Change{Buffer*to;size_t at,from,size;};
 static std::vector<Change> s_changes;static std::vector<unsigned char> s_changed;static GLuint s_changeBuffer;
 static bool joinWrites(){static bool const v=ConfigFile::getKeyBool("NextGen/Renderer","joinBufferWrites",false);return v;}
-struct Buffer {
+struct Buffer:Living<Buffer> {
  VertexBufferDescriptor d;
  uint8 dims[8]={};
  int sets=0,sz=0,count=0,locked=0,capacity=0;
@@ -52,6 +52,7 @@ struct Buffer {
  bool own=false;GLuint layout=0,layoutKey=0,layoutIndices=0;int layoutChanges=0;
  Bend*bend=nullptr; // character parts, see Bend.inc
  int waiting=0; // changes in s_changes for this buffer
+ bool sent=false; // the last content came through upload(): there is no copy of it here
  GLuint sideLayout=0; // BodyShade.inc: position and normal only, for a character part without an array of its own
  Buffer(VertexBufferFormat const &v,bool dyn,int n):count(n),target(GL_ARRAY_BUFFER),dynamic(dyn){
   auto add=[this](int8 &slot,int k){slot=int8(sz);sz+=4*k;};
@@ -104,7 +105,7 @@ struct Buffer {
   if(!locked||n<0||n>locked){fail("buffer unlock","out of range");return;}
   locked=0;
   if(readOnly)return;
-  count=n;ready=false;rangeKnown=false;
+  count=n;ready=false;rangeKnown=false;sent=false;
   if(!n||!g.handle||g.lost)return;
   PerfBlock::made(bytes,unsigned(n)*sz);
   if(!stream(n))ownStorage(n);
@@ -177,7 +178,7 @@ struct Buffer {
   if(!id)glGenBuffers(1,&id);
   glBindBuffer(target,id);
   glBufferData(target,n*sz,data,GL_STREAM_DRAW);
-  count=n;rangeKnown=false;own=layoutChanges<=16;ready=true;return true;
+  count=n;rangeKnown=false;own=layoutChanges<=16;ready=true;sent=true;return true;
  }
 };
 #include "Bend.inc"

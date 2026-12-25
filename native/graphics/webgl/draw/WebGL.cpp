@@ -36,5 +36,6 @@ static_assert(sizeof(void*)==8, "64-bit client required");
 #include "Fixed.inc"
 #include "Instances.inc"
 #include "Ahead.inc"
+#include "Life.inc"
 #include "Capture.inc"
 #include "Api.inc"
