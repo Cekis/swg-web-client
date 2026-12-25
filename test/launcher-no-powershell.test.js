@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { folderAnswer, listenerPid, nativeAppArgs, startUrls, taskImage, webPort } from '../tools/launcher.mjs';
+import { folderAnswer, fromElsewhere, listenerPid, nativeAppArgs, startUrls, taskImage, webPort } from '../tools/launcher.mjs';
 import { PICKER_COMMAND } from '../lib/game-files.js';
 
 test('listenerPid finds the owner of the loopback listener only', () => {
@@ -93,4 +93,14 @@ test('Set Game Folder says what each client needs, and never counts what it did 
   assert.match(folderAnswer({ ready: false, issue: 'index', detail: 'sku0_client.toc' }, false)[1], /^Cannot use that SWG installation \(sku0_client\.toc\)\./);
   assert.deepEqual(folderAnswer({ ready: true, archives: 3, folder: 'C:\\SWG' }, true), [0, 'Found 3 game archives. Saved C:\\SWG']);
   assert.deepEqual(folderAnswer({ ready: true, count: 9, archives: 3, folder: 'C:\\SWG' }, false), [0, 'Verified 9 assets in 3 archives. Saved C:\\SWG']);
+});
+
+test('start does not show another copy, such as an earlier version, as this one', () => {
+  const netstat = '  TCP    127.0.0.1:8787         0.0.0.0:0              LISTENING       4242\r\n';
+  assert.equal(fromElsewhere({ pid: 4242, port: 8787 }, 8787, netstat), false, 'started from this folder');
+  assert.equal(fromElsewhere({ pid: 7, port: 8787 }, 8787, netstat), true, 'the one started here has ended');
+  assert.equal(fromElsewhere(null, 8787, netstat), true, 'never started from this folder');
+  assert.equal(fromElsewhere(null, 8787, ''), false, 'unknown: as before');
+  const src = readFileSync('tools/launcher.mjs', 'utf8');
+  assert.match(src, /if \(await probe\(port\)\) \{\s+if \(await otherCopy\(port\)\) \{/);
 });

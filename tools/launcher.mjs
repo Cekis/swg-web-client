@@ -105,6 +105,15 @@ async function ourServer(port) {
   } catch { return 0; }
 }
 
+// A web client answers, and the listening process is not the one this folder started: another folder's, maybe an earlier version.
+export function fromElsewhere(state, port, netstatText) {
+  const pid = listenerPid(netstatText, port);
+  return pid !== 0 && (!state || state.port !== port || state.pid !== pid);
+}
+async function otherCopy(port) {
+  try { return fromElsewhere(readState(), port, await run('netstat.exe', ['-ano', '-p', 'TCP'])); } catch { return false; }
+}
+
 function openBrowser(url) {
   const child = spawn(join(systemRoot(), 'explorer.exe'), [url], { detached: true, stdio: 'ignore', windowsHide: false });
   child.on('error', () => console.log('Open %s in your browser.', url));
@@ -130,7 +139,13 @@ export function folderAnswer(result, native) {
 async function start(port) {
   const args = nativeAppArgs();
   const urls = startUrls(port, args);
-  if (!(await probe(port))) {
+  if (await probe(port)) {
+    if (await otherCopy(port)) {
+      console.error('A web client is already running on http://127.0.0.1:%d/, but it was not started from here. It may be an earlier version.\n' +
+        'Run Stop Web Client.cmd in its folder, or press Ctrl+C in its window. Then start this one again.', port);
+      return 1;
+    }
+  } else {
     // The gateway has no window of its own, so its error messages go to a file this launcher can show.
     mkdirSync(dirname(STATE), { recursive: true });
     const log = openSync(ERRORS, 'w');
