@@ -1,19 +1,17 @@
-import { visualProfile } from './visual-profile.js';
 import { decodeDDS, decodeDDSMipmaps, decodeDDSCube } from './dds.js';
 
-// The verified HD mesh normal maps use all three RGB components in BGRA8 storage.
-// Mask atlases, compressed normals and scalar heights need different decoding.
-function imageData(bytes, remastered, normal) {
+// Compressed actor data and color textures need different decoding.
+function imageData(bytes, normal) {
   if (!(bytes instanceof ArrayBuffer) && !ArrayBuffer.isView(bytes)) return;
   const h=ArrayBuffer.isView(bytes)
     ? new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength) : new DataView(bytes);
   if (h.byteLength < 128) return;
   const u=i=>h.getUint32(i,true);
-  const actorPacked=!remastered && normal==='actorCompressed';
+  const actorPacked=normal==='actorCompressed';
   if(actorPacked && (u(80)!==4 || u(84)!==0x35545844))return;
   if(normal && normal!=='encoded' && !actorPacked && (u(80)!==65 || u(88)!==32 || u(92)!==0xff0000 || u(96)!==0xff00 ||
       u(100)!==0xff || u(104)!==0xff000000))return;
-  // Both clients should display the artist-authored lower levels.
+  // Display the artist-authored lower levels.
   if(u(28)===1+Math.floor(Math.log2(Math.max(u(12),u(16))))){
     try {
       const levels=decodeDDSMipmaps(bytes);
@@ -25,18 +23,17 @@ function imageData(bytes, remastered, normal) {
 
 // Each viewport owns its cache. Mesh instances share textures until release.
 // Identical asset IDs can occur in roles with incompatible transfer functions.
-export function textureCache(THREE, resource, remastered, anisotropy, selected) {
+export function textureCache(THREE, resource) {
   const entries=new Map();
-  const profile=remastered&&selected?.hd?selected:visualProfile(remastered?'hd':'historical');
   // WebGLRenderer.dispose clears Three's texture properties immediately.
   // Own each resolved texture until this viewport
   // exits. A deferred dispose after renderer teardown cannot delete its GL handle.
   const resident=new Set();
   let closed=false;
-  async function read(key,rank,normal,address) {
+  async function read(key,rank,normal) {
     const bytes=await resource(key,'texture',rank);
     if(closed)return null;
-    const data=imageData(bytes,remastered,normal==='hdEncoded'?'encoded':normal);
+    const data=imageData(bytes,normal);
     if(!data)return null;
     const {image,levels}=data;
     const map=new THREE.DataTexture(image.pixels,image.width,image.height,THREE.RGBAFormat);
@@ -44,11 +41,9 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected) 
     map.generateMipmaps=!levels;
     map.colorSpace=normal?THREE.NoColorSpace:THREE.SRGBColorSpace;
     map.wrapS=map.wrapT=THREE.RepeatWrapping;
-    if(address==='clampU'||address==='clampUV')map.wrapS=THREE.ClampToEdgeWrapping;
-    if(address==='clampV'||address==='clampUV')map.wrapT=THREE.ClampToEdgeWrapping;
     map.minFilter=THREE.LinearMipmapLinearFilter;
     map.magFilter=THREE.LinearFilter;
-    map.anisotropy=Math.max(1,Math.min(profile.maxAnisotropy,anisotropy||1));
+    map.anisotropy=1;
     map.needsUpdate=true;
     resident.add(map);
     return map;
@@ -64,18 +59,13 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected) 
     }
     return promise;
   }
-  function texture(key,rank,normal=false,role=false) {
+  function texture(key,rank,normal=false) {
     if(closed || !key)return null;
     // Original pixel programs take raw gamma-encoded colors. Their packed
-    // actor data stays separate from both color samples and HD normals.
-    const stock=normal==='actorCompressed'||normal==='actor'||normal==='encoded';
-    if(normal && stock===remastered)return null;
-    // Addressing belongs to a sampler. Never change a cached repeat map
-    // that another wall, armor piece or inventory item is already using.
-    const address=role==='clampU'||role==='clampV'||role==='clampUV'?role:null;
-    if(address && (!remastered || (normal!==false && normal!=='hdEncoded')))return null;
-    const id=(address?address+':':'')+(stock||normal==='hdEncoded'?normal+':':normal?'normal:':'color:')+key;
-    return cached(id,()=>read(key,rank,normal,address));
+    // actor data stays separate from color samples.
+    if(normal && !['actorCompressed','actor','encoded'].includes(normal))return null;
+    const id=(normal?normal:'color')+':'+key;
+    return cached(id,()=>read(key,rank,normal));
   }
   async function readCube(key,rank){
     const bytes=await resource(key,'texture',rank);
@@ -98,7 +88,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected) 
     resident.add(cube);
     return cube;
   }
-  function cubeMap(key,rank){
+  function stockEnvironment(key,rank){
     if(closed || !key)return null;
     const id='cube:'+key;
     return cached(id,()=>readCube(key,rank));
@@ -110,13 +100,7 @@ export function textureCache(THREE, resource, remastered, anisotropy, selected) 
     for(const map of resident)map.dispose();
     resident.clear();
   }
-  function environment(key,rank){
-    return remastered ? cubeMap(key,rank) : null;
-  }
-  function stockEnvironment(key,rank){
-    return remastered ? null : cubeMap(key,rank);
-  }
-  return {texture,environment,stockEnvironment,dispose};
+  return {texture,stockEnvironment,dispose};
 }
 
 // A reflected basis needs matching winding. Only touch the private geometry
@@ -126,7 +110,7 @@ export function applyBasis(THREE,geo,part) {
   let packed;
   try { packed=Int8Array.from(atob(part.basis), ch=>ch.charCodeAt(0)); } catch { return false; }
   const count=geo.attributes.position.count;
-  const size=part.prop?.terminal===false||part.cellProp?.terminal===false||part.fieldSurface?.bump===false||part.actor?.envmask||part.actor?.plain ? 3 : 7;
+  const size=part.cellProp?.terminal===false||part.fieldSurface?.bump===false||part.actor?.envmask||part.actor?.plain ? 3 : 7;
   if(!count || packed.length!==count*size)return false;
   const n=new Int8Array(count*3),t=size===7 && new Int8Array(count*4);
   for(let i=0;i<count;i++){
@@ -164,49 +148,6 @@ export function bindDye(THREE,material,part) {
   }
 }
 
-// Only the bank terminal's a_specmap_bump effect uses MAIN.a for specular.
-// The chest stores an environment weight there. It stays opaque.
-export function propMaterial(THREE,part,map,normalMap,environment) {
-  if(!THREE||!part?.prop)return null;
-  const {specular,power,terminal}=part.prop;
-  if(!Array.isArray(specular)||specular.length<3||!specular.slice(0,3).every(Number.isFinite)||!Number.isFinite(power))return null;
-  const mat=new THREE.MeshPhongMaterial({map,side:THREE.DoubleSide,
-    specular:new THREE.Color(...specular),shininess:power});
-  if(terminal){
-    mat.normalMap=normalMap;
-    mat.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader.replace('#include <lights_phong_fragment>',
-        '#include <lights_phong_fragment>\nmaterial.specularStrength *= sampledDiffuseColor.a;');
-    };
-    mat.customProgramCacheKey=()=> 'bank-specular-mask';
-  }else if(part.environment && map && environment?.isCubeTexture){
-    mat.envMap=environment;
-    mat.onBeforeCompile=chestReflection;
-    mat.customProgramCacheKey=()=> 'chest-object-reflection-v1';
-  }
-  return mat;
-}
-
-// a_envmask_spec reflects a normalized object-space eye ray. Reverse the
-// viewport's Z reflection once, sampling the native DDS face order directly.
-// Three's built-in world-space lookup would also invert X for a loaded cube.
-function chestReflection(shader){
-  const varyings='varying vec3 chestToEye;\nvarying vec3 chestNormal;\n';
-  shader.vertexShader=varyings+shader.vertexShader.replace('#include <project_vertex>',`
-    #include <project_vertex>
-    chestNormal = normal;
-    vec3 chestEye = inverse(mat3(modelViewMatrix)) * -mvPosition.xyz;
-    chestToEye = chestEye * inversesqrt(max(dot(chestEye, chestEye), 1.e-10));`);
-  shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <envmap_fragment>',`
-    #if defined( USE_MAP ) && defined( ENVMAP_TYPE_CUBE )
-      vec3 ray = reflect(-chestToEye * inversesqrt(max(dot(chestToEye, chestToEye), 1.e-10)), chestNormal * inversesqrt(max(dot(chestNormal, chestNormal), 1.e-10)));
-      vec3 reflected = textureCube(envMap, vec3(ray.xy, -ray.z)).rgb;
-      vec3 lit = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
-      outgoingLight = mix(lit, reflected, sampledDiffuseColor.a)
-        + reflectedLight.directSpecular + reflectedLight.indirectSpecular + totalEmissiveRadiance;
-    #endif`);
-}
-
 // SWTS uses a cyclic, fixed-duration switcher. Share the cached material
 // across instances and update it from the existing render clock.
 export function screenTracks(texture) {
@@ -225,15 +166,14 @@ export function screenTracks(texture) {
       else remove(mat);
     });
   }
-  // Some switchers drive a raw shader uniform, not a color-managed map.
-  function add(material,spec,rank,sheet,role='hdEncoded'){
+  function add(material,spec,rank){
     if(closed || !material || !spec || typeof spec!=='object' || tracks.has(material))return;
     const {keys,seconds}=spec;
     if(!Array.isArray(keys) || !keys.length || !Number.isFinite(seconds) || seconds<=0)return;
-    const track={index:0,time:0,seconds,sheet,frames:[sheet ? sheet.value : material.map]};
+    const track={index:0,time:0,seconds,frames:[material.map]};
     tracks.set(material,track);
     material.addEventListener?.('dispose',onDispose,{once:true});
-    Promise.all(keys.map(key=>sheet ? texture(key,rank,role) : texture(key,rank))).then(frames=>{
+    Promise.all(keys.map(key=>texture(key,rank))).then(frames=>{
       if(!closed && tracks.get(material)===track && frames.every(Boolean))track.frames=frames;
     }).catch(()=>{}); // Keep the authored first frame on incomplete transfers.
   }
@@ -251,8 +191,7 @@ export function screenTracks(texture) {
       }
       t.time=Math.max(0,nextTime-steps*t.seconds);
       t.index=(t.index+steps)%t.frames.length;
-      if(t.sheet)t.sheet.value=t.frames[t.index];
-      else material.map=t.frames[t.index];
+      material.map=t.frames[t.index];
       changed=true;
     }
     return changed;

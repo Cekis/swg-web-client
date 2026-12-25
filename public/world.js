@@ -97,10 +97,6 @@ const node = (tag, text, className) => {
 async function post(path, data, signal, key) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers['X-World-Session'] = key;
-  // The gateway can also be used in a second tab. Recheck before entering
-  // so a stale setup screen never opens an unselected visual edition.
-  if (path === 'enter' || path === 'preview')
-    headers['X-Visual-Edition'] = document.documentElement.dataset.edition ?? 'historical';
   const response = await fetch('/api/' + path, {
     method: 'POST',
     mode: 'same-origin',
@@ -550,9 +546,7 @@ export async function enterWorld({ character, galaxy, preview, username, target,
 
   $('comms').classList.add('folded');
   $('read-notice').hidden = preview;
-  const hd = document.documentElement.dataset.edition === 'hd';
-  $('galaxy').textContent = hd ? 'Akilleez HD  /  ' + galaxy.name
-    : preview ? 'Offline preview  /  ' + galaxy.name : galaxy.name;
+  $('galaxy').textContent = preview ? 'Offline preview  /  ' + galaxy.name : galaxy.name;
   $('player').textContent = character.name;
   $('player').focus({ preventScroll: true });
   window.scrollTo(0, 0);

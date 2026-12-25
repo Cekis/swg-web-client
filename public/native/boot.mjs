@@ -2,33 +2,16 @@
 // Mirrors the boot harness: lays out the loose cfgs in /swg (the client reads
 // them from the current directory), mounts the per-account profile at /profile
 // (IDBFS), binds the sealed archive catalog, then runs the launcher's command line
-// SwgClient_r.exe -- @custom.cfg @remaster_gfx.cfg. Archive bytes are read later by
+// SwgClient_r.exe --. Archive bytes are read later by
 // the native OsFile over /native/archive/<id>; nothing is staged in the virtual FS.
 const BASE = '/native/';
 
-// HD installs may supply an additional, locally pinned loose resource list.
-// The native absolute file layer resolves these before the TRE/TOC tree.
-const looseTypes = [
-  /^ui\/[a-z0-9_-]+\.(?:ui|inc)$/,
-  /^(?:object|datatables)\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.iff$/,
-  /^string\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.stf$/,
-  /^appearance\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:apt|flr|lod|msh|swh)$/,
-  /^clientdata\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.cdf$/,
-  /^(?:customization|misc)\/[a-z0-9_-]+\.iff$/,
-  /^shader\/[a-z0-9_-]+\.sht$/,
-  /^texture\/[a-z0-9_-]+\.dds$/,
-];
-// Root files have fixed names and lengths in this HD profile. Only the
-// reviewed sidecar supplies the full digest. Preserve native filename case.
-const looseRootSizes = new Map([
+// Files of the player's own folder that the game knows by name, with their length (lib/native-loose.js).
+const fixedLooseSizes = new Map([
   ['defaultLights.iff', 24],
   ['footstep_surface_map.json', 22926],
   ['pbr_materials.json', 27316],
   ['reverb_zones.json', 2733894],
-]);
-// Optional native post-processing programs. Only these named shader binaries
-// are admitted, independently of the four top-level HD resources.
-const looseProgramSizes = new Map([
   ['shaders_nextgen/gl07_parity/aces_colorgrade_ps30.cso', 8992],
   ['shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso', 344],
   ['shaders_nextgen/gl07_parity/ssao_fast_ps30.cso', 8540],
@@ -36,26 +19,6 @@ const looseProgramSizes = new Map([
 const looseProgramAltSizes = new Map([
   ['shaders_nextgen/gl07_parity/aces_colorgrade_ps30.cso', [5660]],
 ]);
-// Mirrors lib/native-loose.js UNTRANSLATED_LOOSE_SIZES: such rows validate but are never served.
-const untranslated = (name, bytes) => bytes === 4840 && name === 'shaders_nextgen/gl07_parity/aces_colorgrade_ps30.cso';
-const fixedLooseSizes = new Map([...looseRootSizes, ...looseProgramSizes]);
-function validateLoose(rows, edition) {
-  if (rows === undefined) return [];
-  if (edition !== 'hd' || !Array.isArray(rows) || !rows.length || rows.length > 1024)
-    throw Error('invalid loose file selection');
-  let last = '', total = 0;
-  for (const row of rows) {
-    const { name, bytes } = row ?? {};
-    if (typeof name !== 'string' || name.length >= 260 || name <= last || !Number.isInteger(bytes) ||
-        (fixedLooseSizes.has(name)
-          ? bytes !== fixedLooseSizes.get(name) && !looseProgramAltSizes.get(name)?.includes(bytes) && !untranslated(name, bytes)
-          : !looseTypes.some(type => type.test(name)) || bytes < 36 || bytes > 4194304) ||
-        (total += bytes) > 33554432)
-      throw Error('invalid loose file row');
-    last = name;
-  }
-  return rows;
-}
 // The player's own separate game files (lib/player-archives.js LOOSE_NAME).
 const PLAYER_FILE_RE = /^(?:[a-z0-9_-][a-z0-9_.-]*\/)+[a-z0-9_-][a-z0-9_.-]*\.(?:iff|dds|msh|sht|mgn|stf|ans|wav|snd|lod|cdf|apt|flr|lmg|sat|prt|cef|spr|psh|qst|vsh|eft|pal|mp3|tga|pob|inc|skt|ilf|lat|cmp|sfp|swh|trn|lay|ltn|ssa|lsb|pst|ffe|pln|mkr|ws|ash|trt|ui)$/;
 function validatePlayerFiles(rows, edition) {
@@ -69,16 +32,17 @@ function validatePlayerFiles(rows, edition) {
 }
 const ARCHIVE_NAME_RE = /^[a-z0-9_][a-z0-9_.-]{0,90}\.(tre|toc)$/;
 const HEX32_RE = /^[0-9a-f]{32}$/;
-const PROFILE_NS_HD_RE = /^swg-v1-hd-[0-9a-f]{12}$/;
+// Players' saved settings have this name since the first versions, so it stays.
+const PROFILE_NS_RE = /^swg-v1-hd-[0-9a-f]{12}$/;
 const PROFILE_NS_HISTORICAL_RE = /^swg-v1-historical-[0-9a-f]{12}$/;
 const PLAYER_CFG_RE = /^[a-z0-9_][a-z0-9_.-]{0,60}\.(cfg|inc)$/;
-const PAGE_CFGS = new Set(['historical.cfg', 'hd_packs.cfg', 'hd_environment.cfg', 'display_fit.cfg', 'start_page_sign_in.cfg']);
+const PAGE_CFGS = new Set(['historical.cfg', 'display_fit.cfg', 'start_page_sign_in.cfg']);
 
 // Same checks as the archive adapter's install.mjs: one sealed, immutable table
 // per module. Returns the mount summary sorted by priority.
 export function bindArchives(m, catalog, onTelemetry) {
   if (!catalog || catalog.version !== 1 || !Array.isArray(catalog.files) ||
-      !['historical', 'source', 'hd'].includes(catalog.edition) ||
+      !['historical', 'source'].includes(catalog.edition) ||
       !catalog.files.length || catalog.files.length > 512 || m._swg_archive_count() !== 0)
     throw Error('invalid native archive catalog');
   const paths = new Set(), ids = new Set(), mounts = [];
@@ -93,7 +57,7 @@ export function bindArchives(m, catalog, onTelemetry) {
       mounts.push({ name, priority });
     }
   }
-  const loose = [...validateLoose(catalog.loose, catalog.edition), ...validatePlayerFiles(catalog.playerFiles, catalog.edition)];
+  const loose = validatePlayerFiles(catalog.playerFiles, catalog.edition);
   for (const { name, id } of loose) {
     if (typeof id !== 'string' || !HEX32_RE.test(id) || paths.has(name) || ids.has(id))
       throw Error('invalid loose resource identity');
@@ -223,7 +187,7 @@ function configError(error) {
 
 // Player-friendly diagnostics for known /native/archive/manifest pin errors.
 // Unknown error strings pass through untouched for sanitization and contract tests.
-function manifestError(error, edition) {
+function manifestError(error) {
   const code = safeErrorText(error);
   if (code === 'archives' && error?.missing?.length) {
     const one = error.missing.length === 1;
@@ -231,9 +195,7 @@ function manifestError(error, edition) {
     return Error(`Your game folder is missing ${one ? 'this file' : 'these files'}: ${names}. Add ${one ? 'it' : 'them'}, or choose the folder that has ${one ? 'it' : 'them'}.`);
   }
   if (code === 'archives') {
-    return edition === 'hd'
-      ? Error('The HD game archives could not be verified. Check that the selected folder contains the unmodified HD pack files matching indices.json and loose.json (no symlinks).')
-      : Error('The game archives could not be verified. Check that the selected folder contains the unmodified .tre/.toc files matching indices.json (no symlinks).');
+    return Error('The game archives could not be verified. Check that the selected folder contains the unmodified .tre/.toc files matching indices.json (no symlinks).');
   }
   if (code === 'damaged' && error?.missing?.length)
     return Error(`This game file cannot be read: ${error.missing[0]}. It may be damaged or a link. Copy it again from your installation, then reload the page.`);
@@ -244,7 +206,6 @@ function manifestError(error, edition) {
   }
   if (code === 'gameFiles') return Error('Choose a game folder in the web client first.');
   if (code === 'selection' || code === '409') return Error('The game selection changed. Reload the page.');
-  if (code === 'artwork') return Error('Could not verify the optional HD artwork selection. Reload the page.');
   return error;
 }
 
@@ -292,18 +253,6 @@ function stopUserFs(userFs, mountpoint = '/swg') {
   }
 }
 
-function hasRootInput(inputs, name) {
-  if (!inputs || typeof inputs !== 'object') return false;
-  const lower = name.toLowerCase();
-  const entries = inputs instanceof Map ? inputs : Array.isArray(inputs) ? inputs : Object.entries(inputs);
-  for (const entry of entries) {
-    if (!Array.isArray(entry) || typeof entry[0] !== 'string' || entry[0].includes('\0') || entry[1] == null) continue;
-    const parts = entry[0].split(/[\\/]/).filter(p => p && p !== '.');
-    if (parts.length === 1 && parts[0].toLowerCase() === lower) return true;
-  }
-  return false;
-}
-
 function loadStockModule() {
   return import(import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-stock.mjs' : './stock.mjs');
 }
@@ -315,27 +264,16 @@ export async function attachUserProfile(Module, config, inputs, { screenshots, s
   if (hasUserFs) {
     const options = { mountpoint: '/swg', namespace: ns, inputs };
     // Reserved names may be staged this launch, but never replace those
-    // inputs with a prior save from the profile. Keep HD options writable.
+    // inputs with a prior save from the profile.
     if (config.edition === 'historical') {
-      options.ignoredRootNames = ['historical.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg', TERRAIN_CFG, DISPLAY_CFG, ACCOUNT_CFG];
+      options.ignoredRootNames = ['historical.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg', ...PAGE_ONLY_CFGS];
       const { mapStockRestore } = await (stockPromise ?? loadStockModule());
       options.mapRestoredFile = mapStockRestore;
     }
     // nextgen.cfg holds the player's graphics options.
     if (config.edition === 'source')
-      options.ignoredRootNames = ['historical.cfg', TERRAIN_CFG, DISPLAY_CFG, ACCOUNT_CFG,
+      options.ignoredRootNames = ['historical.cfg', ...PAGE_ONLY_CFGS,
         ...['custom.cfg', 'remaster_gfx.cfg'].filter(name => !config.cfgs?.includes(name))];
-    if (config.edition === 'hd') {
-      options.ignoredRootNames = ['historical.cfg', TERRAIN_CFG, DISPLAY_CFG, ACCOUNT_CFG];
-      // Both @files are in the HD command line even when removed from the
-      // selected install. A previous mount must not silently put them back.
-      // Matching input edits and client-created nextgen.cfg stay writable.
-      if (Array.isArray(config.cfgs)) {
-        for (const name of ['custom.cfg', 'remaster_gfx.cfg']) {
-          if (!config.cfgs.includes(name) || !hasRootInput(inputs, name)) options.ignoredRootNames.push(name);
-        }
-      }
-    }
     if (hasSelectedServer(config)) {
       if (Array.isArray(options.ignoredRootNames)) {
         for (const name of [LOGIN_CFG, CLIENT_CFG]) {
@@ -520,15 +458,12 @@ export const launchText = Object.freeze({ fatalLine, stopReason, blockedServerTe
 // mismatched value must never silently mount the shared fallback profile.
 export function checkLaunch(config) {
   const { edition, profileNamespace, cfgs, args, entry, present, selectedServer, udp } = config ?? {};
-  const hd = edition === 'hd';
   const allowed = ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg'];
-  const both = hd && Array.isArray(args) && args[1] === '@edition_live.cfg';   // the game can change between Classic and HD
-  if (hd) allowed.push('custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg', ...(both ? ['edition_live.cfg'] : []));
-  else if (edition !== 'source') allowed.push('historical.cfg');
+  if (edition !== 'source') allowed.push('historical.cfg');
   // The player's own settings files may include others.
   const mayServe = n => allowed.includes(n) || (edition !== 'historical' && PLAYER_CFG_RE.test(n) && !PAGE_CFGS.has(n));
-  const expected = hd ? ['--', ...(both ? ['@edition_live.cfg'] : []), '@custom.cfg', '@remaster_gfx.cfg'] : ['--'];
-  if (!hd && Array.isArray(cfgs) && cfgs.includes('historical.cfg')) expected.push('@historical.cfg');
+  const expected = ['--'];
+  if (Array.isArray(cfgs) && cfgs.includes('historical.cfg')) expected.push('@historical.cfg');
   const denseStrings = (list, ok) => {
     if (!Array.isArray(list)) return false;
     for (let i = 0; i < list.length; i++) {
@@ -537,15 +472,14 @@ export function checkLaunch(config) {
     return true;
   };
   if (!config?.ready || typeof config.bootId !== 'string' || !HEX32_RE.test(config.bootId) ||
-      (!hd && edition !== 'historical' && edition !== 'source') || typeof profileNamespace !== 'string' ||
-      !(edition === 'historical' ? PROFILE_NS_HISTORICAL_RE : PROFILE_NS_HD_RE).test(profileNamespace) ||
+      (edition !== 'historical' && edition !== 'source') || typeof profileNamespace !== 'string' ||
+      !(edition === 'historical' ? PROFILE_NS_HISTORICAL_RE : PROFILE_NS_RE).test(profileNamespace) ||
       (entry !== undefined && (typeof entry !== 'string' || !SAFE_ENTRY.test(entry) || entry.includes('..'))) ||
       (present !== undefined && !SAFE_PRESENT.has(present)) ||
       !validUdpUrl(udp) ||
       !validSelectedServer(selectedServer) ||
       !denseStrings(cfgs, mayServe) || cfgs.length !== new Set(cfgs).size ||
       (selectedServer !== undefined && selectedServer !== null && !cfgs.includes(LOGIN_CFG)) ||
-      (both && !cfgs.includes('edition_live.cfg')) ||
       !denseStrings(args) || !sameStringList(args, expected))
     throw Error('Invalid native selection. Reload the page.');
 }
@@ -607,7 +541,7 @@ const BOOT_STAGE_KEYS = [
   'archiveBindMs',
 ];
 const BOOT_STAGE_SET = new Set(BOOT_STAGE_KEYS);
-const SAFE_EDITIONS = new Set(['historical', 'source', 'hd']);
+const SAFE_EDITIONS = new Set(['historical', 'source']);
 const SAFE_PRESENT = new Set(['canvas', 'draw']);
 const SAFE_PROFILE_MODES = new Set(['userfs+idbfs', 'userfs', 'idbfs']);
 
@@ -747,12 +681,6 @@ function setNativeStatus(status, text, state) {
   status.hidden = state === 'running';
 }
 
-// Keep update messages out of the canvas. The headers carry no asset paths,
-// publisher URLs, raw errors or game-provided text.
-// The artwork notice, followed by what is missing of the HD model packs (if anything).
-export function artworkNotice(config, headers) {
-  return artworkUpdateNotice(config, headers) + modelsNotice(config, headers) + builtNotice(config, headers);
-}
 // What differs from the usual game, from the gateway's X-SWG-Game-Files. start: said while the game runs.
 // stop: said after it stopped, since it may be the cause.
 function gameFileNotes(headers) {
@@ -770,85 +698,11 @@ function gameFileNotes(headers) {
   if (altered.length) stop.push('Your game files differ from the ones this client was tested with: ' + list(altered, Number.isInteger(notes.of) ? notes.of : altered.length) + '.');
   return { start: start.join(' '), stop: [...start, ...stop].join(' ') };
 }
-// HD packs built from recipes that could not be used: the game starts without them.
-const BUILT_NAME_RE = /^akilleez_hd_[a-z0-9_]{1,48}\.tre$/;
-function builtNotice(config, headers) {
-  if (config?.edition !== 'hd') return '';
-  const value = headers?.get?.('X-SWG-HD-Built');
-  const m = typeof value === 'string' ? /^missing=([^;]*);changed=(.*)$/.exec(value) : null;
-  if (!m) return '';
-  const names = t => (t ? t.split(',') : []);
-  const missing = names(m[1]), changed = names(m[2]);
-  if (!missing.length && !changed.length || [...missing, ...changed].some(n => !BUILT_NAME_RE.test(n)) || missing.length + changed.length > 64) return '';
-  const list = l => l.slice(0, 5).join(', ') + (l.length > 5 ? ' and ' + (l.length - 5) + ' more' : '');
-  const parts = [];
-  if (missing.length) parts.push('Built HD pack' + (missing.length > 1 ? 's' : '') + ' not found: ' + list(missing) + '.');
-  if (changed.length) parts.push('Built HD pack' + (changed.length > 1 ? 's' : '') + ' changed since it was built: ' + list(changed) + '.');
-  return ' ' + parts.join(' ') + ' The game starts without ' + (missing.length + changed.length > 1 ? 'them' : 'it') +
-    '; open the HD packs page (/native/?hd=packs) to build ' + (missing.length + changed.length > 1 ? 'them' : 'it') + ' again.';
-}
-// The search entries for built HD packs with new names (manifest.mount); the game's own cfgs do not name them.
-// Without a custom.cfg in the game folder (a new player) the gateway lists every HD pack here, with
-// maxSearchPriority 99 so the game searches them at their pinned priorities.
-const PACKS_CFG = 'hd_packs.cfg';
-function packsCfg(mount, maxSearchPriority) {
-  if (!Array.isArray(mount) || !mount.length || mount.length > 128) return null;
-  if (maxSearchPriority !== undefined && maxSearchPriority !== 99) return null;
-  let text = '[SharedFile]\n' + (maxSearchPriority === 99 ? '\tmaxSearchPriority=99\n' : '');
-  for (const row of mount) {
-    if (!BUILT_NAME_RE.test(row?.name) || !Number.isInteger(row?.priority) || row.priority < 0 || row.priority > 99) return null;
-    text += '\tsearchTree_00_' + row.priority + '=' + row.name + '\n';
-  }
-  return new TextEncoder().encode(text);
-}
-function artworkUpdateNotice(config, headers) {
-  if (config?.edition !== 'hd' || config?.memory64 !== true) return '';
-  const source = headers?.get?.('X-SWG-Artwork');
-  const count = headers?.get?.('X-SWG-Artwork-Count');
-  if (typeof count !== 'string' || !/^(0|[1-9][0-9]{0,3})$/.test(count) || Number(count) > 1024) return '';
-  if (source === 'offline') return count === '0'
-    ? ' Artwork update unavailable. Using installed files.'
-    : ' Artwork update unavailable. Using the last verified selection.';
-  if (source !== 'current' && source !== 'local') return '';
-  if (count === '0') return ' Using installed artwork.';
-  const label = source === 'local' ? 'local' : 'verified';
-  return ' Selected ' + count + ' ' + label + ' artwork file' + (count === '1' ? '' : 's') + '.';
-}
-
-// HD model packs (wave2_geom 01-06, the pinned set): the gateway mounts all of them or none. Say plainly which
-// are missing or changed; the game still runs with HD textures on the original models. `of` is the size of the
-// set (an older gateway leaves it out: four packs).
-function modelsNotice(config, headers) {
-  if (config?.edition !== 'hd') return '';
-  const value = headers?.get?.('X-SWG-HD-Models');
-  if (typeof value !== 'string' || value === 'complete') return '';
-  const m = /^missing=((?:0[1-6](?:,0[1-6]){0,5})?);changed=((?:0[1-6](?:,0[1-6]){0,5})?)(?:;of=([1-6]))?$/.exec(value);
-  if (!m || (!m[1] && !m[2])) return '';
-  const of = Number(m[3] ?? 4), nums = s => (s ? s.split(',') : []);
-  if (nums(m[1]).length + nums(m[2]).length > of || new Set([...nums(m[1]), ...nums(m[2])]).size !== nums(m[1]).length + nums(m[2]).length) return '';
-  const name = n => 'akilleez_hd_wave2_geom_' + n + '.tre';
-  const list = s => s.split(',').map(name).join(', ');
-  const none = nums(m[1]).length === of;
-  const parts = [];
-  if (m[1]) parts.push((none ? 'The HD model packs are not installed (' : 'Missing HD model pack' +
-    (m[1].includes(',') ? 's: ' : ': ')) + list(m[1]) + (none ? ').' : '.'));
-  if (m[2]) parts.push('Not the released file' + (m[2].includes(',') ? 's' : '') + ': ' + list(m[2]) + '.');
-  return ' ' + parts.join(' ') + ' Using HD textures on the original models.';
-}
-
-const TERRAIN_CFG = 'hd_environment.cfg';
-// The HD install's remaster_gfx.cfg fixes the mode at 3840x2160 ("match the display")
-// whatever the window. By default the page draws at the window's real pixels (stage CSS size x
-// devicePixelRatio, so page zoom and display scale count), at most the installed size: a 1080p
-// screen no longer computes four times the pixels it shows. Saved window layouts are brought to
-// that size (carryLayouts). ?render=WxH picks a size explicitly and wins;
-// ?render=install keeps the installed size. The size is chosen once per start: resizing the window
-// later scales the picture, and the next start uses the new size. Historical keeps options.cfg.
-// Loaded last, so it overrides the earlier @files (ConfigFile reads a key's last value).
-const DISPLAY_CFG = 'display_fit.cfg';
 // The sign-in typed on the start page. The game connects with it once, and shows its own
 // sign-in screen if that fails. The file exists in memory only and is never saved with the profile.
 const ACCOUNT_CFG = 'start_page_sign_in.cfg';
+// Settings of a single start, never taken from the saved profile. Earlier versions wrote the first two.
+const PAGE_ONLY_CFGS = ['hd_environment.cfg', 'display_fit.cfg', ACCOUNT_CFG];
 async function takeStartPageSignIn(signal) {
   if (globalThis.location?.hash !== '#sign-in') return null;
   try { globalThis.history.replaceState(null, '', globalThis.location.pathname + globalThis.location.search); } catch {}
@@ -866,71 +720,7 @@ function signInCfg({ username, password } = {}) {
   return '[ClientGame]\n\tloginClientID="' + username + '"\n' +
     (plain(password) ? '\tloginClientPassword="' + password + '"\n\tautoConnectToLoginServer=true\n' : '');
 }
-const RENDER_MIN = [640, 480], RENDER_MAX = [7680, 4320];
-export function renderSize(config, stage, { devicePixelRatio = globalThis.devicePixelRatio, search = globalThis.location?.search } = {}) {
-  if (config?.edition !== 'hd') return null;
-  const clamp = (v, i) => Math.min(RENDER_MAX[i], Math.max(RENDER_MIN[i], v));
-  let choice = null;
-  try { choice = new URLSearchParams(typeof search === 'string' ? search : '').get('render'); } catch {}
-  // Layout guard: CuiSettings (load_form_0006) and CuiChatHistory (load_0003) drop every saved
-  // window position and size when the stored screen size differs from the current one by even a
-  // pixel, and the next save overwrites the layout. So the window size measured here is only a
-  // first guess: after the profile is attached, a saved layout's size replaces it (fitDisplay).
-  const explicit = typeof choice === 'string' ? /^([1-9]\d{2,4})x([1-9]\d{2,4})$/.exec(choice) : null;
-  if (explicit) return { width: clamp(Number(explicit[1]), 0), height: clamp(Number(explicit[2]), 1), source: 'choice' };
-  if (choice === 'install') return null;
-  if (typeof stage?.getBoundingClientRect !== 'function') return null;
-  const rect = stage.getBoundingClientRect();
-  const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
-  const w = Math.round(Number(rect?.width) * dpr), h = Math.round(Number(rect?.height) * dpr);
-  if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w < 1 || h < 1) return null;
-  return { width: clamp(w, 0), height: clamp(h, 1), source: choice === 'window' ? 'window' : 'screen' };
-}
-
-// "HD models and textures" in the game's graphics options (SwgCuiOptGraphics.cpp, HdFiles). The game reads the plain
-// values here, sets `wanted`, and calls save() on OK, pause() at a click, ask() every 2 s while the options are open.
-// The gateway keeps the choice, downloads, and decides the edition at the next start; this run keeps its files.
-// state: 0 no such choice here (the rows stay hidden), 1 not installed, 2 downloading, 3 paused, 4 complete.
-const HD_STATES = { none: 1, downloading: 2, paused: 3, complete: 4 };
-async function askHd(post, load = fetch) {
-  const response = await load(BASE + 'hd-choice.json', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(5000),
-    ...(post && { method: 'POST', headers: { 'content-type': 'application/json', 'x-swg-hd': '1' }, body: JSON.stringify(post) }) });
-  const now = await response.json();
-  if (!response.ok || typeof now?.hd !== 'boolean' || !HD_STATES[now.state]) throw Error('hd choice');
-  return now;
-}
-async function hdChoice(inUse, load = fetch) {
-  const call = post => askHd(post, load);
-  let saved = inUse, failed = false, busy = false, last = Promise.resolve();
-  const choice = { state: 0, percent: 0, gigabytes: 0, gigabytesFree: 0, enoughSpace: false, paused: false, failed: false, leftOut: 0, inUse, wanted: inUse,
-    get notSaved() { return failed && choice.wanted === saved; }, save() {}, pause() {}, ask() {} };
-  const show = now => {
-    saved = now.hd; choice.state = HD_STATES[now.state]; choice.paused = now.state === 'paused'; choice.leftOut = Number(now.leftOut) || 0; choice.failed = choice.paused && Boolean(now.reasonCode); choice.enoughSpace = now.enoughSpace === true;
-    const total = Number(now.bytesTotal) || 0;
-    choice.percent = total > 0 ? Math.min(99, Math.floor(100 * (Number(now.bytesDone) || 0) / total)) : 0;
-    choice.gigabytes = Math.ceil(total / 1e9); choice.gigabytesFree = Math.floor((Number(now.freeBytes) || 0) / 1e9);
-  };
-  try { show(await call()); choice.wanted = saved; } catch { return choice; }
-  choice.save = () => last = last.then(async () => {
-    const wanted = choice.wanted;
-    if (wanted === saved) return;
-    try { show(await call({ hd: wanted })); failed = false; } catch { failed = true; if (choice.wanted === wanted) choice.wanted = saved; }
-  });
-  choice.pause = paused => {
-    if (paused === choice.paused) return last;
-    choice.paused = paused;
-    return last = last.then(async () => { try { show(await call({ paused })); } catch { choice.paused = choice.state === 3; } });
-  };
-  // Never touches `wanted`: the player may have clicked and not pressed OK yet.
-  choice.ask = () => {
-    if (busy) return last;
-    busy = true;
-    return last = last.then(async () => { try { show(await call()); } catch {} finally { busy = false; } });
-  };
-  return choice;
-}
-
-// The display keys the HD start reads from its @files, last value wins (ConfigFile).
+// The display keys of the settings files, last value wins (ConfigFile).
 const DISPLAY_KEYS = { clientgraphics: { screenwidth: 'width', screenheight: 'height' }, clientuserinterface: { uiscalingfactor: 'uiScale' } };
 function installedDisplay(texts) {
   const out = {};
@@ -949,8 +739,8 @@ function installedDisplay(texts) {
   return out;
 }
 
-// The interface factor follows the drawing height (2.0 at 2160, 1.0 at 1080 for the installed 2.0
-// at 2160) but never drops below 1.0 while the screen has at least MIN_LAYOUT_HEIGHT pixels: text keeps
+// Saved window layouts can come from a start at another size, in which the interface was enlarged.
+// Its factor follows the drawing height (2.0 at 2160, 1.0 at 1080) but never drops below 1.0 while the screen has at least MIN_LAYOUT_HEIGHT pixels: text keeps
 // its original size there. Below that the layout stays MIN_LAYOUT_HEIGHT units tall (factor = height /
 // MIN_LAYOUT_HEIGHT), the smallest height at which the login, galaxy and character screens are complete
 // at factor 1.0 (measured on the live server: the galaxy name and Change Galaxy collapse at 720 units,
@@ -965,37 +755,12 @@ function uiFactor(width, height, installed = {}) {
   return Math.min(4, Math.max(0.5, Math.floor(f * 1000 + 1e-6) / 1000));
 }
 
-// Final size for this start, once the installed cfgs and the profile's saved layouts are known.
-// At the installed size the file is exactly what it was before the interface factor existed: no
-// file for the default, only the mode keys for a layout or a ?render= choice.
-// Without installed values (a player with no remaster_gfx.cfg, or one without display keys) the remaster's own
-// 3840x2160 at 2.0 is the cap and the reference for the factor; the config is then always written. An installed
-// size without a factor draws at the engine's default factor, 1.0.
-const DISPLAY_REFERENCE = Object.freeze({ width: 3840, height: 2160, uiScale: 2 });
-const displayReference = installed => {
-  const size = installed.width > 0 && installed.height > 0;
-  return { width: size ? installed.width : DISPLAY_REFERENCE.width, height: size ? installed.height : DISPLAY_REFERENCE.height,
-    uiScale: installed.uiScale > 0 ? installed.uiScale : size ? 1 : DISPLAY_REFERENCE.uiScale };
-};
-function fitDisplay(fit, installed = {}, layout = null) {
-  if (!fit && !layout) return null;
-  const ref = displayReference(installed);
-  let size = fit?.source === 'choice' ? fit : layout ?? fit;
-  if (size.source === 'screen' || size.source === 'window') {
-    const k = Math.min(1, ref.width / size.width, ref.height / size.height);
-    size = { width: Math.max(RENDER_MIN[0], Math.round(size.width * k)), height: Math.max(RENDER_MIN[1], Math.round(size.height * k)), source: size.source };
-  }
-  if (size.width === installed.width && size.height === installed.height)
-    return size.source === 'screen' ? null : { width: size.width, height: size.height, source: size.source };
-  return { width: size.width, height: size.height, source: size.source, uiScale: uiFactor(size.width, size.height, ref) };
-}
+const LAYOUT_REFERENCE = Object.freeze({ width: 3840, height: 2160, uiScale: 2 });
 // Layout size. The engine saves the screen size with each character's window layout
 // (profiles/<login>/<cluster>/<id>.uis, CuiSettings; .cht, CuiChatHistory: FORM UIST|... >
-// FORM 0006|0003 > RESO int32 width, int32 height) and discards every saved window size and
-// position on load unless the current size matches exactly. So an HD start must use the size the
-// saved layouts were made at; only a profile without layouts may take the window size. Each
-// layout file is copied once to <name>.pre-fit.bak before the first start that reads it here.
-const LAYOUT_RE = /\.(?:uis|cht)$/, LAYOUT_BACKUP = '.pre-fit.bak', LAYOUT_MAX_FILES = 4096, LAYOUT_MAX_BYTES = 16 << 20;
+// FORM 0006|0003 > RESO int32 width, int32 height). Each layout file is copied once to
+// <name>.pre-fit.bak before the first start that changes it here.
+const LAYOUT_RE = /\.(?:uis|cht)$/, LAYOUT_BACKUP = '.pre-fit.bak', LAYOUT_MAX_BYTES = 16 << 20;
 function layoutReso(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 40) return null;
   if (bytes[0] !== 0x46 || bytes[1] !== 0x4f || bytes[2] !== 0x52 || bytes[3] !== 0x4d ||
@@ -1009,21 +774,19 @@ function layoutReso(bytes) {
   if (width < 64 || height < 64 || width > 16384 || height > 16384) return null;
   return { width, height };
 }
-// Layouts follow the drawing size. The engine keeps window sizes and positions only when the RESO in a layout file
-// equals the current size, so before each HD start every layout file is brought to the size of this start:
-//  - one copy per size group is kept beside it (<file>.<W>x<H>.fit, at that size; sizes within LAYOUT_NEAR of a kept
+// Layouts follow the drawing size. The engine places the windows itself when the RESO in a layout file differs from the
+// current size, but not the toolbar and the pet bar. So before a start those two are brought along:
+//  - one copy per size group is kept beside the file (<file>.<W>x<H>.fit, at that size; sizes within LAYOUT_NEAR of a kept
 //    one share its group, so a toolbar or bookmark bar does not start a new one), and the original once as .pre-fit.bak;
-//  - windows keep their interface units (the factor follows the height), each axis anchored to the nearer edge or the
-//    centre, and every window is kept on the screen;
-//  - a group's own copy gives the places and sizes of the windows it knows, and nothing else (layoutMerge). Toolbar slots,
-//    chat and everything else in these files always come from the live file, which is the newest;
+//  - both bars keep their interface units, each axis anchored to the nearer edge or the centre, and stay on the screen;
+//  - a copy at exactly this size gives the places of the two bars, and nothing else. Toolbar slots, chat and everything
+//    else in these files always come from the live file, which is the newest;
 //  - a window that an earlier version left short or pushed inside is put right (layoutHeal);
 //  - the live file is kept as .before-start.bak before it is replaced, and what replaces it as .start.bak: while the live
 //    file is still exactly that, the game has not saved, and the next start begins from the kept file again.
 // A file that cannot be read as a layout is left exactly as it is.
 // The toolbar and the pet bar save their place as plain numbers (SwgCuiToolbar::saveSettings), which the engine applies at any
-// picture size without a look at the edges. So they are brought along like a window, also before a start in Classic, where
-// the engine puts the other windows back itself. Sizes from ui_ground_hud_toolbar_skinned.inc.
+// picture size without a look at the edges. Sizes from ui_ground_hud_toolbar_skinned.inc.
 const LAYOUT_BARS = { toolbarLocation: [569, 84], petBarLocation: [358, 55] }, LAYOUT_BEFORE = '.before-start.bak', LAYOUT_START = '.start.bak';
 const LAYOUT_EDGE = 10;   // a window with at most this many units free at both edges fills the screen
 const LAYOUT_NEAR = 0.15, LAYOUT_KEEP_RE = /\.(\d{3,5})x(\d{3,5})\.fit$/;
@@ -1148,44 +911,16 @@ function layoutHeal(bytes, copies, installed) {
   }
   return healed ? out : bytes;
 }
-// `content` with the places and sizes of the same windows in `places`, both for the same screen; all other bytes as they are.
-// `only`: just the places of the two toolbars, for Classic, where the engine places the windows itself.
-function layoutMerge(content, places, only = false) {
+// `content` with the places of the two toolbars in `places`, both for the same screen; all other bytes as they are.
+function layoutMerge(content, places) {
   const c = layoutParse(content), p = layoutParse(places);
   if (!c || !p) return content;
-  const known = new Map(p.windows.map(w => [w.name, w])), parts = [], pairs = c.windows.map(w => [w, known.get(w.name)]);
-  const bars = content.slice();
-  for (const [w, k] of pairs) for (const b of w.bars) {
-    const from = k?.bars.find(x => x.key === b.key);
+  const known = new Map(p.windows.map(w => [w.name, w])), bars = content.slice();
+  for (const w of c.windows) for (const b of w.bars) {
+    const from = known.get(w.name)?.bars.find(x => x.key === b.key);
     if (from) bars.set(places.subarray(from.at, from.at + 4), b.at);
   }
-  const lengthOf = (o, v) => { bars[o] = v >>> 24; bars[o + 1] = v >>> 16; bars[o + 2] = v >>> 8; bars[o + 3] = v; };
-  const length = o => ((bars[o] << 24) | (bars[o + 1] << 16) | (bars[o + 2] << 8) | bars[o + 3]) >>> 0;
-  if (only) return bars;
-  let done = 0, grown = 0;
-  for (const [w, k] of pairs) {
-    if (!k || w.name === null) continue;
-    // NAME, SIZE, LOCA in this order (CuiSettings save_owner_0006); a chunk is its 8 byte head and 8 bytes
-    let more = 0, at = w.nameEnd;
-    for (const key of ['size', 'loca']) {
-      if (w[key] !== null) at = w[key] + 8;
-      if (k[key] === null) continue;
-      if (w[key] !== null) { bars.set(places.subarray(k[key], k[key] + 8), w[key]); continue; }
-      parts.push([at, places.subarray(k[key] - 8, k[key] + 8)]);
-      more += 16;
-    }
-    if (more) { lengthOf(w.at + 4, length(w.at + 4) + more); grown += more; }
-  }
-  if (!grown) return bars;
-  lengthOf(4, length(4) + grown); lengthOf(16, length(16) + grown);
-  const out = new Uint8Array(bars.length + grown);
-  let to = 0;
-  for (const [at, chunk] of parts) {
-    out.set(bars.subarray(done, at), to); to += at - done; done = at;
-    out.set(chunk, to); to += chunk.length;
-  }
-  out.set(bars.subarray(done), to);
-  return out;
+  return bars;
 }
 function layoutNear(sizes, target) {
   let best = null, score = Infinity;
@@ -1196,9 +931,9 @@ function layoutNear(sizes, target) {
   return best;
 }
 const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-// `classic`: the interface size [width, height] of a start in Classic; then only the two bars are brought along.
-function carryLayouts(FS, target, installed, root = '/swg/profiles', classic = null) {
-  const changed = [], units = classic ?? layoutUnits(target.width, target.height, installed);
+// `units`: the interface size [width, height] of this start.
+function carryLayouts(FS, target, units, root = '/swg/profiles') {
+  const changed = [], installed = LAYOUT_REFERENCE;
   const walk = (dir, depth) => {
     let names;
     try { names = FS.readdir(dir); } catch { return; }
@@ -1241,26 +976,19 @@ function carryLayouts(FS, target, installed, root = '/swg/profiles', classic = n
         });
         const liveGroup = layoutNear(kept, reso);
         // Same size, no other known: nothing to do, but for a bar outside the screen.
-        if (same && (classic || !liveGroup)) { replace(layoutBars(live, units)); continue; }
+        if (same) { replace(layoutBars(live, units)); continue; }
         backup();
         // keep the places of the live layout as its group's copy, at the group's own size, so every size of a group is
-        // carried from the same copy and moving between them never drifts. Also before Classic, which saves its own places
+        // carried from the same copy and moving between them never drifts
         const group = liveGroup ?? { width: reso.width, height: reso.height, name: name + '.' + reso.width + 'x' + reso.height + '.fit' };
         const own = group.width === reso.width && group.height === reso.height ? live : layoutCarry(live, group, installed);
         // Earlier versions brought a whole copy back: it may hold the only toolbar or chat the player still misses.
         if (liveGroup && !set.has(group.name + '.bak')) write(dir + '/' + group.name + '.bak', FS.readFile(dir + '/' + group.name));
         write(dir + '/' + group.name, own);
         if (!liveGroup) kept.push(group);
-        if (same) { replace(layoutBars(live, units)); continue; }
-        if (classic) {
-          const mine = kept.find(k => k.width === target.width && k.height === target.height);
-          const bars = layoutBars(live, units, layoutUnits(reso.width, reso.height, installed));
-          replace(mine ? layoutBars(layoutMerge(bars, FS.readFile(dir + '/' + mine.name), true), units) : bars);
-          continue;
-        }
-        const source = layoutNear(kept, target), carried = layoutCarry(live, target, installed);
-        const places = source && layoutCarry(layoutHeal(FS.readFile(dir + '/' + source.name), copies, installed), target, installed);
-        replace(layoutBars(places ? layoutMerge(carried, places) : carried, units));
+        const mine = kept.find(k => k.width === target.width && k.height === target.height);
+        const bars = layoutBars(live, units, layoutUnits(reso.width, reso.height, installed));
+        replace(mine ? layoutBars(layoutMerge(bars, FS.readFile(dir + '/' + mine.name)), units) : bars);
       } catch (error) {
         console.warn('native client: layout carry-over skipped:', safeErrorText(error));
       }
@@ -1269,32 +997,31 @@ function carryLayouts(FS, target, installed, root = '/swg/profiles', classic = n
   walk(root, 0);
   return changed;
 }
-// Classic and HD use one saved options file, and each keeps its own graphics and detail options in it. Classic has no
-// settings file for them and saves every value it has, which HD would then take for choices of the player.
-// Before the game starts the page puts the values of this edition into the file. Those of the other one wait beside it,
-// with a note of whose values are in the file. An option that is not named here (sound, keys, camera view) stays common.
+// Earlier versions of this page could start the game with other graphics options, and kept two sets of them: the values in
+// use in the game's options file, the other set beside it, with a note of whose values are in the file. Here the set of
+// this client goes back into the file before a start. An option that is not named here (sound, keys, camera view) stays.
 const OPTIONS_FILE = '/swg/local_machine_options.iff', OPTIONS_OTHER = '/swg/local_machine_options.other.iff', OPTIONS_BACKUP = OPTIONS_FILE + '.bak';
-// Section, name and what Classic saves without being asked, where HD ships another value (null: the same in both).
-const OPTIONS_OWN = new Map([
-  ['SharedUtility/WorldSnapshot', { detailLevelBias: 0 }],
-  ['ClientObject', { forceLowDetailLevels: null, forceHighDetailLevels: 0, detailLevelBias: 1, crossFadeEnabled: 0, fadeInEnabled: null,
-    renderShadows: 0, meshShadows: null, skeletalShadows: 0, shadowDetailLevel: 0, volumetricShadowDistanceLevel: 0 }],
-  ['ClientSkeletalAnimation', { lodBias: 1 }],
-  ['ClientTerrain', { staticNonCollidableFloraEnabled: null, staticNonCollidableFloraDistance: 64, dynamicNearFloraEnabled: null, dynamicNearFloraDistance: 32,
-    dynamicFarFloraEnabled: null, specularTerrainEnabled: null, deferredSpecularTerrainEnabled: null }],
-  ['RemasterFlora', { staticNonCollidableFloraDistance: 64, dynamicNearFloraDistance: 32 }],   // HD's second copy of the two distances
-  ['ClientProceduralTerrainAppearance_LevelOfDetail', { threshold: 4, forceHighThreshold: 4.5, useHeightBias: null }],
-  ['ClientGraphics/Antialias', { enable: 0 }],
-  ['ClientGraphics/PostProcessingEffectsManager', { enable: 1 }],
-  ['ClientGame/Bloom', { enable: 1 }],
-  ['ClientGraphics', { brightness: null, contrast: null, gamma: null }],
-  ['Game', { groundBrightness: null, groundContrast: null, groundGamma: null }],
-  ['ClientGame', { cameraFarPlane: null }],
-].flatMap(([section, names]) => Object.entries(names).map(([name, value]) => [section + '\0' + name, value])));
-// No row in the options changes this one: at 0 it stands in the file only when Classic has written it.
-const byClassic = row => row.key === 'SharedUtility/WorldSnapshot\0detailLevelBias' && row.value === 0;
-// Only HD saves these, and Classic is never given them.
-const byHd = row => row.key.startsWith('RemasterFlora\0');
+// Section and name of the options with two values.
+const OPTIONS_OWN = new Set([
+  ['SharedUtility/WorldSnapshot', ['detailLevelBias']],
+  ['ClientObject', ['forceLowDetailLevels', 'forceHighDetailLevels', 'detailLevelBias', 'crossFadeEnabled', 'fadeInEnabled',
+    'renderShadows', 'meshShadows', 'skeletalShadows', 'shadowDetailLevel', 'volumetricShadowDistanceLevel']],
+  ['ClientSkeletalAnimation', ['lodBias']],
+  ['ClientTerrain', ['staticNonCollidableFloraEnabled', 'staticNonCollidableFloraDistance', 'dynamicNearFloraEnabled', 'dynamicNearFloraDistance',
+    'dynamicFarFloraEnabled', 'specularTerrainEnabled', 'deferredSpecularTerrainEnabled']],
+  ['RemasterFlora', ['staticNonCollidableFloraDistance', 'dynamicNearFloraDistance']],
+  ['ClientProceduralTerrainAppearance_LevelOfDetail', ['threshold', 'forceHighThreshold', 'useHeightBias']],
+  ['ClientGraphics/Antialias', ['enable']],
+  ['ClientGraphics/PostProcessingEffectsManager', ['enable']],
+  ['ClientGame/Bloom', ['enable']],
+  ['ClientGraphics', ['brightness', 'contrast', 'gamma']],
+  ['Game', ['groundBrightness', 'groundContrast', 'groundGamma']],
+  ['ClientGame', ['cameraFarPlane']],
+].flatMap(([section, names]) => names.map(name => section + '\0' + name)));
+// No row in the options changes this one: at 0 it stands in the file only when this client has written it.
+const byUs = row => row.key === 'SharedUtility/WorldSnapshot\0detailLevelBias' && row.value === 0;
+// Only the other start saved these, and this client is never given them.
+const byOther = row => row.key.startsWith('RemasterFlora\0');
 
 // FORM OPTN > FORM 0003 > one BOOL, FLT, INT, STDS or UNIS per option: value, section, name, version (0002 has no version).
 function optionRows(bytes) {
@@ -1346,15 +1073,12 @@ function optionNote(name, value) {
 
 const savedOptions = FS => [OPTIONS_FILE, OPTIONS_OTHER].map(path => { try { return FS.readFile(path); } catch { return null; } });
 
-// before: the two files as they were before the player could import others. hdCfgs: HD's settings files.
-// beginClassic: the run has HD at hand and begins in Classic. Classic's values belong in the options file, and HD's beside it as
-// a start in HD would find them, because the game takes them from there when the player changes to HD.
+// before: the two files as they were before the player could import others.
 // All writes happen in one turn, and the browser's store takes the changes of one turn together or not at all.
-function editionOptions(FS, edition, before, hdCfgs = [], beginClassic = false) {
-  if (edition !== 'hd' && edition !== 'source') return;   // Historical Preservation has a store of its own
-  const steps = edition === 'hd' ? beginClassic ? [true, false] : [true] : [false];   // for HD?
+function editionOptions(FS, edition, before) {
+  if (edition !== 'source') return;   // Historical Preservation has a store of its own
   const now = savedOptions(FS), same = (a, b) => a === b || Boolean(a && b && sameBytes(a, b));
-  if (!steps[0] && !now[1]) return;   // HD was never here
+  if (!now[1]) return;   // there was never a second set
   const written = [];
   try {
     const write = (path, data, old) => {
@@ -1367,30 +1091,18 @@ function editionOptions(FS, edition, before, hdCfgs = [], beginClassic = false) 
       if (same(disk, before[0])) side = before[1];        // the note came without the options file it belongs to
       else if (same(side, before[1])) side = null;        // an options file from elsewhere: nobody knows whose values it has
     }
-    const named = hdCfgs.some(cfg => cfg && /^[ \t]*\[SharedUtility\/WorldSnapshot\][^[]*^[ \t]*detailLevelBias[ \t]*=/im.test(new TextDecoder().decode(cfg)));
-    const canonical = bytes => { const rows = optionRows(bytes) ?? []; return optionBytes([...rows.filter(row => !OPTIONS_OWN.has(row.key)), ...rows.filter(row => OPTIONS_OWN.has(row.key))]); };
-    for (const [step, hd] of steps.entries()) {
-      const rows = optionRows(disk), note = optionRows(side), noted = name => note?.find(row => row.key === 'PageOptions\0' + name)?.value;
-      const common = (rows ?? []).filter(row => !OPTIONS_OWN.has(row.key)), old = (rows ?? []).filter(row => OPTIONS_OWN.has(row.key));
-      let own = old, other = (note ?? []).filter(row => OPTIONS_OWN.has(row.key)), live = noted('live'), cleaned = noted('cleaned') === 1;
-      if (live !== 0 && live !== 1) { live = rows ? 0 : +hd; other = own; cleaned = false; }   // both begin with what is there
-      else if (step) {}   // the first step wrote it
-      // Another window, or an earlier version of this page, saved last: the file has the values of the edition that wrote it.
-      else if (live === 0 && old.some(byHd)) { live = 1; other = old.some(byClassic) ? own : []; }
-      else if (live === 1 && (!hd || named) && old.some(byClassic) && !old.some(byHd)) { live = 0; other = own; }
-      const changes = live !== +hd;
-      if (changes) [own, other] = [other, own];
-      if (!hd) own = own.filter(row => !byHd(row));
-      // Not only once: an earlier version of this page may have run in between.
-      if (hd && own.some(byClassic) && (!cleaned || named)) {
-        if (!changes) other = own;
-        own = own.filter(row => OPTIONS_OWN.get(row.key) !== row.value);
-      }
-      // A damaged file is left to the game, unless this edition's values wait beside it.
-      if (!sameBytes(optionBytes(own), optionBytes(old))) disk = optionBytes([...common, ...own]);
-      side = optionBytes([optionNote('live', +hd), optionNote('cleaned', +(hd || cleaned)), ...other]);
-    }
-    if (steps.length > 1 && same(disk, canonical(now[0]))) disk = now[0];   // there and back
+    const rows = optionRows(disk), note = optionRows(side), noted = name => note?.find(row => row.key === 'PageOptions\0' + name)?.value;
+    const common = (rows ?? []).filter(row => !OPTIONS_OWN.has(row.key)), old = (rows ?? []).filter(row => OPTIONS_OWN.has(row.key));
+    let own = old, other = (note ?? []).filter(row => OPTIONS_OWN.has(row.key)), live = noted('live'), cleaned = noted('cleaned') === 1;
+    if (live !== 0 && live !== 1) { live = 0; other = own; cleaned = false; }   // both begin with what is there
+    // Another window, or an earlier version of this page, saved last: the file has the values of the one that wrote it.
+    else if (live === 0 && old.some(byOther)) { live = 1; other = old.some(byUs) ? own : []; }
+    else if (live === 1 && old.some(byUs) && !old.some(byOther)) { live = 0; other = own; }
+    if (live) [own, other] = [other, own];
+    own = own.filter(row => !byOther(row));
+    // A damaged file is left to the game, unless the right values wait beside it.
+    if (!sameBytes(optionBytes(own), optionBytes(old))) disk = optionBytes([...common, ...own]);
+    side = optionBytes([optionNote('live', 0), optionNote('cleaned', +cleaned), ...other]);
     if (!same(disk, now[0])) {
       if (now[0]) { try { FS.readFile(OPTIONS_BACKUP); } catch { write(OPTIONS_BACKUP, now[0], null); } }
       write(OPTIONS_FILE, disk, now[0]);
@@ -1398,75 +1110,10 @@ function editionOptions(FS, edition, before, hdCfgs = [], beginClassic = false) 
     if (!same(side, now[1])) write(OPTIONS_OTHER, side, now[1]);
   } catch (error) {
     for (const [path, data] of written) { try { if (data) FS.writeFile(path, data); else FS.unlink(path); } catch {} }
-    console.warn('native client: the graphics options of this edition were not prepared:', safeErrorText(error));
+    console.warn('native client: the saved graphics options were not prepared:', safeErrorText(error));
   }
 }
 
-export function savedLayoutSize(FS, root = '/swg/profiles', { backup = true } = {}) {
-  const found = new Map();
-  const canReadHead = typeof FS.open === 'function' && typeof FS.read === 'function' && typeof FS.close === 'function';
-  const head = canReadHead ? new Uint8Array(40) : null;
-  let files = 0;
-  const walk = (dir, depth) => {
-    let names;
-    try { names = FS.readdir(dir); } catch { return; }
-    const nameSet = backup ? new Set(names) : null;
-    for (const name of names) {
-      if (files >= LAYOUT_MAX_FILES) return;
-      if (name === '.' || name === '..' || (depth >= 3 && !LAYOUT_RE.test(name))) continue;
-      const path = dir + '/' + name;
-      let st;
-      try { st = FS.lstat ? FS.lstat(path) : FS.stat(path); } catch { continue; }
-      if (FS.isDir?.(st.mode)) { if (depth < 3) walk(path, depth + 1); continue; }
-      if (!FS.isFile?.(st.mode) || !LAYOUT_RE.test(name) || st.size < 40 || st.size > LAYOUT_MAX_BYTES) continue;
-      files++;
-      const backupExists = backup && nameSet.has(name + LAYOUT_BACKUP);
-      let bytes = null;
-      let reso = null;
-      if ((!backup || backupExists) && canReadHead) {
-        let stream;
-        let got = 0;
-        try {
-          stream = FS.open(path, 'r');
-          while (got < 40) {
-            const n = FS.read(stream, head, got, 40 - got, got);
-            if (!(n > 0)) break;
-            got += n;
-          }
-        } catch { continue; }
-        finally { if (stream !== undefined) try { FS.close(stream); } catch {} }
-        if (got < 40) continue;
-        reso = layoutReso(head);
-      } else {
-        try { bytes = FS.readFile(path); } catch { continue; }
-        reso = layoutReso(bytes);
-      }
-      if (!reso) continue;
-      if (backup && !backupExists) {
-        try { FS.stat(path + LAYOUT_BACKUP); } catch {
-          try { FS.writeFile(path + LAYOUT_BACKUP, bytes); } catch (error) { console.warn('native client: layout backup failed:', safeErrorText(error)); }
-        }
-      }
-      const key = reso.width + 'x' + reso.height;
-      const at = Number(st.mtime?.getTime?.() ?? st.mtime) || 0;
-      const seen = found.get(key) ?? { ...reso, count: 0, at: 0 };
-      seen.count++;
-      seen.at = Math.max(seen.at, at);
-      found.set(key, seen);
-    }
-  };
-  walk(root, 0);
-  // Several sizes (characters last played at different sizes): the most common, then the newest.
-  const best = [...found.values()].sort((a, b) => b.count - a.count || b.at - a.at)[0];
-  return best ? { width: best.width, height: best.height, source: 'layout' } : null;
-}
-export function displayFitCfg(size) {
-  // gameResolutionTier 1-4 replaces screenWidth/screenHeight with a fixed 1280x720 to 3840x2160 (Graphics::install),
-  // and settings files from earlier HD releases have tier 4. 0 means "use the configured size"; a size saved in the options menu still wins.
-  return new TextEncoder().encode('[ClientGraphics]\n\tscreenWidth=' + size.width + '\n\tscreenHeight=' + size.height + '\n' +
-    '[NextGen/PostProcessing]\n\tgameResolutionTier=0\n' +
-    (size.uiScale === undefined ? '' : '[ClientUserInterface]\n\tuiScalingFactor=' + size.uiScale.toFixed(3) + '\n'));
-}
 const MAX_CFG = 1024 * 1024;
 
 async function readProfileBytes(response, maxBytes, message, signal) {
@@ -1528,124 +1175,6 @@ async function readProfileBytes(response, maxBytes, message, signal) {
     offset += chunk.byteLength;
   }
   return merged;
-}
-
-// Only the explicit graphics page pauses startup. No query string, saved
-// preference, or game-folder cfg can silently enable this launch override.
-async function chooseEnvironment(doc, config, catalog, notice, outerSignal = null) {
-  if (doc.location?.hash !== '#graphics') return null;
-  const panel = doc.getElementById('graphics');
-  const current = doc.getElementById('terrain-current');
-  const enhanced = doc.getElementById('terrain-hd');
-  const note = doc.getElementById('graphics-note');
-  const materials = doc.getElementById('materials-hd');
-  if (!panel || !current || !enhanced || !materials || !note) return null;
-  let preset = null, supported = false;
-  const request = (name, signal) => {
-    const init = { mode: 'same-origin', credentials: 'omit',
-      cache: 'no-store', redirect: 'error', headers: { 'X-SWG-Boot': config.bootId } };
-    if (signal) init.signal = signal;
-    return fetch(BASE + name, init);
-  };
-  if (config.edition === 'hd' && config.memory64 === true && catalog?.edition === 'hd') {
-    await withTimeout(async signal => {
-      const r = await request('terrain.cfg', signal);
-      if (r.status === 200) {
-        if (hasUnexpectedMime(r, 'text/plain')) {
-          await cancelBody(r);
-          throw Error('Invalid native terrain profile. Reload the page.');
-        }
-        preset = await readProfileBytes(r, 1024, 'Invalid native terrain profile. Reload the page.', signal);
-        if (!preset.length || preset.length > 1024 || preset.includes(0))
-          throw Error('Invalid native terrain profile. Reload the page.');
-        supported = r.headers?.get?.('X-SWG-Materials') === '1';
-      } else {
-        await cancelBody(r);
-        if (r.status !== 404) throw Error('Cannot confirm the current terrain profile. Reload the page.');
-      }
-    }, FETCH_TIMEOUT_MS, outerSignal);
-  }
-  enhanced.disabled = !preset;
-  materials.disabled = !supported;
-  if (preset && supported) note.textContent = 'Choose a profile for this launch. Your saved settings stay in place.';
-  else if (preset) note.textContent = 'This HD build supports remastered terrain only. Your saved settings stay in place.';
-  else note.textContent = config.edition === 'historical'
-    ? 'Historical Preservation keeps the original graphics. Switch to HD Remaster to use enhanced profiles.'
-    : 'Enhanced terrain needs a compatible 64-bit client and mounted HD archives.';
-  if (notice) note.textContent = (note.textContent ?? '') + notice;
-  panel.returnValue = '';
-  current.onclick = () => panel.close('installed');
-  enhanced.onclick = () => panel.close('terrain');
-  materials.onclick = () => panel.close('materials');
-  const choice = await new Promise((resolve, reject) => {
-    let settled = false;
-    const cleanup = () => {
-      current.onclick = enhanced.onclick = materials.onclick = null;
-      panel.removeEventListener?.('close', onClose);
-      outerSignal?.removeEventListener?.('abort', onAbort);
-    };
-    const onClose = () => {
-      if (settled || panel.open) return;
-      settled = true;
-      cleanup();
-      resolve(panel.returnValue);
-    };
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      try { panel.close?.(''); } catch {}
-      reject(outerSignal?.reason ?? Error('Native boot was superseded.'));
-    };
-    if (outerSignal?.aborted) {
-      cleanup();
-      reject(outerSignal.reason ?? Error('Native boot was superseded.'));
-      return;
-    }
-    try {
-      outerSignal?.addEventListener?.('abort', onAbort, { once: true });
-      if (panel.open) {
-        try { panel.close?.(''); } catch {}
-      }
-      panel.addEventListener('close', onClose);
-      if (!panel.open) panel.showModal();
-    } catch (error) {
-      if (!settled) {
-        settled = true;
-        cleanup();
-        reject(error);
-      }
-    }
-  });
-  if (choice === 'terrain') return preset;
-  if (choice !== 'materials' || !supported) return null;
-
-  // Only retrieve the extended profile on explicit selection. Verify it
-  // extends the same terrain bytes and contains only the approved switches.
-  const full = await withTimeout(async signal => {
-    const r = await request('materials.cfg', signal);
-    if (r.status !== 200 || r.headers?.get?.('X-SWG-Materials') !== '1') {
-      await cancelBody(r);
-      throw Error('Cannot confirm the current HD materials profile. Reload the page.');
-    }
-    if (hasUnexpectedMime(r, 'text/plain')) {
-      await cancelBody(r);
-      throw Error('Invalid native materials profile. Reload the page.');
-    }
-    return readProfileBytes(r, 1024, 'Invalid native materials profile. Reload the page.', signal);
-  }, FETCH_TIMEOUT_MS, outerSignal);
-  const suffix = new TextEncoder().encode([
-    'remasterBump', 'remasterBrdf', 'remasterLighting', 'sceneRadiance',
-    'farProgramLighting', 'leafTransmission', 'leafContinuity', 'surfaceResponse',
-    'canopyLighting', 'leafProjectedLobe', 'stockMaterialFeatures', 'mipRoughness',
-    'surfaceMaskFiltering', 'masonryIrradiance', 'masonryFilter', 'masonryInteriors',
-    'windowIrradiance', 'signedMasonrySky', 'masonryRelief', 'masonryLedgeGuard',
-    'masonryDistrictTrim', 'masonryDistricts', 'lampEmissionShoulder',
-  ].map(key => key + '=1\n').join(''));
-  if (full.length > 1024 || full.length !== preset.length + suffix.length ||
-      preset.some((b, i) => b !== full[i]) || suffix.some((b, i) => b !== full[preset.length + i]))
-    throw Error('Invalid native materials profile. Reload the page.');
-  return full;
 }
 
 // Only the explicit #files page pauses startup to import a profile folder
@@ -1941,13 +1470,13 @@ function noteCardLost(now = Date.now()) {
 }
 // When the browser gives no WebGL any more (graphicsOff in perf.mjs).
 const GRAPHICS_OFF = 'The browser has switched off its graphics, so the game cannot draw. Browsers do this when the graphics card was lost several times within a short time. Close the browser completely, with all its windows, and start it again. Loading the page again is not enough. If this message comes back, turn on graphics acceleration in the settings of the browser.';
-function cardLostText({ again, hd }) {
+function cardLostText({ again }) {
   const what = 'The connection to the server was closed. As after any lost connection, your character may stay in the world for a few minutes.';
   if (again) return `The graphics card was lost again within a few minutes. ${what} The card is probably short of memory. ` +
-    `Close other programs and tabs that use it, then play in a smaller window${hd ? ', or start in Classic, which needs far less memory. Your HD files stay, and the game\'s graphics options turn HD on again' : ''}.`;
+    `Close other programs and tabs that use it, then play in a smaller window.`;
   return `The browser lost the graphics card, so the game had to stop. ${what} After the restart you sign in again and choose your character.`;
 }
-function offerRestart(doc, status, again, hd) {
+function offerRestart(doc, status, again) {
   const button = doc.createElement('button');
   button.type = 'button';
   button.textContent = again ? 'Go to the start page' : 'Restart the game';
@@ -1958,26 +1487,7 @@ function offerRestart(doc, status, again, hd) {
     else globalThis.location.reload();   // no sign-in is kept for this: the game asks for it again
   });
   status.append(' ', button);
-  if (again && hd) status.append(' ', classicButton(doc));
   button.focus?.();
-}
-// The same saved choice as "HD models and textures" in the game's options, for a card that fails before the player gets there.
-function classicButton(doc) {
-  const button = doc.createElement('button');
-  button.type = 'button';
-  button.textContent = 'Start in Classic';
-  button.addEventListener('click', async () => {
-    if (button.disabled) return;
-    button.disabled = true;
-    try {
-      if ((await askHd({ hd: false })).hd) throw Error('still HD');
-      globalThis.location.reload();
-    } catch {
-      button.textContent = 'Classic could not be saved. Try again';
-      button.disabled = false;
-    }
-  });
-  return button;
 }
 function watchContextLoss(canvases, onLost, onRestored) {
   const attached = [];
@@ -2113,7 +1623,7 @@ async function keyboardLayout({
 const loadPerf = () => import(import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-perf.mjs' : './perf.mjs');
 // The frame recorder starts only with ?perf=1 (public/native/perf.mjs). It writes to
 // this gateway's private runtime/perf folder, or offers a download when not on loopback.
-async function startPerfRecorder(Module, doc, { config, fit, terrain, jspi }) {
+async function startPerfRecorder(Module, doc, { config, jspi }) {
   let search = '';
   try { search = String(globalThis.location?.search ?? ''); } catch {}
   if (new URLSearchParams(search).get('perf') !== '1') return null;
@@ -2124,11 +1634,11 @@ async function startPerfRecorder(Module, doc, { config, fit, terrain, jspi }) {
     const session = {
       browser: m.browserVersion(),
       renderer: m.rendererString(),
-      canvas: fit ? [fit.width, fit.height] : 'installed',
+      canvas: 'installed',
       screen: [scr?.width | 0, scr?.height | 0],
       dpr: Number(globalThis.devicePixelRatio) || 1,
       jspi: Boolean(jspi),
-      options: m.pictureOptions(search, { edition: config.edition, present: config.present, terrain: terrain ? 'chosen' : 'installed' }),
+      options: m.pictureOptions(search, { edition: config.edition, present: config.present }),
     };
     const out = m.localSink({ id });
     const recorder = m.createFrameRecorder({ module: Module, doc, sink: out.sink, session }).start();
@@ -2307,24 +1817,11 @@ export async function boot(doc = document) {
             if (!isCurrent()) return;
             gameFiles = gameFileNotes(headers);
             if (gameFiles.stop) console.warn('native client: ' + gameFiles.stop);
-            const models = modelsNotice(config, headers) + builtNotice(config, headers);
-            notice = artworkNotice(config, headers);
-            if (notice && headers.get('X-SWG-Artwork') === 'offline') {
-              setBootTitle('SWG native client — artwork update unavailable');
-              console.warn('native client:' + notice);
-            } else if (models) {
-              console.warn('native client:' + models);
-            }
-          }, bootSignal).catch(err => { throw manifestError(err, config.edition); }))
+          }, bootSignal).catch(err => { throw manifestError(err); }))
     : null;
   assertCurrent();
   if (config.archives && !catalog) throw Error('The requested game archive catalog is empty. Check the game folder in the web client, then reload the page.');
-  const packsMount = config.edition === 'hd' && catalog?.mount !== undefined ? packsCfg(catalog.mount, catalog.maxSearchPriority) : null;
-  if (config.edition === 'hd' && catalog?.mount !== undefined && !packsMount) throw Error('The list of built HD packs is not valid. Reload the page.');
   if (catalog && catalog.edition !== config.edition) throw Error('The game edition changed. Reload the page.');
-  const terrain = await chooseEnvironment(doc, config, catalog, notice, bootSignal);
-  assertCurrent();
-  if (terrain) await confirmSelection();
   const input = doc.getElementById('canvas'), draw = doc.getElementById('draw');
   // #canvas is the HWND: the only visible, focusable element. In present=draw the
   // module's renderer owns its context; #draw stays hidden and is moved to the
@@ -2339,8 +1836,6 @@ export async function boot(doc = document) {
   const { default: SwgClient } = await telemetry.measure('wasmImportMs', () => import(BASE + config.entry));
   assertCurrent();
   status.hidden = true;
-  // Measured once the status bar is hidden and the stage has its full 100vh.
-  let fit = renderSize(config, doc.getElementById('stage'));
   input.focus({ preventScroll: true });
   let userProfile, haptics, frameDetach;
   const onFullscreenChange = () => {
@@ -2426,10 +1921,10 @@ export async function boot(doc = document) {
     stopHaptics();
     save();
     endThreads(mod);
-    say(cardLostText({ again, hd: config.edition === 'hd' }), 'error');
+    say(cardLostText({ again }), 'error');
     clientEnded = true;   // the browser has its keys back
     try { doc.exitPointerLock?.(); } catch {}
-    offerRestart(doc, status, again, config.edition === 'hd');
+    offerRestart(doc, status, again);
   };
   const klid = await klidPromise;
   assertCurrent();
@@ -2476,11 +1971,6 @@ export async function boot(doc = document) {
   FS.mkdir('/swg');
   const inputs = {};
   await telemetry.measure('cfgsMs', async () => {
-    if (terrain) {
-      if (!adapter) throw Error('Remastered terrain needs the native archive adapter.');
-      inputs[TERRAIN_CFG] = terrain.slice();
-      FS.writeFile('/swg/' + TERRAIN_CFG, inputs[TERRAIN_CFG]);
-    }
     const cfgAbort = typeof AbortController === 'function' ? new AbortController() : null;
     const onBootAbort = () => { try { cfgAbort?.abort(bootSignal?.reason); } catch {} };
     if (cfgAbort && bootSignal) {
@@ -2557,45 +2047,12 @@ export async function boot(doc = document) {
       assertCurrent();
       input.focus({ preventScroll: true });
     }
-    if (hasUserFs) editionOptions(FS, config.edition, optionsBefore, ['custom.cfg', 'remaster_gfx.cfg'].map(n => inputs[n]), Boolean(config.beginClassic));
-    if (terrain) {
-      // The native command-line parser silently ignores missing @files.
-      const staged = FS.readFile('/swg/' + TERRAIN_CFG);
-      if (staged.length !== terrain.length || terrain.some((b, i) => b !== staged[i]))
-        throw Error('Cannot confirm the mounted terrain settings. Reload with installed settings.');
-    }
-    // The window size (capped at the installed size) or an explicit ?render=WxH decides; saved window layouts are
-    // brought to that size (carryLayouts), and the interface factor follows the height.
+    if (hasUserFs) editionOptions(FS, config.edition, optionsBefore);
     const signIn = await takeStartPageSignIn(bootSignal);
     assertCurrent();
-    if (config.edition === 'hd') {
-      const installed = installedDisplay(['custom.cfg', 'remaster_gfx.cfg'].map(n => inputs[n]));
-      fit = fitDisplay(fit, installed, null);
-      const ref = displayReference(installed);
-      carryLayouts(FS, fit ?? { width: ref.width, height: ref.height }, ref);
-    } else {
-      fit = null;
-      const size = installedDisplay(['options.cfg', 'user.cfg'].map(n => inputs[n])), k = size.uiScale || 1;
-      if (size.width && size.height)
-        carryLayouts(FS, size, displayReference({}), undefined, [Math.round(size.width / k), Math.round(size.height / k)]);
-    }
-    if (fit) {
-      inputs[DISPLAY_CFG] = displayFitCfg(fit);
-      FS.writeFile('/swg/' + DISPLAY_CFG, inputs[DISPLAY_CFG]);
-    }
+    const size = installedDisplay(['options.cfg', 'user.cfg'].map(n => inputs[n])), k = size.uiScale || 1;
+    if (size.width && size.height) carryLayouts(FS, size, [Math.round(size.width / k), Math.round(size.height / k)]);
     if (signIn) FS.writeFile('/swg/' + ACCOUNT_CFG, signIn);
-    // Built HD packs with new names: written after the profile is attached, so a saved copy never replaces it.
-    if (packsMount) {
-      FS.writeFile('/swg/' + PACKS_CFG, packsMount);
-      const staged = FS.readFile('/swg/' + PACKS_CFG);
-      if (staged.length !== packsMount.length || packsMount.some((b, i) => b !== staged[i]))
-        throw Error('Cannot confirm the built HD pack list. Reload the page.');
-    }
-    if (fit) {
-      const staged = FS.readFile('/swg/' + DISPLAY_CFG), want = inputs[DISPLAY_CFG];
-      if (staged.length !== want.length || want.some((b, i) => b !== staged[i]))
-        throw Error('Cannot confirm the render size settings. Reload the page.');
-    }
     if (hasSelectedServer(config)) {
       const want = inputs[LOGIN_CFG];
       let staged;
@@ -2623,11 +2080,6 @@ export async function boot(doc = document) {
         telemetry.setMemory64(memory64 || info.memory64);
         telemetry.setArchiveCount(info.archiveCount);
       }));
-      if (catalog.hd) {
-        const { bindHdFiles, runHdFiles } = await import(import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-hd-files.mjs' : './hd-files.mjs');
-        const bound = bindHdFiles(Module, catalog.hd);
-        if (bound) Module.hdFiles = runHdFiles(Module, bound);
-      }
       const mode = new URLSearchParams(globalThis.location?.search ?? '').get('opfs');
       if ((mode === '1' || mode === 'import' || mode === 'fit') && globalThis.navigator?.storage?.getDirectory &&
           typeof Module._swg_archive_opfs_pin === 'function' && typeof Module._swg_archive_opfs_enable === 'function' &&
@@ -2685,19 +2137,12 @@ export async function boot(doc = document) {
         activeFrameDetach = frameDetach;
       }
     }
-    Module.swgHd = await hdChoice(config.edition === 'hd' && !config.beginClassic);
-    assertCurrent();
-    const launchArgs = terrain ? [...config.args, '@' + TERRAIN_CFG] : [...config.args];
-    if (packsMount) launchArgs.push('@' + PACKS_CFG);
-    if (fit) launchArgs.push('@' + DISPLAY_CFG);
+    const launchArgs = [...config.args];
     if (signIn) launchArgs.push('@' + ACCOUNT_CFG);
-    // What stands after edition_live.cfg counts for HD alone. The page's own lines count for both editions.
-    if (launchArgs[1] === '@edition_live.cfg')
-      launchArgs.splice(1, 0, ...[TERRAIN_CFG, DISPLAY_CFG, ACCOUNT_CFG].map(name => '@' + name).filter(arg => launchArgs.includes(arg)));
     // With -sJSPI callMain returns a promise. Not awaited: under PROXY_TO_PTHREAD the game runs
     // on its own thread, and boot must not wait for main to finish. A rejection is reported
     // like an abort instead of becoming an unhandled rejection.
-    perf = await startPerfRecorder(Module, doc, { config, fit, terrain, jspi });
+    perf = await startPerfRecorder(Module, doc, { config, jspi });
     assertCurrent();
     if (crashed || runtimeEnded) {
       if (onPagehide && activePagehide === onPagehide) {
@@ -2708,9 +2153,6 @@ export async function boot(doc = document) {
       unwatchCrash();
       return Module;
     }
-    // For tests and the console: swgEdition('hd'), swgEdition('classic') or swgEdition() for the other one. The same way, and
-    // the same refusals, as the row in the options. False: this start cannot switch. The game answers with EDITION lines.
-    globalThis.swgEdition = to => Boolean(Module._swg_edition_ask?.(to === 'hd' ? 1 : to === 'classic' ? 0 : -1));
     const ran = Module.callMain(launchArgs);
     if (!runtimeEnded) perf?.mark('running');
     if (ran && typeof ran.then === 'function') {

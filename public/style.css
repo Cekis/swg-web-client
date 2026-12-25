@@ -122,7 +122,6 @@ input::placeholder { color: #93a3b4 }
 .link { font-weight: 500; font-size: 14px; color: #cdd6df; min-height: 40px }
 .link:hover { color: var(--gold) }
 #sign-in-fields { min-width: 0; padding: 0; margin: 0; border: 0 }
-#start-classic { display: flex; margin: 6px auto 0 }
 #client-files { padding-top: 21px; border-top: 1px solid var(--line) }
 .folder-heading { display: flex; align-items: center; gap: 10px; min-width: 0 }
 .folder-heading > div { min-width: 0 }

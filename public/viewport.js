@@ -1,16 +1,15 @@
 import { createOriginalWalls } from './original-wall.js';
 import { createCellLights } from './cell-lights.js';
-import { hdActorMaterial } from './hd-actor.js';
 import { createOriginalActorLighting } from './original-actor.js';
 import * as THREE from './three.module.js';
-import { visualProfile, projectView, fallbackChase, nextChase, chaseZoom } from './visual-profile.js';
+import { sceneProfile, projectView, fallbackChase, nextChase, chaseZoom } from './visual-profile.js';
 import { worldLandscape } from './world-landscape.js';
 import { prepareRig, createActor } from './rig.js';
 import { bindControls, movementInput } from './controls.js';
 import { targeting } from './targeting.js';
 import { MotionTrack } from './motion.js';
 import { visualLoader, priority } from './visual-loader.js';
-import { applyBasis, bindDye, propMaterial, screenTracks, textureCache } from './materials.js';
+import { applyBasis, bindDye, screenTracks, textureCache } from './materials.js';
 import { walk, floorAt } from './navigation.js';
 
 const $ = id => document.getElementById(id);
@@ -56,19 +55,6 @@ function geometry(part,prelit=false) {
   if(idxBytes.byteLength%2!==0)throw Error('Invalid geometry indices');
   g.setIndex(new THREE.BufferAttribute(new Uint16Array(idxBytes.buffer,idxBytes.byteOffset,idxBytes.byteLength/2),1));
   return g;
-}
-
-// These static meshes already contain baked light. Use the directional
-// difference across the authored normal without adding ambient a second time.
-function bakedRelief(shader) {
-  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-    outgoingLight = diffuseColor.rgb;
-    #if NUM_DIR_LIGHTS > 0 && defined( USE_NORMALMAP_TANGENTSPACE )
-      vec3 keyDir = directionalLights[0].direction;
-      float relief = max(dot(normal,keyDir),0.) - max(dot(nonPerturbedNormal,keyDir),0.);
-      outgoingLight *= 1. + clamp(0.7 * relief, -0.32, 0.32);
-    #endif
-    #include <opaque_fragment>`);
 }
 
 function floorMesh(room) {
@@ -163,9 +149,7 @@ function radar(rooms, pose, heading, objects, selected, ctx) {
 }
 
 export function viewport({signal,preview,action,interact,bubbles,errors}) {
-  const edition=document.documentElement.dataset.edition;
-  const profile=visualProfile(edition);
-  const remastered=profile.hd;
+  const profile=sceneProfile, {simpleCamera}=profile;
   const stage=$('stage'), notice=$('scene-notice'), toggle=$('camera-mode');
   const radarEl=$('radar'), coordinatesEl=$('coordinates'), stopMoving=$('stop-moving');
   let radarCtx=null, lastCoordsText='';
@@ -174,7 +158,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   canvas.tabIndex=0;
   stage.replaceChildren(canvas);
   const ui = (target,event,fn,capture=false) => target.addEventListener(event,fn,{signal,capture});
-  const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(71,1,remastered?.045:.25,remastered?280:8192);
+  const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(71,1,simpleCamera?.045:.25,simpleCamera?280:8192);
   scene.background=new THREE.Color(0x1b252c);
   scene.fog=new THREE.FogExp2(0x24303a,0.014);
   const player=new THREE.Group(), sun=new THREE.DirectionalLight(0xffdbb0,2.1);
@@ -183,18 +167,18 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
   const hemi=new THREE.HemisphereLight(0xc5ddff,0x766655,1.85);
   const ambient=new THREE.AmbientLight(0xfff2df,0.85);
   scene.add(hemi,ambient,sun,player);
-  const cellLights=!remastered && createCellLights(THREE,scene);
-  const originalWalls=!remastered && createOriginalWalls(THREE);
-  const actorLights=!remastered && createOriginalActorLighting(THREE);
+  const cellLights=createCellLights(THREE,scene);
+  const originalWalls=createOriginalWalls(THREE);
+  const actorLights=createOriginalActorLighting(THREE);
   let hasOriginalLights=false;
   if(shadow)scene.add(shadow);
   let landscape;
   let renderer, phase, walking, pose, frame, yaw=0, facing=0, pitch=0, third=true, animation=0, stride=0;
   let last=performance.now(), nextRadar=0, sequence=0, lastMove=0, lastInput='', lastYaw, held=false, pending=false, inputId=0;
-  let lens=fallbackChase, chase=lens.start, cameraDistance=remastered?3.1:lens.stops[chase], dirty=true;
+  let lens=fallbackChase, chase=lens.start, cameraDistance=simpleCamera?3.1:lens.stops[chase], dirty=true;
   let zoom=cameraDistance;
   const maxPitch=Math.PI/2-Math.PI/64;
-  const tiltRange=value=>remastered ? clamp(value,-1.29,1.29) : clamp(value,-maxPitch,third?1:maxPitch);
+  const tiltRange=value=>simpleCamera ? clamp(value,-1.29,1.29) : clamp(value,-maxPitch,third?1:maxPitch);
   let rooms=[], walkRooms=[], objects=[], hasDynamicObjects=false, target=new THREE.Vector3(), here=new THREE.Vector3();
   const keys=new Set(), loaded=new Map(), models=new Map(), actors=new Map();
   const ring=contactShadow(true);
@@ -206,7 +190,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       const y=obj.position.y+(obj.labelHeight||1.75)*0.6-here.y-1.62;
       if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z))return;
       yaw=Math.atan2(x,z);
-      pitch=remastered ? clamp(Math.atan2(y-(third?0.45:0),Math.hypot(x,z)+(third?cameraDistance:0))+(third?0.26:0),-1.28,1.28)
+      pitch=simpleCamera ? clamp(Math.atan2(y-(third?0.45:0),Math.hypot(x,z)+(third?cameraDistance:0))+(third?0.26:0),-1.28,1.28)
         : tiltRange(Math.atan2(y+1.62-lens.anchor[1],Math.hypot(x,z)));
       dirty=true;
     },
@@ -244,7 +228,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     notice.textContent=paused||msg;
   };
   const resource=visualLoader(signal);
-  const textures=textureCache(THREE,resource,remastered,renderer?.capabilities.getMaxAnisotropy(),profile);
+  const textures=textureCache(THREE,resource);
   const {texture}=textures;
   const screens=screenTracks(texture);
   async function model(key,rank=priority.prop) {
@@ -255,7 +239,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
       if(!parts.length)return;
       const rig=prepareRig(THREE,data);
       const settled=await Promise.allSettled(parts.map(async part=>{
-        if(originalWalls && part.wall){
+        if(part.wall){
           const [main,detail]=await Promise.all([texture(part.texture,rank,'encoded'),
             part.wall.detail && texture(part.wall.detail,rank,'encoded')]);
           const wallGeo=geometry(part,true);
@@ -275,15 +259,8 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
           }
           stockGeo.dispose();
         }
-        if(remastered && part.actor?.hd && part.basis){
-          const actorGeo=geometry(part);
-          const armor=await hdActorMaterial(THREE,part,actorGeo,texture,rank);
-          if(armor)return new THREE.Mesh(actorGeo,armor);
-          actorGeo.dispose();
-        }
         const originalActor=hasOriginalLights && part.actor && part.lit && part.normal && part.basis;
-        const punch=remastered && part.cutout && !part.blend && part.punchout?.alpha===128 && part.punchout;
-        let map=await texture(part.texture,rank,originalActor?'encoded':false,punch?.clamp);
+        let map=await texture(part.texture,rank,originalActor?'encoded':false);
         const geo=geometry(part);
         if(originalActor && map) {
           const a=part.actor;
@@ -295,37 +272,16 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
           }
           map=await texture(part.texture,rank);
         }
-        const detail=remastered && map && part.normal && part.basis && !part.light && !part.blend && !part.cutout
-          ? await texture(part.normal,rank,true) : null;
         if(map && part.screen){
           const display=new THREE.MeshBasicMaterial({map,side:THREE.DoubleSide});
           screens.add(display,part.screen,rank);
           return new THREE.Mesh(geo,display);
         }
-        if(remastered && map && part.prop && applyBasis(THREE,geo,part)){
-          const environment=part.environment ? await textures.environment(part.environment,rank) : null;
-          const propMat=propMaterial(THREE,part,map,detail,environment);
-          if(propMat)return new THREE.Mesh(geo,propMat);
-        }
-        const mapped=detail && !part.prop && applyBasis(THREE,geo,part);
-        const Material=part.lit || mapped ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial;
-        const neutral=remastered && !part.light && !part.skin && part.neutralFoliage===true;
-        const material=new Material({vertexColors:!neutral,side:THREE.DoubleSide,map,
-          color: part.color ?? (map ? 0xffffff : 0x877d70), alphaTest:punch ? punch.alpha/255 : part.cutout ? 0.42 : 0});
-        if(map && part.blend){
-          material.transparent=true;
-          material.forceSinglePass=true;
-          material.depthWrite=false;
-          material.alphaTest=0.5/255;
-        }
+        const Material=part.lit ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial;
+        const material=new Material({vertexColors:true,side:THREE.DoubleSide,map,
+          color: part.color ?? (map ? 0xffffff : 0x877d70), alphaTest:part.cutout ? 0.42 : 0});
         bindDye(THREE,material,part);
-        if(mapped){
-          material.normalMap=detail;
-          if(!part.lit){
-            material.onBeforeCompile=bakedRelief;
-            material.customProgramCacheKey=()=> 'baked-relief-v1';
-          }
-        }else if(part.lit)geo.computeVertexNormals();
+        if(part.lit)geo.computeVertexNormals();
         return new THREE.Mesh(geo,material);
       }));
       const failed=settled.some(r=>r.status==='rejected');
@@ -459,8 +415,8 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     const initial=!pose, first=initial || event.corrected;
     const exterior=event.outdoors && event.pose.room===0;
     if(!exterior && landscape){landscape.dispose();landscape=undefined;}
-    const far=remastered?280:8192;
-    const near=remastered ? .045 : .25;
+    const far=simpleCamera?280:8192;
+    const near=simpleCamera ? .045 : .25;
     if(camera.far!==far || camera.near!==near){
       camera.far=far;
       camera.near=near;
@@ -468,7 +424,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     }
     setPose(event.pose,event.world);
     if(first){
-      if(initial && !remastered){
+      if(initial && !simpleCamera){
         lens=event.chase||fallbackChase;
         chase=lens.start||1;
         third=lens.start>0;
@@ -477,7 +433,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
         toggle.textContent=third?'First person':'Third person';
       }
       here.copy(target);facing=yaw=Number.isFinite(pose.yaw)?pose.yaw:0;
-      pitch=remastered?.14:0;
+      pitch=simpleCamera?.14:0;
     }
     rooms=event.rooms.filter(room=>room && typeof room==='object').map(room=>Array.isArray(room.triangles) && room.triangles.some(t=>!Array.isArray(t)||t.length<9)
       ? {...room,triangles:room.triangles.filter(t=>Array.isArray(t)&&t.length>=9)} : room);
@@ -498,26 +454,24 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     // Start the occupied room before fan-out from nearby actors. Its
     // textures inherit the same priority when the mesh finishes loading.
     const current=rooms.find(room=>room?.index===pose.room);
-    if(!remastered) {
-      const interior=exterior?undefined:current;
-      cellLights.set(interior);
-      originalWalls.set(interior);
-      hasOriginalLights=actorLights.set(interior);
-      if(hasOriginalLights && interior?.environment){
-        const key=interior.environment;
-        textures.stockEnvironment(key,priority.room).then(cube=>{
-          if(!signal.aborted && version===sequence && actorLights.setCellEnvironment(cube,key))dirty=true;
-        }).catch(()=>{});
-      }
-      if(interior){
-        const fog=interior.fog;
-        const validFog=fog?.enabled && Array.isArray(fog.color) && fog.color.length>=3 && fog.color.slice(0,3).every(Number.isFinite) && Number.isFinite(fog.density) && fog.density>=0;
-        scene.fog=validFog ? new THREE.FogExp2(new THREE.Color().setRGB(fog.color[0],fog.color[1],fog.color[2],THREE.SRGBColorSpace),fog.density) : null;
-      }
+    const interior=exterior?undefined:current;
+    cellLights.set(interior);
+    originalWalls.set(interior);
+    hasOriginalLights=actorLights.set(interior);
+    if(hasOriginalLights && interior?.environment){
+      const key=interior.environment;
+      textures.stockEnvironment(key,priority.room).then(cube=>{
+        if(!signal.aborted && version===sequence && actorLights.setCellEnvironment(cube,key))dirty=true;
+      }).catch(()=>{});
+    }
+    if(interior){
+      const fog=interior.fog;
+      const validFog=fog?.enabled && Array.isArray(fog.color) && fog.color.length>=3 && fog.color.slice(0,3).every(Number.isFinite) && Number.isFinite(fog.density) && fog.density>=0;
+      scene.fog=validFog ? new THREE.FogExp2(new THREE.Color().setRGB(fog.color[0],fog.color[1],fog.color[2],THREE.SRGBColorSpace),fog.density) : null;
     }
     if(exterior && current){
       landscape??=worldLandscape({THREE,scene,sun,hemi,ambient,action,model,texture,resource,place,priority,signal,
-        anisotropy:Math.max(1,Math.min(profile.maxAnisotropy||1,renderer.capabilities.getMaxAnisotropy())),
+        anisotropy:1,
         redraw(){dirty=true;nextRadar=0;},warning:status});
       current.triangles={sample:landscape.sample};
     }
@@ -594,7 +548,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     },
     zoom(delta) {
       if(!Number.isFinite(delta))return;
-      if (!remastered) {
+      if (!simpleCamera) {
         const next=nextChase(third?chase:0,delta,lens.stops);
         if(next)chase=next;
         if(Boolean(next)!==third)switchCamera();
@@ -640,7 +594,7 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
           credentials:'same-origin',
           cache:'no-store',
           redirect:'error',
-          headers:{'Content-Type':'application/json','X-Visual-Edition':profile.edition},
+          headers:{'Content-Type':'application/json'},
           body:JSON.stringify({room:next.room}),
           signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
         }).then(async res=>{
@@ -702,9 +656,9 @@ export function viewport({signal,preview,action,interact,bubbles,errors}) {
     player.visible=third;
     camera.position.copy(here);
     pitch=tiltRange(pitch);
-    if(remastered)camera.position.y+=1.62+0.017*stride*Math.sin(animation*2);
+    if(simpleCamera)camera.position.y+=1.62+0.017*stride*Math.sin(animation*2);
     camera.rotation.set(pitch,-yaw,0,'YXZ');
-    if(!remastered){
+    if(!simpleCamera){
       zoom=third?chaseZoom(zoom,Math.max(pitch,cameraDistance)):0;
       const cosYaw=Math.cos(yaw), sinYaw=Math.sin(yaw);
       const cosPitch=Math.cos(pitch), sinPitch=Math.sin(pitch);

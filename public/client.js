@@ -275,10 +275,6 @@ let selectingFolder = false;
 
 function fileIssue({ issue, detail, ready }) {
   const messages = {
-    invalidRemaster: ready
-      ? 'The remaster could not load. The original artwork is in use. Check the HD installer.'
-      : 'Check the HD files and select Check again.',
-    noRemaster: 'No HD library found. Run Install HD.cmd (or node tools/hd-library.mjs starter), then restart the gateway.',
     invalid: 'That is not a full folder path. Paste the whole path, starting with a drive letter on Windows or / on Mac and Linux (no ~ and no backslashes there).',
     drives: 'Could not list drives. Paste the installation path from File Explorer.',
     folder: 'That folder could not be opened. Check the path for typing mistakes, reconnect its drive, or choose another installation.',
@@ -294,12 +290,10 @@ function fileIssue({ issue, detail, ready }) {
     save: 'Cannot save the folder. Extract the web client to a writable folder and try again.',
   };
   const error = (Object.hasOwn(messages, issue) ? messages[issue] : undefined) || (Object.hasOwn(errors, issue) ? errors[issue] : undefined);
-  if (issue === 'noRemaster' || issue === 'invalidRemaster') return error;
   return error ? error + (ready ? ' Your current folder is still in use.' : '') : '';
 }
 
 function displayFiles(result) {
-  document.documentElement.dataset.edition = result.edition === 'hd' ? 'hd' : 'historical';
   const { ready, folder, count, archives } = result;
   filesReady = Boolean(ready);
   const section = $('client-files');
@@ -321,8 +315,7 @@ function displayFiles(result) {
   $('recheck-folder').hidden = filesReady;
   if (preset?.native) showNativeSignIn();
   $('sign-in-fields').hidden = $('sign-in-fields').disabled = !filesReady;
-  submit.disabled = $('start-classic').disabled = !filesReady || checking || !preset;
-  offerClassic();
+  submit.disabled = !filesReady || checking || !preset;
 }
 
 // With the native client installed, signing in here opens it and signs in to the game, with the
@@ -350,39 +343,6 @@ async function openNative() {
 let signingIn = false;
 let unlockTimer;
 
-// Only while the next start would be in HD: a way back to the original artwork for a computer where HD does not get far
-// enough to reach the game's own options. It saves the same choice as those options and keeps the HD files.
-const hdChoice = post => fetch(preset.native + 'hd-choice.json', {
-  mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
-  ...(post && { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SWG-HD': '1' }, body: JSON.stringify(post) }),
-}).then(async response => {
-  const now = await response.json();
-  if (!response.ok || typeof now?.hd !== 'boolean') throw new Error('internal');
-  return now;
-});
-async function offerClassic() {
-  const button = $('start-classic');
-  button.hidden = true;
-  if (!preset?.native || !filesReady) return;
-  try {
-    const now = await hdChoice();
-    button.hidden = !(now.hd && now.installed === true);
-  } catch {}
-}
-$('start-classic').onclick = async () => {
-  const button = $('start-classic');
-  if (button.disabled || !filesReady || selectingFolder || submit.disabled || signingIn) return;
-  button.disabled = true;
-  $('notice').hidden = true;
-  try {
-    if ((await hdChoice({ hd: false })).hd) throw new Error('internal');
-    button.hidden = true;
-    await openNative();
-  } catch {
-    $('notice').textContent = 'Classic could not be saved. Try again in a moment.';
-    $('notice').hidden = false;
-  } finally { button.disabled = submit.disabled; }
-};
 function lockSignIn(on) {
   clearTimeout(unlockTimer);
   signingIn = account.readOnly = $('password').readOnly = on;
@@ -645,7 +605,7 @@ function serverChanged() {
 function setServerBusy(busy) {
   serverBusy = Boolean(busy);
   for (const control of [host, port, useLocal, $('refresh'), $('check')]) control.disabled = busy;
-  submit.disabled = $('start-classic').disabled = busy || !filesReady || selectingFolder;
+  submit.disabled = busy || !filesReady || selectingFolder;
   syncSelectButtons();
 }
 

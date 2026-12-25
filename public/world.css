@@ -177,7 +177,7 @@ body:has(#world:not([hidden])) main { padding: 0; display: block }
   padding: 9px 15px; background: #06101fe6; color: #fff2d9; border-radius: 8px;
 }
 #scene-notice:empty { display: none }
-/* Offline HD subject progress shares the coordinates' line height.
+/* Progress of the scene shares the coordinates' line height.
    Clear the radar and target panel when the telemetry row is narrow. */
 #coordinates + span[role="status"] {
   font-size: 13px;

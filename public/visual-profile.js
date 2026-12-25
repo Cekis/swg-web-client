@@ -1,16 +1,9 @@
-// Capture one immutable renderer profile when the world opens. Do not inherit
-// toggles from an earlier viewport. Source defaults and operator-accessible
-// remaster choices have separate values, even on the same WebGL2 device.
-const historical = Object.freeze({
-  edition: 'historical', hd: false, antialias: false, maxAnisotropy: 1, contactShadow: false, horizontalFov: 60
+// The scene looks as the original client draws it.
+// simpleCamera and contactShadow are the camera and the soft shadow of the first browser view. Both are off, and nothing
+// on the page or in a saved file turns them on; the code for them stays.
+export const sceneProfile = Object.freeze({
+  antialias: false, simpleCamera: false, contactShadow: false, horizontalFov: 60
 });
-const remaster = Object.freeze({
-  edition: 'hd', hd: true, antialias: true, maxAnisotropy: 16, contactShadow: true, horizontalFov: 0
-});
-
-export function visualProfile(edition) {
-  return edition==='hd'?remaster:historical;
-}
 
 // Legacy Camera uses fovY = fovX * height / width. Match its projection
 // on desktop. On narrower windows retain the 4:3 vertical framing and crop

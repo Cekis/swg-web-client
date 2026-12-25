@@ -214,7 +214,7 @@ export function createOriginalActorLighting(THREE) {
   }
   function prop(part,map,detail,geo){
     const a=part?.cellProp;
-    if(!active || !a || part.actor || part.prop || part.light || part.blend ||
+    if(!active || !a || part.actor || part.light || part.blend ||
        part.wall || part.cutout || part.foliage || part.screen ||
        !map?.isTexture || map.colorSpace!==THREE.NoColorSpace ||
        !geo?.hasAttribute('normal') || geo.hasAttribute('tangent')!==a.terminal ||

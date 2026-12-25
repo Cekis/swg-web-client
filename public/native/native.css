@@ -30,26 +30,23 @@ body { display: flex; flex-direction: column; }
 #status button { font: inherit; line-height: 1.6; padding: 0 .8em; cursor: pointer; }
 #status a { color: inherit; margin-inline-start: .5em; }
 
-#graphics, #files {
+#files {
   box-sizing: border-box;
   padding: max(clamp(1rem, 4vw, 2rem), env(safe-area-inset-top, 0px)) max(clamp(1rem, 4vw, 2rem), env(safe-area-inset-right, 0px)) max(clamp(1rem, 4vw, 2rem), env(safe-area-inset-bottom, 0px)) max(clamp(1rem, 4vw, 2rem), env(safe-area-inset-left, 0px));
   max-height: 94vh; max-height: 94dvh; overflow: auto; overscroll-behavior: contain;
   color: #f5f5ef; background: #101c27; border: 1px solid #5d7387;
   border-radius: 1rem; box-shadow: 0 1rem 4rem #0008; color-scheme: dark;
 }
-#graphics { width: min(33rem, 94vw); }
 #files { width: min(44rem, 94vw); }
-#graphics::backdrop, #files::backdrop { background: radial-gradient(ellipse at top, #182f43, #070d14 80%); }
-#graphics .eyebrow, #files .eyebrow { color: #f6c678; margin: 0 0 1rem; text-transform: uppercase; letter-spacing: .16em; font-size: .75rem; }
-#graphics h1, #files h1 { margin: 0; font-size: 1.8rem; font-weight: 550; }
-#graphics-note, #graphics span, #files-note { color: #c1cedb; line-height: 1.55; }
-#graphics button, #files button {
+#files::backdrop { background: radial-gradient(ellipse at top, #182f43, #070d14 80%); }
+#files .eyebrow { color: #f6c678; margin: 0 0 1rem; text-transform: uppercase; letter-spacing: .16em; font-size: .75rem; }
+#files h1 { margin: 0; font-size: 1.8rem; font-weight: 550; }
+#files-note { color: #c1cedb; line-height: 1.55; }
+#files button {
   border: 1px solid #5d7387; border-radius: .6rem; font: inherit;
   background: #182836; color: inherit; cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-#graphics button { display: block; width: 100%; text-align: left; margin-top: .8rem; padding: 1rem; }
-#graphics button strong { display: block; margin-bottom: .35rem; font-size: 1.06rem; }
 #files > button { display: block; width: 100%; margin-top: .8rem; padding: .75rem 1rem; text-align: center; }
 #files label { display: block; margin-top: 1rem; color: #f5f5ef; font-weight: 550; }
 #profile-import-input { display: block; width: 100%; box-sizing: border-box; margin-top: .4rem; font: inherit; color: #c1cedb; }
@@ -73,16 +70,15 @@ body { display: flex; flex-direction: column; }
 }
 .swg-user-files-preview-content:empty { display: none; }
 @media (hover: hover) {
-  #graphics button:enabled:hover, #files button:enabled:hover { background: #253643; border-color: #f6c678; }
+  #files button:enabled:hover { background: #253643; border-color: #f6c678; }
 }
-#graphics button:enabled:active, #files button:enabled:active { background: #2c4050; border-color: #f6c678; }
-#graphics button:focus-visible, #files button:focus-visible, #profile-import-input:focus-visible, .swg-user-files-preview-content:focus-visible, #perf-open:focus-visible, #perf button:focus-visible { outline: 2px solid #f6c678; outline-offset: 2px; }
-#graphics button:disabled, #files button:disabled, #profile-import-input:disabled { opacity: .65; cursor: default; }
+#files button:enabled:active { background: #2c4050; border-color: #f6c678; }
+#files button:focus-visible, #profile-import-input:focus-visible, .swg-user-files-preview-content:focus-visible, #perf-open:focus-visible, #perf button:focus-visible { outline: 2px solid #f6c678; outline-offset: 2px; }
+#files button:disabled, #profile-import-input:disabled { opacity: .65; cursor: default; }
 @media (max-height: 580px) {
-  #graphics, #files { padding: max(1rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px)); }
-  #graphics .eyebrow, #files .eyebrow { margin-bottom: .5rem; }
-  #graphics h1, #files h1 { font-size: 1.35rem; }
-  #graphics button { padding: .7rem; margin-top: .6rem; }
+  #files { padding: max(1rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px)); }
+  #files .eyebrow { margin-bottom: .5rem; }
+  #files h1 { font-size: 1.35rem; }
   #files > button { padding: .55rem .8rem; margin-top: .6rem; }
   .swg-user-files-list, .swg-user-files-preview-content { max-height: 9rem; }
 }
@@ -98,18 +94,18 @@ body { display: flex; flex-direction: column; }
 #perf pre { font: 12px ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 .75rem; }
 #perf button { margin-right: .5rem; }
 @media (prefers-contrast: more) {
-  #graphics, #files, #graphics button, #files button, .swg-user-files, .swg-user-files-preview-content { border-color: #c1cedb; }
+  #files, #files button, .swg-user-files, .swg-user-files-preview-content { border-color: #c1cedb; }
   #perf-open { opacity: 1; background: #101c27; color: #f5f5ef; border: 1px solid #f5f5ef; }
 }
 @media (forced-colors: active) {
-  #canvas:focus-visible, #graphics button:focus-visible, #files button:focus-visible, #profile-import-input:focus-visible, .swg-user-files-preview-content:focus-visible, #perf-open:focus-visible, #perf button:focus-visible { outline-color: Highlight; }
-  #graphics::backdrop, #files::backdrop, #perf::backdrop { background: Canvas; }
+  #canvas:focus-visible, #files button:focus-visible, #profile-import-input:focus-visible, .swg-user-files-preview-content:focus-visible, #perf-open:focus-visible, #perf button:focus-visible { outline-color: Highlight; }
+  #files::backdrop, #perf::backdrop { background: Canvas; }
   #status.error { border-inline-start: 4px double CanvasText; }
-  #graphics button:disabled, #files button:disabled, #profile-import-input:disabled { opacity: 1; color: GrayText; border-color: GrayText; }
+  #files button:disabled, #profile-import-input:disabled { opacity: 1; color: GrayText; border-color: GrayText; }
   .swg-user-files-categories button[aria-pressed="true"], .swg-user-files-list button[aria-current="true"],
   #files .swg-user-files-categories button[aria-pressed="true"], #files .swg-user-files-list button[aria-current="true"] { background: Highlight; color: HighlightText; border-color: Highlight; }
   #perf-open { opacity: 1; border: 1px solid ButtonBorder; }
 }
 @media (forced-colors: active) and (hover: hover) {
-  #graphics button:enabled:hover, #files button:enabled:hover { border-color: Highlight; }
+  #files button:enabled:hover { border-color: Highlight; }
 }

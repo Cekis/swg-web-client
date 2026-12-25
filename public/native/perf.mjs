@@ -202,7 +202,7 @@ export function rendererString(make = () => new OffscreenCanvas(1, 1)) {
 
 // Only options that change the picture, from an allow-list. Values are kept only when they are
 // short tokens (sizes, modes), never free text.
-const PICTURE_PARAMS = ['render', 'present', 'terrain', 'water', 'quality', 'preset', 'opfs'];
+const PICTURE_PARAMS = ['present', 'water', 'quality', 'preset', 'opfs'];
 export function pictureOptions(search, extra = {}) {
   const out = {};
   let params;
