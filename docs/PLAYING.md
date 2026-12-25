@@ -112,7 +112,7 @@ Open the game's graphics options and turn on **HD models and textures**.
 
 ### If you already have HD files
 
-- **A download from an earlier version of this client**, finished or not, goes on where it was; a paused one when you resume it. If you put the new version in another folder, move `runtime/hd-files/` there first. After a finished one, 7.7 GB are still missing, and 31 GB of free disk space are needed. Until they are there the game uses the original artwork.
+- **A download from an earlier version of this client**, finished or not, goes on where it was; a paused one when you resume it. If you put the new version in another folder, move `runtime/hd-files/` there first. After a finished one, 7.7 GB are still missing, and 31 GB of free disk space are needed. Until they are there the game uses the original artwork. Files of the earlier version that this one does not use stay in the folder; the client does not delete them.
 - **Packs from the installer** (`Install HD.cmd`): turn on HD in the game as above. The client copies what fits from your packs and downloads only the rest. It looks for complete `akilleez_hd_*.tre` files in your game folder and in the installer's folder: the one named in `hd-library.json` next to `server.js` (copy that file if you put the new version in another folder), otherwise the usual `.swg-web-client` folder in your user profile. The copies need the same free disk space as a download. When HD is complete, you can delete the installer's folder, unless you use the first browser client, which reads its packs from there.
 
 ### Install HD packs for the first browser client

@@ -73,7 +73,7 @@ test('a finished earlier download: the game starts on the original files, fetche
   assert.deepEqual(await g.start(), { edition: 'source', names: ['stock.tre'] });
   const done = await g.complete(); assert.deepEqual([done.hd, done.leftOut, done.bytesDone], [true, 0, 5 * 90000 + s.recipe]);
   assert.deepEqual([...new Set(s.asked)], [s.file], 'only the recipe'); await g.right();
-  assert.equal(readdirSync(join(s.d, 'cache'), { recursive: true }).filter(f => /[0-9a-f]{32}$/.test(f)).length, 6, 'the file no list names is gone');
+  assert.equal(readdirSync(join(s.d, 'cache'), { recursive: true }).filter(f => /[0-9a-f]{32}$/.test(f)).length, 7, 'the file only the earlier list names stays');
 });
 
 test('a half-finished earlier download goes on by itself; a paused one waits for the player', async t => {

@@ -82,8 +82,25 @@ test('a redirect to a host that is not on the list is refused', async t => {
 });
 test('restart: finished files are there without the network; a half-written one is not', async t => {
   const { make, cacheDir, srv } = await setup(t), s = make(); s.want([0]); s.start(); await until(() => s.isReady(0, 0)); s.stop();
-  const d = readdirSync(cacheDir)[0]; writeFileSync(join(cacheDir, d, 'f'.repeat(32) + '.part'), 'x'); const before = srv.stats.requests;
-  const again = make(); assert.ok(again.isReady(0, 0)); assert.equal(srv.stats.requests, before); assert.ok(!existsSync(join(cacheDir, d, 'f'.repeat(32) + '.part')));
+  const d = readdirSync(cacheDir)[0], half = readdirSync(join(cacheDir, d))[0] + '.part'; writeFileSync(join(cacheDir, d, half), 'x'); const before = srv.stats.requests;
+  const again = make(); assert.ok(again.isReady(0, 0)); assert.equal(srv.stats.requests, before); assert.ok(!existsSync(join(cacheDir, d, half)));
+});
+test('a changed list with a complete old set deletes nothing: the old list still finds every file', async t => {
+  const { make, cacheDir, index } = await setup(t), old = make({ limit: 1e12 }); old.start('full'); await until(() => old.complete()); old.stop(); await old.idle();
+  const files = () => readdirSync(cacheDir, { recursive: true }).filter(f => /[0-9a-f]{32}/.test(f)).sort(), before = files(); assert.equal(before.length, 6);
+  // The new list has one pack, and one of its files is new. Its limit is smaller than what the old set takes.
+  const data = pack([['a.dds', randomBytes(400)]]), head = data.subarray(0, 36), table = data.subarray(head.readUInt32LE(12)), row = index.packs[1];
+  const next = readIndex(writeIndex({ tag: 'made-up.2', packs: [{ name: 'akilleez_hd_next_01.tre', bytes: data.length, priority: 60, head, table, checks: digest(data.subarray(36, 436)), deps: Buffer.alloc(0) },
+    { name: row.name, bytes: row.bytes, priority: 61, head: row.head, table: row.table, checks: row.checks, deps: Buffer.alloc(0) }] }));
+  const now = createHdStream({ index: next, cacheDir, limit: 100000, freeBytes: () => 1e12 });
+  assert.deepEqual(files(), before); assert.equal(now.complete(), false); assert.ok(now.isReady(1, 1), 'a file both lists name is used');
+  const { cacheBytes, otherFiles, otherBytes } = now.size(); assert.deepEqual([cacheBytes, otherFiles, otherBytes], [70900, 4, 405200]);
+  const back = make({ limit: 1e12 }); assert.ok(back.complete()); assert.equal(back.size().otherFiles, 0);
+});
+test('broken files of this list are deleted, files and half files of another list are not', async t => {
+  const { make, cacheDir } = await setup(t), s = make(); s.start('full'); await until(() => s.complete()); s.stop(); await s.idle();
+  const d = readdirSync(cacheDir)[0], cut = join(cacheDir, d, readdirSync(join(cacheDir, d))[0]), other = join(cacheDir, d, 'f'.repeat(32)); writeFileSync(cut, 'cut'); writeFileSync(other, 'other'); writeFileSync(other + '.part', 'half');
+  const again = make(); assert.equal(existsSync(cut), false); assert.equal(again.complete(), false); assert.ok(existsSync(other) && existsSync(other + '.part')); assert.equal(again.size().otherBytes, 9);
 });
 test('the limit stops new files while running and trims the oldest at the next start', async t => {
   const { make, cacheDir, index } = await setup(t), s = make({ limit: 350000 }); s.want([2]); s.start(); await until(() => s.isReady(0, 2));

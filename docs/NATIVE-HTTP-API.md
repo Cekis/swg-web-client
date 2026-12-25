@@ -201,7 +201,8 @@ Optional local frame-telemetry sink backed by [native-perf-log.js](../lib/native
 For players who have only their own game. The app ships a file list (`hd/list-recipes.bin`) with the size, place and SHA-256
 prefix of every HD file. The player chooses HD in the game's graphics options; the whole set is then downloaded in the
 background while the game runs on the original files. It is used from the next start, once every file is complete and
-checked. Files go to `runtime/hd-files/` (or `SWG_HD_CACHE`), never to the game folder. `SWG_HD_STREAM=0` turns it off. Writing, reading back and building
+checked. Files go to `runtime/hd-files/` (or `SWG_HD_CACHE`), never to the game folder. Files there that the list does
+not name (the download of another version of the client) are never deleted; only broken or half files of the current list are. `SWG_HD_STREAM=0` turns it off. Writing, reading back and building
 (`lib/hd-build-worker.js`) happen off the main thread, which carries the running game's network traffic.
 The archive manifest names the packs in `mount`; the page's `hd_packs.cfg` adds them, so no settings file changes.
 
