@@ -48,10 +48,14 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 - `external/3rd/application/UiFontBuilder`
 - `external/3rd/application/UnicodeTester`
 
-## Files held (749)
+## Files held (753)
 
 | Path | Why held |
 |---|---|
+| `graphics/webgl/draw/ContactBytes.inc` | generated table; not cleared for publishing |
+| `graphics/webgl/source/ProfileBytes.inc` | generated table; not cleared for publishing |
+| `graphics/webgl/translator/Assembly.inc` | generated table; not cleared for publishing |
+| `graphics/webgl/translator/Layouts.inc` | generated table; not cleared for publishing |
 | `graphics/webgl/draw/GradeCatalog.inc` | table of the original game's file names and sizes; only a test build includes it |
 | `graphics/webgl/draw/GradeShader.inc` | translated from the remaster's compiled color grading programs; the owner decides |
 | `graphics/webgl/draw/Published.frag` | translated from the remaster's compiled color grading programs; the owner decides |
@@ -801,6 +805,8 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 | `tools/hd-parity/rows/MT-assist/check_mt.py` | undecided QA control |
 | `tools/hd-parity/rows/UNOWNED2/check_u2.py` | undecided QA control |
 | `tools/hd-parity/rows/UNOWNED2/run-check.sh` | undecided QA control |
+
+Not named one by one: four files of the excluded `external/3rd/library/dpvs` that were changed for this port, and some test programs, test data and results that belong to `tools/hd-parity/rows`.
 
 ## Changed in the current build, not published yet (40)
 
