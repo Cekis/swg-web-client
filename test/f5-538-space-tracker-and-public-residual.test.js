@@ -1025,3 +1025,67 @@ test('lib/scene.js: handles building without rotation and missing actor during t
   map.delete('100');
   assert.doesNotThrow(() => scene.tick(250));
 });
+
+test('an error about the server stays while the page looks at the server choice again', async () => {
+  const { doc, win, get } = createDomHarness();
+  const saved = ['document', 'window', 'location', 'history', 'fetch', 'setInterval'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  let look, back, answer = [{ error: 'nameNotFound' }, 400], blocked = null;
+  doc.addEventListener = (type, f) => { if (type === 'visibilitychange') back = f; };
+  globalThis.document = doc;
+  globalThis.window = win;
+  win.location = globalThis.location = { hash: '', pathname: '/', assign() {} };
+  globalThis.history = { replaceState() {} };
+  globalThis.setInterval = (f) => { look = f; return 1; };
+  const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const first = { ip: '203.0.113.5', port: 44453 };
+  globalThis.fetch = async (url, init = {}) => {
+    if (url === '/api/target') return reply({ host: '', port: '', native: '/native/' });
+    if (url === '/api/game-files') return reply({ ready: true, folder: '/Games/SWG', count: 10, archives: 2, edition: 'historical' });
+    if (url === '/api/allow-server') return reply(...answer);
+    if (url === '/api/select-server') return init.method === 'POST' ? reply(...answer) : reply({ selected: first, blocked });
+    return reply({ error: 'internal' }, 500);
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  const note = get('server-selected-note');
+  const stays = async (words) => {
+    assert.match(note.textContent, words);
+    await look();
+    assert.match(note.textContent, words, 'the look every three seconds');
+    back();
+    await settle();
+    assert.match(note.textContent, words, 'back from another tab');
+    assert.equal(note.hidden, false);
+  };
+  try {
+    await importWithPublicStubs(CLIENT_FIXTURE_URL + '-message-stays');
+    await settle();
+    assert.equal(note.textContent, 'Selected: 203.0.113.5:44453');
+    get('login-host').value = 'no-such-name.example.org';
+    get('login-port').value = '44453';
+    get('select-server').onclick();
+    await settle();
+    await stays(/name was not found/);
+    get('login-host').value = '';
+    get('select-server').onclick();
+    await settle();
+    await stays(/^Enter an IPv4 address/);
+    // The looks go on: a blocked address is still told, and a refusal to allow it stays as well.
+    blocked = { ip: '203.0.113.9' };
+    await look();
+    assert.match(get('blocked-server-text').textContent, /203\.0\.113\.9/);
+    answer = [{ error: 'busy' }, 409];
+    get('allow-blocked-server').onclick();
+    await settle();
+    await stays(/^Another check is in progress/);
+    // A server that is accepted takes the message away.
+    blocked = null;
+    answer = [{ selected: first }];
+    get('login-host').value = '203.0.113.5';
+    get('select-server').onclick();
+    await settle();
+    assert.equal(note.textContent, 'Selected: 203.0.113.5:44453');
+  } finally {
+    win.dispatchEvent('pagehide');
+    for (const [k, desc] of saved) desc ? Object.defineProperty(globalThis, k, desc) : delete globalThis[k];
+  }
+});

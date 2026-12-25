@@ -123,7 +123,8 @@ function syncSelectButtons() {
   $('allow-blocked-server').disabled = disabled || !blockedServerIp;
 }
 
-function renderServerChoice() {
+// chosen: the player has just chosen this server. Every other look leaves an error message where it stands.
+function renderServerChoice(chosen = false) {
   const note = $('server-selected-note');
   const bar = $('blocked-server-bar');
   const text = $('blocked-server-text');
@@ -132,8 +133,10 @@ function renderServerChoice() {
     const game = [selectedServer.connectionIp, ...(Array.isArray(selectedServer.named) ? selectedServer.named : [])]
       .filter(ip => typeof ip === 'string' && ip);
     const extra = game.length ? ' · Game: ' + [...new Set(game)].join(', ') : '';
-    note.textContent = 'Selected: ' + selectedServer.ip + ':' + selectedServer.port + extra;
-    note.hidden = false;
+    if (chosen || !note.textContent || note.textContent.startsWith('Selected: ')) {
+      note.textContent = 'Selected: ' + selectedServer.ip + ':' + selectedServer.port + extra;
+      note.hidden = false;
+    }
   } else {
     stopSelectPoll();
     if (!note.textContent || note.textContent.startsWith('Selected: ')) {
@@ -209,7 +212,7 @@ async function chooseServerForPlay() {
     if (res.ok && res.data.selected) {
       selectedServer = res.data.selected;
       blockedServerIp = null;
-      renderServerChoice();
+      renderServerChoice(true);
       startSelectPoll();
       return true;
     } else {
@@ -241,7 +244,7 @@ async function approveBlockedServer() {
     if (res.ok && res.data.selected) {
       selectedServer = res.data.selected;
       blockedServerIp = null;
-      renderServerChoice();
+      renderServerChoice(true);
     } else {
       const msg = res.data?.error === 'blockedAddress' && typeof res.data?.message === 'string'
         ? res.data.message
