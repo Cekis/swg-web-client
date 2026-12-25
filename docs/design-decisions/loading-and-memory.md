@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-110 decisions. Still makes sense: 50 yes, 40 partly, 19 no, 1 unknown.
+107 decisions. Still makes sense: 48 yes, 40 partly, 18 no, 1 unknown.
 
 **Systems:** [Archives and search order](#archives-and-search-order) · [Opening and unpacking files](#opening-and-unpacking-files) · [File reading thread](#file-reading-thread) · [Background loader](#background-loader) · [Preload lists](#preload-lists) · [Textures](#textures) · [Shaders and effects](#shaders-and-effects) · [Other caches and unloading](#other-caches-and-unloading) · [Memory manager](#memory-manager) · [Loading screens and scene changes](#loading-screens-and-scene-changes) · [Options and save files](#options-and-save-files) · [Browser file layer](#browser-file-layer) · [Meshes, skeletons and animations](#meshes-skeletons-and-animations) · [Structured data files (Iff)](#structured-data-files-iff) · [Buildings and interiors](#buildings-and-interiors) · [Interface settings, chat and character files](#interface-settings-chat-and-character-files) · [Threads](#threads) · [Data tables and texts](#data-tables-and-texts) · [Moving geometry buffers](#moving-geometry-buffers) · [Music and sound loading](#music-and-sound-loading)
 
@@ -72,7 +72,7 @@
 - **Gain:** not known, one-time
 - **Effort:** S
 - **Risk:** low
-- **Where:** shared/library/sharedFile/src/shared/TreeFile.cpp:84-191; hd-v29/custom.cfg
+- **Where:** shared/library/sharedFile/src/shared/TreeFile.cpp:84-191
 - **Recommendation:** keep
 
 ### <a name="load-05"></a>LOAD-05: Archive index compressed on disk and expanded at startup
@@ -372,24 +372,6 @@
 - **Where:** shared/library/sharedFile/src/shared/AsynchronousLoader.cpp:357-380; evidence/lists.py (counts), detail and skin-group files scanned separately
 - **Recommendation:** modernise; ask Akilleez if a delay is visible
 
-### <a name="load-22"></a>LOAD-22: HD textures and shaders missing from the list
-
-**Still makes sense: no** · Port
-
-- **What it does:** 11,049 of 34,721 HD textures and none of 6,138 HD shaders are listed, so the rest load on the game thread.
-- **Why:** counted; list predates HD
-- **Does the reason still hold:** no
-- **If it changed, a player would notice:** Fewer hitches
-- **Modern way:** PERF-STREAM name reading
-- **Must stay the same:** Same textures
-- **How to prove it:** Harness
-- **Gain:** not known in frames
-- **Effort:** M
-- **Risk:** as above
-- **Owner or related work:** PERF-STREAM
-- **Where:** evidence/lists.py
-- **Recommendation:** modernise (in progress)
-
 ### <a name="load-23"></a>LOAD-23: Postpone when too much is waiting
 
 **Still makes sense: partly** · Limit
@@ -588,7 +570,7 @@
 - **Must stay the same:** No late cursor or player
 - **Effort:** S
 - **Risk:** low
-- **Where:** hd-v29/preload.cfg; PreloadedAssetManager.cpp; Game.cpp:602-618
+- **Where:** PreloadedAssetManager.cpp; Game.cpp:602-618
 - **Recommendation:** keep
 
 ### <a name="load-35"></a>LOAD-35: Space assets dropped on the ground
@@ -659,23 +641,8 @@
 - **How to prove it:** Config check
 - **Effort:** S
 - **Risk:** Raising it lowers detail
-- **Where:** client/library/clientGraphics/src/shared/ConfigClientGraphics.cpp:116-117; remaster\_gfx.cfg
+- **Where:** client/library/clientGraphics/src/shared/ConfigClientGraphics.cpp:116-117
 - **Recommendation:** keep at 0
-
-### <a name="load-39"></a>LOAD-39: HD startup texture tier
-
-**Still makes sense: yes** · Limit
-
-- **What it does:** A tier caps texture size at 512 \<\< tier; tier 3 gives 4096. The graphics option can lower it.
-- **Why:** counted; added by HD; reason inferred as video memory
-- **Does the reason still hold:** partly
-- **If it changed, a player would notice:** Blurrier if lowered
-- **Must stay the same:** Never below the chosen tier
-- **How to prove it:** evidence/dds.py: read the header of all 34,721 HD textures; the largest is 2,048
-- **Effort:** S
-- **Risk:** Detail loss
-- **Where:** client/library/clientGraphics/src/win32/Graphics.cpp:371, 706; Texture.cpp:374
-- **Recommendation:** keep; it limits nothing today
 
 ### <a name="load-40"></a>LOAD-40: Cube maps lose sizes on one old card
 
@@ -774,24 +741,6 @@
 - **Effort:** S
 - **Risk:** low
 - **Where:** ShaderEffectList.cpp:123-127
-- **Recommendation:** keep
-
-### <a name="load-103"></a>LOAD-103: Compiled shader cache on disk (native HD)
-
-**Still makes sense: yes** · Port
-
-- **What it does:** New HD shaders are stored compiled, under a name made from their content.
-- **Why:** stated in the file header
-- **Does the reason still hold:** yes
-- **If it changed, a player would notice:** Nothing
-- **Modern way:** none natively; the browser links its programs again each session
-- **Must stay the same:** Same shaders
-- **How to prove it:** Second start timing
-- **Gain:** not known natively
-- **Effort:** S
-- **Risk:** Stale entry, prevented by the content name
-- **Owner or related work:** GFX-SHADERS
-- **Where:** Direct3d9\_ShaderCache.cpp; Direct3d9\_VertexShaderData.cpp:397-414
 - **Recommendation:** keep
 
 ### <a name="load-104"></a>LOAD-104: Shader programs skipped on very old cards
@@ -907,7 +856,7 @@
 - **Effort:** S
 - **Risk:** Sounds fail if too low
 - **Owner or related work:** AUDIO
-- **Where:** hd-v29/user.cfg:51; Audio.cpp:1381-1385; swg-nextgen tools/miles-bridge/README.md:574-580
+- **Where:** Audio.cpp:1381-1385; swg-nextgen tools/miles-bridge/README.md:574-580
 - **Recommendation:** keep
 
 ### <a name="load-52"></a>LOAD-52: Fewer sound variants on small PCs
@@ -1146,7 +1095,7 @@
 - **How to prove it:** Compare the two config sets
 - **Effort:** S
 - **Risk:** low
-- **Where:** client-x64/options.cfg:7; client-x64/user.cfg:20-22; hd-v29/options.cfg:7, user.cfg:16-18; ConfigClientGame.cpp:1005-1018; SwgClientSetup/src/win32/Options.cpp:612-626
+- **Where:** client-x64/options.cfg:7; client-x64/user.cfg:20-22; ConfigClientGame.cpp:1005-1018; SwgClientSetup/src/win32/Options.cpp:612-626
 - **Recommendation:** keep; no decision needed from Akilleez for parity. The fork launch arguments do not set it (native-app.js:35); some lab test runs also pass it
 
 ### <a name="load-89"></a>LOAD-89: Space loading page

@@ -5,10 +5,10 @@ the Win32 emulation layer, the patched engine files, the replacement subsystems,
 tooling. The web client in the rest of this repository (`public/native/boot.mjs`, `lib/native-app.js`) loads the
 `SwgClient.wasm` this produces.
 
-**What is here.** The code, published whole with its original notices: `source/` holds the engine, game, HD Remaster
-(`nextgen/`) and library source as the port builds it (the HD release cut with our layers on top), and `platform/`,
-`patches/` and `replacement/` hold the port's own layers. Not here: game assets (your client supplies stock data,
-the HD Remaster releases supply ours), proprietary third-party SDKs, binaries, files over 5 MB, and a few files
+**What is here.** The code, published whole with its original notices: `source/` holds the engine, game, renderer
+additions (`nextgen/`) and library source as the port builds it, and `platform/`, `patches/` and `replacement/` hold
+the port's own layers. The engine source is shared with an HD version of the game; this repository offers Classic
+only. Not here: game assets (your client supplies them), proprietary third-party SDKs, binaries, files over 5 MB, and a few files
 that wire in lab-only QA controls the owner has not ruled on. `HELD.md` lists every held file and excluded SDK.
 
 The port is an **overlay**: `overlay.sh` builds a source tree from a base client source tree, then lays `platform/` and
@@ -22,7 +22,7 @@ below). The scripts check for them first and stop with one sentence that names t
 | Path | What it is |
 |---|---|
 | `platform/` | Our files: Win32 API emulation (`wasm/win32`), winsock over WebSocket relay (`wasm/winsock`), 16-bit wchar CRT (`wasm/wchar`), user file system (`wasm/userfs`), SSE/intrin shims (`wasm/include`), and Linux/wasm counterparts of engine platform files (`engine/`, `external/`, `game/`). |
-| `source/` | The engine (`engine/`), game (`game/`), HD Remaster (`nextgen/`) and library (`external/ours`, open-source `external/3rd`) source of the frozen tree the build uses: the HD release cut with `platform/` and `patches/` already laid over it. |
+| `source/` | The engine (`engine/`), game (`game/`), renderer additions (`nextgen/`) and library (`external/ours`, open-source `external/3rd`) source of the frozen tree the build uses, with `platform/` and `patches/` already laid over it. |
 | `patches/` | Whole-file replacements of upstream engine files, laid over the upstream tree; each is a compile fix that must not change native behaviour (original notices kept). |
 | `replacement/` | Replacement subsystems: `clientAudio` (miniaudio/WebAudio in place of Miles), `clientGraphics` Bink movie path (FFmpeg), their tests and parity rigs, and the overlay script that lays them in. |
 | `flags.sh` | Every compiler and linker flag, with the reason for each. Pinned into each freeze as `FLAGS.sh`. |
@@ -42,16 +42,12 @@ git-ignored):
 mkdir -p logs && ln -s ../tools/hd-parity logs/hd-parity && ln -s ../tools/wasm64-audit logs/wasm64-audit
 ```
 
-## Game data: your client, plus the HD Remaster releases
+## Game data: your client
 
 This repository is code only. It ships no game assets.
 
 - **Stock client:** you supply your own SWG client installation. Nothing from it (`.tre`, `.toc`, `.iff`, textures,
   sounds) is ever committed here.
-- **HD Remaster assets:** these come from this fork's GitHub release `akilleez-hd-web-preview.1`, not from the
-  repository tree. The client downloads them itself: 62.1 GB, from which it makes 8 of the 35 packs on the player's
-  computer; 67.9 GB on disk when finished, 90 GB free to begin. See [HD packs](../docs/PLAYING.md#hd-packs). No release
-  contains the built client.
 
 ## Third-party SDKs and their replacements
 
@@ -143,7 +139,7 @@ Each of these stops with one sentence that names what is missing and why:
   undecided QA controls (`HELD.md`), in `clientGame` and `swgClientUserInterface`.
 - `build-graphics-set.sh` stops for the same reason in `clientGraphics` and `clientTerrain`.
 - `graphics/webgl/build.sh` stops because three of the files it includes are withheld: they are derived from the original
-  game's data or from compiled remaster shaders (`graphics/webgl/README.md`).
+  game's data or from compiled shaders (`graphics/webgl/README.md`).
 - `app/build-app.sh` stops without `TERRAIN_SET` (the folder `build-graphics-set.sh` made) or `GRAPHICS_STUB`.
 
 Outside the lab, `run-row-checks.sh` and the parity ratchet say they are skipped: they compare against the native

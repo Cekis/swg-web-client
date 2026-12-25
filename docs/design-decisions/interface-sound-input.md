@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-159 decisions. Still makes sense: 75 yes, 56 partly, 22 no, 6 unknown.
+157 decisions. Still makes sense: 75 yes, 55 partly, 21 no, 6 unknown.
 
 **Systems:** [Interface drawing](#interface-drawing) · [Text and names](#text-and-names) · [Radar, maps and 3D windows](#radar-maps-and-3d-windows) · [Chat and lists](#chat-and-lists) · [Sound](#sound) · [Particles and effects](#particles-and-effects) · [Input](#input) · [Options and detected defaults](#options-and-detected-defaults)
 
@@ -267,7 +267,7 @@
 - **Gain:** none in speed
 - **Effort:** L
 - **Risk:** letter shapes would change slightly
-- **Where:** CuiManager.cpp:382; ConfigClientUserInterface.cpp:208; remaster\_gfx.cfg:73-74
+- **Where:** CuiManager.cpp:382; ConfigClientUserInterface.cpp:208
 - **Recommendation:** Keep 2.0. Ask Akilleez about sharper letters, and see the decision on the scale slider that does nothing.
 
 ### <a name="uifx-17"></a>UIFX-17: Names and speech bubbles are not enlarged
@@ -1414,7 +1414,7 @@
 - **Gain:** none in speed
 - **Effort:** S
 - **Risk:** changes the sound for stereo users
-- **Where:** app/cfg/hd-v29/options.cfg; NOTES-audio.md:121,157-167; deficiency AV-24
+- **Where:** NOTES-audio.md:121,157-167; deficiency AV-24
 - **Recommendation:** Ask Akilleez which default the public version should have.
 
 ### <a name="uifx-66"></a>UIFX-66: Music is chosen by place, time and events with one-second fades
@@ -1894,33 +1894,6 @@
 - **Where:** ParticleTexture.cpp:318-343
 - **Recommendation:** Keep.
 
-### <a name="uifx-147"></a>UIFX-147: Marks on the ground are an optional HD addition, switched off
-
-**Still makes sense: partly** · Port · [Question 40](README.md#decisions-for-akilleez)
-
-- **What it does:** Scorch marks, footprints and blood can be projected on the ground: 256 marks, 96 corners each, seen to 180 m. The shipped setting is off.
-- **Why:** Added by the HD project; the original game did not have it here.
-- **Basis for the reason:** counted
-- **Original limit:** 256 marks; 180 m
-- **Does the reason still hold:** Partly. It changes the picture, so it is Akilleez's decision.
-- **If it changed, a player would notice:** New marks after explosions.
-- **Must stay the same:** the whole behaviour
-- **Where:** GroundScene.cpp:1110-1126; ProjectedDecalManager.h:190-205; nextgen.cfg (enableProjectedDecals=false)
-- **Recommendation:** Keep off. Earlier the browser could switch it on at the next start and native could not (R2-HDNG-03).
-
-### <a name="uifx-148"></a>UIFX-148: Ground marks are chosen by words in the effect name
-
-**Still makes sense: no** · Port
-
-- **What it does:** Names containing "explosion", "blaster", "footstep" or "blood" each give one kind of mark. Footprints always point the same way.
-- **Why:** Quick to add without new data (inferred).
-- **Basis for the reason:** behaviour counted, reason inferred
-- **Does the reason still hold:** No. Unrelated effects can match, and footprints ignore the walking direction.
-- **If it changed, a player would notice:** Marks that fit the effect.
-- **Must stay the same:** the whole behaviour
-- **Where:** GroundScene.cpp:690-720
-- **Recommendation:** Improve only if Akilleez wants the feature on.
-
 ### <a name="uifx-149"></a>UIFX-149: Wetness, snow and wind build up and fade at their own speeds
 
 **Still makes sense: yes** · Port · [Question 40](README.md#decisions-for-akilleez)
@@ -2039,7 +2012,7 @@
 - **Effort:** M
 - **Risk:** switching between locked and unlocked mouse
 - **Owner or related work:** input (INP-04)
-- **Where:** CuiLayer\_CursorInterface.cpp:169-193; remaster\_gfx.cfg (useHardwareMouseCursor=0); deficiency INP-04, GFX-023
+- **Where:** CuiLayer\_CursorInterface.cpp:169-193; deficiency INP-04, GFX-023
 - **Recommendation:** Ask Akilleez, then the input lane: release the lock in menus and show the game's own pointer picture.
 
 ### <a name="uifx-96"></a>UIFX-96: Left-handed mouse swap is done by the engine
@@ -2177,7 +2150,7 @@
 - **Gain:** none: protects quality
 - **Effort:** S
 - **Risk:** slower for players on low presets if those change too
-- **Where:** SwgCuiOptGraphics.cpp:646,655,656,882; ClientProceduralTerrainAppearance.cpp:178-206,335-353; remaster\_gfx.cfg:46,48,67; logs/modernize/EFFECTIVE-SETTINGS.tsv
+- **Where:** SwgCuiOptGraphics.cpp:646,655,656,882; ClientProceduralTerrainAppearance.cpp:178-206,335-353; logs/modernize/EFFECTIVE-SETTINGS.tsv
 - **Recommendation:** Ask Akilleez: which native version should the browser match for view, bush and grass distance, and may a preset lower the view below it?
 
 ### <a name="uifx-101"></a>UIFX-101: "Defaults" for plants ignores the shipped distances
@@ -2254,7 +2227,6 @@
 - **How to prove it:** List effective settings before and after
 - **Effort:** S
 - **Risk:** low
-- **Where:** app/cfg/hd-v29/options.cfg and DERIVATION
 - **Recommendation:** Clean up when the public defaults are decided.
 
 ### <a name="uifx-106"></a>UIFX-106: Several new checkboxes do nothing in the browser
@@ -2345,7 +2317,7 @@
 - **Gain:** a working option, not frame time
 - **Effort:** S
 - **Risk:** medium: windows must stay on screen
-- **Where:** SwgCuiOptGraphics.cpp:690-707,1049-1051; NextGenOptionsBridge.cpp; remaster\_gfx.cfg:73-74
+- **Where:** SwgCuiOptGraphics.cpp:690-707,1049-1051; NextGenOptionsBridge.cpp
 - **Recommendation:** Ask Akilleez: connect the slider, and which size should each screen start with?
 
 ### <a name="uifx-155"></a>UIFX-155: Settings named in a file beat the player's saved choice at each start

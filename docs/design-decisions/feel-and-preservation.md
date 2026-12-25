@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-145 decisions. Still makes sense: 94 yes, 39 partly, 11 no, 1 unknown.
+143 decisions. Still makes sense: 92 yes, 39 partly, 11 no, 1 unknown.
 
 **Systems:** [Frame clock and order](#frame-clock-and-order) · [Cameras](#cameras) · [Movement and network smoothing](#movement-and-network-smoothing) · [Ships](#ships) · [Animation](#animation) · [Particles and effects](#particles-and-effects) · [Space content and seeds](#space-content-and-seeds) · [World generation](#world-generation) · [Terrain and draw order](#terrain-and-draw-order) · [Light, sky, water and picture](#light-sky-water-and-picture) · [Combat and scripts](#combat-and-scripts) · [Interface](#interface) · [Sound](#sound) · [Loading](#loading) · [Radar, target brackets, reticle](#radar-target-brackets-reticle) · [Fonts and text drawing](#fonts-and-text-drawing) · [Chat windows, tabs, filters and key binding pages](#chat-windows-tabs-filters-and-key-binding-pages) · [Flying creatures, mounts on foot, swimming](#flying-creatures-mounts-on-foot-swimming) · [Shadows and blob shadows](#shadows-and-blob-shadows) · [Space sky, stars, planets, clouds](#space-sky-stars-planets-clouds) · [Rivers, roads and flattening layers](#rivers-roads-and-flattening-layers) · [Crafting, housing, trading and quest pages](#crafting-housing-trading-and-quest-pages) · [Gestures, moods and social animation](#gestures-moods-and-social-animation) · [Lightsaber blades and collisions](#lightsaber-blades-and-collisions)
 
@@ -91,7 +91,7 @@
 - **Must stay the same:** The 1 s limit.
 - **How to prove it:** app/tests/tick\_test covers the platform clock; add one case with a 5 s gap: frame time exactly 1.0 s.
 - **Risk:** high if changed
-- **Where:** SL/sharedFoundation/src/shared/Clock.cpp:192-300; game/client/application/SwgClient/src/win32/ClientMain.cpp:298; app/cfg/hd-v29/user.cfg
+- **Where:** SL/sharedFoundation/src/shared/Clock.cpp:192-300; game/client/application/SwgClient/src/win32/ClientMain.cpp:298
 - **Recommendation:** keep.
 
 ### <a name="keep-06"></a>KEEP-06: Frame time is held while focus was just lost
@@ -127,7 +127,7 @@
 - **How to prove it:** Frame log on a fast scene: no frame shorter than 6.9 ms.
 - **Risk:** high if changed
 - **Owner or related work:** perf-fanout loop; ALL.tsv BH-03
-- **Where:** SL/sharedFoundation/src/shared/Clock.cpp:402-431; ClientMain.cpp:299; app/cfg/hd-v29/user.cfg:34
+- **Where:** SL/sharedFoundation/src/shared/Clock.cpp:402-431; ClientMain.cpp:299
 - **Recommendation:** modernise the wait in the browser only; keep the cap. Modern way: wait on the browser's frame signal; stage exists in logs/perf-fanout/loop/stage. Existing work: perf-fanout loop; ALL.tsv BH-03.
 
 ### <a name="keep-08"></a>KEEP-08: Queued objects are destroyed one at a time
@@ -885,7 +885,7 @@
 - **Must stay the same:** HD setting: manager off; never lower detail.
 - **How to prove it:** Config census plus same-camera screenshot, pixel equal.
 - **Risk:** high if changed
-- **Where:** ConfigClientSkeletalAnimation.cpp:88-95,131-134; app/cfg/hd-v29/user.cfg (lodManagerEnable 0)
+- **Where:** ConfigClientSkeletalAnimation.cpp:88-95,131-134
 - **Recommendation:** keep HD values.
 
 ### <a name="keep-39"></a>KEEP-39: Body shape and creature scale
@@ -1359,7 +1359,7 @@
 - **Must stay the same:** HD thresholds, stitching and no gaps.
 - **How to prove it:** Chunk list for fixed positions, exact; screenshot check for cracks.
 - **Risk:** high if changed
-- **Where:** ClientProceduralTerrainAppearance\_LevelOfDetail.cpp:103-330,546; app/cfg/hd-v29/remaster\_gfx.cfg
+- **Where:** ClientProceduralTerrainAppearance\_LevelOfDetail.cpp:103-330,546
 - **Recommendation:** keep.
 
 ### <a name="keep-59"></a>KEEP-59: Fixed drawing groups
@@ -1571,23 +1571,6 @@
 - **How to prove it:** gamma\_test, gamma\_keep\_test, msaa\_gamma\_test.
 - **Risk:** high if changed
 - **Where:** CL/clientGraphics/src/win32/Graphics.cpp:460,970-1046
-- **Recommendation:** keep.
-
-### <a name="keep-70"></a>KEEP-70: HD colour grade
-
-**Still makes sense: yes** · Art
-
-- **What it does:** Shipped sharpening 27%, exposure -0.04, saturation 104%, contrast 100%; bloom and film grain are off.
-- **Why:** Chosen by the HD team; no reason recorded.
-- **Basis for the reason:** reason unknown (settled by asking the HD authors)
-- **Does the reason still hold:** Same in both.
-- **At 30, 60 and 144 fps:** Grain counts frames, but is off (PostProcessingEffectsManager.cpp:565).
-- **Original and HD:** Original: no grade. HD is the reference.
-- **If it changed, a player would notice:** A different mood.
-- **Must stay the same:** All four values and the off switches.
-- **How to prove it:** Config census plus image, 1/255.
-- **Risk:** high if changed
-- **Where:** app/cfg/hd-v29/remaster\_gfx.cfg
 - **Recommendation:** keep.
 
 ## Combat and scripts
@@ -2282,23 +2265,6 @@
 - **How to prove it:** Shadow pixel over lit pixel at eight times of day: 1/255.
 - **Risk:** high if changed
 - **Where:** CL/clientObject/src/shared/appearance/ShadowVolume.cpp:1006-1024
-- **Recommendation:** keep.
-
-### <a name="keep-127"></a>KEEP-127: Creature shadows are full, not blobs, in HD settings
-
-**Still makes sense: yes** · Experience
-
-- **What it does:** The shipped setting is 2, which means shadow volumes; 1 means a round blob.
-- **Why:** HD chooses the best classic mode.
-- **Basis for the reason:** stated
-- **Does the reason still hold:** Same setting in both. NextGen shadows are set to classic.
-- **At 30, 60 and 144 fps:** not frame-rate dependent
-- **Original and HD:** the cited code is the same in both trees
-- **If it changed, a player would notice:** Round blobs under characters.
-- **Must stay the same:** The setting and its meaning.
-- **How to prove it:** Setting read back at start; shadow type in a standard scene.
-- **Risk:** high if changed
-- **Where:** app/cfg/hd-v29/remaster\_gfx.cfg:28-32; CL/clientObject/src/shared/core/ShadowManager.cpp:26-32,68-73
 - **Recommendation:** keep.
 
 ## Space sky, stars, planets, clouds

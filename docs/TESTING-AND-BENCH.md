@@ -1,9 +1,9 @@
 # Testing and Benchmarking
 
 This guide indexes the automated test suites, read-only health and diagnostic CLIs, and loopback
-benchmark figures for the `Akilleez-QA/swg-web-client` 64-bit HD Remaster fork. For `/native/`
+benchmark figures for the 64-bit web client. For `/native/`
 route architecture see [NATIVE.md](NATIVE.md); for the overall 64-bit topology see
-[ARCHITECTURE-64BIT.md](ARCHITECTURE-64BIT.md); for the 15-module `public/native/` reference see
+[ARCHITECTURE-64BIT.md](ARCHITECTURE-64BIT.md); for the 13-module `public/native/` reference see
 [NATIVE-MODULES.md](NATIVE-MODULES.md); for security and isolation guarantees see
 [SECURITY-ISOLATION.md](SECURITY-ISOLATION.md); for full CLI flags, exit codes, and mutation
 guarantees across `tools/*.mjs` see [TOOLS-CLI-REFERENCE.md](TOOLS-CLI-REFERENCE.md).
@@ -30,7 +30,7 @@ export __GLX_VENDOR_LIBRARY_NAME=mesa
 | `npm run native:modules` | `tools/native-modules-check.mjs --strict` | Read-only | Audit all `public/native/*.mjs` modules, `OWN` routes, ESM imports, and `validateGraphV3()` / `validateGraphV4()`. |
 | `npm run native:graph` | `tools/native-render-graph-summary.mjs --check` | Read-only | Summarize and validate `public/native/render-graph-v4.mjs` (passes, texture units, UBOs, VRAM, `validateGraphV4()`). |
 
-Other `package.json` scripts (`npm start`, `npm run hd`, `npm run flywheel:ship`,
+Other `package.json` scripts (`npm start`, `npm run flywheel:ship`,
 `npm run pins`) are covered in [TOOLS-CLI-REFERENCE.md](TOOLS-CLI-REFERENCE.md) and the root
 [README.md](../README.md).
 
@@ -58,7 +58,7 @@ loopback services. Key suites added for the 64-bit native route, flywheel toolin
 - `test/native-archive-ranges.test.js` — `X-SWG-Archive: range-v1`, 206/416/409/404 handling, and 512 KiB ceiling.
 - `test/native-audioworklet-headers.test.js` — COOP/COEP/CORP isolation headers for AudioWorklet support.
 - `test/native-own-assets.test.js` — `OWN` map entries in `lib/native-app.js` backed by regular files in `public/native/`.
-- `test/native-config-matrix.test.js` — `historical` vs. `hd` config matrices and HD args (no `@nextgen.cfg`).
+- `test/native-config-matrix.test.js` — which settings files and arguments a start uses (no `@nextgen.cfg`).
 - `test/native-v29-boundary.test.js`, `test/native-v29-preview-cfg.test.js` — v2.9 boundary and preview config checks.
 - `test/native-launch.test.js`, `test/native-status.test.js`, `test/native-snapshot.test.js` — launch contract, read-only status snapshot, and boot pinning.
 - `test/native-boot-errors.test.js`, `test/native-boot-race.test.js`, `test/native-boot-telemetry.test.js` — boot failure paths, race guards, and telemetry allow-listing.
@@ -67,7 +67,6 @@ loopback services. Key suites added for the 64-bit native route, flywheel toolin
 - `test/native-haptics.test.js`, `test/native-haptics-bridge.test.js`, `test/native-haptics-readpads-guard.test.js`, `test/native-haptics-stress.test.js` — `public/native/haptics.mjs` rumble contract, `readPads` guard, and degenerate-pad stress tests.
 - `test/native-screenshots.test.js` — `public/native/screenshots.mjs` bounded capture ring and download hook.
 - `test/native-audio-zones.test.js`, `test/native-audio-zones-route.test.js` — `public/native/audio-zones.mjs` and its `/native/` route.
-- `test/native-pbr-profile.test.js`, `test/native-pbr-profile-route.test.js` — `public/native/pbr-profile.mjs` and its `/native/` route.
 - `test/perf-rec-frame-recorder.test.js` — `public/native/perf.mjs` frame recorder (stats, engine block, frame split, delivery, cost) and the gateway's record allow-list.
 - `test/native-render-graph-slots.test.js`, `test/native-render-graph-slots-route.test.js` — `public/native/render-graph-slots.mjs` and its `/native/` route.
 - `test/native-render-graph-v3.test.js`, `test/native-render-graph-v3-route.test.js` — `public/native/render-graph-v3.mjs` schema `3.0.0` validator and `/native/native-render-graph-v3.mjs` route isolation/parity tests.
@@ -90,12 +89,12 @@ loopback services. Key suites added for the 64-bit native route, flywheel toolin
 Runs `tools/flywheel-eval.mjs` with CPU-only environment overrides and enforces four gates:
 
 1. `tests` — executes all `test/*.test.js` files via `node --test --test-isolation=process --test-concurrency=12` (capped to `min(12, max(1, files.length))`). Measured wall time dropped from `90.5 s` (`012036e`, 1,946 tests) / `43.2 s` (`964607a`, 1,956 tests) to `20.7–29.3 s` after `--test-concurrency=12` (`fcc9a88`); at `a8f4e52` the gate ran **2,024** tests (`2,013` pass, `0` fail, `11` skipped) in **`25.2 s`**.
-2. `nativeProbe` — launches a temporary loopback `gateway()` with synthetic HD fixtures (`present: 'draw'`) and checks `/native/`, COOP/COEP headers, `userfs+idbfs` boot support, `#stage { height: 100vh; }`, `/native/config.json` (`edition: 'hd'`, `profileNamespace`, no `@nextgen.cfg` arg), and `/native/archive/manifest` (4 loose entries).
+2. `nativeProbe` — launches a temporary loopback `gateway()` with two synthetic game folders (`present: 'draw'`) and checks `/native/`, COOP/COEP headers, `userfs+idbfs` boot support, `#stage { height: 100vh; }`, `/native/config.json` (`edition: 'source'`, `profileNamespace`, plain arguments), and `/native/archive/manifest`, also after a change of the game folder.
 3. `remotes` — runs `runGateRemotes()` from `tools/flywheel-remotes.mjs`.
-4. `pins` — when `--indices` or `--loose` is provided, validates each sidecar via `parsePins()` / `validateLoose()` from `lib/native-app.js`.
+4. `pins` — when `--indices` is provided, validates the file via `parsePins()` from `lib/native-app.js`.
 
 Flags: `--report <file>` (default `.local/flywheel/latest.json`), `--reports <dir>`,
-`--counts <file>`, `--indices <file>`, `--loose <file>`. Each run appends a JSON line to
+`--counts <file>`, `--indices <file>`. Each run appends a JSON line to
 `history.jsonl` beside the report and exits `0` on pass, `1` on fail, `130` on `SIGINT`, or `143` on `SIGTERM`.
 
 ## Health Check (`npm run flywheel:doctor`)
@@ -196,8 +195,8 @@ MIME types fail the audit (`validateGraphV3()` warnings remain non-fatal when `o
 `errors` is empty). Exit codes: `0` (all checks pass, or `-h` / `--help`), `1` (audit failure or
 runtime error), `2` (invalid CLI arguments).
 
-On the current 15-module set documented in [NATIVE-MODULES.md](NATIVE-MODULES.md), `npm run
-native:modules` passes `15/15` modules with `1` non-fatal `validateGraphV3` `resource-alias` warning
+On the current 13-module set documented in [NATIVE-MODULES.md](NATIVE-MODULES.md), `npm run
+native:modules` passes `13/13` modules with `1` non-fatal `validateGraphV3` `resource-alias` warning
 on `P06_Clouds_NightSky` unit `0`.
 
 ## Render Graph v4 Summary (`npm run native:graph`)

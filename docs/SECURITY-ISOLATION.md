@@ -111,7 +111,6 @@ Additional legacy API guards in `server.js` and `lib/destination.js`:
 - `POST /api/action` requires an active world session matching `X-World-Session` (`403 { error: 'session' }`).
 - `GET/POST /api/parity` additionally rejects non-`GET`/`POST` methods (`404 { error: 'missing' }`), duplicate `X-World-Session` / `Content-Type` headers (`400 { error: 'invalid' }`), foreign `Sec-Fetch-Site` values (`403 { error: 'origin' }`), forbidden prototype keys (`__proto__`, `constructor`, `prototype`) recursively via `hasForbiddenParityKey()`, unknown `kind` / `tier` values (`kind` in `snapshot`/`reset`/`dispatch`; `tier` in `PARITY_TIERS`), invalid action names (must match `/^[a-zA-Z][a-zA-Z0-9]{0,63}$/`), and `args` arrays longer than `8` entries. Rate-limited per session (`30` requests per `1000 ms`, else `429 { error: 'busy' }`).
 - Single-target server selection (`POST /api/select-server`, `POST /api/allow-server`): pins one resolved login IPv4 (and optionally one explicitly approved blocked game-server IPv4 `connectionIp`), applies an in-memory `login.cfg` / `client.cfg` override via `applyLoginTarget()` without modifying disk files, invalidates the active `/native/` launch packet, and narrows `/udp` and `/native/resolve` exclusively to those pinned IP(s).
-- Scene endpoints validate `X-Visual-Edition` against the active installation edition (`409 { error: 'gameFiles' }`).
 - `destination()` and `validHost()` (`public/endpoint.js`) accept a single numeric IPv4 destination (`1..223`, excluding `169.254.*` and `.255`) and integer port `1..65535`; galaxy-advertised hosts are never trusted.
 
 ---
@@ -124,7 +123,7 @@ or the installation currently selected by `GameFiles`.
 
 ### `OWN` built-in route map (`lib/native-app.js`)
 
-The `OWN` map reserves 16 routes served exclusively from `public/native/`:
+The `OWN` map reserves 14 routes served exclusively from `public/native/`:
 
 | Route | Backing file | `Content-Type` |
 | --- | --- | --- |
@@ -132,9 +131,7 @@ The `OWN` map reserves 16 routes served exclusively from `public/native/`:
 | `/native/native-boot.mjs` | `public/native/boot.mjs` | `text/javascript` |
 | `/native/native-frustum-hiz-cull.mjs` | `public/native/frustum-hiz-cull.mjs` | `text/javascript` |
 | `/native/native-haptics.mjs` | `public/native/haptics.mjs` | `text/javascript` |
-| `/native/native-hd-files.mjs` | `public/native/hd-files.mjs` | `text/javascript` |
 | `/native/native-opfs-import.mjs` | `public/native/opfs-import.mjs` | `text/javascript` |
-| `/native/native-pbr-profile.mjs` | `public/native/pbr-profile.mjs` | `text/javascript` |
 | `/native/native-perf.mjs` | `public/native/perf.mjs` | `text/javascript` |
 | `/native/native-profile-import.mjs` | `public/native/profile-import.mjs` | `text/javascript` |
 | `/native/native-render-graph-slots.mjs` | `public/native/render-graph-slots.mjs` | `text/javascript` |
@@ -152,7 +149,7 @@ where:
 3. `!OWN.has(entry.name)` — preventing any decoy file in `SWG_NATIVE_APP` from shadowing built-in
    routes or being selected as `entry`.
 
-Sidecars (`indices.json`, `loose.json`), dotfiles (`.hidden.js`), backups (`*.bak`), text notes,
+The sidecar `indices.json`, dotfiles (`.hidden.js`), backups (`*.bak`), text notes,
 nested subdirectories, mixed-case routes, traversal sequences (`..`, `%2e%2e`, `%2f`, `%5c`),
 double slashes, trailing slashes, backslashes, and NUL bytes all return `404` (or `400` from the
 raw HTTP parser) with full `nativeHeaders(port)`. Traversal beginning with `/native/` stays trapped
@@ -173,12 +170,12 @@ const identity = stat => {
 
 | Path / Helper | Module | Protection |
 | --- | --- | --- |
-| `readHead(path, stamp, bytes, offset)` | `lib/native-app.js` | Sync admission for `indices.json`, `loose.json`, archive heads, index blocks, and loose files: `lstatSync` == stamp → `openSync(O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK)` → `fstatSync` == stamp → read loop (`got > 0`) → `fstatSync` == stamp **and** `lstatSync` == stamp → `closeSync` in `finally`. |
-| `readAt({ path, stamp }, offset, bytes)` | `lib/native-app.js` | Async reads for cfgs, optional HD tails, and artwork: `lstat` == stamp → `open(O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK)` → `file.stat()` == stamp → read loop (`bytesRead > 0`) → `file.stat()` == stamp **and** `lstat` == stamp → `file.close()` in `finally`. `/native/archive/<id>` chunks use `createArchiveHandlePool({ openFn: open, lstatFn: lstat, verifyPathOnRead: true }).readAt()` from `lib/native-archive-handles.js` with `nlink === 1n`, pre/post identity verification, and catalog-swap/shutdown cleanup. |
+| `readHead(path, stamp, bytes, offset)` | `lib/native-app.js` | Sync admission for `indices.json`, archive heads, index blocks, and loose files: `lstatSync` == stamp → `openSync(O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK)` → `fstatSync` == stamp → read loop (`got > 0`) → `fstatSync` == stamp **and** `lstatSync` == stamp → `closeSync` in `finally`. |
+| `readAt({ path, stamp }, offset, bytes)` | `lib/native-app.js` | Async reads for cfgs: `lstat` == stamp → `open(O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK)` → `file.stat()` == stamp → read loop (`bytesRead > 0`) → `file.stat()` == stamp **and** `lstat` == stamp → `file.close()` in `finally`. `/native/archive/<id>` chunks use `createArchiveHandlePool({ openFn: open, lstatFn: lstat, verifyPathOnRead: true }).readAt()` from `lib/native-archive-handles.js` with `nlink === 1n`, pre/post identity verification, and catalog-swap/shutdown cleanup. |
 | `readConfinedFile(baseDir, relPath)` | `lib/native-app.js`, `server.js` | Async static asset loader for `public/` (`/native/`, `OWN`, and legacy static routes) and `node_modules/three/build/`: `realpath(baseDir)` → `resolve()`/`relative()` boundary check → `lstat(..., { bigint: true })` asserting `isFile()` → `realpath(target) === target` inside `base` → `open(O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK)` → pre-/post-read `file.stat({ bigint: true })` 5-tuple identity check → `file.close()` in `finally` (`nativeRoute` returns `404 { error: 'missing' }` on failure). |
 | `app.has(name)` streaming | `lib/native-app.js` | `lstat` regular-file check, `open(O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK)` verifying `identity(handle.stat()) === identity(info)` (else `409 { error: 'changed' }`; `404 { error: 'missing' }` if `lstat`/`open` throws), early exit if `res.destroyed \|\| res.headersSent \|\| res.writableEnded`, `0`-byte short-circuit via `res.end()`, otherwise `handle.createReadStream({ start: 0, end: size - 1, autoClose: true })` cleaned up via `res.once('close', closeStream)` and `pipeline(stream, res, ...)` (destroying both stream and `res` on error or client abort). |
-| `realpathSync.native(path) === path` | `lib/native-app.js` | Enforced on `indices.json`, `loose.json`, every pinned archive in `buildCatalog()`, every loose file in `bindLoose()`, and the selected folder inside `readLaunch()`. |
-| `loadPins()` / `loadLoosePins()` | `lib/native-app.js` | Requires regular file, `0 < size <= 524288` (512 KiB), and matching `realpathSync.native`. Rejects live/dangling symlinks, directories, empty files, oversized files, and FIFOs without blocking. Missing `indices.json` disables archives (`503 { error: 'noCatalog' }`); invalid or symlinked `indices.json` throws at startup. Non-`hd` editions ignore `loose.json`. |
+| `realpathSync.native(path) === path` | `lib/native-app.js` | Enforced on `indices.json`, every pinned archive in `buildCatalog()`, and the selected folder inside `readLaunch()`. |
+| `loadPins()` | `lib/native-app.js` | Requires regular file, `0 < size <= 524288` (512 KiB), and matching `realpathSync.native`. Rejects live/dangling symlinks, directories, empty files, oversized files, and FIFOs without blocking. Missing `indices.json` disables archives (`503 { error: 'noCatalog' }`); invalid or symlinked `indices.json` throws at startup. |
 | Post-read selection check | `lib/native-app.js` | `readLaunch()` re-checks `chosen === await selection()` and canonical folder path; `/native/archive/<id>` re-checks `chosen === current` before emitting `206`. |
 | `directory()` / `coverageCLI()` | `lib/native-coverage.js` | Optional `--native-coverage` diagnostic opens verified records with `O_RDONLY \| O_NOFOLLOW`, checks the 5-tuple `fstatSync` stamp before and after reading directories, validates the CLI watch list with `lstatSync` (`isFile()`, `<= 256 KiB`), and parses manifest/watch-list JSON via `parseUniqueJson()`. |
 
@@ -188,7 +185,7 @@ partial bytes, and leaves sibling archives intact.
 
 ### Historical config stripping (`lib/native-historical.js`)
 
-In `historical` edition, `custom.cfg`, `remaster_gfx.cfg`, and `nextgen.cfg` are never served
+In `historical` edition, `custom.cfg` and `remaster_gfx.cfg` are never served
 directly. `historicalFiles()` synthesizes `historical.cfg` from pinned `stock` mounts plus
 strictly validated display overrides, and strips from stock cfgs:
 - Mount/path keys: `searchPath`, `searchTree`, `searchTOC`, `searchAbsolute`, `searchCache`, `maxSearchPriority`.
@@ -199,7 +196,7 @@ strictly validated display overrides, and strips from stock cfgs:
 
 ---
 
-## 5. Pin, Loose-File & Range Protocol Bounds
+## 5. Pin & Range Protocol Bounds
 
 ### `parsePins(text)` & `buildCatalog()` (`lib/native-app.js`)
 
@@ -207,7 +204,7 @@ strictly validated display overrides, and strips from stock cfgs:
 | --- | --- |
 | Array length | `1..512` rows (non-empty array; JSON syntax errors throw). |
 | `name` | Unique lowercase string matching `/^[a-z0-9_][a-z0-9_.-]{0,90}\.(tre\|toc)$/`, no `..`. |
-| `role` | Strictly one of `'stock'`, `'source'`, `'hd'`. |
+| `role` | Strictly one of `'stock'`, `'source'`, `'hd'`; `hd` rows of older files are read and not used. |
 | `priority` | `null` or integer `0..99`. |
 | `bytes` | Integer `36..2147483647` (`INT_MAX`). |
 | `head` | Integer `1..min(bytes, 16777216)` (`MAX_HEAD` = 16 MiB). |
@@ -215,24 +212,12 @@ strictly validated display overrides, and strips from stock cfgs:
 | `indexHash` | Optional (`null` / omitted) or lowercase 64-hex string; requires `head >= 32`, `offset + size <= bytes`, and `size <= 8388608` (`MAX_INDEX` = 8 MiB). |
 | Manifest projection | Exposes only `{ name, id, bytes, priority }` (plus optional `sha256` from validated `fileSha256`) with opaque 32-hex IDs (HMAC-SHA256 of `(swg-archive-id-v1, realPath, size, mtimeNs)` keyed by mode-`0600` `SWG_NATIVE_ID_KEY` / `runtime/native-archive-id.key`, with per-process `randomBytes(16)` fallback; retired catalog LRU cap `RETIRED_MAX = 16384`); extra pin fields and host paths never leak. |
 
-### `validateLoose(rows, edition)` & `bindLoose()` (`lib/native-app.js`)
-
-| Field / Limit | Constraint |
-| --- | --- |
-| Edition gate | `undefined` returns `[]` on any edition; any defined list requires `edition === 'hd'`. |
-| Array length & order | `1..1024` rows, strictly increasing UTF-16 order (`name > last`), rejecting duplicates and unsorted entries. |
-| `name` length | `< 260` characters. |
-| Total bytes | Sum of all `bytes` `<= 33554432` (32 MiB). |
-| Fixed root allow-list (`looseRootSizes`) | Exact case-sensitive name and byte length: `defaultLights.iff` (`24`), `footstep_surface_map.json` (`22926`), `pbr_materials.json` (`27316`), `reverb_zones.json` (`2733894`). |
-| Typed path allow-list (`looseTypes`) | 8 lowercase regexes (`ui/*.{ui,inc}`, `{object,datatables}/**/*.iff`, `string/**/*.stf`, `appearance/**/*.{apt,flr,lod,msh,swh}`, `clientdata/**/*.cdf`, `{customization,misc}/*.iff`, `shader/*.sht`, `texture/*.dds`) with `36 <= bytes <= 4194304` (4 MiB). |
-| Digest check (`bindLoose`) | Enforces lowercase 64-hex `sha256` (not checked by `validateLoose()` alone) and verifies the full file digest before issuing an opaque 32-hex ID (HMAC-SHA256 minter or random fallback). |
-
 ### Range, header & diagnostic bounds
 
 - **Archive protocol header:** `GET /native/archive/manifest` and `GET /native/archive/<id>` require exact untrimmed `X-SWG-Archive: range-v1` (else empty `403 application/octet-stream`).
 - **Archive `Range`:** `/native/archive/manifest` rejects any `Range` with `416`. `/native/archive/<id>` requires one explicit closed range `bytes=a-b` (`/^bytes=(\d{1,10})-(\d{1,10})$/`) with `a <= b < length` and `b - a < MAX_RANGE` (`524288` B / 512 KiB); otherwise returns `416` with `Content-Range: bytes */<length>`.
 - **Config files (`cfg/`):** `MAX_CFG = 1048576` B (1 MiB) — larger files are excluded from `config.json`, `args`, and return `404`. `parseRange(header, length)` requires `Number.isSafeInteger(length) && length >= 0` (returning `null` → `416` for negative, fractional, `NaN`, or unsafe lengths) and supports `bytes=a-b`, `bytes=a-`, and `bytes=-n` (clamping end to EOF; rejecting multi-ranges, `bytes=-0`, `bytes=-`, reversed, or >15-digit bounds with `416`).
-- **Launch snapshot (`X-SWG-Boot`):** Mismatched or stale `X-SWG-Boot` returns `409` on `/native/cfg/<name>`, `/native/archive/manifest`, and (including missing `X-SWG-Boot`) `/native/terrain.cfg` and `/native/materials.cfg`.
+- **Launch snapshot (`X-SWG-Boot`):** Mismatched or stale `X-SWG-Boot` returns `409` on `/native/cfg/<name>`, and `/native/archive/manifest`.
 - **DNS resolver (`GET /native/resolve`):** accepts a single non-numeric DNS `name` (`<= 253` chars), enforces a `3 s` timeout, returns at most `8` IPv4 answers filtered through `effectiveRelayAllow`, and rate-limits to a `20`-request burst refilled every `500 ms` with at most `2` concurrent lookups (`429 { error: 'busy' }`).
 - **Optional coverage (`lib/native-coverage.js`):** `--native-coverage` accepts `1..512` distinct lowercase virtual keys (no `..`), caps recorded ranges at `65536`, prints aggregate status to `stderr` only on `SIGINT`/`SIGTERM`, and exposes no HTTP endpoint, paths, IDs, or payloads.
 - **Optional frame log (`POST /native/perf`):** accepts `application/json` only (`415`), `PERF_MAX_BODY = 256 KiB`, `PERF_MAX_LINES = 600` per request, 16-hex session `id`, and rebuilds each record strictly from allow-listed numeric/enum fields (no free text or paths) into private mode-`0700`/`0600` JSONL files (`PERF_MAX_FILE = 64 MiB`, `PERF_MAX_FILES = 512`, else `507 { error: 'full' }`).
@@ -242,7 +227,7 @@ strictly validated display overrides, and strips from stock cfgs:
 ## 6. Legacy Route Boundary
 
 Legacy routes (`/`, `/client.js`, `/api/target`, `/api/visual`, and `404` responses) never leak
-`SWG_NATIVE_APP` files, `indices.json`, `loose.json`, `bootId`, `profileNamespace`, or local paths.
+`SWG_NATIVE_APP` files, `indices.json`, `bootId`, `profileNamespace`, or local paths.
 
 ---
 
@@ -318,7 +303,7 @@ secret files:
 | `OWN` anti-shadowing & `scanApp` isolation | `test/native-own-assets.test.js`, `test/native-route-security.test.js` |
 | Symlinks, `readConfinedFile()`, `O_NOFOLLOW`, sidecars & identity-stamp TOCTOU | `test/native-archive-protocol-edge.test.js`, `test/native-route-security.test.js`, `test/native-cfg-and-args-edge.test.js`, `test/native-coverage.test.js`, `test/native-server-static-fuzz.test.js` |
 | Aborted `/native/*` app stream cleanup (`pipeline` + `close`) | `test/native-server-concurrency-stress.test.js` |
-| `parsePins`, `validateLoose`, `buildCatalog` & range bounds (`parseRange` length guard) | `test/native-pins-security.test.js`, `test/native-archive-ranges.test.js`, `test/native-archive-protocol-edge.test.js`, `test/generate-native-pins.test.js`, `test/native-app.test.js` |
+| `parsePins`, `buildCatalog` & range bounds (`parseRange` length guard) | `test/native-pins-security.test.js`, `test/native-archive-ranges.test.js`, `test/native-archive-protocol-edge.test.js`, `test/generate-native-pins.test.js`, `test/native-app.test.js` |
 | Historical config stripping (`historicalFiles()`) | `test/native-historical.test.js` |
 | Legacy boundary | `test/native-server-isolation.test.js` |
 | RFC 1918 / single-target UDP confinement, RFC 6455 fuzzing, perf sink & stats counters | `test/udp-relay.test.js`, `test/udp-relay-strict-ip.test.js`, `test/udp-relay-fuzz.test.js`, `test/udp-relay-metrics.test.js`, `test/native-udp-stats.test.js`, `test/native-selected-server.test.js`, `test/perf-rec-frame-recorder.test.js` |

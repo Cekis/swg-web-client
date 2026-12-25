@@ -1,6 +1,6 @@
 # `tools/*.mjs` CLI Reference
 
-Contributor-facing reference for all 26 scripts under `tools/` in `Akilleez-QA/swg-web-client`.
+Contributor-facing reference for all 18 scripts under `tools/`.
 Covers each script's purpose, `package.json` alias (when wired), CLI flags, exit codes, and
 read-only vs. mutation guarantee.
 
@@ -29,34 +29,26 @@ four variables into child processes they spawn.
 | Script | `npm` Alias | Exit Codes | Mutation Guarantee | Purpose |
 | --- | --- | --- | --- | --- |
 | `tools/activity-graphic.mjs` | *(none — library)* | N/A | Read-only | Offline SVG report renderer used by `flywheel-activity.mjs`. |
-| `tools/check-hd-stock-overlap.mjs` | *(none)* | `0`, `1`, `2` | Read-only | Fail when any HD TRE5 pack ships an unchanged copy of a stock SWG archive member. |
 | `tools/check-native-presentation.mjs` | *(none)* | `0`, `1`, `2` | Read-only | Offline diagnostic catching stalled gameplay presentation from timestamped display counters. |
-| `tools/check-native-refresh.mjs` | *(none)* | `0`, `1` | Temp-only | Opt-in headless browser refresh/Memory64 boot check. |
 | `tools/check-native-viewport.mjs` | *(none)* | `0`, `1` | Temp-only | Headless Chromium layout/viewport regression for `/native/`. |
-| `tools/check-release-artwork.mjs` | *(none)* | `0`, `1`, `2` | Temp-only | Opt-in integration check against pinned public Theed members. |
-| `tools/export-native-artwork.mjs` | *(none)* | `0`, `1` | Writes `--to` | Export local artwork selection for static hosting (no network). |
 | `tools/flywheel-activity.mjs` | *(none)* | `0`, `1` | Read-only | Offline git activity timeline report (aggregate counters only). |
 | `tools/flywheel-doctor.mjs` | `npm run flywheel:doctor` | `0`, `1` | Read-only | 7-check fork health probe (Node, remotes, `OWN`, tokens, tracked files, syntax). |
 | `tools/flywheel-eval.mjs` | `npm run flywheel` | `0`, `1`, `130`, `143` | Writes report | 4-gate CPU-only evaluator; writes scorecard JSON and appends `history.jsonl`. |
 | `tools/flywheel-remotes.mjs` | *(none — library)* | N/A | Read-only | Internal ESM helper exporting `runGateRemotes(repoRoot)`. |
 | `tools/flywheel-ship.mjs` | `npm run flywheel:ship` | `0`, `1` | Mutating (git/net/report) | Guarded commit, rebase, eval, and fast-forward push to `fork`. |
 | `tools/flywheel-summary.mjs` | `npm run flywheel:summary` | `0`, `1` | Read-only | Markdown summary table of `history.jsonl` and `origin=no_push` guard status. |
-| `tools/generate-native-pins.mjs` | `npm run pins` | `0`, `1` | Writes `--out-*` only | Generate and validate `indices.json` and `loose.json` pin sidecars. |
-| `tools/hd-library.mjs` | `npm run hd` | `0`, `1` | Mixed (see details) | Offline/HTTPS installer, verifier, status, and detach CLI for HD packs. |
+| `tools/generate-native-pins.mjs` | `npm run pins` | `0`, `1` | Writes `--out-*` only | Generate and validate the `indices.json` pin sidecar. |
 | `tools/launcher.mjs` | *(none — Windows .cmd files)* | `0`, `1`, `2` | Mixed (see details) | Start, stop and game-folder shortcuts for the Windows package without PowerShell scripts. |
-| `tools/index-release-artwork.mjs` | *(none)* | `0`, `1` | Read-only | Print metadata-only selection from an installed HD release. |
-| `tools/native-artwork.mjs` | *(none)* | `0`, `1` | Mutating (`--app`) | Local artwork publisher (`stage`, `status`, `clear`). |
 | `tools/native-bench.mjs` | `npm run native:bench` | `0`, `1`, `2` | Temp-only | Synthetic loopback micro-benchmark for `/native/` routes and range reads. |
 | `tools/native-browser.mjs` | *(none — library)* | N/A | Read-only | Private Chromium control-pipe helper (no debugging port). |
 | `tools/native-diag.mjs` | `npm run native:diag` | `0`, `1`, `2` | Read-only | Loopback probe for `GET /native/status.json` and `GET /native/udp-stats.json`. |
-| `tools/native-environment-fixture.mjs` | *(none — library)* | N/A | Read-only | Synthetic capability marker fixture shared by module and Chromium tests. |
+| `tools/native-environment-fixture.mjs` | *(none — library)* | N/A | Read-only | Synthetic WebAssembly memory fixture shared by module and Chromium tests. |
 | `tools/native-modules-check.mjs` | `npm run native:modules` (`--strict`) | `0`, `1`, `2` | Read-only | Audit `public/native/*.mjs` against `OWN`, browser safety, imports, and graph checks. |
 | `tools/native-render-graph-summary.mjs` | `npm run native:graph` (`--check`) | `0`, `1`, `2` | Read-only | Deterministic summary and `validateGraphV4()` gate for `render-graph-v4.mjs`. |
 | `tools/native-repo-summary.mjs` | `npm run native:summary` (`--check`) | `0`, `1`, `2` | Read-only | Deterministic repository counts, doc link check, mirror parity, and `OWN` summary. |
-| `tools/stage-release-artwork.mjs` | *(none)* | `0`, `1` | Mutating (`--app`) | Replace local artwork selection from installed HD release names. |
 
-**Alias count:** 11 of 27 scripts are wired in [package.json](../package.json). The remaining 16
-are the Windows launcher, standalone artwork/activity/overlap CLIs, opt-in browser checks, and imported library helpers listed
+**Alias count:** 10 of 18 scripts are wired in [package.json](../package.json). The remaining 8
+are the Windows launcher, the standalone activity report, opt-in browser checks, and imported library helpers listed
 above.
 
 ### Exit Code Conventions
@@ -64,9 +56,8 @@ above.
 - `0` — Success, `--help` output, or all enabled checks/gates passed.
 - `1` — Check/gate failure, missing or invalid input file, network/HTTP error, or runtime error.
   Scripts without a dedicated usage exit code also return `1` on argument errors.
-- `2` — Invalid, unknown, duplicate, or missing-value CLI arguments in the 8 CLIs
-  that distinguish usage errors (`check-hd-stock-overlap.mjs`, `check-native-presentation.mjs`,
-  `check-release-artwork.mjs`, `native-bench.mjs`, `native-diag.mjs`, `native-modules-check.mjs`,
+- `2` — Invalid, unknown, duplicate, or missing-value CLI arguments in the 6 CLIs
+  that distinguish usage errors (`check-native-presentation.mjs`, `native-bench.mjs`, `native-diag.mjs`, `native-modules-check.mjs`,
   `native-render-graph-summary.mjs`, `native-repo-summary.mjs`).
 
 ---
@@ -97,17 +88,16 @@ above.
 - **Alias:** `npm run flywheel`
 - **Purpose:** Four-gate CPU-only evaluator for the fork:
   1. `tests` — Runs all `test/*.test.js` files via `node --test --test-isolation=process --test-concurrency=12` (capped to `min(12, files.length)`).
-  2. `nativeProbe` — Starts a temporary loopback `gateway()` with synthetic HD and historical fixtures (`present: 'draw'`) and verifies `/native/` (`200`, COOP/COEP headers), `/native/native-boot.mjs` (`userfs+idbfs`), `/native/native.css` (`#stage { height: 100vh; }`), `/native/config.json`, `/native/archive/manifest`, range reads, and bidirectional edition switching isolation (retired boot ID returns `409`, retired handle returns `404`).
+  2. `nativeProbe` — Starts a temporary loopback `gateway()` with two synthetic game folders (`present: 'draw'`) and verifies `/native/` (`200`, COOP/COEP headers), `/native/native-boot.mjs` (`userfs+idbfs`), `/native/native.css` (`#stage { height: 100vh; }`), `/native/config.json`, `/native/archive/manifest`, range reads, and the isolation of a folder change and back (a retired boot ID returns `409`).
   3. `remotes` — Calls `runGateRemotes()` from `tools/flywheel-remotes.mjs`.
-  4. `pins` — Validates `--indices` and/or `--loose` via `parsePins()` and `validateLoose()` from `lib/native-app.js` when supplied.
+  4. `pins` — Validates `--indices` via `parsePins()` from `lib/native-app.js` when supplied.
 - **Flags** (all require a value; duplicate, unknown, and positional arguments are rejected before running tests; no `-h`/`--help`):
   - `--report <file>` — Scorecard JSON output path (default: `.local/flywheel/latest.json`).
   - `--reports <dir>` — Optional directory whose report subdirectories are tallied for `.patch`, script, and report file counts.
   - `--counts <file>` — Optional JSON file of parity counts attached verbatim to the scorecard.
   - `--indices <file>` — Optional `indices.json` manifest to validate in the `pins` gate.
-  - `--loose <file>` — Optional `loose.json` manifest to validate in the `pins` gate.
 - **Exit codes:** `0` when all 4 gates pass; `1` if any gate fails or on invalid arguments/missing pin files/runtime error; `130` on `SIGINT`; `143` on `SIGTERM`.
-- **Mutation guarantee:** **Writes report files only.** Rejects symlinked `--report`/`history.jsonl` parent directories before and after running gates, enforces regular-file strict UTF-8 reads `<= 8 MiB` (parsing `--counts` and `--loose` with `parseUniqueJson()`), and strips `NODE_TEST_CONTEXT`, `NODE_OPTIONS`, `NODE_PATH`, `LD_PRELOAD`, and `LD_LIBRARY_PATH` when spawning tests. Creates parent directories for `--report`, writes the JSON scorecard, and appends one JSON line to `history.jsonl` beside `--report`. Temporary `nativeProbe` fixtures are created under the OS temp dir and deleted in `finally`. Does not modify tracked repository files.
+- **Mutation guarantee:** **Writes report files only.** Rejects symlinked `--report`/`history.jsonl` parent directories before and after running gates, enforces regular-file strict UTF-8 reads `<= 8 MiB` (parsing `--counts` with `parseUniqueJson()`), and strips `NODE_TEST_CONTEXT`, `NODE_OPTIONS`, `NODE_PATH`, `LD_PRELOAD`, and `LD_LIBRARY_PATH` when spawning tests. Creates parent directories for `--report`, writes the JSON scorecard, and appends one JSON line to `history.jsonl` beside `--report`. Temporary `nativeProbe` fixtures are created under the OS temp dir and deleted in `finally`. Does not modify tracked repository files.
 
 ### `tools/flywheel-remotes.mjs`
 
@@ -123,11 +113,11 @@ above.
 - **Purpose:** Guarded commit, rebase, eval, and fast-forward publish helper for `Akilleez-QA/swg-web-client`.
   1. Verifies `fork` has a single HTTPS push URL matching `https://github.com/Akilleez-QA/swg-web-client` (optional `.git`), and that `origin`, if present, is locked to `no_push`.
   2. If the working tree is dirty, requires a commit message, blocks if any unstaged or untracked files exist, runs `git diff --cached --check`, and commits staged changes.
-  3. Fetches `fork`, rebases onto `fork/main` when needed (aborting cleanly on conflict), runs `tools/flywheel-eval.mjs`, force-updates local branch `local/akilleez-flywheel`, and fast-forward pushes `HEAD` to both `fork/main` and `fork/hd-remaster-64bit`.
+  3. Fetches `fork`, rebases onto `fork/main` when needed (aborting cleanly on conflict), runs `tools/flywheel-eval.mjs`, force-updates local branch `local/akilleez-flywheel`, and fast-forward pushes `HEAD` to `fork/main`.
   4. Retries up to 3 attempts (fetch + rebase + re-eval) on non-fast-forward race rejections.
 - **Flags:**
   - `-m <message>` or `--message <message>` — Required when the working tree has staged changes to commit; optional on a clean checkout. *(Duplicate `-m`/`--message`, unknown flags such as `--dry-run`, positional arguments, and empty/whitespace-only message values fail with exit `1`.)*
-- **Exit codes:** `0` after pushing to both target branches; `1` on remote guard violation, dirty tree without message, unstaged/untracked files, diff-check failure, rebase conflict, eval failure, or push failure after 3 attempts.
+- **Exit codes:** `0` after the push; `1` on remote guard violation, dirty tree without message, unstaged/untracked files, diff-check failure, rebase conflict, eval failure, or push failure after 3 attempts.
 - **Mutation guarantee:** **Mutating (git + network + eval report).** Commits staged changes (when dirty), fetches/rebases, invokes `flywheel-eval.mjs` (writes `.local/flywheel/latest.json` and `history.jsonl`), updates `local/akilleez-flywheel`, and pushes to `fork`. Never pushes to `origin` or when evaluation fails.
 - **Note:** Unlike `flywheel-remotes.mjs` and `flywheel-doctor.mjs` (which also accept SSH URLs), `flywheel-ship.mjs` requires an **HTTPS** `fork` push URL.
 
@@ -226,14 +216,6 @@ above.
 
 ## Assets, Pin Generation & Browser Regression
 
-### `tools/check-hd-stock-overlap.mjs`
-
-- **Alias:** none (`node tools/check-hd-stock-overlap.mjs`)
-- **Mutation guarantee:** Read-only. Rejects symlinked directories, symlinked or hardlinked archives, and mid-read file mutations (`O_NOFOLLOW | O_NONBLOCK` + stamp check).
-- **Purpose:** Extension-agnostic archive gate verifying HD TRE5 (`EERT5000`) remaster packs do not redistribute unchanged stock SWG files (visual or non-visual), indexing both stock TRE5 (`EERT5000`) and TOC1-indexed TRE6 (`EERT6000` via `sku0..3_client.toc`) archives. With `--check-load-order`, also checks that HD priorities exceed stock priorities and do not exceed `[SharedFile] maxSearchPriority`. Reports counts by archive and extension without leaking raw host paths.
-- **Flags:** `--stock-dir <dir>` (required), `--hd-dir <dir>` or repeatable `--pack <file>` (mutually exclusive), `--include-stock-prefix <prefix>` (repeatable), `--include-all-stock`, `--check-load-order`, `--strict-same-length`, `--json`, `-h`/`--help`.
-- **Exit codes:** `0` clean / `--help`, `1` overlap / load-order issue / runtime error, `2` usage error.
-
 ### `tools/check-native-presentation.mjs`
 
 Run `node tools/check-native-presentation.mjs < samples.json` on a continuous gameplay window
@@ -259,24 +241,14 @@ oversized input. This check measures delivery only. Inspect the actual frames fo
 ### `tools/generate-native-pins.mjs`
 
 - **Alias:** `npm run pins`
-- **Purpose:** Generates verified `indices.json` and/or `loose.json` pin sidecars strictly validated against `parsePins()`, `validateLoose()`, and `checkLooseProgram()` in `lib/native-app.js`.
-  - For TRE archives: opens with `O_NOFOLLOW`, enforces regular-file and size bounds (`36` B to `2147483647` B), validates `EERT5000` magic, hashes the 36-byte header and index block (`<=8 MiB`), and assigns non-overlapping shard priorities (`60–81` textures, `84–88` geometry, `89` compat, `90–99` PBR ORM for `geom5`; `59–84` textures, `85–94` PBR ORM, `95–98` geometry, `99` compat when `core_tex_26` is combined with PBR; `60–85`, `95–98`, `99` for no-PBR extended sets) or maps flat `[SharedFile]` `searchTree_00_<n>` priorities from `--mount-cfg`. Retains untouched group rows from `--base-indices`.
-  - For loose manifests: starts from the reviewed `looseRootSizes` set (plus optional `--base-loose` and any present `looseProgramSizes` entries) without recursively walking the install directory; checks exact byte sizes and program signatures.
-  - Validates both selected outputs before writing either file.
-- **Flags** (all except `--skip-non-hd` require a value; duplicate, unknown, or missing-value flags fail; at least one `--out-*` is required and both output paths must be distinct; no `-h`/`--help`):
-  - `--base-indices <file>` — Existing `indices.json` to retain untouched archive rows from.
-  - `--stock-dir <game-dir>` — Game folder to build the first `stock` and `source` rows from (requires `--out-indices`; not with `--base-indices`). Follows `client.cfg` and its includes, pins the mounted `.toc` files whole, the archives they name as `stock`, and other `searchTree` archives as `source`. A named archive that is missing, linked, incomplete or mounted twice fails the run. HD mounts are skipped with a note.
-  - `--hd-dir <dir>` — Directory containing HD texture/geometry `.tre` shards.
-  - `--pbr-dir <dir>` — Directory containing HD PBR ORM `.tre` shards.
-  - `--mount-cfg <file>` — Flat `[SharedFile]` config defining `maxSearchPriority` and `searchTree_00_<n>` mounts (requires `--out-indices`).
-  - `--skip-non-hd` — Boolean flag (takes no value). Skips non-HD `.tre` archives in `--hd-dir` / `--pbr-dir` (retaining only `--mount-cfg` mounts when supplied, or `akilleez_hd_pbr_orm_NN.tre` / `pbr_orm_sidecar_*` for `--pbr-dir` and `akilleez_hd_*` excluding `akilleez_hd_web_*` or `full_hd_*` for `--hd-dir`) and reports the skipped count to `stderr`.
-  - `--hash-dir <game-dir>` — Directory of flat archive files to stream-hash for whole-file `fileSha256` pins (requires `--out-indices`).
-  - `--out-indices <file>` — Output path for validated `indices.json`.
-  - `--base-loose <file>` — Existing `loose.json` to validate and carry forward reviewed entries from (requires `--out-loose`).
-  - `--loose-dir <dir>` — Directory containing loose HD root files (required with `--out-loose`).
-  - `--out-loose <file>` — Output path for validated `loose.json`.
-- **Exit codes:** `0` after validating and writing selected manifest(s); `1` (uncaught error) on invalid arguments, missing/symlinked/oversized inputs, bad magic or index bounds, priority conflicts, size/program mismatches, or schema validation failures.
-- **Mutation guarantee:** **Writes explicit `--out-*` file(s) only.** Opens source files read-only (`O_NOFOLLOW`), rejects symlinked `.tre`/loose inputs and HD priority collisions with retained non-HD pins, refuses to overwrite any pinned input archive/loose file or symlinked output target, and writes only `--out-indices` and/or `--out-loose` after validation succeeds.
+- **Purpose:** Generates a verified `indices.json` that `parsePins()` in `lib/native-app.js` accepts. It opens each archive with `O_NOFOLLOW`, enforces regular-file and size bounds (`36` B to `2147483647` B) and hashes the header and index block (`<=8 MiB`). The list is validated before it is written.
+- **Flags** (each requires a value; duplicate, unknown, or missing-value flags fail; `--out-indices` is required; no `-h`/`--help`):
+  - `--stock-dir <game-dir>` — Game folder to build the `stock` and `source` rows from (not with `--base-indices`). Follows `client.cfg` and its includes, pins the mounted `.toc` files whole, the archives they name as `stock`, and other `searchTree` archives as `source`. A named archive that is missing, linked, incomplete or mounted twice fails the run. Archives this client does not use are skipped with a note.
+  - `--base-indices <file>` — Existing `indices.json` to take the rows from.
+  - `--hash-dir <game-dir>` — Directory of flat archive files to stream-hash for whole-file `fileSha256` pins.
+  - `--out-indices <file>` — Output path for the validated `indices.json`.
+- **Exit codes:** `0` after validating and writing the list; `1` (uncaught error) on invalid arguments, missing/symlinked/oversized inputs, bad magic or index bounds, or schema validation failures.
+- **Mutation guarantee:** **Writes the `--out-indices` file only.** Opens source files read-only (`O_NOFOLLOW`), rejects symlinked inputs, and refuses to overwrite a pinned input archive or a symlinked output target.
 
 ### `tools/launcher.mjs`
 
@@ -287,27 +259,6 @@ oversized input. This check measures delivery only. Inspect the actual frames fo
   - `folder` — Refuses while a gateway is running. Asks for a pasted folder path (Explorer's *Copy as path*, validated by `installationFolder`) or, on Enter, opens the folder window; then validates and saves it like the browser does.
 - **Exit codes:** `0` on success; `1` when the gateway does not start, the folder is refused or a step fails; `2` on another platform or an unknown subcommand.
 - **Mutation guarantee:** **Mixed.** `start` writes `runtime/launcher.json` and starts a process; `stop` ends that process and removes the file; `folder` saves the game-folder setting.
-
-### `tools/hd-library.mjs`
-
-- **Alias:** `npm run hd`
-- **Purpose:** Offline and HTTPS installer, verifier, status inspector, and detach utility for optional Akilleez HD artwork packs (`starter`, `core`, `full`). If a pack is no longer online as a whole, it says so before it downloads anything. Downloads resume digest-named `.part` files with `Range`, `redirect: 'manual'`, `credentials: 'omit'`, up to 3 retries, strict HTTPS validation (no username, password, or fragment), free-space checks (accounting for drives without hard links via `COPYFILE_EXCL`), and SHA-256 verification before atomic activation of the settings JSON (`hd-library.json` or `SWG_HD_LIBRARY`).
-- **Subcommands & Flags:**
-  - `starter | core | full` — Install or switch pack using one source mode:
-    - `--to <folder>` — Download/reuse destination (default: profile `.swg-web-client/<tag>`).
-    - `--use <folder>` — Verify existing local files offline without downloading or copying (mutually exclusive with `--to`).
-    - `--mirror <https-base>` — Alternate HTTPS mirror base URL (no query string; mutually exclusive with `--use` and `--links`).
-    - `--links <private-json>` — JSON file (`<=1 MiB`) mapping archive filenames to HTTPS URLs (mutually exclusive with `--use` and `--mirror`).
-  - `verify` — Re-verify the currently configured library offline and rewrite the settings receipt (no extra flags allowed).
-  - `status` — Print active library tier, archive count, size, and path (no extra flags allowed).
-  - `detach` — Remove the active settings JSON while leaving archives on disk (no extra flags allowed).
-  - `--menu` — Interactive stdin menu (only when passed as the sole argument).
-  - `-h`, `--help` *(or no positional arguments)* — Print usage and pack size summary.
-  - **Environment variable:** `SWG_HD_LIBRARY` — If set, must be an absolute path to the settings JSON file.
-- **Exit codes:** `0` on success, `--help`, no-arg usage, or quitting `--menu`; `1` (`process.exitCode = 1`) on invalid flags/JSON, missing settings (for `verify`), insufficient disk space, failed downloads, or checksum mismatches. *(Syntax errors on `--links` JSON are redacted to `Invalid JSON input.` to avoid leaking signed URLs.)*
-- **Mutation guarantee:** **Mixed.**
-  - *Read-only:* `status`, `--help`, and no-arg usage.
-  - *Mutating:* `starter`/`core`/`full` downloads write `.part` files, verified archives, and atomically update the settings JSON (corrupt downloads may be renamed to `.bad-<uuid>`). `--use` and `verify` only read archives and atomically rewrite the settings JSON. `detach` deletes the settings JSON only (keeps archives intact).
 
 ---
 
@@ -330,6 +281,4 @@ npm run native:bench -- --iterations 100 --json
 
 # 4. Generate validated native pin sidecars
 npm run pins -- --stock-dir <game-dir> --out-indices <out.json>
-npm run pins -- --base-indices <base.json> --hd-dir <hd-dir> --pbr-dir <pbr-dir> --out-indices <out.json>
-npm run pins -- --loose-dir <game-dir> --out-loose <loose.json>
 ```

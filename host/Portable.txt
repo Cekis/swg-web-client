@@ -39,28 +39,9 @@ Web client:
 
 Files from your server:
 - Some servers add their own archives, such as swgsource_3.0.tre. Without them,
-  the texts, objects and tables that server added are missing. They are not part
-  of the HD packs.
+  the texts, objects and tables that server added are missing.
 - Without disable_wayfar_dearic_snow.tre, Wayfar and Dearic show snow instead
   of their normal ground.
-
-Optional HD artwork
-
-You can play without it.
-
-Turn on "HD models and textures" in the game's graphics options. The client
-downloads 62 GB in the background while you play. It needs 90 GB of free disk
-space to begin and keeps 68 GB in runtime\hd-files. HD is used from the next
-start after everything is complete. You can pause the download, and an
-interrupted one continues at the next start.
-
-HD files from an earlier version are used again: move its runtime\hd-files
-folder into this one's runtime folder before you turn HD on.
-
-The first browser client ("Web client") uses packs from the installer
-instead: run Install HD.cmd and choose Core (52.88 GiB). The game's download
-then takes its files from there. The installer says so at once when a pack is
-no longer online. If you have its files, choose the pack, then U.
 
 If Start Web Client.cmd is unavailable, Start Web Client Direct.cmd runs the
 same gateway directly with the bundled Node runtime. Press Ctrl+C in its

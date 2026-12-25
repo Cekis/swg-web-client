@@ -25,11 +25,8 @@ Source:    Upstream FFmpeg source archives (ffmpeg-8.1.4.tar.xz and
            ffmpeg-6.1.2.tar.xz from https://ffmpeg.org/releases/) and their
            SHA-256 checksums are pinned in native/third_party/fetch-third-party.sh.
            The native/ source tree, fetch script, and build/link scripts live
-           in the git repository (not inside the portable Windows ZIP or the
-           served native-app/ folder) and are available alongside published
-           releases under LGPL v2.1 Section 6d at:
-             https://github.com/Akilleez-QA/swg-web-client
-             https://github.com/Akilleez-QA/swg-web-client/releases
+           in the git repository this notice belongs to (not inside the
+           portable Windows ZIP or the served native-app/ folder).
 
   FFmpeg is free software; you can redistribute it and/or
   modify it under the terms of the GNU Lesser General Public

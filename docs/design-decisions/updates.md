@@ -8,7 +8,7 @@
 
 ### Status
 
-- Two builds from tonight passed their test groups and the parity check: 176 open parity items, 139 of them visible to players, none added. One more visible gap, the small-plant distance, is known but not yet counted there. Neither build is a download yet.
+- Two builds from tonight passed their test groups and the parity check: 176 open parity items, 139 of them visible to players, none added. Neither build is a download yet.
 - **First desktop play test:** Akilleez played one of tonight's builds in desktop Chrome. It felt much faster, but the music played in fast forward and the character seemed to sprint. That is a bug, so the impression does not count as a speed result. No frame times were recorded.
 - **Music too fast (open):** Chrome gives its sound thread no usable timer. The game then decides the sound device has stalled and plays the music forward itself, on top of normal playback. Found by reading the code and checking Chrome's sound thread; the fix and its test are in progress.
 - **Movement too fast (open):** cause not known yet. The game clock and the walking speed are being measured against real time.
@@ -23,7 +23,7 @@
 
 ### Status
 
-- The seven-area reading pass is finished: 1,054 decisions.
+- The seven-area reading pass is finished: 1,027 decisions.
 - A new test build passed its test groups and the parity check: 176 open parity items, 139 of them visible to players, 7 closed and none added. It has not been played in a browser yet and is not a download.
 
 ### Corrections
@@ -31,8 +31,7 @@
 | Earlier statement | Correct now | Entry |
 | --- | --- | --- |
 | Frame times were given as if they applied to a player's Chrome | They describe the test browser only. Some gains may be smaller, or missing, on Chrome's default graphics path | all timings |
-| Native also stops small plants at 64 m | The installed HD game should show them to 1,024 m, because its older program lacks the newer limit. The browser stops at 64 m. This is a real gap, found by reading and not yet seen in the game | [GEO-46](world.md#geo-46) |
-| Shadows end at 128 m | The installed HD game and the browser are both set to 512 m for full shadows and 256 m for simple ones | [GEO-93](world.md#geo-93) |
+| Shadows end at 128 m | The installed game and the browser are both set to 512 m for full shadows and 256 m for simple ones | [GEO-93](world.md#geo-93) |
 | The "Cinematic" preset lowers every distance | In the browser it raises small plants from 64 to 224 m, and lowers the view from 8,192 to 3,072 m and grass from 288 to 160 m. The shipped menu does not list it | [UIFX-100](interface-sound-input.md#uifx-100) |
 | The two interface scale settings conflict | They do not. The size is 2.0 on both, and the scale slider does nothing on either | [UIFX-154](interface-sound-input.md#uifx-154) |
 | Background loading makes play smoother | True on Rori, mixed in a city. The change is on hold, see below | [LOAD-21](loading-and-memory.md#load-21) |
@@ -43,10 +42,8 @@ The picture must look at least as good as the original, and better still counts.
 
 ### New findings
 
-- **Two looks in one client.** The "Next-Gen Preset" list in the game's menu shows and saves a choice, but has no effect on the picture in the browser. The choice between the original and the HD edition is made before the game starts. [UIFX-156](interface-sound-input.md#uifx-156)
-- **Design guide, first draft.** The [design guide](design-guide.md) gives the rules, values and steps for building a missing window or effect in the HD look, and the smallest set of changes for a switch while playing. It comes from reading files, not from a running game.
-- **The HD look has no interface art of its own.** None of its 28 archives holds a layout, a font or an interface picture. HD windows are the classic ones at twice the size, so letters look soft at 4K. [UIFX-16](interface-sound-input.md#uifx-16)
-- **Interface scale at 1080p.** At the HD scale of 2.0, 39 of 164 resizable pages open larger than a 1920 x 1080 screen. [UIFX-154](interface-sound-input.md#uifx-154)
+- **Two looks in one client.** The "Next-Gen Preset" list in the game's menu shows and saves a choice, but has no effect on the picture in the browser. [UIFX-156](interface-sound-input.md#uifx-156)
+- **Interface scale at 1080p.** At a scale of 2.0, 39 of 164 resizable pages open larger than a 1920 x 1080 screen. [UIFX-154](interface-sound-input.md#uifx-154)
 - **Ground borders.** The original developers wrote a softer blend between ground types and left it switched off because it needed more blending. [GEO-143](world.md#geo-143)
 - **Animations.** Every second stored joint rotation is dropped when an animation loads. [GEO-159](world.md#geo-159)
 - **Identical objects.** On Rori, 747 solid plant and object draws per frame use only 18 combinations of model and material. Grouping neighbours would need about 80 draws, or 18 if they were sorted (estimates). [GEO-80](world.md#geo-80), [PORT-44](browser-port-and-network.md#port-44)

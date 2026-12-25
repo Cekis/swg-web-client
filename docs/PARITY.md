@@ -2,7 +2,7 @@
 
 This page is about the WebGL 2 client on `/`. The native client compiled to WebAssembly on `/native/` is separate; see [NATIVE.md](NATIVE.md).
 
-Goal: everything the native x64 SWG client does works in the browser client, with the Akilleez HD remaster edition, against a real server. The reference is the native source: no stand-ins, no approximations. A row counts as **Done** only after a live server test in the browser, using the same packets and rules as the native code it cites.
+Goal: everything the native x64 SWG client does works in the browser client, against a real server. The reference is the native source: no stand-ins, no approximations. A row counts as **Done** only after a live server test in the browser, using the same packets and rules as the native code it cites.
 
 Measured 2026-12-21 from the native source tree (engine/client + game/client):
 

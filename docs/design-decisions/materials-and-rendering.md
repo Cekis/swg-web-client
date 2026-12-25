@@ -2,9 +2,9 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-141 decisions. Still makes sense: 33 yes, 72 partly, 33 no, 3 unknown.
+127 decisions. Still makes sense: 30 yes, 65 partly, 32 no, 0 unknown.
 
-**Systems:** [Terrain blending](#terrain-blending) · [Multi-pass materials](#multi-pass-materials) · [Shader programs](#shader-programs) · [Capability checks](#capability-checks) · [Draw order](#draw-order) · [Lights](#lights) · [Fog](#fog) · [Shadows](#shadows) · [Whole frame](#whole-frame) · [Textures](#textures) · [Buffers and state](#buffers-and-state) · [Palette recolouring](#palette-recolouring) · [Sky](#sky) · [Visibility](#visibility) · [Vertex programs](#vertex-programs) · [Switching materials](#switching-materials) · [Native device and present](#native-device-and-present) · [Shader cache](#shader-cache) · [Material companions](#material-companions) · [Video](#video) · [Browser grade, contact and water shaders](#browser-grade-contact-and-water-shaders) · [Unused next-generation folder](#unused-next-generation-folder)
+**Systems:** [Terrain blending](#terrain-blending) · [Multi-pass materials](#multi-pass-materials) · [Shader programs](#shader-programs) · [Capability checks](#capability-checks) · [Draw order](#draw-order) · [Lights](#lights) · [Fog](#fog) · [Shadows](#shadows) · [Whole frame](#whole-frame) · [Textures](#textures) · [Buffers and state](#buffers-and-state) · [Palette recolouring](#palette-recolouring) · [Sky](#sky) · [Visibility](#visibility) · [Vertex programs](#vertex-programs) · [Switching materials](#switching-materials) · [Native device and present](#native-device-and-present) · [Shader cache](#shader-cache) · [Material companions](#material-companions) · [Video](#video) · [Browser grade, contact and water shaders](#browser-grade-contact-and-water-shaders)
 
 ## Terrain blending
 
@@ -84,25 +84,6 @@
 - **Owner or related work:** PERF-TERRAIN
 - **Where:** weights in Direct3d9/src/win32/Direct3d9\_TerrainBlend.h
 - **Recommendation:** modernise after a count of zero-weight pixels.
-
-### <a name="mat-05"></a>MAT-05: HD ground program squeezed into 22 registers
-
-**Still makes sense: partly** · Limit · [Question 17](README.md#decisions-for-akilleez)
-
-- **Why:** Comment: the pass may blend three materials in one PS2a pass; lateral normals are faded "to stay in 22 registers" (stated). Vertex programs stay at 2.0 to keep fog and linkage (stated).
-- **Original limit:** ps\_2\_a: 22 temporaries
-- **Does the reason still hold:** partly: the target is still ps\_2\_a because of the 2.0 vertex programs
-- **Native x64 today:** Holds while vertex programs are 2.0.
-- **Browser today:** Limit gone, but the browser copies the native formula on purpose.
-- **If it changed, a player would notice:** Slightly different bump at grazing angles.
-- **Modern way:** Browser GLSL has no such limit.
-- **Must stay the same:** The current HD look, including the faded normals: it is now what players see.
-- **Gain:** none by itself
-- **Effort:** S
-- **Risk:** High if altered: visible
-- **Owner or related work:** PERF-TERRAIN
-- **Where:** Direct3d9/src/win32/Direct3d9\_TerrainBlend.h:835,873 (ps\_2\_a)
-- **Recommendation:** keep; ask Akilleez only if a better picture is wanted.
 
 ## Multi-pass materials
 
@@ -371,61 +352,6 @@
 - **Where:** Direct3d9/src/win32/Direct3d9\_VertexShaderData.cpp:640-775; key Direct3d9/src/win32/Direct3d9\_StaticShaderData.cpp:1495
 - **Recommendation:** keep.
 
-### <a name="mat-21"></a>MAT-21: HD programs matched by file name, length and fingerprint
-
-**Still makes sense: yes** · Port
-
-- **Why:** Comment: only replace the inspected programs (stated).
-- **Does the reason still hold:** yes: stops a wrong replacement on edited art
-- **Native x64 today:** Keep.
-- **Browser today:** Keep.
-- **If it changed, a player would notice:** Nothing.
-- **Modern way:** Precompute the match once per program.
-- **Must stay the same:** Exactly the same matches.
-- **How to prove it:** List of matches before and after
-- **Gain:** Not measured; happens at creation, not per draw.
-- **Effort:** S
-- **Risk:** Low
-- **Owner or related work:** HD shader work
-- **Where:** Direct3d9/src/win32/Direct3d9\_PixelShaderProgramData.cpp:237-288
-- **Recommendation:** keep.
-
-### <a name="mat-22"></a>MAT-22: HD filter estimates detail from a wider sample
-
-**Still makes sense: partly** · Limit · [Question 17](README.md#decisions-for-akilleez)
-
-- **Why:** Comment: ps\_2\_b does not guarantee explicit derivatives, so lost detail is estimated from a one-mip wider sample (stated).
-- **Original limit:** ps\_2\_b: no guaranteed dFdx
-- **Does the reason still hold:** no in the browser, partly native
-- **Native x64 today:** Holds for ps\_2\_b.
-- **Browser today:** Could use derivatives, but would then differ from native.
-- **If it changed, a player would notice:** Slightly steadier fine detail.
-- **Modern way:** Real derivatives.
-- **Must stay the same:** Today's HD look.
-- **Effort:** S
-- **Risk:** Visible
-- **Owner or related work:** HD shader work
-- **Where:** Direct3d9/src/win32/Direct3d9\_PixelShaderProgramData.cpp:751
-- **Recommendation:** ask Akilleez; default keep.
-
-### <a name="mat-23"></a>MAT-23: HD program retry chain: sheet highlight, then canopy, then plain
-
-**Still makes sense: yes** · Port
-
-- **Why:** Falls back when a large program fails to compile (inferred). Browser comment: "Native retry order. No new fallbacks" (stated).
-- **Original limit:** Program size limits on ps\_2\_b
-- **Does the reason still hold:** partly
-- **Native x64 today:** Keep.
-- **Browser today:** A failed compile should be logged.
-- **If it changed, a player would notice:** Plainer foliage on failure.
-- **Modern way:** Report a fallback instead of hiding it.
-- **Must stay the same:** Order.
-- **Effort:** S
-- **Risk:** Low
-- **Owner or related work:** GFX-RENDER
-- **Where:** Direct3d9/src/win32/Direct3d9\_PixelShaderProgramData.cpp:1403-1425; set6 program/SwgProgram.cpp swg\_material\_link
-- **Recommendation:** keep.
-
 ## Capability checks
 
 ### <a name="mat-24"></a>MAT-24: First matching version of an effect wins, not the best
@@ -667,12 +593,12 @@
 
 ### <a name="mat-37"></a>MAT-37: Objects fade in over one second; detail levels cross-fade
 
-**Still makes sense: yes** · Experience · [Question 12](README.md#decisions-for-akilleez)
+**Still makes sense: yes** · Experience
 
 - **Why:** Hides popping; the shipped file says "improves graphics" (stated).
 - **Does the reason still hold:** yes
 - **Native x64 today:** Keep. The shipped user.cfg writes both keys under \[SwgClient\], but the code reads them from section ClientObject (DetailAppearance.cpp:68,84), so that file alone has no effect (counted; a saved options file could still set them).
-- **Browser today:** The hd-v29 set has them under \[ClientObject\], so they do work there. The two sets therefore differ.
+- **Browser today:** The browser set has them under \[ClientObject\], so they do work there. The two sets therefore differ.
 - **If it changed, a player would notice:** Objects would pop.
 - **Modern way:** Keep.
 - **Must stay the same:** Timing and curve.
@@ -976,13 +902,13 @@
 
 ### <a name="mat-54"></a>MAT-54: Character and building shadows are volume shadows; blobs are the cheap form
 
-**Still makes sense: partly** · Limit · [Question 12](README.md#decisions-for-akilleez)
+**Still makes sense: partly** · Limit
 
 - **Why:** Options are none, simple (blob) and volumetric (stated by code). They need a stencil buffer, not shadow maps (inferred reason).
 - **Original limit:** No shadow-map support to rely on
 - **Does the reason still hold:** partly
 - **Native x64 today:** Off in the shipped HD file: skeletalShadows=0, meshShadows=0. HD contact and caster shading stand in.
-- **Browser today:** The browser app set hd-v29 lists meshShadows=1 and skeletalShadows=2 instead: the two sets differ.
+- **Browser today:** The browser set lists meshShadows=1 and skeletalShadows=2 instead: the two sets differ.
 - **If it changed, a player would notice:** Players see no classic shadows in shipped HD.
 - **Modern way:** Shadow maps (code exists but is off: shadowMode=classic).
 - **Must stay the same:** Hard edge and dark level of the volume look.
@@ -1031,7 +957,7 @@
 
 ### <a name="mat-57"></a>MAT-57: No shadow for things under 1/80 of the screen width or in thick fog
 
-**Still makes sense: partly** · Limit · [Question 12](README.md#decisions-for-akilleez)
+**Still makes sense: partly** · Limit
 
 - **Why:** 10 pixels on an 800-pixel screen (counted from the constant).
 - **Original limit:** 800x600 screens
@@ -1082,7 +1008,7 @@
 
 ### <a name="mat-60"></a>MAT-60: Objects drop their volume shadow while fading
 
-**Still makes sense: partly** · Experience · [Question 12](README.md#decisions-for-akilleez)
+**Still makes sense: partly** · Experience
 
 - **Why:** Reason unknown; a half-faded object with a full shadow would look wrong (inferred).
 - **Does the reason still hold:** yes
@@ -1095,25 +1021,6 @@
 - **Risk:** Visible
 - **Where:** MeshAppearance.cpp:255-272 (shadow queued only when not fading)
 - **Recommendation:** ask Akilleez if volume shadows return.
-
-### <a name="mat-61"></a>MAT-61: HD contact and caster shading from the depth picture
-
-**Still makes sense: yes** · Port
-
-- **Why:** Comment: ambient visibility, ray contact and the caster tile share one pass (stated).
-- **Does the reason still hold:** yes
-- **Native x64 today:** Keep.
-- **Browser today:** Patch waiting.
-- **If it changed, a player would notice:** Nothing.
-- **Modern way:** Drop one depth copy.
-- **Must stay the same:** HD look.
-- **How to prove it:** PERF-GPU: identical pixels with one copy removed
-- **Gain:** Three depth copies cost 0.2-0.6 ms; one is not needed
-- **Effort:** S
-- **Risk:** Low
-- **Owner or related work:** PERF-GPU patch 02
-- **Where:** Direct3d9/src/win32/Gl07ParityPipeline, Direct3d9.cpp:4454-4500; set6 draw/Contact.inc
-- **Recommendation:** modernise: merge PERF-GPU patch 02.
 
 ### <a name="mat-116"></a>MAT-116: Shadow volumes refused under 375 MB of memory
 
@@ -1140,7 +1047,7 @@
 - **Original limit:** No second scene pass with light removed (inferred)
 - **Does the reason still hold:** no
 - **Native x64 today:** Off in the native HD set.
-- **Browser today:** On in hd-v29.
+- **Browser today:** On in the browser set.
 - **If it changed, a player would notice:** Lamp-lit ground in a shadow would stay bright.
 - **Modern way:** Remove only the sun part, as the HD contact pass approximates.
 - **Must stay the same:** Shadow strength per time of day ([GEO-95](world.md#geo-95)).
@@ -1174,7 +1081,7 @@
 - **Why:** The code means to move to the next buffer, but assigning to a C++ reference copies the next one over the first (counted by reading). The first part is then lost, and adding to the list can leave the reference pointing at freed memory. A slip, not a choice (inferred).
 - **Does the reason still hold:** no
 - **Native x64 today:** Not reached: volume shadows are off in the native HD set.
-- **Browser today:** Possible in hd-v29, only when an outline exceeds one buffer.
+- **Browser today:** Possible in the browser set, only when an outline exceeds one buffer.
 - **If it changed, a player would notice:** Missing piece of a large shadow, or a crash.
 - **Modern way:** Use a pointer.
 - **Must stay the same:** Same shadows below the limit.
@@ -1202,62 +1109,6 @@
 - **Owner or related work:** GEO
 - **Where:** clientObject/src/shared/object/ShadowBlobManager.cpp
 - **Recommendation:** keep.
-
-### <a name="mat-121"></a>MAT-121: HD sun shadow map is drawn on the processor
-
-**Still makes sense: no** · Port · [Question 12](README.md#decisions-for-akilleez)
-
-- **Why:** A 48 by 80 m tile of 512 to 4,096 pixels, filled in software each frame, at most 65,536 triangles and 4 to 16 million tests (counted). "CPU depth producer. No GPU state or scene pointers retained" (stated).
-- **Original limit:** Added without touching the old Direct3D 9 frame order (inferred)
-- **Does the reason still hold:** no
-- **Native x64 today:** On at 35 percent.
-- **Browser today:** Off: hd-v29 has no sceneContact key and the default is off.
-- **If it changed, a player would notice:** Nothing if equal.
-- **Modern way:** Draw the tile on the card with the same light view.
-- **Must stay the same:** Tile size, light view, softness.
-- **How to prove it:** Compare tile depths, then pixels
-- **Gain:** Not measured here
-- **Effort:** L
-- **Risk:** Medium: moving and see-through casters
-- **Owner or related work:** HD shadow work, PERF-CPU
-- **Where:** clientGame/src/shared/scene/GroundScene.cpp (after ClientWorld::draw); nextgen Gl07RuntimeHooks/DirectionalTile.h:34-66
-- **Recommendation:** modernise before turning it on in the browser: the processor is the scarce part there.
-
-### <a name="mat-122"></a>MAT-122: Four savings for that shadow map exist but are off
-
-**Still makes sense: partly** · Port
-
-- **Why:** None is set in either HD set (counted). Reason not stated; probably still on trial (inferred).
-- **Does the reason still hold:** unknown
-- **Native x64 today:** Off.
-- **Browser today:** Off.
-- **If it changed, a player would notice:** Range: shadows visible further away.
-- **Modern way:** Reuse of projections and dropping empty triangles should not change the picture; range and priority do.
-- **Must stay the same:** Tile content.
-- **How to prove it:** Compare tiles byte for byte
-- **Gain:** Not measured
-- **Effort:** S
-- **Risk:** Low for two of them
-- **Owner or related work:** HD shadow work
-- **Where:** GroundScene.cpp: sceneAdaptiveCasterRange, scenePrioritizeCasters, sceneCullEmptyCasterTriangles, sceneReuseCasterProjection, all default false
-- **Recommendation:** modernise two after a byte comparison; ask Akilleez about the other two.
-
-### <a name="mat-123"></a>MAT-123: The two HD sets use different shadow systems
-
-**Still makes sense: unknown** · Unknown
-
-- **Why:** Counted. The hd-v29 file calls itself a lab file (stated).
-- **Does the reason still hold:** unknown
-- **Native x64 today:** Contact shading and a sun map.
-- **Browser today:** Hard outline shadows.
-- **If it changed, a player would notice:** Different shadows in every scene.
-- **Modern way:** One agreed system.
-- **How to prove it:** Side by side
-- **Effort:** S
-- **Risk:** Strongly visible
-- **Owner or related work:** World auditor settings table
-- **Where:** native: skeletalShadows=0, meshShadows=0, sceneContact=1, caster 35, sun 32; hd-v29: skeletalShadows=2, meshShadows=1, no sceneContact
-- **Recommendation:** ask Akilleez.
 
 ## Whole frame
 
@@ -1417,7 +1268,7 @@
 
 **Still makes sense: partly** · Limit
 
-- **Why:** Default counted. Why HD turns it off is not stated. The value that wins depends on which file loads last; remaster\_gfx.cfg is assumed to (inferred).
+- **Why:** Default counted. Why HD turns it off is not stated. The value that wins depends on which file loads last; the later file is assumed to (inferred).
 - **Does the reason still hold:** unknown for the HD choice
 - **Native x64 today:** Drawn by the game, so it moves at the frame rate.
 - **Browser today:** Same setting; what the browser canvas shows was not checked.
@@ -1426,7 +1277,7 @@
 - **Must stay the same:** Art and hot spot.
 - **Effort:** S
 - **Owner or related work:** UIFX
-- **Where:** ConfigClientGraphics.cpp useHardwareMouseCursor=true; options.cfg=1; remaster\_gfx.cfg=0 in both HD sets
+- **Where:** ConfigClientGraphics.cpp useHardwareMouseCursor=true; options.cfg=1
 - **Recommendation:** ask Akilleez: a card-drawn pointer stays quick at low frame rates.
 
 ## Textures
@@ -1821,7 +1672,7 @@
 - **Original limit:** Processor time, when it was active (inferred)
 - **Does the reason still hold:** no: the limit is never applied
 - **Native x64 today:** The setting does nothing.
-- **Browser today:** The 2x2 in hd-v29 does nothing either.
+- **Browser today:** The 2x2 in the browser set does nothing either.
 - **If it changed, a player would notice:** Nothing.
 - **Modern way:** Leave off. Remove the two settings so they do not mislead.
 - **Must stay the same:** No object disappears because of its size here.
@@ -1992,43 +1843,6 @@
 - **Where:** clientTerrain/src/shared/appearance/GroundEnvironment.cpp:1385-1392
 - **Recommendation:** keep.
 
-### <a name="mat-102"></a>MAT-102: Fog strength setting differs ten times between the two HD sets
-
-**Still makes sense: unknown** · Unknown · [Question 12](README.md#decisions-for-akilleez)
-
-- **Why:** The view-distance step ends at 2,048 m, so at 8,192 m HD always takes the authored maximum (counted; see [GEO-128](world.md#geo-128)) and then scales it. No reason is written for 85 or 9.
-- **Original limit:** Old far plane of 512 to 2,048 m
-- **Does the reason still hold:** partly
-- **Native x64 today:** Hazy distance.
-- **Browser today:** Almost clear distance if hd-v29 is used.
-- **If it changed, a player would notice:** Far hills look close or hazy.
-- **Modern way:** One agreed value.
-- **Must stay the same:** The authored colour and planet mood.
-- **How to prove it:** Same view on both, side by side
-- **Effort:** S
-- **Risk:** Strongly visible
-- **Owner or related work:** World auditor settings table
-- **Where:** clientTerrain/src/shared/appearance/GroundEnvironment.cpp:1171-1174; distanceFogPercent 85 native, 9 hd-v29
-- **Recommendation:** ask Akilleez which value is the reference.
-
-### <a name="mat-103"></a>MAT-103: Extra sky light also differs between the two HD sets
-
-**Still makes sense: unknown** · Unknown · [Question 12](README.md#decisions-for-akilleez)
-
-- **Why:** HD addition, 0 is the original look (counted). No reason found for either value.
-- **Does the reason still hold:** unknown
-- **Native x64 today:** Close to original.
-- **Browser today:** Brighter shadow sides if hd-v29 is used.
-- **If it changed, a player would notice:** Brighter shaded walls and faces.
-- **Modern way:** One agreed value.
-- **Must stay the same:** Shadow side brightness.
-- **How to prove it:** Side by side
-- **Effort:** S
-- **Risk:** Visible
-- **Owner or related work:** World auditor settings table
-- **Where:** clientTerrain/src/shared/appearance/GroundEnvironment.cpp:1083 (0-20); outdoorSkyFillPercent 1 native, 18 hd-v29
-- **Recommendation:** ask Akilleez.
-
 ### <a name="mat-104"></a>MAT-104: Sky-and-ground light folded into two plain lights on old cards
 
 **Still makes sense: no** · Limit
@@ -2080,25 +1894,6 @@
 - **Owner or related work:** Whole-frame lane
 - **Where:** clientTerrain/src/shared/appearance/GradientSkyAppearance.cpp; main target 8-bit
 - **Recommendation:** ask Akilleez only if bands are seen.
-
-### <a name="mat-107"></a>MAT-107: Cloud sheet border hidden by a replacement program in HD
-
-**Still makes sense: partly** · Port
-
-- **Why:** The original sheet is 500 m wide and 10 m above the camera (counted), so its edge can show. HD swaps the vertex program for exact file matches (stated).
-- **Original limit:** Small far plane when made (inferred)
-- **Does the reason still hold:** partly
-- **Native x64 today:** On.
-- **Browser today:** hd-v29 has no cloudHorizon key, and the browser cuts the stock sheet instead.
-- **If it changed, a player would notice:** The clouds end differently at the horizon.
-- **Modern way:** Same replacement in the browser.
-- **Must stay the same:** Cloud speed, picture and density.
-- **How to prove it:** Side by side at the horizon
-- **Effort:** S
-- **Risk:** Visible at the horizon
-- **Owner or related work:** GFX-SHADERS
-- **Where:** Direct3d9/src/win32/Direct3d9\_VertexShaderData.cpp:866; cloudHorizon=1 native only
-- **Recommendation:** ask Akilleez: probably the native HD form.
 
 ### <a name="mat-108"></a>MAT-108: Browser cuts cloud triangles on the processor
 
@@ -2441,26 +2236,6 @@
 
 ## Material companions
 
-### <a name="mat-135"></a>MAT-135: HD finds matching extra textures by exact name lists
-
-**Still makes sense: partly** · Port
-
-- **Why:** The older test on parts of names "mistook e.g. a radar mast, a TV face and Corellian towers for UI or sky" (stated).
-- **Original limit:** The original files carry no kind of surface
-- **Does the reason still hold:** yes
-- **Native x64 today:** Keep.
-- **Browser today:** hd-v29 follows the same rules where ported.
-- **If it changed, a player would notice:** Wrong gloss or sharpness on an object.
-- **Modern way:** A small table made offline from the materials.
-- **Must stay the same:** The same set of textures.
-- **How to prove it:** Compare both lists over all materials
-- **Gain:** Load time only
-- **Effort:** M
-- **Risk:** Low
-- **Owner or related work:** HDNG
-- **Where:** Direct3d9/src/win32/Direct3d9\_StaticShaderData.cpp (excludedWorldName, terrainBlendLayer, companions)
-- **Recommendation:** keep.
-
 ### <a name="mat-136"></a>MAT-136: Missing picture settings replaced by repeat and smooth
 
 **Still makes sense: partly** · Limit
@@ -2503,26 +2278,6 @@
 
 ## Browser grade, contact and water shaders
 
-### <a name="mat-138"></a>MAT-138: Contact shading reads depth 34 times per pixel
-
-**Still makes sense: partly** · Port
-
-- **Why:** 12 taps for corners, 8 along the sun, 9 in the shadow tile and 5 for the pixel and its four neighbours: up to 34 in all (counted). Written to match native exactly (stated).
-- **Original limit:** Match with native
-- **Does the reason still hold:** yes while native does it so
-- **Native x64 today:** On at 60 percent.
-- **Browser today:** Off: no key in hd-v29.
-- **If it changed, a player would notice:** Softer or noisier corners.
-- **Modern way:** Half-size with edge-aware enlargement, or fewer taps.
-- **Must stay the same:** Must equal native pixels.
-- **How to prove it:** Pixel comparison
-- **Gain:** Not measured; off in hd-v29
-- **Effort:** M
-- **Risk:** Visible noise
-- **Owner or related work:** HD shadow work
-- **Where:** set6 draw/ContactShader.inc
-- **Recommendation:** keep exact; a cheaper form is a question for Akilleez.
-
 ### <a name="mat-139"></a>MAT-139: Grade program is translated line by line from native
 
 **Still makes sense: yes** · Port
@@ -2558,22 +2313,3 @@
 - **Owner or related work:** PERF-BUFFERS, GFX-RENDER
 - **Where:** set6 draw/Grade.inc:117-150; Contact.inc:60, 177-179; Gamma.inc:110-155
 - **Recommendation:** modernise after timing it.
-
-## Unused next-generation folder
-
-### <a name="mat-141"></a>MAT-141: Newer shadow, shading, sky and reflection code is present but off
-
-**Still makes sense: partly** · Port
-
-- **Why:** Each needs shader 3.0. Off in both HD sets (counted). It includes four shadow maps with steady edges, room reflections built one side per frame, and height fog.
-- **Native x64 today:** Off.
-- **Browser today:** Not ported.
-- **If it changed, a player would notice:** A different, modern look.
-- **Modern way:** Idea store for later work.
-- **Must stay the same:** Original look by default.
-- **Gain:** Not known
-- **Effort:** L
-- **Risk:** Changes the picture
-- **Owner or related work:** HDNG
-- **Where:** clientGraphics/src/shared/NextGen/ (four managers, about 3,000 lines); nextgen.cfg shadowMode=classic
-- **Recommendation:** ask Akilleez before any use; only skimmed, formulas not reviewed.

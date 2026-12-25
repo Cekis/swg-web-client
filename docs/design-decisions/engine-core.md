@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-142 decisions. Still makes sense: 53 yes, 46 partly, 35 no, 8 unknown.
+141 decisions. Still makes sense: 53 yes, 46 partly, 34 no, 8 unknown.
 
 **Systems:** [Main loop](#main-loop) · [Clock and frame pacing](#clock-and-frame-pacing) · [Object updates (alter)](#object-updates-alter) · [Rules tied to frame count](#rules-tied-to-frame-count) · [Characters and animation](#characters-and-animation) · [Plants and picking](#plants-and-picking) · [Collision and movement](#collision-and-movement) · [Memory](#memory) · [Names, hashing and containers](#names-hashing-and-containers) · [Maths and random numbers](#maths-and-random-numbers) · [Threads and background work](#threads-and-background-work) · [Debug and logging in release](#debug-and-logging-in-release) · [Mouse, keys and the window chain](#mouse-keys-and-the-window-chain) · [Player movement](#player-movement) · [Ships and space](#ships-and-space) · [Vehicles and mounts](#vehicles-and-mounts) · [Inside animations and characters](#inside-animations-and-characters) · [Collision, remaining parts](#collision-remaining-parts) · [World file and object templates](#world-file-and-object-templates) · [Data tables and customisation](#data-tables-and-customisation) · [Shadows and particles, processor side](#shadows-and-particles-processor-side) · [Sound, network and exit](#sound-network-and-exit) · [Culling and drawing glue](#culling-and-drawing-glue)
 
@@ -180,25 +180,6 @@
 - **Owner or related work:** LOAD
 - **Where:** GroundScene.cpp:3044
 - **Recommendation:** Keep until loading lists what must be ready.
-
-### <a name="core-10"></a>CORE-10: Diagnostic traces switched on in the shipped HD settings
-
-**Still makes sense: no** · Limit
-
-- **Why:** Inferred: left from the HD work. The code only writes log files.
-- **Does the reason still hold:** No
-- **Native x64 today:** riverTrace is read by the original Direct3D 9 renderer. sceneGradeTrace writes caster-geometry.log, once in 180 frames, and only with the sun shadow tile on.
-- **Browser today:** riverTrace does nothing here ([PORT-142](browser-port-and-network.md#port-142)). sceneGradeTrace writes that file only with the sun shadow tile on, and the shipped settings leave it off.
-- **If it changed, a player would notice:** Nothing.
-- **Modern way:** sceneGradeTrace=0, riverTrace=0
-- **Must stay the same:** Picture
-- **How to prove it:** Pixel compare with traces on and off
-- **Gain:** no measured gain (p1 ran with both off)
-- **Effort:** S
-- **Risk:** low
-- **Owner or related work:** FORK-HOST, [PORT-142](browser-port-and-network.md#port-142)
-- **Where:** remaster\_gfx.cfg:78 sceneGradeTrace=1, :86 riverTrace=1; reader GroundScene.cpp:3294
-- **Recommendation:** Tidy up: turn both off when evidence tools no longer need them.
 
 ### <a name="core-11"></a>CORE-11: One text line written from GroundScene::draw in every frame
 
@@ -727,7 +708,7 @@
 - **Must stay the same:** lodBias 2.0
 - **How to prove it:** none needed
 - **Effort:** S
-- **Where:** ConfigClientSkeletalAnimation.cpp:93-95; SkeletalAppearance2.cpp calculateDisplayLodIndex; remaster\_gfx.cfg lodBias=2.0
+- **Where:** ConfigClientSkeletalAnimation.cpp:93-95; SkeletalAppearance2.cpp calculateDisplayLodIndex
 - **Recommendation:** Keep the HD value.
 
 ### <a name="core-40"></a>CORE-40: Skinning on the processor
@@ -2416,13 +2397,13 @@
 
 ### <a name="core-132"></a>CORE-132: The sun shadow tile looks through every object, every frame
 
-**Still makes sense: no** · Limit · [Question 12](README.md#decisions-for-akilleez)
+**Still makes sense: no** · Limit
 
 - **Why:** Counted: walks up to 8,192 objects in three lists, draws nearby casters into a depth map on the processor, then uploads it. Added in the HD work, so not a 2003 limit.
 - **Original limit:** 8,192 objects
 - **Does the reason still hold:** No: the engine already has a tree for "what is near"
 - **Native x64 today:** Cost on native not measured.
-- **Browser today:** About 2.9 ms in p1 (0.76 finding and submitting, 0.78 drawing, 1.37 uploading; the 0.78 is inferred). But the hd-v29 settings we ship do not switch the tile on, while the current native HD settings do.
+- **Browser today:** About 2.9 ms in p1 (0.76 finding and submitting, 0.78 drawing, 1.37 uploading; the 0.78 is inferred). But the settings of the browser set do not switch the tile on, while the newer native settings do.
 - **If it changed, a player would notice:** Switching it on adds this sun shadow to the browser picture and costs up to 2.9 ms. The faster method itself changes nothing visible.
 - **Modern way:** Use the sphere tree, keep list order; upload only when the tile changed
 - **Must stay the same:** Same depth map, byte for byte

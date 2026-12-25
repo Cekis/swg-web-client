@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-184 decisions. Still makes sense: 98 yes, 53 partly, 30 no, 3 unknown.
+182 decisions. Still makes sense: 99 yes, 52 partly, 28 no, 3 unknown.
 
 **Systems:** [Showing the frame](#showing-the-frame) · [Per-draw state (D3D to WebGL)](#per-draw-state-d3d-to-webgl) · [Buffers](#buffers) · [Shader programs](#shader-programs) · [Textures and format conversion](#textures-and-format-conversion) · [Post passes and error checks](#post-passes-and-error-checks) · [Renderer interface](#renderer-interface) · [Build and memory](#build-and-memory) · [Files and archives](#files-and-archives) · [Time, sleep and waiting](#time-sleep-and-waiting) · [Threads, locks and memory calls](#threads-locks-and-memory-calls) · [Windows, messages, mouse and keyboard](#windows-messages-mouse-and-keyboard) · [Registry, text drawing, debug output](#registry-text-drawing-debug-output) · [Sound and movies](#sound-and-movies) · [Our animation and maths emulation](#our-animation-and-maths-emulation) · [Page and host](#page-and-host) · [Sockets and relay](#sockets-and-relay) · [UDP library](#udp-library) · [Client network loop and messages](#client-network-loop-and-messages) · [Own movement sent to the server](#own-movement-sent-to-the-server) · [Other players and creatures on screen](#other-players-and-creatures-on-screen) · [Object updates and command queue](#object-updates-and-command-queue) · [Launch settings that reach our build](#launch-settings-that-reach-our-build) · [Voice chat, TCG, in-game web browser](#voice-chat-tcg-in-game-web-browser)
 
@@ -1224,7 +1224,7 @@
 - **Effort:** S
 - **Risk:** low
 - **Owner or related work:** PERF-LOOP
-- **Where:** Clock.cpp; ClientMain.cpp:297; hd-v29/user.cfg:33-34
+- **Where:** Clock.cpp; ClientMain.cpp:297
 - **Recommendation:** modernise
 
 ### <a name="port-74"></a>PORT-74: Longest frame counted as one second
@@ -1236,7 +1236,6 @@
 - **If it changed, a player would notice:** Jumps after a stall.
 - **Must stay the same:** all behaviour (no change proposed)
 - **How to prove it:** no change, nothing to prove
-- **Where:** hd-v29/user.cfg:33-34 (minFrameRate 1.0)
 - **Recommendation:** keep
 
 ## Threads, locks and memory calls
@@ -2454,23 +2453,6 @@
 
 ## Launch settings that reach our build
 
-### <a name="port-142"></a>PORT-142: Trace switches left on in the shipped HD settings: sceneGradeTrace=1 and riverTrace=1
-
-**Still makes sense: no** · Port
-
-- **Why:** Counted: tuning aids from the HD work. riverTrace is read only by the D3D9 renderer, so it has no effect in the browser.
-- **Does the reason still hold:** sceneGradeTrace writes caster-geometry.log every 180 frames or on change, and adds a line to ramp.log whenever the light changes by a hundredth. In the browser each open, write and close visits the page thread.
-- **If it changed, a player would notice:** Nothing.
-- **Modern way:** set both to 0 in the shipped cfg, native too
-- **Must stay the same:** no other reader of the files: check the test tools first
-- **How to prove it:** count file writes in a day cycle
-- **Gain:** by working 3 visits x 1.4 ms = about 4 ms once per 180 frames, plus the same for each light step
-- **Effort:** S
-- **Risk:** test tools may read the files; also ramp.log grows without limit
-- **Owner or related work:** HD cfg owner (new)
-- **Where:** hd-v29/remaster\_gfx.cfg:78, 86; GroundScene.cpp:3294-3321; GroundEnvironment.cpp:1114-1128
-- **Recommendation:** modernise
-
 ### <a name="port-143"></a>PORT-143: Measurement builds write the camera position to the error stream each frame
 
 **Still makes sense: no** · Port
@@ -2499,18 +2481,6 @@
 - **Where:** ClientAudio devMiles\* keys in user.cfg
 - **Recommendation:** keep: harmless, native still reads them
 
-### <a name="port-179"></a>PORT-179: Six detail settings stand under the wrong heading and are never read
-
-**Still makes sense: no** · Limit
-
-- **Why:** Counted: the client reads only allowMultipleInstances and verifyUpdateRanges under \[SwgClient\]. Probably copied from a forum recipe (inferred).
-- **Does the reason still hold:** No loss: remaster\_gfx.cfg gives the same values under the right headings.
-- **If it changed, a player would notice:** nothing
-- **Must stay the same:** all behaviour (no change proposed)
-- **How to prove it:** no change, nothing to prove
-- **Where:** hd-v29/user.cfg, second \[SwgClient\] block (forceHighDetailLevels, crossFadeEnabled, fadeInEnabled, plant distances, cameraFarPlane)
-- **Recommendation:** keep; note it, so nobody edits the dead lines and wonders
-
 ### <a name="port-180"></a>PORT-180: nextgen.cfg is written by the options page but does not reach the settings reader
 
 **Still makes sense: yes** · Limit
@@ -2532,7 +2502,6 @@
 - **If it changed, a player would notice:** nothing
 - **Must stay the same:** all behaviour (no change proposed)
 - **How to prove it:** no change, nothing to prove
-- **Where:** hd-v29/preload.cfg
 - **Recommendation:** keep
 
 ## Voice chat, TCG, in-game web browser

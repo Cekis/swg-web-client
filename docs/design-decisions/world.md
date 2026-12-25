@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md). How to read an entry: [guide](README.md#how-to-read-the-full-record).
 
-173 decisions. Still makes sense: 93 yes, 48 partly, 27 no, 5 unknown.
+170 decisions. Still makes sense: 91 yes, 48 partly, 26 no, 5 unknown.
 
 **Systems:** [Terrain detail levels](#terrain-detail-levels) · [Terrain chunks and tiles](#terrain-chunks-and-tiles) · [Terrain drawing and caches](#terrain-drawing-and-caches) · [Terrain generation](#terrain-generation) · [Flora](#flora) · [Visibility](#visibility) · [Draw sorting and batching](#draw-sorting-and-batching) · [Mesh detail levels](#mesh-detail-levels) · [Shadows and lights](#shadows-and-lights) · [Portals and interiors](#portals-and-interiors) · [Skinned characters](#skinned-characters) · [Water](#water) · [Sky and environment](#sky-and-environment) · [Space scenes](#space-scenes) · [World loading distances](#world-loading-distances) · [Component objects](#component-objects)
 
@@ -35,7 +35,7 @@
 - **Does the reason still hold:** yes
 - **If it changed, a player would notice:** The line where ground texture blocks and shapes change would move closer.
 - **Must stay the same:** the whole behaviour
-- **Where:** LevelOfDetail.cpp:280-298; ConfigClientTerrain.cpp:270; remaster\_gfx.cfg
+- **Where:** LevelOfDetail.cpp:280-298; ConfigClientTerrain.cpp:270
 - **Recommendation:** Keep 22 and 8 exactly.
 
 ### <a name="geo-03"></a>GEO-03: Slider limits chosen by memory size
@@ -80,19 +80,6 @@
 - **Where:** LevelOfDetail.cpp:300-309; ConfigClientTerrain.cpp:279-281
 - **Recommendation:** Keep off. It has never been part of the shipped look.
 
-### <a name="geo-06"></a>GEO-06: Far ground refinement for the HD view
-
-**Still makes sense: yes** · Art
-
-- **What it does:** HD delays the change from 8 to 16 unit chunks and coarser by up to 8 steps (farTerrainDetailPercent 50), always monotonic so neighbours still match.
-- **Why:** The comment says the curve must stay monotonic for neighbour stitching. The value is an HD look choice.
-- **Basis for the reason:** stated
-- **Does the reason still hold:** yes
-- **If it changed, a player would notice:** Far mountains would lose shape.
-- **Must stay the same:** the whole behaviour
-- **Where:** LevelOfDetail.cpp:312-318; remaster\_gfx.cfg
-- **Recommendation:** Keep.
-
 ### <a name="geo-07"></a>GEO-07: Ground is built out to 8,192 m
 
 **Still makes sense: yes** · Art
@@ -103,7 +90,7 @@
 - **Does the reason still hold:** yes
 - **If it changed, a player would notice:** The horizon would come closer.
 - **Must stay the same:** the whole behaviour
-- **Where:** LevelOfDetail.cpp:615-620; remaster\_gfx.cfg farTerrainRadius, cameraFarPlane
+- **Where:** LevelOfDetail.cpp:615-620
 - **Recommendation:** Keep 8,192 m.
 
 ### <a name="geo-08"></a>GEO-08: Four children must exist before a square splits
@@ -361,7 +348,7 @@
 - **Does the reason still hold:** yes
 - **If it changed, a player would notice:** Seams in the ground.
 - **Must stay the same:** the whole behaviour
-- **Where:** ClientChunk.cpp:150-152; remaster\_gfx.cfg
+- **Where:** ClientChunk.cpp:150-152
 - **Recommendation:** Keep 2.
 
 ### <a name="geo-24"></a>GEO-24: Shader set found by a linear walk
@@ -814,24 +801,6 @@
 
 ## Flora
 
-### <a name="geo-46"></a>GEO-46: Bushes and small plants stop at 64 m although HD asks for 1,024 m
-
-**Still makes sense: no** · Limit · [Question 5](README.md#decisions-for-akilleez)
-
-- **What it does:** In the browser, and in any native build of the present source given the same file, the HD setting staticNonCollidableFloraDistance=1024 is rejected and the original 64 m is used: the code only accepts 32 to 640 m. The installed HD program is older and has no such check, so it should give 1,024 m. The test setup uses another file with 192 m; its present saved preset gives 96 m.
-- **Why:** The range check protects the options slider, whose maximum is 640. The cfg comment says "set 256+, all trees and bushes detail and distance", so whoever set it wanted a long distance.
-- **Basis for the reason:** stated
-- **Original limit:** Accepted range ends at 640 m. Browser: read from code, not run. test setup: 46 recorded option logs confirm 192 and 96 m. Installed program: inferred, because its text contains no RemasterFlora key and older source trees have no limit.
-- **Does the reason still hold:** no: Installed HD: 1,024 m (inferred). test setup: 192 m, or 96 m with its saved preset. This corrects my first version, which said native also gives 64 m.
-- **Native x64 today:** Installed HD: 1,024 m (inferred). test setup: 192 m, or 96 m with its saved preset. This corrects my first version, which said native also gives 64 m.
-- **Browser today:** 64 m. The browser combines the installed program's file with the newer code, so it matches neither native version.
-- **If it changed, a player would notice:** Bushes, ferns and small plants appear at 64 m instead of far out. Raising it changes the picture, and it costs work: Rori plants sit on a 4 m grid, so 64 m is about 800 plant spots, 640 m about 80,400 and 1,024 m about 205,900.
-- **Must stay the same:** the whole behaviour
-- **Gain:** not known
-- **Owner or related work:** hd-parity config census lists the key as honoured, which is misleading
-- **Where:** ClientProceduralTerrainAppearance.cpp:182-206, 335, 343-344; ConfigClientTerrain.cpp:242-244; remaster\_gfx.cfg:46; EFFECTIVE-SETTINGS.tsv
-- **Recommendation:** Ask Akilleez which distance was meant. Changing it changes the look, so it is not a silent fix.
-
 ### <a name="geo-47"></a>GEO-47: Grass at 288 m
 
 **Still makes sense: yes** · Art
@@ -844,7 +813,7 @@
 - **If it changed, a player would notice:** Grass edge moves.
 - **Must stay the same:** the whole behaviour
 - **Owner or related work:** PERF-CPU
-- **Where:** ConfigClientTerrain dynamicNearFloraDistance; remaster\_gfx.cfg
+- **Where:** ConfigClientTerrain dynamicNearFloraDistance
 - **Recommendation:** Keep 288. Make the work cheaper, not smaller.
 
 ### <a name="geo-48"></a>GEO-48: Plants live on a jittered grid that slides with the player
@@ -1168,7 +1137,7 @@
 - **Browser today:** Same.
 - **If it changed, a player would notice:** Turning the limit on would make small objects vanish.
 - **Must stay the same:** the whole behaviour
-- **Where:** RenderWorld.cpp:87, 1075-1081; remaster\_gfx.cfg dpvsMinimumObjectWidth/Height
+- **Where:** RenderWorld.cpp:87, 1075-1081
 - **Recommendation:** Keep off. The HD keys are dead: note it, do not "fix" it.
 
 ### <a name="geo-68"></a>GEO-68: Hidden-object test off in space
@@ -1426,22 +1395,6 @@
 
 ## Mesh detail levels
 
-### <a name="geo-84"></a>GEO-84: Finest mesh at every distance
-
-**Still makes sense: yes** · Art
-
-- **What it does:** HD sets forceHighDetailLevels=1, so buildings, trees and objects always use their finest mesh. The authored switching distances only matter when it is off.
-- **Why:** HD look choice.
-- **Basis for the reason:** counted
-- **Original limit:** 1.03 million triangles in the Rori frame, 510,000 of them placed trees and plants.
-- **Does the reason still hold:** yes: Fine for the card.
-- **Native x64 today:** Fine for the card.
-- **Browser today:** Triangles are not the limit; draws are.
-- **If it changed, a player would notice:** Trees and houses would become simpler with distance.
-- **Must stay the same:** the whole behaviour
-- **Where:** clientObject DetailAppearance.cpp; remaster\_gfx.cfg
-- **Recommendation:** Keep. Consequence: detailLevelBias=2 changes nothing for these objects.
-
 ### <a name="geo-85"></a>GEO-85: Authored switching distances
 
 **Still makes sense: yes** · Art
@@ -1602,7 +1555,7 @@
 
 ### <a name="geo-93"></a>GEO-93: Shadow distance 512 m and 256 m
 
-**Still makes sense: partly** · Art · [Question 12](README.md#decisions-for-akilleez)
+**Still makes sense: partly** · Art
 
 - **What it does:** Full shadows can reach 128 to 512 m and simple ones 32 to 256 m. The installed HD file and the browser set both to the maximum, 512 and 256 m. The test setup has volume shadows off: none without a preset, simple shadows with one.
 - **Why:** The original default is the lowest step. HD raised it for the look.
@@ -1613,7 +1566,7 @@
 - **If it changed, a player would notice:** Hard-edged volume shadows or simple ground shadows: a clear difference.
 - **Must stay the same:** the whole behaviour
 - **Gain:** not known
-- **Where:** clientObject ShadowManager.cpp:36-39, 126-137, 304-323; remaster\_gfx.cfg:30-32; EFFECTIVE-SETTINGS.tsv
+- **Where:** clientObject ShadowManager.cpp:36-39, 126-137, 304-323; EFFECTIVE-SETTINGS.tsv
 - **Recommendation:** Ask Akilleez which native version is the reference. My first version wrongly said 128 and 32 m.
 
 ### <a name="geo-94"></a>GEO-94: Small and foggy shadows skipped
@@ -1912,7 +1865,7 @@
 - **Browser today:** Same.
 - **If it changed, a player would notice:** Clothing and faces get simpler with distance.
 - **Must stay the same:** the whole behaviour
-- **Where:** SkeletalAppearance2.cpp:899-943, 3913-3943; remaster\_gfx.cfg
+- **Where:** SkeletalAppearance2.cpp:899-943, 3913-3943
 - **Recommendation:** Keep the values.
 
 ### <a name="geo-100"></a>GEO-100: Very small characters not drawn
@@ -2659,7 +2612,7 @@
 - **If it changed, a player would notice:** Trees and small houses fade in at 512 m while the ground goes on for kilometres.
 - **Must stay the same:** the whole behaviour
 - **Owner or related work:** PERF-CPU (instancing), PERF-STREAM-01
-- **Where:** sharedUtility WorldSnapshotReaderWriter.cpp:300-309, 59; remaster\_gfx.cfg
+- **Where:** sharedUtility WorldSnapshotReaderWriter.cpp:300-309, 59
 - **Recommendation:** Keep 512 now. Longer distance is Akilleez's choice and needs instancing first: the area at 1,024 m is four times larger.
 
 ### <a name="geo-141"></a>GEO-141: Loaded list compared every 4 metres
