@@ -180,6 +180,12 @@ export function browserVersion(nav = globalThis.navigator) {
   return name + ' ' + m[2];
 }
 
+// After several lost cards within a short time a browser gives a page no WebGL any more until it is started again. The client then
+// ends by itself, with the code of a clean exit. boot.mjs asks at an exit only; false when it cannot be asked.
+export function graphicsOff(make = () => new OffscreenCanvas(1, 1)) {
+  try { return !make().getContext('webgl2'); } catch { return false; }
+}
+
 // The renderer string, read once from a throwaway 1x1 context that is released right away.
 // Never touches the game's canvases. Returns null when the browser hides it.
 export function rendererString(make = () => new OffscreenCanvas(1, 1)) {

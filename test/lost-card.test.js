@@ -192,3 +192,26 @@ test('the client gives up waiting, or cannot say so any more: the game is ended 
   t.mock.timers.tick(2000); assert.equal(state.ended, 1);
   assert.equal(h.buttons[0].textContent, 'Restart the game');
 });
+
+for (const [name, graphics, off] of [
+  ['the browser gives no graphics any more', () => null, true],
+  ['the browser still has graphics', () => ({}), false],
+  ['the browser cannot be asked', () => { throw Error('unknown'); }, false]])
+  test('the client ends by itself with 0: ' + name, async t => {
+    const g = await start(t), had = Object.getOwnPropertyDescriptor(globalThis, 'OffscreenCanvas');
+    t.after(() => { had ? Object.defineProperty(globalThis, 'OffscreenCanvas', had) : delete globalThis.OffscreenCanvas; });
+    globalThis.OffscreenCanvas = class { getContext(kind) { return graphics(kind); } };
+    state.options.onExit(0);
+    const text = g.els.status.textContent, buttons = g.els.status.children.map(b => b.textContent).filter(Boolean);
+    if (off) {
+      assert.match(text, /^The browser has switched off its graphics/);
+      assert.match(text, /Close the browser completely, with all its windows, and start it again\./);
+      assert.doesNotMatch(text, /exited/);
+      assert.equal(g.els.status.attributes.role, 'alert');
+      assert.deepEqual(buttons, ['Start page'], 'loading the page again would not help');
+    } else {
+      assert.match(text, /^The native client exited \(0\)\./);
+      assert.ok(buttons.includes('Reload the page'));
+    }
+    assert.deepEqual(g.went, [], 'the player decides');
+  });

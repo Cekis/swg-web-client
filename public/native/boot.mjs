@@ -1939,6 +1939,8 @@ function noteCardLost(now = Date.now()) {
   try { const store = globalThis.sessionStorage; last = Number(store.getItem(CARD_LOST_KEY)) || 0; store.setItem(CARD_LOST_KEY, String(now)); } catch {}
   return last > 0 && now >= last && now - last < CARD_LOST_AGAIN_MS;
 }
+// When the browser gives no WebGL any more (graphicsOff in perf.mjs).
+const GRAPHICS_OFF = 'The browser has switched off its graphics, so the game cannot draw. Browsers do this when the graphics card was lost several times within a short time. Close the browser completely, with all its windows, and start it again. Loading the page again is not enough. If this message comes back, turn on graphics acceleration in the settings of the browser.';
 function cardLostText({ again, hd }) {
   const what = 'The connection to the server was closed. As after any lost connection, your character may stay in the world for a few minutes.';
   if (again) return `The graphics card was lost again within a few minutes. ${what} The card is probably short of memory. ` +
@@ -2108,14 +2110,15 @@ async function keyboardLayout({
   return DEFAULT_KLID;
 }
 
-// The frame recorder loads only with ?perf=1 (public/native/perf.mjs). It writes to
+const loadPerf = () => import(import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-perf.mjs' : './perf.mjs');
+// The frame recorder starts only with ?perf=1 (public/native/perf.mjs). It writes to
 // this gateway's private runtime/perf folder, or offers a download when not on loopback.
 async function startPerfRecorder(Module, doc, { config, fit, terrain, jspi }) {
   let search = '';
   try { search = String(globalThis.location?.search ?? ''); } catch {}
   if (new URLSearchParams(search).get('perf') !== '1') return null;
   try {
-    const m = await import(import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-perf.mjs' : './perf.mjs');
+    const m = await loadPerf();
     const scr = globalThis.screen;
     const id = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
     const session = {
@@ -2167,7 +2170,7 @@ function watchEnded(target = globalThis) {
   ownedTarget = target;
 }
 // Beside the last message: what a player can do now.
-function offerWayOn(doc, status) {
+function offerWayOn(doc, status, reload = true) {
   if (typeof doc?.createElement !== 'function' || typeof status?.append !== 'function') return;
   const again = doc.createElement('button'), home = doc.createElement('a');
   again.type = 'button';
@@ -2175,7 +2178,8 @@ function offerWayOn(doc, status) {
   again.onclick = () => globalThis.location?.reload?.();
   home.href = '/';
   home.textContent = 'Start page';
-  status.append(' ', again, ' ', home);
+  if (reload) status.append(' ', again);
+  status.append(' ', home);
   try { doc.exitPointerLock?.(); } catch {}
 }
 
@@ -2228,6 +2232,8 @@ export async function boot(doc = document) {
   };
   watchEnded();
   const telemetry = createBootTelemetry();
+  let perfPage;
+  loadPerf().then(m => { perfPage = m; }, () => {});   // loaded now: a stopped gateway cannot serve it later
   let published = false;
   const publishTelemetry = () => {
     if (published || !isCurrent()) return;
@@ -2449,7 +2455,9 @@ export async function boot(doc = document) {
       stopHaptics();
       save();
       say('The native client exited (' + safeText(code) + ').');
-      if (isCurrent()) { clientEnded = true; offerWayOn(doc, status); }
+      const off = perfPage?.graphicsOff?.();
+      if (off) say(GRAPHICS_OFF, 'error');
+      if (isCurrent()) { clientEnded = true; offerWayOn(doc, status, !off); }
     },
     onAbort: what => crash(crashedModule, what),
   }));
