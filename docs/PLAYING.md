@@ -49,6 +49,7 @@ Enter the server's address and login port. The address can be a number, a host n
 - **No reply** — Check the values with the operator, confirm the login service is running and try **Check connection** again.
 - **Login responds but world entry fails** — Check galaxy status and ask the operator to confirm that both services are reachable on the same host. A successful login check does not test world entry.
 - **Session interrupted** — Confirm that your character has logged out before trying again. Closing the tab during play can interrupt logout.
+- **Voice and Card Game do nothing in the original client** — With an unchanged game folder the options can show **Voice** and the menu can show **Card Game**. They come from your own game files. The game's source has both switched off, on the desktop too.
 
 ## Settings and packaging
 
