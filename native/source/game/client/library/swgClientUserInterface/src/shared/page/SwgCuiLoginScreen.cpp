@@ -64,7 +64,8 @@ m_callback        (new MessageDispatch::Callback),
 m_proceed         (false),
 m_pageSession     (0),
 m_pageNormal      (0),
-m_connecting      (false)
+m_connecting      (false),
+m_unanswered      (-1.0f)
 {
 	getCodeDataObject (TUIButton,  m_devButton,    "LocalButton");
 	getCodeDataObject (TUIButton,  m_okButton,     "FinishButton");
@@ -133,6 +134,7 @@ void SwgCuiLoginScreen::performActivate ()
 	GameNetwork::disconnectLoginServer ();
 
 	m_connecting = false;
+	m_unanswered = -1.0f;
 	m_callback->connect (*this, &SwgCuiLoginScreen::onAvatarListChanged,         static_cast<CuiLoginManager::Messages::AvatarListChanged *>     (0));
 
 	m_proceed = false;
@@ -305,6 +307,7 @@ void SwgCuiLoginScreen::ok ()
 		m_pageSession->SetVisible (false);
 
 		m_connecting = true;
+		m_unanswered = 0.0f;
 	}
 }
 
@@ -322,6 +325,7 @@ void SwgCuiLoginScreen::receiveMessage(const MessageDispatch::Emitter & source, 
 			if (m_messageBox != 0)
 			{
 				// login server established connection
+				m_unanswered = -1.0f;
 				m_messageBox->setText (CuiStringIdsServer::server_login_cxn_opened.localize ());
 				
 				// listen for the token from the server, will disable message box when it's received
@@ -433,6 +437,21 @@ void SwgCuiLoginScreen::update (float deltaTimeSecs)
 		m_proceed = false;
 		Game::setSinglePlayer (false);
 		CuiTransition::startTransition (CuiMediatorTypes::LoginScreen, CuiMediatorTypes::AvatarSelection);
+	}
+
+	//-- Say once that the server does not answer. The attempt goes on; the Cancel button is on the same box.
+	if (m_unanswered >= 0.0f)
+	{
+		static float const s_sayAfterSecs = 15.0f;
+
+		if (!m_connecting || !m_messageBox)
+			m_unanswered = -1.0f;
+		else if ((m_unanswered += deltaTimeSecs) >= s_sayAfterSecs)
+		{
+			m_unanswered = -1.0f;
+			m_messageBox->setText (CuiStringIdsServer::server_connecting_login.localize () +
+				Unicode::narrowToWide ("\n\nThe server has not answered yet. It may be offline, or its address may be wrong. You can keep waiting, or select Cancel."));
+		}
 	}
 }
 

@@ -66,6 +66,9 @@ private:
 	UIPage *                    m_pageNormal;
 
 	bool                        m_connecting;
+
+	// seconds without any answer from the login server; negative: not waiting for one
+	float                       m_unanswered;
 };
 
 // ======================================================================
