@@ -20,6 +20,7 @@
 #include "clientGame/LoginConnection.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
+#include <emscripten/heap.h>
 #include "MessageCost.h"
 #include "MessageReadAhead.h"
 #endif
@@ -58,6 +59,191 @@
 #include "sharedObject/Object.h"
 #include "sharedRemoteDebugServer/SharedRemoteDebugServer.h"
 #include "sharedUtility/FileName.h"
+
+#include <vector>
+
+//----------------------------------------------------------------------
+// The login token opens the player's account. When it is no longer needed it is overwritten, and with it every copy that the
+// buffers of the network have left in freed memory. It is never written, logged or shown.
+
+namespace LoginTokenNamespace
+{
+	bool s_wasInWorld = false;
+
+	void overwrite (void * const memory, size_t const size)
+	{
+		volatile unsigned char * const p = static_cast<unsigned char *> (memory);
+		for (size_t i = 0; i < size; ++i)
+			p[i] = 0;
+	}
+
+#ifdef __EMSCRIPTEN__
+	unsigned char const cs_turn = 0x5a;
+
+	// Other threads go on working meanwhile. Reading does not disturb them. Wiping is done by compare and swap, eight bytes at a
+	// time and only while the token still stands there: if a thread has taken the place for itself in between, its data stay.
+	void wipeIfStill (unsigned char * const here, unsigned char const * const turned, int const length)
+	{
+		size_t const begin = reinterpret_cast<size_t> (here), end = begin + static_cast<size_t> (length);
+		for (size_t word = begin & ~static_cast<size_t> (7); word < end; word += 8)
+		{
+			uint64_t * const place = reinterpret_cast<uint64_t *> (word);
+			uint64_t old = __atomic_load_n (place, __ATOMIC_SEQ_CST);
+			for (int tries = 0; tries < 4; ++tries)
+			{
+				uint64_t mask = 0;
+				bool still = true;
+				for (size_t b = 0; b < 8; ++b)
+					if (word + b >= begin && word + b < end)
+					{
+						still = still && static_cast<unsigned char> (static_cast<unsigned char> (old >> (8 * b)) ^ cs_turn) == turned[word + b - begin];
+						mask |= static_cast<uint64_t> (0xff) << (8 * b);
+					}
+				if (!still || __atomic_compare_exchange_n (place, &old, old & ~mask, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+					break;
+			}
+		}
+	}
+
+	// Freed memory may have been taken again right up to what is left of a copy, and a byte of the new owner can be the same as
+	// the token's by chance. So these many bytes at both ends of whatever matches are always left alone.
+	int const cs_margin = 8;
+
+	// A copy is what still has these many bytes of the token in a row, from any part of it: the start of a buffer is often in use
+	// again while its end still stands. A token has 56 or 72 bytes.
+	int const cs_run = 24;
+
+	// A short token, or one of few different bytes, stands in other data by chance: it must not be searched for. And eight bytes 0
+	// in a row could not be wiped, they would be found again and again.
+	bool canBeSearched (std::vector<unsigned char> const & turned)
+	{
+		if (turned.size () < 32 || turned.size () > 256)
+			return false;
+		bool seen[256] = { false };
+		int different = 0, zeros = 0, most = 0;
+		for (size_t i = 0; i < turned.size (); ++i)
+		{
+			if (!seen[turned[i]])
+				++different;
+			seen[turned[i]] = true;
+			zeros = turned[i] == cs_turn ? zeros + 1 : 0;
+			if (zeros > most)
+				most = zeros;
+		}
+		return different >= 8 && most < 8;
+	}
+
+	// Once through the whole memory. Such a run always covers the eight bytes at an address that can be divided by 16, so one
+	// look at every 16 bytes is enough: are these eight bytes in the token? A table of 65536 bits says "no" at once nearly always.
+	uint64_t eightBytes (unsigned char const * const from)
+	{
+		uint64_t result;
+		memcpy (&result, from, sizeof (result));
+		return result;
+	}
+
+	unsigned int bitOf (uint64_t const eight)
+	{
+		return static_cast<unsigned int> ((eight * 0x9e3779b97f4a7c15ull) >> 48);
+	}
+
+	int wipeCopies (unsigned char const * const turned, int const length)
+	{
+		uint64_t const turn = 0x0101010101010101ull * cs_turn;
+		std::vector<unsigned char> table (65536 / 8);
+		for (int i = 0; i + 8 <= length; ++i)
+		{
+			unsigned int const bit = bitOf (eightBytes (turned + i));
+			table[bit >> 3] |= static_cast<unsigned char> (1 << (bit & 7));
+		}
+		unsigned char const * const bits = &table[0];
+
+		int found = 0;
+		unsigned char * const end = reinterpret_cast<unsigned char *> (emscripten_get_heap_size ());
+		for (unsigned char * at = reinterpret_cast<unsigned char *> (1024); at + 16 <= end; at += 16)
+		{
+			uint64_t const eight = *reinterpret_cast<uint64_t const volatile *> (at) ^ turn;
+			unsigned int const bit = bitOf (eight);
+			if (!(bits[bit >> 3] & (1 << (bit & 7))))
+				continue;
+
+			for (int i = 0; i + 8 <= length; ++i)
+			{
+				if (eightBytes (turned + i) != eight)
+					continue;
+				int first = i, last = i; // of the token, last not included
+				while (first > 0 && static_cast<unsigned char> (at[first - 1 - i] ^ cs_turn) == turned[first - 1])
+					--first;
+				while (last < length && at + (last - i) < end && static_cast<unsigned char> (at[last - i] ^ cs_turn) == turned[last])
+					++last;
+				if (last - first < cs_run)
+					continue;
+				wipeIfStill (at + (first + cs_margin - i), &turned[first + cs_margin], last - first - 2 * cs_margin);
+				++found;
+				break;
+			}
+		}
+		overwrite (&table[0], table.size ()); // with it and the first eight bytes the token could be worked out again
+		return found;
+	}
+#endif
+
+	// frees the token
+	void wipe (unsigned char * & token, uint16 & length)
+	{
+#ifdef __EMSCRIPTEN__
+		//-- kept turned round, or the search would find its own copy
+		std::vector<unsigned char> turned (token, token + (token ? length : 0));
+		for (size_t i = 0; i < turned.size (); ++i)
+			turned[i] ^= cs_turn;
+#endif
+		if (token)
+			overwrite (token, length);
+		delete[] token;
+		token  = 0;
+		length = 0;
+
+#ifdef __EMSCRIPTEN__
+		if (turned.empty ())
+			return;
+		if (!canBeSearched (turned))
+		{
+			overwrite (&turned[0], turned.size ());
+			printf ("Login token wiped in its own place only, copies not searched for: too short, too long or too plain\n");
+			return;
+		}
+
+		//-- until nothing is found any more
+		double const begun = emscripten_get_now ();
+		int found = 0, left = 0;
+		for (int rounds = 0; rounds < 4; ++rounds)
+		{
+			left = wipeCopies (&turned[0], static_cast<int> (turned.size ()));
+			if (left == 0)
+				break;
+			found += left;
+		}
+		overwrite (&turned[0], turned.size ());
+		printf ("Login token wiped: found %d, left %d, %.0f ms for %d MB\n", found, left, emscripten_get_now () - begun, static_cast<int> (emscripten_get_heap_size () >> 20));
+#endif
+	}
+
+	// takes over a new token. It can be the same as the old one, have parts of it, or stand in memory that the search wipes: it is
+	// copied first, and turned round while the old one is searched for
+	void replace (unsigned char * & token, uint16 & length, unsigned char const * const other, size_t const size)
+	{
+		std::vector<unsigned char> fresh (other, other + size);
+		for (size_t i = 0; i < size; ++i)
+			fresh[i] ^= 0xa5;
+		wipe (token, length);
+		length = static_cast<uint16> (size);
+		token  = new unsigned char[size];
+		for (size_t i = 0; i < size; ++i)
+			token[i] = fresh[i] ^ 0xa5;
+		if (size)
+			overwrite (&fresh[0], size);
+	}
+}
 
 //----------------------------------------------------------------------
 
@@ -310,8 +496,9 @@ GameNetwork::~GameNetwork()
 	delete m_listener;
 	m_listener = 0;
 
-	delete[] m_loginToken;
-	m_loginToken = 0;
+	LoginTokenNamespace::wipe (m_loginToken, m_loginTokenLength);
+	if (!m_userPassword.empty ())
+		LoginTokenNamespace::overwrite (&m_userPassword[0], m_userPassword.size ());
 
 	delete m_connectionServer;
 	m_connectionServer = 0;
@@ -470,7 +657,27 @@ void GameNetwork::setUserName (const std::string & newUserName)
 void GameNetwork::setUserPassword (const std::string & newUserPassword)
 {
 	DEBUG_FATAL(s_instance == 0, ("GameNetwork not installed"));
+	forgetUserPassword ();
 	s_instance->m_userPassword = newUserPassword;
+}
+
+//-------------------------------------------------------------------
+
+void GameNetwork::forgetUserPassword ()
+{
+	DEBUG_FATAL(s_instance == 0, ("GameNetwork not installed"));
+	std::string & password = s_instance->m_userPassword;
+	if (!password.empty ())
+		LoginTokenNamespace::overwrite (&password[0], password.size ());
+	password.clear ();
+}
+
+//-------------------------------------------------------------------
+
+void GameNetwork::forgetLoginToken ()
+{
+	DEBUG_FATAL(s_instance == 0, ("GameNetwork not installed"));
+	LoginTokenNamespace::wipe (s_instance->m_loginToken, s_instance->m_loginTokenLength);
 }
 
 //-------------------------------------------------------------------
@@ -539,6 +746,16 @@ void GameNetwork::update(void)
 		s_instance->m_connectionServer->updateLagStats();
 	}
 	NetworkHandler::clearBytesThisFrame();
+
+	//-- Signed out, or the connection is lost: whoever goes on from here signs in again and gets a new token. An ordinary change of
+	//-- planet keeps its connection, and before the first world the token is still needed.
+	if (s_instance->m_connectionServer)
+		LoginTokenNamespace::s_wasInWorld = LoginTokenNamespace::s_wasInWorld || Game::getScene ();
+	else if (LoginTokenNamespace::s_wasInWorld && !s_instance->m_loginServer)
+	{
+		LoginTokenNamespace::s_wasInWorld = false;
+		forgetLoginToken ();
+	}
 }
 
 //----------------------------------------------------------------------
@@ -634,10 +851,7 @@ void GameNetwork::receiveConnectionServerConnectionOpened ()
 
 void GameNetwork::receiveLoginClientToken (const LoginClientToken & t)
 {
-	delete[] m_loginToken;
-	m_loginTokenLength = t.getTokenSize();
-	m_loginToken       = new unsigned char[m_loginTokenLength];
-	memcpy(m_loginToken, t.getToken(), m_loginTokenLength);
+	LoginTokenNamespace::replace (m_loginToken, m_loginTokenLength, t.getToken (), t.getTokenSize ());
 	m_stationId        = static_cast<StationId>(t.getStationId());
 	setUserName         (t.getUsername ());
 

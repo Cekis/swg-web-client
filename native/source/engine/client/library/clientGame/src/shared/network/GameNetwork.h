@@ -96,6 +96,8 @@ public:
 	static void                        setSceneChannel         ();
 	static void                        setUserName             (const std::string & newUserName);
 	static void                        setUserPassword         (const std::string & newUserPassword);
+	static void                        forgetUserPassword      ();
+	static void                        forgetLoginToken        ();
 	static void                        setUserGuid             (const std::string& newUserGuid);
 	static void                        startScene              (const std::string & sceneName,
 	                                                     const NetworkId & characterObjectId,

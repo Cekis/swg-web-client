@@ -133,6 +133,19 @@ void SwgCuiLoginScreen::performActivate ()
 
 	GameNetwork::disconnectLoginServer ();
 
+	//-- back from the list of characters: whoever sits here now types the password
+	char const * const fromFile = ConfigClientGame::getLoginClientPassword ();
+	if (!GameNetwork::getUserPassword ().empty () && !CuiLoginManager::getSessionIdKey () && (!fromFile || !*fromFile))
+	{
+		UIString typed;
+		m_passwordTextbox->GetLocalText (typed);
+		m_passwordTextbox->SetLocalText (UIString (typed.size (), ' '));
+		m_passwordTextbox->SetLocalText (Unicode::emptyString);
+		for (size_t i = 0; i < typed.size (); ++i)
+			const_cast<Unicode::unicode_char_t volatile &> (typed[i]) = 0; // a plain memset before the end may be left out by the compiler
+		GameNetwork::forgetUserPassword ();
+	}
+
 	m_connecting = false;
 	m_unanswered = -1.0f;
 	m_callback->connect (*this, &SwgCuiLoginScreen::onAvatarListChanged,         static_cast<CuiLoginManager::Messages::AvatarListChanged *>     (0));
