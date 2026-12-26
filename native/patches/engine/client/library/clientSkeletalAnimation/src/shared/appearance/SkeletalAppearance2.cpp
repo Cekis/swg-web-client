@@ -3845,7 +3845,8 @@ bool SkeletalAppearance2::areAllMeshGeneratorsReadyForDetailLevel(int lodIndex) 
 			//-- Get the skeletal appearance.
 			const Object *const object = watcher.getPointer();
 			if (!object)
-				objectIt = m_wornAppearanceObjects->erase(objectIt);
+				// A deleted wearable stays in the list: removeDeletedWearables() must find it, only that marks the mesh as dirty.
+				++objectIt;
 			else
 			{
 				Appearance const          *const baseAppearance = object->getAppearance();
@@ -3983,7 +3984,8 @@ void SkeletalAppearance2::buildCompositeMesh(CompositeMesh &compositeMesh, int l
 			const Object *const object = watcher.getPointer();
 			if (!object)
 			{
-				objectIt = m_wornAppearanceObjects->erase(objectIt);
+				// A deleted wearable stays in the list: removeDeletedWearables() must find it, only that marks the mesh as dirty.
+				++objectIt;
 			}
 			else
 			{
@@ -4047,7 +4049,8 @@ void SkeletalAppearance2::addSkeletonSegments(Skeleton &skeleton, int lodIndex)
 			ObjectWatcher & watcher = (*it).first;
 			const Object *const object = watcher.getPointer();
 			if (!object)
-				it = m_wornAppearanceObjects->erase(it);
+				// A deleted wearable stays in the list: removeDeletedWearables() must find it, only that marks the mesh as dirty.
+				++it;
 			else
 			{
 				const SkeletalAppearance2 *appearance = safe_cast<const SkeletalAppearance2*>(object->getAppearance());
