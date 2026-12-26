@@ -150,6 +150,24 @@ test('MOD-PORT-163: app files are cached by content tag and revalidated each sta
   assert.equal((await get('/native/config.json')).headers.get('cache-control'), 'private, no-store');
 });
 
+test('the client\'s script asked for by its tag is good for one start, so its threads need not ask again', async t => {
+  const f = fixture(t);
+  const { get } = await start(t, { native: { appDir: f.app }, folder: f.game });
+  const tagNow = async () => (await get('/native/config.json')).headers.get('x-swg-entry-tag'), entryTag = await tagNow();
+  assert.match(entryTag, /^[\w-]{43}$/);
+  const cache = async (query, headers) => { const r = await get('/native/SwgClient.mjs' + query, headers); await r.arrayBuffer(); return [r.status, r.headers.get('cache-control')]; };
+  const kept = 'private, max-age=300', asks = 'private, no-cache';
+  assert.deepEqual(await cache('?v=' + entryTag), [200, kept]);
+  assert.deepEqual(await cache('?v=' + entryTag, { 'If-None-Match': '"' + entryTag + '"' }), [304, kept]);
+  for (const query of ['', '?again', '?v=', '?v=' + 'A'.repeat(43), '?v=' + entryTag + '&x', '?x&v=' + entryTag]) assert.deepEqual(await cache(query), [200, asks], query);
+  const wasm = await get('/native/SwgClient.wasm?v=' + entryTag); await wasm.arrayBuffer();
+  assert.equal(wasm.headers.get('cache-control'), asks);
+  // Another build in place: the old tag is no longer good.
+  writeFileSync(join(f.app, 'SwgClient.mjs'), 'export default 2;');
+  assert.deepEqual(await cache('?v=' + entryTag), [200, asks]);
+  assert.notEqual(await tagNow(), entryTag);
+});
+
 test('PERF-REC: POST /native/perf appends cleaned records to the private folder only', async t => {
   const f = fixture(t);
   const perfDir = join(f.root, 'perf');

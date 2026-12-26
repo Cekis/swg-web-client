@@ -1693,6 +1693,113 @@ function offerWayOn(doc, status, reload = true) {
   try { doc.exitPointerLock?.(); } catch {}
 }
 
+// A start waits for every helper thread of the client, without limit and without a word: one lost script, and the window
+// stays black. While the client starts, its new Worker(...) gets a stand-in from here. If a thread has nothing to say for
+// `again` seconds in which nothing else moves either, a second one is started beside it, once; the first of the two that
+// reports is used, the other is ended. A refused script or an error is answered after `retry` seconds. After `tell` seconds
+// without anything new, onSilent. Seconds are counted by the clock's ticks, so a sleeping computer or a hidden tab adds none.
+// When the client has started, its pool holds the browser's own workers again.
+const START_LIMITS = Object.freeze({ again: 20, tell: 60, retry: 1 });
+const THREAD_NAME = 'em-pthread';
+// The generated loader's "loaded" is the only message of a new thread that holds nothing but its cmd.
+const threadReports = d => typeof d === 'object' && d !== null && 'cmd' in d && Object.keys(d).length === 1;
+function guardClientStart({ entry, version = '', alive = () => true, onLoading, onSilent, onMoving, limits = START_LIMITS }) {
+  const Native = globalThis.Worker, threads = new Set(), realOf = new Map();
+  const none = { finish() {} };
+  if (typeof Native !== 'function') return none;
+  let quiet = 0, idle = 0, said = null, lost = false, over = false, asked = false;   // idle: as quiet, but a second thread's report does not count
+  const moved = (own = true) => { quiet = 0; if (own) idle = 0; if (said && !lost) { said = null; onMoving?.(); } };
+  const tell = how => { if (!over && said !== how && alive()) { said = how; how?.(); } };
+  const standIn = (url, options) => {
+    // The script was just loaded for the page under this address, so the browser need not ask for it once per thread.
+    let first = url, again = url;
+    try {
+      const at = new URL(url), page = new URL(entry, globalThis.location?.href ?? at);
+      if (at.href === page.href) { if (version) first = at.href + version; again = at.href + '?again'; }   // the second one never waits for the first one's request
+    } catch {}
+    const calls = [], tries = new Set();
+    let live = null, ended = false, second = false, onmessage = null, onerror = null;
+    const start = address => {
+      const w = new Native(address, options);
+      tries.add(w);
+      w.onmessage = e => {
+        if (ended || live) return;
+        const d = e.data;
+        if (threadReports(d)) { settle(w); moved(!second); onmessage?.call(w, e); }
+        // It may still be replaced, so its end is not the client's end.
+        else if (d?.handler !== 'onAbort' && d?.handler !== 'onExit') onmessage?.call(w, e);
+      };
+      w.onerror = e => {
+        e?.preventDefault?.();
+        if (ended || live || !tries.delete(w)) return;
+        try { w.terminate(); } catch {}
+        console.warn('native client: a thread did not start' + (second ? '' : '; trying once more') + ':', safeErrorText(e?.message || 'its script could not be loaded'));
+        if (!second) setTimeout(replace, limits.retry * 1000);
+        else if (!tries.size) { lost = true; tell(onSilent); }
+      };
+      for (const args of calls) w.postMessage(...args);
+    };
+    const settle = w => {
+      live = w;
+      for (const other of tries) if (other !== w) other.terminate();
+      tries.clear(); calls.length = 0;
+      w.onmessage = onmessage; w.onerror = onerror;
+      realOf.set(thread, w);
+    };
+    // Only the loader's first message can be sent twice; a thread that was given work is never replaced.
+    const replace = () => {
+      if (over || ended || live || second || calls.length > 1 || calls[0]?.length > 1) return false;
+      second = true;
+      start(again);
+      return true;
+    };
+    const thread = {
+      get onmessage() { return onmessage; }, set onmessage(f) { onmessage = f; if (live) live.onmessage = f; },
+      get onerror() { return onerror; }, set onerror(f) { onerror = f; if (live) live.onerror = f; },
+      postMessage(...args) {
+        if (live) { live.postMessage(...args); return; }
+        if (!asked) { asked = true; moved(); }   // the program is here and compiled: now the threads are waited for
+        calls.push(args);
+        for (const w of tries) w.postMessage(...args);
+      },
+      terminate() { ended = true; for (const w of tries) w.terminate(); tries.clear(); live?.terminate(); },
+      addEventListener(...args) { for (const w of live ? [live] : tries) w.addEventListener(...args); },
+      removeEventListener(...args) { for (const w of live ? [live] : tries) w.removeEventListener(...args); },
+    };
+    threads.add({ waits: () => !ended && !live && calls.length > 0, replace, adopt: () => { if (!ended && !live && tries.size) settle(tries.values().next().value); } });
+    start(first);
+    return thread;
+  };
+  function Worker(url, options) {
+    return !over && options?.name === THREAD_NAME ? standIn(String(url), options) : new Native(url, options);
+  }
+  Worker.prototype = Native.prototype;
+  globalThis.Worker = Worker;
+  const clock = setInterval(() => {
+    if (!alive()) { clearInterval(clock); return; }
+    quiet++; idle++;
+    // One in a second: on a slow computer where all are only late, few are started in vain.
+    if (asked && idle >= limits.again) for (const t of threads) if (t.waits() && t.replace()) break;
+    if (quiet >= limits.tell && !lost) tell(asked ? onSilent : onLoading);
+  }, 1000);
+  clock.unref?.();
+  return {
+    // Started or failed: from here on everything is as without this.
+    finish(mod) {
+      if (over) return;
+      over = true;
+      clearInterval(clock);
+      if (globalThis.Worker === Worker) globalThis.Worker = Native;
+      for (const t of threads) t.adopt();
+      const pool = mod?.PThread?.unusedWorkers;
+      if (Array.isArray(pool)) pool.forEach((t, i) => { const w = realOf.get(t); if (w) { if (t.pthread_ptr !== undefined) w.pthread_ptr = t.pthread_ptr; pool[i] = w; } });
+      if (said && mod && alive()) onMoving?.();
+    },
+  };
+}
+
+// For the tests; the exports of this file are fixed.
+Object.assign(boot, { guardClientStart, START_LIMITS });
 export async function boot(doc = document) {
   const screenEpoch = ++screenReaderEpoch;
   const SUPERSEDED = Symbol('superseded');
@@ -1778,7 +1885,8 @@ export async function boot(doc = document) {
     if (isCurrent()) setNativeStatus(status, text + notice, state);
   };
   if (!globalThis.crossOriginIsolated) throw Error('This page is not cross-origin isolated. Open it at the address the web client prints when it starts, in Chrome or Edge.');
-  const config = await telemetry.measure('configMs', () => getJson(BASE + 'config.json', {}, undefined, bootSignal)
+  let entryTag;
+  const config = await telemetry.measure('configMs', () => getJson(BASE + 'config.json', {}, headers => { entryTag = headers?.get?.('X-SWG-Entry-Tag'); }, bootSignal)
     .catch(error => { throw configError(error); }));
   assertCurrent();
   if (!config?.ready) throw Error('Choose a game folder in the web client first.');
@@ -1833,7 +1941,9 @@ export async function boot(doc = document) {
   const jspi = hasJspi();
   if (!jspi) console.info('native client: JSPI not available in this browser; the client uses the copy present path');
   say('Starting the native client…');
-  const { default: SwgClient } = await telemetry.measure('wasmImportMs', () => import(BASE + config.entry));
+  // The same address for the page and all helper threads, good for one start: the threads take it from the browser's store.
+  const version = /^[\w-]{43}$/.test(entryTag ?? '') ? '?v=' + entryTag : '';
+  const { default: SwgClient } = await telemetry.measure('wasmImportMs', () => import(BASE + config.entry + version));
   assertCurrent();
   status.hidden = true;
   input.focus({ preventScroll: true });
@@ -1928,6 +2038,14 @@ export async function boot(doc = document) {
   };
   const klid = await klidPromise;
   assertCurrent();
+  let startSaid = null;
+  const sayStart = (text, state) => { say(text, state); if (state) offerWayOn(doc, status); startSaid = status.textContent; };
+  const guard = guardClientStart({
+    entry: BASE + config.entry, version, alive: () => isCurrent() && !crashed,
+    onLoading: () => sayStart('The game is still loading. On a slow connection this can take a few minutes.'),
+    onSilent: () => sayStart('The game did not finish starting. Reload the page to try again.', 'error'),
+    onMoving: () => { if (startSaid !== null && status.textContent === startSaid) { say('Starting the native client…'); status.hidden = true; } startSaid = null; },
+  });
   const Module = await telemetry.measure('moduleInitMs', () => SwgClient({
     ...displayOptions(config, input, draw),
     SWG_KEYBOARD_LAYOUT: klid,
@@ -1955,7 +2073,7 @@ export async function boot(doc = document) {
       if (isCurrent()) { clientEnded = true; offerWayOn(doc, status, !off); }
     },
     onAbort: what => crash(crashedModule, what),
-  }));
+  })).then(mod => { guard.finish(mod); return mod; }, error => { guard.finish(); throw error; });
   crashedModule = Module;
   if (crashed) endThreads(Module);
   assertCurrent();
