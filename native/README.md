@@ -106,6 +106,7 @@ Every path the scripts use is an environment variable:
 | `SWG_SOURCE_SRC` | Optional. An SWG Source tree's `src/`, for Linux platform files a different base lacks (`source/` has them). |
 | `SWG_NEXTGEN_SRC`, `SWG_NEXTGEN` | Optional. A nextgen client source tree (`SWG_UPSTREAM=nextgen`) and its parent. |
 | `TERRAIN_SET` or `GRAPHICS_STUB` | Required by `app/build-app.sh`: the folder with the graphics and terrain archives, or an archive that links a client that does not draw. |
+| `SWG_GL_NUMBERS` | Optional. `off` leaves out the step after the link that numbers the graphics objects per kind (`app/number-gl-objects.py`). |
 | `SWG_LAB` | The lab root; read only by a few test and build scripts. |
 
 Shell and Python read these at run time. A few C++ tests and browser harnesses carry the same `${VAR}` text inside

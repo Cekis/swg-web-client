@@ -96,6 +96,8 @@ em++ $LDFLAGS -O2 $objs -Wl,--start-group $libs -Wl,--end-group \
   -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,callMain,HEAPU8,PThread \
   -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_swg_win32_set_command_line,_swg_win32_set_identity,_swg_archive_add,_swg_archive_seal,_swg_archive_count,_swg_win32_pump_diag \
   -o $WEB/SwgClient.mjs 2> $OUT/link.log || { tail -40 $OUT/link.log; exit 1; }
+# Graphics objects are numbered per kind, not all with one counter (number-gl-objects.py says why). SWG_GL_NUMBERS=off leaves the link as it is.
+python3 -I "$M/app/number-gl-objects.py" "$WEB/SwgClient.mjs" "${SWG_GL_NUMBERS:-on}"
 # always rewritten; zero undefined symbols is success (grep exits 1 on no match)
 { grep -o "undefined symbol: .*" $OUT/link.log || true; } | sed 's/ (referenced by.*//' | sort -u > $OUT/undefined.txt
 echo "undefined symbols: $(wc -l < $OUT/undefined.txt)"
