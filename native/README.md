@@ -1,87 +1,127 @@
 # Build Classic for the browser
 
-Run `npm run build:classic` in the repository root. The build compiles the C++ game, platform layer and WebGL renderer with Emscripten. It needs the source in this checkout and the toolchain below. It never opens a game installation or contacts a game server.
+Compile the C++ client and WebGL renderer to threaded WebAssembly with Memory64. You only need a game installation when you play.
+
+[Toolchain](#toolchain) · [First build](#first-build) · [Rebuilds](#rebuilds) · [Troubleshooting](#if-the-build-stops)
 
 ## Toolchain
 
-Use a **case-sensitive Linux filesystem** with symlinks. The build uses GNU command-line tools. On Windows, use a Linux checkout inside WSL2. Choose paths without whitespace for both the checkout and the SDK. The build checks both paths before compiling.
+Use **Bash on Linux** and a case-sensitive filesystem that supports symlinks. Avoid whitespace in the checkout and SDK paths. On Windows, clone and build inside **WSL2**. Keep both directories in your Linux home directory, off the mounted Windows drive.
 
-- Node.js 24 or newer, npm and Bash.
-- GNU make, coreutils, findutils, awk, diff, grep, sed, flock, curl, tar, gzip and xz.
-- Python 3.10+ with the `clang.cindex` module and its matching libclang shared library. Run `python3 -c 'from clang.cindex import Index; Index.create()'` in the build shell to check the pairing.
-- Emscripten SDK 7.0.5. With an [emsdk checkout](https://github.com/emscripten-core/emsdk) at `$HOME/emsdk`, install and activate it once.
+### Install once
 
-```sh
-export EMSDK="$HOME/emsdk"
-"$EMSDK/emsdk" install 7.0.5
-"$EMSDK/emsdk" activate 7.0.5
+Install Git, curl, GNU build tools and **Python 3.10+** with matching libclang and `clang.cindex` bindings. On Ubuntu, install the host tools first.
+
+```bash
+sudo apt update
+sudo apt install build-essential ca-certificates curl git python3 python3-clang libclang-dev \
+  coreutils diffutils findutils gawk grep gzip sed tar util-linux xz-utils
 ```
 
-Set `EMSDK` to the same SDK directory in each new shell if installed elsewhere. From the repository root, run the following.
+Install exactly **Emscripten 7.0.5**. Its Linux SDK includes **Node.js 24+** and npm.
 
-```sh
+```bash
+git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+"$HOME/emsdk/emsdk" install 7.0.5
+"$HOME/emsdk/emsdk" activate 7.0.5
+```
+
+### Set up each new shell
+
+Adjust the first line if your SDK lives elsewhere. The second line selects the SDK's Node, npm and LLVM tools.
+
+```bash
+source "$HOME/emsdk/emsdk_env.sh"
+export PATH="$(dirname "$EMSDK_NODE"):$EMSDK/upstream/bin:$PATH"
+node --version
+emcc --version
+python3 -c 'from clang.cindex import Index; Index.create()'
+```
+
+Check for Node 24 or newer and Emscripten 7.0.5. The Python check succeeds silently.
+
+## First build
+
+Clone once. Run the npm commands from the **repository root**, alongside `server.js`. The first build downloads dependencies.
+
+```bash
+git clone https://github.com/Cekis/swg-web-client.git "$HOME/swg-web-client"
+cd "$HOME/swg-web-client"
 npm ci --ignore-scripts
 npm run build:classic -- --check
 npm run build:classic
-npm run classic
 ```
 
-`--check` validates the local tools and layout without downloading, compiling or launching anything. The build uses eight parallel jobs by default. Use `JOBS=4 npm run build:classic` on a smaller machine. Run `npm run classic` again to start a previously compiled client.
+`--check` validates local tools, selected source files and output paths without compiling. Expect `Classic build tools ready. Using 8 jobs.` On a smaller machine, replace the last command with `JOBS=4 npm run build:classic`.
 
-## What gets built
+A successful build prints a SHA-256 checksum for each output. Keep these two files together.
 
-| Step | Source and output |
-| --- | --- |
-| Dependencies | [fetch-third-party.sh](third_party/fetch-third-party.sh) checks SHA-256 for miniaudio 0.11.23, PCRE 4.1, libxml2 2.6.7 and FFmpeg 8.1.4. Downloads stay in `third_party/dl/`. A warm cache can be reused offline. |
-| Source | [freeze64.sh](freeze64.sh) overlays `platform/` and `patches/` onto `source/` and records the header set and compiler flags in `.src-trees/wasm64-*/`. The source links still refer to this checkout. Finish the build before changing branches. |
-| Game and libraries | [build-all.sh](build-all.sh) builds STLport, the engine, game, UI, audio and movie libraries. It verifies the source records and runs [check-format64.sh](check-format64.sh) with the checked-in tools in `tools/wasm64-audit/` before selecting `build/current64`. |
-| Renderer | [build-graphics-set.sh](build-graphics-set.sh) builds the terrain, graphics, particles, visibility and [WebGL shader translator](graphics/webgl/README.md) from the same frozen tree. Its checksums are in `build64/graphics/MANIFEST.sha256`. |
-| Link | [app/build-app.sh](app/build-app.sh) builds the Memory64 loader and module with unresolved symbols treated as errors. The script checks excluded code and private paths. The build validates the loader and module before moving the pair into `native-app/` next to `server.js`. |
-
-The expected output is **`native-app/SwgClient.mjs` and `native-app/SwgClient.wasm`**. Git ignores that folder. Keep the pair together. They contain program code. The gateway serves the game data separately from the folder you choose at runtime.
+- `native-app/SwgClient.mjs` loads the client.
+- `native-app/SwgClient.wasm` contains the compiled program.
 
 ## Run and check
 
-Open the printed address, choose your SWG installation on the start page, then sign in to a compatible server. See [Playing and settings](../docs/PLAYING.md) for game folders and [the native route](../docs/NATIVE.md) for startup and diagnostics. For an existing pair in another directory use `node server.js --native-app /path/to/app`.
+Start the gateway from the repository root.
 
-`npm test` exercises the gateway and browser-side code without an SWG installation. The Classic build separately tests the WASM64 XML parser with short and multi-buffer documents. Its generated copy of `xmlIO.c` uses a typed input callback so the WebAssembly indirect call matches. The pinned download stays unchanged.
+```bash
+npm run classic
+```
 
-For independent renderer checks, run `native/graphics/webgl/tests/classic_vertex_test.sh` with a host C++14 compiler. If installed, `glslangValidator` checks the translated shaders too.
+Open the printed address and follow [Playing and settings](../docs/PLAYING.md). For a pair stored elsewhere, use `node server.js --native-app /path/to/app`.
+
+Run `npm test` for the repository tests. The build separately [tests the Memory64 XML parser](third_party/check-libxml2-wasm64.sh). Neither requires game data.
+
+## Rebuilds
+
+- **To play again**, run `npm run classic`. Changing folders, servers or settings needs no rebuild.
+- **After changing C++, headers, the renderer or native JavaScript**, run `npm run build:classic`. It reuses verified downloads and rebuilds the libraries.
+- **To check shader translation**, run `native/graphics/webgl/tests/classic_vertex_test.sh` with a host C++14 compiler. It also checks the GLSL if `glslangValidator` is installed.
+
+<details>
+<summary>Compile just the WebGL renderer while editing it</summary>
+
+After a successful build, reuse its headers and flags to compile the [WebGL renderer](graphics/webgl/README.md). This writes test archives under `native/build64/renderer-check/` and leaves the playable pair untouched.
+
+```bash
+(
+  export SWG_PORT_ROOT="$PWD/native"
+  SWG_SRC_TREE=$(awk '/ frozen: / {print $1}' native/build64/classic-freeze.log)
+  export SWG_SRC_TREE
+  native/graphics/webgl/build.sh native/graphics/webgl native/build64/renderer-check
+)
+```
+
+Run the full build before trying changes in the browser.
+
+</details>
+
+## What gets built
+
+To reproduce a build, use a fresh checkout of the same Git commit. The [Classic command](build-classic.mjs) clears inherited `SWG_*` settings. These intermediate paths are relative to `native/`.
+
+1. The [download script](third_party/fetch-third-party.sh) verifies SHA-256 digests for miniaudio 0.11.23, PCRE 4.1, libxml2 2.6.7 and FFmpeg 8.1.4 in `third_party/dl/`.
+2. The [source snapshot](freeze64.sh) keeps patches, platform files, STLport headers and flags in `.src-trees/wasm64-*/`. Base files stay linked to the checkout, so avoid switching branches during a build.
+3. The [library build](build-all.sh) verifies source records and [64-bit formats](check-format64.sh). Check `build/current64/BUILDINFO`. Library and [graphics](build-graphics-set.sh) checksums are in `build/current64/MANIFEST.sha256` and `build64/graphics/MANIFEST.sha256`.
+4. The [linker](app/build-app.sh) rejects unresolved symbols. The [build script](build-classic.sh) validates the loader and shared Memory64 module before replacing the output pair.
 
 ## If the build stops
 
-| Symptom | Check |
-| --- | --- |
-| Unable to import `clang.cindex` or load libclang | Use matching Python bindings and library versions visible to `python3`. |
-| Download or checksum error | Check the URL and pinned digest in the fetch script. A new build retries an absent or mismatched download. |
-| A library reports `FAILED` | Read the per-file diagnostics in `native/build64/log/`. The format audit writes its results under `native/build64/format-gate/`. |
-| Link or release check failed | Inspect `native/app/build64/app/link.log` and `release-strings.txt`. Keep the existing client pair together until a build succeeds. |
-| JavaScript client opens instead | Stop the gateway and run `npm run classic` from the same checkout. The printed root URL opens the folder picker before `/native/`. |
+- **Wrong SDK or Node version** — repeat [the shell setup](#set-up-each-new-shell). Check `command -v emcc` and `command -v node`.
+- **Python or libclang error** — run the Python check above with the same `python3` used by npm. A virtual environment can hide the system bindings.
+- **`another Classic build is running here`** means the checkout is busy. Let that build finish.
+- **`sha256 mismatch`** means a download failed verification. Check the URL in the [fetch script](third_party/fetch-third-party.sh) and rerun the build.
+- **`FAILED` or `format gate failed`** — check `native/build64/log/`, `native/build64/graphics/obj/` or `native/build64/format-gate/` for the first error.
+- **Link or release failure** — read `link.log` and `release-strings.txt` in `native/app/build64/app/`.
+- **`unexpected output`** means the destination needs attention. Use a real `native-app/` directory and regular files. The build rejects symlinks.
 
 ## Platform replacements
 
-| Desktop dependency | Classic browser implementation |
-| --- | --- |
-| Win32, DirectX and Winsock | `platform/wasm/`, WebGL 2 and the gateway’s UDP relay |
-| Miles Sound System | miniaudio and a Web Audio worklet |
-| Bink playback | FFmpeg with the Bink demuxer and audio/video decoders |
-| dPVS | `platform/sdk-replacements/visibility/` for visibility and doorway traversal |
-| Vivox, browser plug-ins, card game, LCD and head tracking | Compatibility code compiles the callers. These services and devices are unavailable in the browser. |
-
-[HELD.md](HELD.md) records excluded SDKs, assets, development controls and alternate source variants. None are required by the Classic command. Keep proprietary SDKs, game archives, settings, local paths and build outputs out of commits.
+Classic uses WebGL 2, a UDP relay, miniaudio with Web Audio, FFmpeg for Bink movies and its own visibility code. See [excluded dependencies](HELD.md).
 
 ## Credits
 
-The miniaudio/WebAudio replacement for Miles (`replacement/clientAudio`, including `GameAudio.cpp`/`GameAudio.h` and
-`heron-tools/`) and the FFmpeg Bink movie path build on Heron's work in SWG-Source/client-tools
-(`feature/win32-audio`). Those files keep Heron's original headers and attribution.
-
-`platform/sdk-replacements/visibility` adapts the doorway traversal, handle lifetime and cell membership of the scene code by Russ
-Andrews in SWG-Source/client-tools (`feature/win32-release-candidate`, ba8a0ed3); each file names its source.
+The [audio replacement](replacement/clientAudio/) and FFmpeg playback build on Heron's work in SWG-Source/client-tools (`feature/win32-audio`). The [visibility code](platform/sdk-replacements/visibility/) adapts Russ Andrews' scene traversal in that project (`feature/win32-release-candidate`, `ba8a0ed3`).
 
 ## Licences
 
-`stlport/` keeps its licence (in `stlport/README`, "LEGALESE") and the original notices in every file. The third-party
-releases fetched by `fetch-third-party.sh` keep their own licences, as do the open-source libraries under
-`source/external/3rd` and `source/nextgen/**/third_party`. Files under `source/`, `patches/` and `replacement/` derived
-from the SWG client source keep their original headers.
+See the [third-party notices](../THIRD-PARTY-NOTICES.txt) and the [STLport licence](stlport/README). Keep the original headers and notices in derived source files.

@@ -1,48 +1,70 @@
-# SWG web client
+# SWG Source Web Client
 
-Build the Classic C++ client as 64-bit WebAssembly, start the local gateway, and select your existing Star Wars Galaxies folder on the start page. The checkout supplies the program source. Your installation supplies `client.cfg`, the archives it names and your server’s game data.
+[Build Classic](#build-classic) · [Play](docs/PLAYING.md) · [Set up 4K](docs/PLAYING.md#set-up-4k) · [Troubleshoot](docs/PLAYING.md#troubleshooting) · [Inside the port](docs/performance/README.md)
+
+![Cover illustration of a desert spaceport at dusk, from a wireframe canyon to sunlit buildings](docs/assets/spaceport.webp)
+
+**Run the Star Wars Galaxies C++ client in a browser.** Classic compiles the game to 64-bit WebAssembly and draws it with WebGL 2. A local gateway reads your game files and connects you to your server.
+
+**You bring** a complete SWG installation patched for the server you play on. **This repository supplies** the source and build scripts. You can build and run the automated tests before choosing any game files.
 
 ## Build Classic
 
-Use a Linux checkout on a case-sensitive filesystem with Node.js 24+, Emscripten 7.0.5 and Python with libclang. See [toolchain setup](native/README.md#toolchain) for the full list. Run these commands from the checkout root.
+Use Linux or WSL2 on a case-sensitive filesystem. Keep spaces out of the checkout and SDK paths. Start with [toolchain setup](native/README.md#toolchain) for Emscripten 7.0.5, Node.js 24+, Python 3.10+ and libclang.
 
-```sh
+Run these commands in a shell with the SDK active.
+
+```bash
+git clone https://github.com/Cekis/swg-web-client.git
+cd swg-web-client
 npm ci --ignore-scripts
 npm run build:classic
 npm run classic
 ```
 
-The build produces `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` locally. On subsequent starts, run **`npm run classic`**. Rebuild after changing native code, compiler settings or the WebGL renderer. You can change the game folder or the server without rebuilding.
+The build writes `SwgClient.mjs` and `SwgClient.wasm` to `native-app/`. The last command starts the gateway and prints the address to open. Keep that terminal running.
+
+> [!TIP]
+> **Coming back to play?** Run `npm run classic` from the checkout. You can switch game folders or servers without rebuilding. See [when to rebuild](native/README.md#rebuilds) after a source change.
 
 ## Connect to a server
 
-1. Open the address the gateway prints, normally `http://127.0.0.1:8787/`, in Chrome or Edge. The Classic client requires shared Memory64. Use version 137 or newer where possible.
-2. Select **Choose client folder**, open your SWG installation and select **Use folder**. Wait for **Game files ready**.
-3. Enter your server address and login port, or leave both empty to use `login.cfg`. Enter your account details and select **Sign in**. Classic opens at `/native/`.
-4. Log out in game. Press Ctrl+C in the terminal to stop the gateway.
+1. Open the printed address, usually `http://127.0.0.1:8787/`, in a recent Chrome or Edge with shared Memory64 support.
+2. Select **Choose client folder**. Open the folder containing `client.cfg` and your server’s game archives. Select **Use folder** and wait for **Game files ready**.
+3. Enter the **Server address** and **Login port**. On a fresh gateway you can leave both blank to use the installation’s login settings.
+4. Enter your account details and select **Sign in**. Classic opens at `/native/`. If you prefer the in-game login screen, leave both account fields empty.
 
-Use a complete client folder patched for your server. The gateway follows `client.cfg`, its local includes and the archives they name. Server patches can have their own filenames. You can skip `indices.json`. See [supported files and limits](docs/NATIVE.md) if a folder fails the check.
+Log out in the game before stopping the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd>.
 
-**4K and graphics settings** stay available in Classic. Use **Change folder** to switch installations. The browser keeps a separate profile for each folder. If you used an earlier build, check your settings on first launch.
+| If you want to… | Go to |
+| --- | --- |
+| Change controls, resolution or graphics | [Playing and settings](docs/PLAYING.md#controls-and-settings) |
+| Use a different server’s patched client | [Game folders and archives](docs/NATIVE.md#how-classic-finds-game-files) |
+| Recover a profile or a missing window | [Saved profiles](docs/PLAYING.md#saved-profiles) |
+| Diagnose a blank page or failed start | [Launch troubleshooting](docs/NATIVE.md#troubleshooting) |
+| Check support before testing | [Current capabilities and gaps](docs/PARITY.md) |
 
-## Other ways to start
+## How a frame reaches the browser
 
-- `npm run classic` runs `node server.js --native-app native-app`. To use an existing build elsewhere, pass its directory to `--native-app`. On Windows, [Start Web Client.cmd](Start%20Web%20Client.cmd) detects the two files under `native-app/`.
-- `node server.js` with no native app configured starts Cekis’s separate JavaScript client. It supports a subset of gameplay, requires `sku0_client.toc` with its archives and currently supports accounts with blank passwords. Three.js belongs to this path. Classic uses the C++ WebGL renderer.
+Turn the camera toward a city. The C++ client decides which buildings appear, the gateway reads the requested parts of your archives, and the renderer translates the game’s draw calls to WebGL 2.
 
-## Guides
+[**Follow a frame through the port →**](docs/performance/README.md) · [What changed from desktop](docs/performance/runtime.md) · [How to measure it](docs/performance/measurements.md)
 
-- [Playing and settings](docs/PLAYING.md): controls, servers, settings and troubleshooting
-- [Original client in the browser](docs/NATIVE.md) and its [C++ source](native/README.md)
-- [What the web client still lacks](docs/PARITY.md) and its [early plan](IMPLEMENTATION-PLAN.md)
-- [How it fits together](docs/ARCHITECTURE-64BIT.md), [security](docs/SECURITY-ISOLATION.md) and [tests](docs/TESTING-AND-BENCH.md)
-- [Why the game was built this way](docs/design-decisions/README.md)
+<details>
+<summary><strong>Other ways to start</strong></summary>
 
-Run `npm test` before you send a change. The tests need no game files and no server.
+`npm run classic` runs `node server.js --native-app native-app`. Point `--native-app` at another build directory to use an existing build. On Windows, [Start Web Client.cmd](Start%20Web%20Client.cmd) detects the two files under `native-app/`.
+
+Running `node server.js` without a configured native build starts the [separate JavaScript client](docs/PLAYING.md#legacy-javascript-client). That client uses Three.js, needs `sku0_client.toc` with its archives and supports a subset of gameplay with blank passwords.
+
+</details>
+
+## Contribute
+
+Run `npm test` from the checkout root before sending changes. The default suite runs without a game installation or a live server.
+
+[All documentation](docs/README.md) · [Architecture](docs/ARCHITECTURE-64BIT.md) · [Tests and benchmarks](docs/TESTING-AND-BENCH.md) · [Gateway isolation](docs/SECURITY-ISOLATION.md)
 
 ## Third-party licenses and notices
 
-- [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists third-party copyrights, licenses, and modification notices for components used by this repository and the optional native WebAssembly client (FFmpeg, libxml2, PCRE, modified STLport, Emscripten runtime, zlib, and Three.js).
-- [COPYING.LGPLv2.1](COPYING.LGPLv2.1) contains the full verbatim GNU Lesser General Public License v2.1 text applicable to FFmpeg.
-- `node_modules/three/LICENSE` contains the Three.js MIT license (installed by `npm ci` and included in the Windows portable package).
-- `runtime/LICENSE` contains the bundled Node.js license inside the Windows portable package.
+[Third-party notices](THIRD-PARTY-NOTICES.txt) cover the native libraries, runtime and JavaScript dependencies. [GNU LGPL 2.1](COPYING.LGPLv2.1) applies to FFmpeg. The Three.js license ships in `node_modules/three/LICENSE` after `npm ci`. The Windows portable package includes that license and Node.js’s `runtime/LICENSE`.

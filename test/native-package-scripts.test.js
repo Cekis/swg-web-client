@@ -346,13 +346,13 @@ function validatePackageScripts(rootDir, pkg) {
 
 function collectDocumentationTexts(rootDir) {
   const docs = [];
-  for (const name of ['README.md', 'IMPLEMENTATION-PLAN.md']) {
+  for (const name of ['README.md', 'native/README.md', 'native/graphics/webgl/README.md']) {
     const file = join(rootDir, name);
     if (existsSync(file)) docs.push({ path: name, text: utf8Fatal.decode(readFileSync(file)) });
   }
   const docsDir = join(rootDir, 'docs');
   if (existsSync(docsDir) && statSync(docsDir).isDirectory()) {
-    for (const entry of readdirSync(docsDir).sort()) {
+    for (const entry of readdirSync(docsDir, { recursive: true }).sort()) {
       if (!entry.endsWith('.md')) continue;
       docs.push({
         path: `docs/${entry}`,

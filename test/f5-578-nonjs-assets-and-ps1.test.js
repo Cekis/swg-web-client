@@ -194,7 +194,9 @@ test('all audited non-JS repo assets contain zero host paths, emails, or credent
     'THIRD-PARTY-NOTICES.txt',
     'package.json',
     'README.md',
-    'IMPLEMENTATION-PLAN.md',
+    'native/README.md',
+    'native/HELD.md',
+    'native/graphics/webgl/README.md',
     'public/index.html',
     'public/native/index.html',
     'public/mark.svg',
@@ -204,7 +206,7 @@ test('all audited non-JS repo assets contain zero host paths, emails, or credent
     'public/panels.css',
     'public/inventory.css',
     'public/native/native.css',
-    ...readdirSync(join(repoRoot, 'docs')).filter((f) => f.endsWith('.md')).sort().map((f) => `docs/${f}`),
+    ...readdirSync(join(repoRoot, 'docs'), { recursive: true }).filter((f) => f.endsWith('.md')).sort().map((f) => `docs/${f}`),
   ];
   const failures = [];
   for (const rel of files) {
