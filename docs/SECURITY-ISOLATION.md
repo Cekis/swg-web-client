@@ -1,13 +1,3 @@
-<div align="center">
-<a href="README.md"><picture>
-  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
-  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="assets/lok.webp" width="100%" alt="A walled courtyard at Nym’s Stronghold on Lok, with a communications mast above the roof.">
-</div>
-
-[Field guide](README.md)  /  Reference
-
 # Protect local data in Classic
 
 The address bar says `127.0.0.1` because your computer serves the page. **Your sign-in and game traffic go to the game server.** Check the folder and destination on the start page before entering your account details.
@@ -88,10 +78,7 @@ If your folder choice disappears after a restart, check `game-folders.json`. Its
 
 The gateway holds one pending sign-in in memory for up to five minutes. The game can collect it once. Only `#sign-in` appears in the URL. The [browser](../public/native/boot.mjs#L711-L728) keeps the temporary sign-in file out of your saved profile.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="assets/local-and-server-compact.svg">
-  <img src="assets/local-and-server.svg" alt="The folder path and layouts stay local. The gateway holds one sign-in in memory for up to five minutes. The game can collect it once. Check the login and game servers that receive sign-in and game traffic over UDP.">
-</picture>
+![The folder path and layouts stay local. The gateway holds one sign-in in memory for up to five minutes. The game can collect it once. Check the login and game servers that receive sign-in and game traffic over UDP.](assets/local-and-server.svg)
 
 **For support, share the last step you reached and the error.** If you have a network log, give the route, status and error code. For example, `GET /native/archive/manifest` with `409 noMounts` identifies the failed step without exposing filenames.
 
@@ -261,4 +248,4 @@ node --test test/native-route-security.test.js \
 
 ---
 
-[← Gateway API](NATIVE-HTTP-API.md)  ·  [Contents](README.md)  ·  [Shaders →](../native/graphics/webgl/README.md)
+[← Gateway API](NATIVE-HTTP-API.md) · [Contents](README.md) · [Shaders →](../native/graphics/webgl/README.md)

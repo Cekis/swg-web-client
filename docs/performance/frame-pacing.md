@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/corvette.webp" width="100%" alt="A Corellian corvette crosses the bright rim of Tatooine.">
-</div>
-
-[Inside the port](README.md)  /  **06** of 08
-
 # Frame pacing in Classic
 
 A 120 Hz screen refreshes twice in the time Classic allows for one frame at its default **60 FPS**. If the game waits for a refresh, how much longer will it wait for the cap?
@@ -22,10 +12,7 @@ At 60 FPS the game has 16.67 ms per frame. Reach the limiter after one 120 Hz re
 
 Raising the cap moves the deadline. Even at a 240 FPS cap, a 60 Hz display still refreshes every 16.67 ms.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/frame-budget-compact.svg">
-  <img src="../assets/frame-budget.svg" alt="With 5 ms already spent, including presentation, the 60 FPS cap leaves about 11.67 ms. A 120 FPS cap leaves 3.33 ms. At 240 FPS the 4.17 ms deadline has already passed and there is no additional wait.">
-</picture>
+![With 5 ms already spent, including presentation, the 60 FPS cap leaves about 11.67 ms. A 120 FPS cap leaves 3.33 ms. At 240 FPS the 4.17 ms deadline has already passed and there is no additional wait.](../assets/frame-budget.svg)
 
 <details>
 <summary><strong>Compare three caps after 5 ms of work</strong></summary>
@@ -46,10 +33,7 @@ The [client defaults](../../native/patches/game/client/application/SwgClient/src
 
 Classic handles window messages and samples the clock. It updates the world, processes network messages due this frame and draws. Only after presentation does it check how much time remains.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/frame-loop-compact.svg">
-  <img src="../assets/frame-loop.svg" alt="The game handles messages, samples the clock, updates and draws. Direct presentation yields for refresh and checks a GPU fence. Copy mode sends pixels only if the page is ready. Both paths finish the frame. The limiter waits only for spare time before the next loop.">
-</picture>
+![The game handles messages, samples the clock, updates and draws. Direct presentation yields for refresh and checks a GPU fence. Copy mode sends pixels only if the page is ready. Both paths finish the frame. The limiter waits only for spare time before the next loop.](../assets/frame-loop.svg)
 
 ### Clock time and simulation time
 
@@ -211,4 +195,4 @@ The [engine counters](../../native/graphics/webgl/draw/PerfBlock.inc#L63-L84) re
 
 ---
 
-[← Rendering](rendering.md)  ·  [The tour](README.md)  ·  [Network and audio →](network-and-audio.md)
+[← Rendering](rendering.md) · [The tour](README.md) · [Network and audio →](network-and-audio.md)

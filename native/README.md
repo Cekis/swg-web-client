@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../docs/README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../docs/assets/field-guide-compact.svg">
-  <img src="../docs/assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../docs/assets/sandcrawler.webp" width="100%" alt="A weathered sandcrawler, from the mesh of its rear tracks to the plates on its bow.">
-</div>
-
-[Field guide](../docs/README.md)  /  Getting started
-
 # Build Classic for the browser
 
 **Build Classic on Linux or WSL2.** The C++ client and WebGL renderer compile to threaded WebAssembly with Memory64. You’ll need game files only when you play.
@@ -106,19 +96,13 @@ Open the printed address in Chrome or Edge and follow [Playing and settings](../
 
 Run `npm test` for repository checks. The build separately [tests the Memory64 XML parser](third_party/check-libxml2-wasm64.sh). Neither needs game files or a running gateway.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../docs/assets/build-pair-compact.svg">
-  <img src="../docs/assets/build-pair.svg" alt="Keep SwgClient.mjs and SwgClient.wasm together. Reuse the pair when switching folders, servers or settings. Rebuild both after editing C++, headers, the renderer or linked JavaScript.">
-</picture>
-
 ## Rebuilds
 
 - **To play again**, run `npm run classic`. Keep the pair when switching folders, servers or settings.
 - **After editing C++, headers, the renderer or linked JavaScript**, run `npm run build:classic`. It reuses verified downloads and rebuilds the client libraries.
 - **To check [shader translation](graphics/webgl/README.md)**, run `bash native/graphics/webgl/tests/classic_vertex_test.sh` with a host C++14 compiler. Installing `glslangValidator` adds GLSL checks.
 
-<details>
-<summary><strong>Find which copy of a source file compiles</strong></summary>
+### Find which copy of a source file compiles
 
 For matching paths, the [overlay script](overlay.sh) gives `native/patches/` first priority, followed by `native/platform/` and `native/source/`. After a build, trace [Transform.cpp](patches/engine/shared/library/sharedMath/src/shared/Transform.cpp) through the generated `native/src/` link.
 
@@ -128,14 +112,9 @@ readlink -f native/src/engine/shared/library/sharedMath/src/shared/Transform.cpp
 
 Edit the copy under `native/patches/` that this command identifies. Changes to the base copy under `native/source/` have no effect here.
 
-</details>
-
-<details>
-<summary><strong>Compile just the WebGL renderer while editing it</strong></summary>
+### Compile just the WebGL renderer while editing it
 
 After a successful build, [compile the renderer archives](graphics/webgl/README.md#compile-the-wasm64-archives) with the same headers and flags. Expect two `OK` lines under `native/build64/renderer-check/`. The playable pair stays untouched. Rebuild Classic to test changes in the browser.
-
-</details>
 
 ## What gets built
 
@@ -162,8 +141,7 @@ The [Classic command](build-classic.mjs) clears inherited `SWG_*` settings. To r
 | `another Classic build is running here` | Let the build in this checkout finish. |
 | `freeze refused` | Move the listed backup files outside `native/platform/` and `native/patches/`. |
 
-<details>
-<summary><strong>Retry a failed download or extraction</strong></summary>
+### Retry a failed download or extraction
 
 For `sha256 mismatch`, check the URL and hash in the [fetch script](third_party/fetch-third-party.sh). The next build retries bad downloads. To retry only PCRE, wait for the build to stop and run this command.
 
@@ -172,8 +150,6 @@ bash native/third_party/fetch-third-party.sh pcre
 ```
 
 `ok pcre (pcre-4.1.tar.gz)` confirms the archive hash. The script skips existing extraction directories, even incomplete ones. If unpacking stopped early, move `native/third_party/pcre-4.1/` aside and repeat the command. Keep the verified archive in `native/third_party/dl/`.
-
-</details>
 
 ### Compiler and linker logs
 
@@ -198,4 +174,4 @@ See the [third-party notices](../THIRD-PARTY-NOTICES.txt) and the [STLport licen
 
 ---
 
-[← Web client](../README.md)  ·  [Contents](../docs/README.md)  ·  [Play →](../docs/PLAYING.md)
+[← Web client](../README.md) · [Contents](../docs/README.md) · [Play →](../docs/PLAYING.md)

@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/shuttle.webp" width="100%" alt="A Lambda shuttle banks above Corellia with its wings folded.">
-</div>
-
-[Field guide](../README.md)  /  Reference
-
 # Design decisions
 
 Trace a stale texture to the file Classic opened, a failed connection to the address it received, or a missing window to the layout it read.
@@ -19,11 +9,6 @@ Trace a stale texture to the file Classic opened, a failed connection to the add
 ### Which copy of a texture wins?
 
 **Check the installation folder first.** A loose `texture/sample.dds` there overrides the same path in every mounted archive. If the file exists only in archives, the [game’s file reader](../../native/source/engine/shared/library/sharedFile/src/shared/TreeFile.cpp#L469-L499) takes the first match in priority order.
-
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/texture-priority-compact.svg">
-  <img src="../assets/texture-priority.svg" alt="A loose copy of texture/sample.dds in the installation wins. Without it, the priority 8 archive beats priority 4. The gateway skips a priority 5 search folder because it ranks below the top archive.">
-</picture>
 
 Priority 8 beats priority 4. A folder at priority 5 belongs between those archives. Mounting it as loose files would let it override the patch, so the [gateway skips that `searchPath`](../../lib/player-archives.js#L194-L214). Check [loose resources](../SECURITY-ISOLATION.md#loose-game-resources) before changing the archive order.
 
@@ -44,11 +29,6 @@ The login server supplies a [host and port for each available galaxy](../../nati
 ### Why does movement include a room ID?
 
 A character at `(2, 1)` in room 41 can be 20 metres from a character at `(2, 1)` in room 42. [Movement messages](../../native/source/engine/client/library/clientGame/src/shared/controller/ClientController.cpp#L362-L395) include the parent ID when the sender uses local coordinates.
-
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/room-position-compact.svg">
-  <img src="../assets/room-position.svg" alt="In metres along X and Z, the same local point (2, 1) becomes (12, 21) in room 41 and (32, 21) in room 42. Both rooms face the same way. The receiver skips the update if it cannot find the room.">
-</picture>
 
 At a doorway, compare the parent ID and local position on each side. The [receiving controller](../../native/source/engine/client/library/clientGame/src/shared/controller/ClientController.cpp#L501-L529) must resolve the new room before it applies the position. If the room is missing, it skips that update.
 
@@ -80,13 +60,10 @@ The [browser adjusts the toolbar and pet bar](../../public/native/boot.mjs#L784-
 
 The game [checks for changed settings](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L935-L955) as you play. Its regular save depends on automatic saving being enabled and the configured interval having elapsed.
 
-<details>
-<summary><strong>Does the one-minute timer guarantee a save?</strong></summary>
+### Does the one-minute timer guarantee a save?
 
 No. The [browser timer](../../native/platform/wasm/win32/js/library_swg_win32.js#L773-L809) requests a checkpoint every minute, when the page becomes hidden and before the leave prompt. The [standard build](../../native/build-classic.sh#L43-L72) clears extra sources. Its [link list](../../native/app/build-app.sh#L36-L42) omits [the checkpoint handler](../../native/app/src/SaveCheckpoint.cpp#L49-L93), so the [request returns zero](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32User.cpp#L4746-L4754). Files the game has already written can still reach browser storage.
 
-</details>
-
 ---
 
-[← Measurements](../performance/measurements.md)  ·  [Contents](../README.md)  ·  [Architecture →](../ARCHITECTURE-64BIT.md)
+[← Measurements](../performance/measurements.md) · [Contents](../README.md) · [Architecture →](../ARCHITECTURE-64BIT.md)

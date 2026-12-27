@@ -1,13 +1,3 @@
-<div align="center">
-<a href="README.md"><picture>
-  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
-  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="assets/bazaar.webp" width="100%" alt="Two illuminated red panels on a freestanding bazaar terminal.">
-</div>
-
-[Field guide](README.md)  /  Reference
-
 # Command-line tools
 
 Use **Node.js 24 or newer**. From the repository root, install dependencies once with `npm ci --ignore-scripts`. See [Testing and benchmarking](TESTING-AND-BENCH.md) for checks after a change.
@@ -209,10 +199,7 @@ The offline checker accepts up to 1 MiB and 10,000 samples, with a 15-second inp
 | `display-error` | Check the increase in `failed`. |
 | `stalled` | Look for repeated counts. A ten-second freeze still counts after recovery. |
 
-<picture>
-  <source media="(max-width: 650px)" srcset="assets/screen-samples-compact.svg">
-  <img src="assets/screen-samples.svg" alt="Two illustrative display counters sampled every five seconds. The sequence 120, 220, 320, 420 passes as advancing. The sequence 120, 120, 120, 420 stalls for ten seconds despite the same 300-frame gain.">
-</picture>
+![Two illustrative display counters sampled every five seconds. The sequence 120, 220, 320, 420 passes as advancing. The sequence 120, 120, 120, 420 stalls for ten seconds despite the same 300-frame gain.](assets/screen-samples.svg)
 
 ### Check browser layout
 
@@ -262,4 +249,4 @@ The five `native:` commands support `--help` and return `0` for success, `1` for
 
 ---
 
-[← Source inventory](../native/HELD.md)  ·  [Contents](README.md)  ·  [Tests →](TESTING-AND-BENCH.md)
+[← Source inventory](../native/HELD.md) · [Contents](README.md) · [Tests →](TESTING-AND-BENCH.md)

@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/landspeeder.webp" width="100%" alt="A landspeeder in profile, with mesh lines on the left engine fading toward the cockpit.">
-</div>
-
-[Inside the port](README.md)  /  **02** of 08
-
 # Input and camera movement
 
 Click in chat and type `e` before the next frame. The game can read the letter first. **Classic restores the order** so the click gives chat focus before the `e` arrives.
@@ -18,10 +8,7 @@ The desktop client reads physical controls through DirectInput and typed text th
 
 The game handles window messages before polling devices. It holds letters in a queue until DirectInput can merge them with clicks and keystrokes in order.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/input-order-compact.svg">
-  <img src="../assets/input-order.svg" alt="The game thread merges DirectInput clicks and Win32 text in sequence. Chat gains focus before the letter e arrives. Unhandled input continues to the ground scene and chase camera.">
-</picture>
+![The game thread merges DirectInput clicks and Win32 text in sequence. Chat gains focus before the letter e arrives. Unhandled input continues to the ground scene and chase camera.](../assets/input-order.svg)
 
 - **Key position** determines the scan code. The browser’s `KeyW` becomes DirectInput `0x11`. Your keymap decides what that position does.
 - **Typed text** follows the keyboard layout. On a French keyboard, the circumflex dead key followed by `e` gives Win32 a single `ê`.
@@ -42,10 +29,7 @@ Browser events enter [per-device buffers in shared memory](../../native/platform
 
 Fit a 3,840-pixel game view into 1,920 CSS pixels. At 100% page zoom, **12 horizontal movement units become 24 game counts**. With sensitivity at 1, that gives `180° × 24 / 3840 = 1.125°` of yaw before inertia or UI capture.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/pointer-scale-compact.svg">
-  <img src="../assets/pointer-scale.svg" alt="At 100% page zoom, 12 movement units become 24 game counts across a 3840-pixel view shown at 1920 CSS pixels. At sensitivity 1 that gives 1.125° of yaw before inertia or UI capture.">
-</picture>
+![At 100% page zoom, 12 movement units become 24 game counts across a 3840-pixel view shown at 1920 CSS pixels. At sensitivity 1 that gives 1.125° of yaw before inertia or UI capture.](../assets/pointer-scale.svg)
 
 ```text
 counts per movement unit = client width / canvas CSS width / page zoom
@@ -128,10 +112,7 @@ Trace the [signed remainder](../../native/platform/engine/client/library/clientD
 
 At 20%, a 60 Hz frame leaves 80% of the gap. Two full steps at 120 Hz would leave 64%. Classic scales each half-length frame by `√0.8`, so **two short frames leave the same 80%**.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/zoom-compact.svg">
-  <img src="../assets/zoom.svg" alt="At 16.67 ms the camera has 80% of the zoom gap left at both 60 and 120 Hz. Two unadjusted steps would leave only 64%.">
-</picture>
+![At 16.67 ms the camera has 80% of the zoom gap left at both 60 and 120 Hz. Two unadjusted steps would leave only 64%.](../assets/zoom.svg)
 
 With frame rules enabled, only frames shorter than 1/66 second split the step. Longer frames take one ordinary step. Collision can shorten the final distance. [Compare 100 ms of zoom at four update rates](desktop-and-web.md#keep-the-same-zoom-at-240-hz).
 
@@ -203,4 +184,4 @@ The [zoom, yaw and collision test](../../native/app/tests/camera_transition_test
 
 ---
 
-[← Runtime](runtime.md)  ·  [The tour](README.md)  ·  [World →](world-streaming.md)
+[← Runtime](runtime.md) · [The tour](README.md) · [World →](world-streaming.md)

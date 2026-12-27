@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/starport-door.webp" width="100%" alt="A sign marks the entrance to the Mos Eisley starport on Tatooine.">
-</div>
-
-[Field guide](../README.md)  /  Eight chapters
-
 # Inside the port
 
 Turn toward a busy starport. You may see a simpler model of the building while Classic loads the detailed one.
@@ -15,11 +5,6 @@ Turn toward a busy starport. You may see a simpler model of the building while C
 At **60 frames per second**, the next picture is due in **16.67 ms**. In that time the game has to process your mouse movement, choose what to draw and hand the result to the browser.
 
 ## From input to display
-
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/frame-path-compact.svg">
-  <img src="../assets/frame-path.svg" alt="Pointer events reach the C++ worker. WebGL draws into the canvas. Only a cache miss makes a round trip to the local gateway.">
-</picture>
 
 [Compare the desktop client and the browser](desktop-and-web.md), or follow a frame through the eight chapters.
 
@@ -44,11 +29,6 @@ At 20% zoom speed, the chase camera closes a fifth of the gap to its target in o
 
 ### Change the queue when a crowd enters view
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/detail-queue-compact.svg">
-  <img src="../assets/detail-queue.svg" alt="The current queue takes a little longer at four requests and falls from 23.48 to 0.39 ms at 4,096 requests">
-</picture>
-
 Classic scans short lists. When another request arrives with 64 pending, an index helps find duplicates and a heap keeps the nearest request at the front.
 
 In the [Memory64 queue replay](world-streaming.md#measure-a-queue-burst), the median time for four requests rose slightly, from **0.046 to 0.065 µs**. For a stress test of 4,096 requests, it fell from **23.48 to 0.39 ms**. That measures queue work alone. It cannot predict a player’s frame rate.
@@ -72,4 +52,4 @@ With [direct presentation](frame-pacing.md#direct-presentation), the browser dis
 
 ---
 
-[← Support](../PARITY.md)  ·  [Contents](../README.md)  ·  [Native and web →](desktop-and-web.md)
+[← Support](../PARITY.md) · [Contents](../README.md) · [Native and web →](desktop-and-web.md)

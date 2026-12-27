@@ -1,21 +1,8 @@
-<div align="center">
-<a href="README.md"><picture>
-  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
-  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="assets/droid-factory.webp" width="100%" alt="Blue mesh lines trace the vents and pipes of the Mustafar droid factory.">
-</div>
-
-[Field guide](README.md)  /  Reference
-
 # Classic browser modules
 
 The browser hands control to the game in [`boot.mjs`](../public/native/boot.mjs#L1693). If a launch stalls, trace the last request that succeeded. If the game is running, check its frame counters or saved files below. For installation and sign-in, see [running Classic](NATIVE.md).
 
-<picture>
-  <source media="(max-width: 650px)" srcset="assets/module-imports-compact.svg">
-  <img src="assets/module-imports.svg" alt="Of 13 built-in modules, boot, perf and haptics are on the normal startup path. Screenshots, two profile tools and the archive cache load under specific conditions. Six other modules stay outside Classic page startup.">
-</picture>
+![Of 13 built-in modules, boot, perf and haptics are on the normal startup path. Screenshots, two profile tools and the archive cache load under specific conditions. Six other modules stay outside Classic page startup.](assets/module-imports.svg)
 
 ## Find a module
 
@@ -413,4 +400,4 @@ When adding a module, update the gateway route map, this page’s table and modu
 
 ---
 
-[← Architecture](ARCHITECTURE-64BIT.md)  ·  [Contents](README.md)  ·  [Gateway API →](NATIVE-HTTP-API.md)
+[← Architecture](ARCHITECTURE-64BIT.md) · [Contents](README.md) · [Gateway API →](NATIVE-HTTP-API.md)

@@ -1,13 +1,3 @@
-<div align="center">
-<a href="README.md"><picture>
-  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
-  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="assets/bestine-hospital.webp" width="100%" alt="A row of beds and equipment consoles in the main ward at Bestine’s hospital.">
-</div>
-
-[Field guide](README.md)  /  Reference
-
 # Testing and benchmarking
 
 **Run the suite without a game installation or account.** The tests use local fixtures. Start in the repository root with **Node.js 24 or newer**, npm, Git and Bash. The examples assume Linux and standard shell utilities.
@@ -144,10 +134,7 @@ node tools/native-bench.mjs --iterations 200 --warmup 10 --archive-bytes 524288 
 
 Keep the machine, Node version and options fixed. **At 40 requests, p99 is the single slowest request. At 200, it’s the third slowest.**
 
-<picture>
-  <source media="(max-width: 650px)" srcset="assets/request-ranks-compact.svg">
-  <img src="assets/request-ranks.svg" alt="Sort timed requests from fastest to slowest for each endpoint. With 40 requests, p50, p95 and p99 select ranks 20, 38 and 40. With 200, they select ranks 100, 190 and 198.">
-</picture>
+![Sort timed requests from fastest to slowest for each endpoint. With 40 requests, p50, p95 and p99 select ranks 20, 38 and 40. With 200, they select ranks 100, 190 and 198.](assets/request-ranks.svg)
 
 Compare `endpoints.archiveRange` across repeated runs.
 
@@ -163,4 +150,4 @@ For slow startup, [time folder selection](TOOLS-CLI-REFERENCE.md#compare-client-
 
 ---
 
-[← Commands](TOOLS-CLI-REFERENCE.md)  ·  [Contents](README.md)  ·  [Web client →](../README.md)
+[← Commands](TOOLS-CLI-REFERENCE.md) · [Contents](README.md) · [Web client →](../README.md)

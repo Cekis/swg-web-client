@@ -1,13 +1,3 @@
-<div align="center">
-<a href="README.md"><picture>
-  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
-  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="assets/cargo.webp" width="100%" alt="A terminal faces a stack of cargo containers in Bestine’s starport.">
-</div>
-
-[Field guide](README.md)  /  Getting started
-
 # Cekis Classic in the browser
 
 <a name="native-client-route-native"></a>
@@ -133,10 +123,7 @@ See [Playing and settings](PLAYING.md) for connection checks and controls.
 
 Classic stores settings and character layouts in IndexedDB. Each resolved installation path gets a profile named `swg-v1-source-` plus 12 hexadecimal digits.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="assets/profile-paths-compact.svg">
-  <img src="assets/profile-paths.svg" alt="Two game folders in one browser profile at the same gateway address select different IndexedDB profiles. Each name ends with the first 12 hexadecimal digits of the resolved path’s SHA-256 hash.">
-</picture>
+![Two game folders in one browser profile at the same gateway address select different IndexedDB profiles. Each name ends with the first 12 hexadecimal digits of the resolved path’s SHA-256 hash.](assets/profile-paths.svg)
 
 **Missing settings?** Check the installation path, gateway port and browser profile. Changing only the login address keeps the same saves. Layouts also depend on the account, galaxy and character ID.
 
@@ -266,4 +253,4 @@ Coverage records file transfers. To confirm what appeared on screen, inspect a r
 
 ---
 
-[← Play](PLAYING.md)  ·  [Contents](README.md)  ·  [Support →](PARITY.md)
+[← Play](PLAYING.md) · [Contents](README.md) · [Support →](PARITY.md)

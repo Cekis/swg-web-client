@@ -1,13 +1,3 @@
-<div align="center">
-<a href="README.md"><picture>
-  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
-  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="assets/starport-lounge.webp" width="100%" alt="Orange seats and a ticket terminal in the passenger lounge at Bestine.">
-</div>
-
-[Field guide](README.md)  /  Getting started
-
 # Playing and settings
 
 [Game files](#game-files) · [Server and sign-in](#server-and-sign-in) · [Controls and settings](#controls-and-settings) · [4K](#set-up-4k) · [Saved profiles](#saved-profiles) · [Troubleshooting](#troubleshooting)
@@ -98,10 +88,7 @@ If busy scenes feel slow, try lowering view distance in **Graphics** first.
 
 Resizing the browser scales the picture. To render at **3840 × 2160**, log out, close the game and back up your display settings.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="assets/render-size-compact.svg">
-  <img src="assets/render-size.svg" alt="The same landscape appears at 3840 × 2160 and in a browser area of 1920 × 1080 CSS pixels. The window scales the image to half the width and height while the game still renders at 4K.">
-</picture>
+![The same landscape appears at 3840 × 2160 and in a browser area of 1920 × 1080 CSS pixels. The window scales the image to half the width and height while the game still renders at 4K.](assets/render-size.svg)
 
 Open a file that `client.cfg` already includes, such as `user.cfg`. Update these values in the matching sections.
 
@@ -205,4 +192,4 @@ See [JavaScript gameplay support](PARITY.md) for current limits.
 
 ---
 
-[← Build Classic](../native/README.md)  ·  [Contents](README.md)  ·  [Game files →](NATIVE.md)
+[← Build Classic](../native/README.md) · [Contents](README.md) · [Game files →](NATIVE.md)

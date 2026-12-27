@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/cantina.webp" width="100%" alt="The curved bar in a Tatooine cantina, with a ring of tables in the shadows.">
-</div>
-
-[Inside the port](README.md)  /  **07** of 08
-
 # Network and audio performance
 
 A player runs past the cantina. The picture pauses as a model loads, yet the music carries on. The next movement update may already be in the browser.
@@ -20,10 +10,7 @@ The game, network worker and audio mixer keep different schedules. To trace a pa
 
 On Windows, C++ sends a datagram straight to a UDP socket. In the browser, the same call writes to shared memory and wakes a worker. A WebSocket carries the datagram to the local gateway, which owns the UDP socket.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/packet-route-compact.svg">
-  <img src="../assets/packet-route.svg" alt="The C++ UDP manager and a network worker exchange packets through one shared send ring and a receive ring per socket. WebSockets run over loopback to the local gateway. UDP connects the gateway to the game server. Replies follow the reverse route.">
-</picture>
+![The C++ UDP manager and a network worker exchange packets through one shared send ring and a receive ring per socket. WebSockets run over loopback to the local gateway. UDP connects the gateway to the game server. Replies follow the reverse route.](../assets/packet-route.svg)
 
 A reply lands in that socket’s queue. **The game decides when to act on it.** Even a prompt reply can sit there while the game finishes a frame.
 
@@ -40,10 +27,7 @@ By default, the [network worker](../../native/platform/wasm/winsock/library_swg_
 
 Send **496 bytes** of game data. Add a destination address, a port and WebSocket framing, and the browser sends **510 bytes** to the gateway. The gateway forwards the original **496 bytes** as UDP payload to the server.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/relay-compact.svg">
-  <img src="../assets/relay.svg" alt="A 496-byte UDP payload becomes a 502-byte message. One WebSocket frame takes 510 bytes outbound or 506 inbound. The send ring uses 528 bytes in memory.">
-</picture>
+![A 496-byte UDP payload becomes a 502-byte message. One WebSocket frame takes 510 bytes outbound or 506 inbound. The send ring uses 528 bytes in memory.](../assets/relay.svg)
 
 <details>
 <summary><strong>Check the packet arithmetic</strong></summary>
@@ -114,10 +98,7 @@ The game thread chooses which sounds play. The browser’s audio thread can mix 
 
 Classic mixes voices and reverb at the original **22,050 Hz**. It then converts the combined channels to **48,000 Hz** for Web Audio.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/audio-mix-compact.svg">
-  <img src="../assets/audio-mix.svg" alt="The game thread reads files and picks voices. An AudioWorklet mixes voices, reverb and queued movie audio at 22,050 Hz. The mixer resamples the combined channels to 48,000 Hz for Web Audio. The same millisecond contains more output samples.">
-</picture>
+![The game thread reads files and picks voices. An AudioWorklet mixes voices, reverb and queued movie audio at 22,050 Hz. The mixer resamples the combined channels to 48,000 Hz for Web Audio. The same millisecond contains more output samples.](../assets/audio-mix.svg)
 
 <details>
 <summary><strong>From the original sound driver to the browser’s audio thread</strong></summary>
@@ -197,4 +178,4 @@ bash native/app/tests/audio_suspended_clock_test.sh
 
 ---
 
-[← Frame pacing](frame-pacing.md)  ·  [The tour](README.md)  ·  [Measurements →](measurements.md)
+[← Frame pacing](frame-pacing.md) · [The tour](README.md) · [Measurements →](measurements.md)

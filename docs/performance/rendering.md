@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/kashyyyk.webp" width="100%" alt="The ribs of an elder’s hut on Kashyyyk emerge from blue mesh under a steep thatched roof.">
-</div>
-
-[Inside the port](README.md)  /  **05** of 08
-
 # Rendering Classic with WebGL 2
 
 A single visible corner can put a whole crate on the draw list.
@@ -33,10 +23,7 @@ The Windows client loads a renderer DLL and asks it for `GetApi`.
 The WebAssembly client calls the linked function directly. Both get
 the same C++ graphics interface.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/renderer-interface-compact.svg">
-  <img src="../assets/renderer-interface.svg" alt="Both clients use the same 119-slot C++ graphics interface. Windows loads GetApi from a Direct3D 9 renderer DLL. The WebAssembly build calls its linked GetApi for WebGL 2 on the game worker.">
-</picture>
+![Both clients use the same 119-slot C++ graphics interface. Windows loads GetApi from a Direct3D 9 renderer DLL. The WebAssembly build calls its linked GetApi for WebGL 2 on the game worker.](../assets/renderer-interface.svg)
 
 In the browser, that interface turns material passes, buffer bindings
 and indexed triangles into WebGL 2 calls. Your game installation and
@@ -76,10 +63,7 @@ With occlusion enabled, a **160 × 90 depth grid** can rule out objects
 behind solid geometry before WebGL gets a draw call. A doubtful edge
 stays visible. Space scenes disable this check.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/occlusion-grid-compact.svg">
-  <img src="../assets/occlusion-grid.svg" alt="The 160 × 90 depth grid can reject a crate hidden behind a wall. If even one cell of its projected bounds may be open, the crate passes the occlusion test.">
-</picture>
+![The 160 × 90 depth grid can reject a crate hidden behind a wall. If even one cell of its projected bounds may be open, the crate passes the occlusion test.](../assets/occlusion-grid.svg)
 
 <details>
 <summary>How the depth grid handles a narrow gap</summary>
@@ -267,10 +251,7 @@ the contents when it wraps back to the start. Classic usually gives
 each dynamic vertex buffer its own WebGL storage. For small buffers,
 it can reuse the WebGL name and replace the contents.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/vertex-storage-compact.svg">
-  <img src="../assets/vertex-storage.svg" alt="Direct3D 9 appends dynamic vertices to shared storage and discards it on wrap. WebGL 2 normally gives each dynamic vertex buffer its own storage. Up to 256 names can be reused for buffers of 64 KiB or less.">
-</picture>
+![Direct3D 9 appends dynamic vertices to shared storage and discards it on wrap. WebGL 2 normally gives each dynamic vertex buffer its own storage. Up to 256 names can be reused for buffers of 64 KiB or less.](../assets/vertex-storage.svg)
 
 <details>
 <summary>Buffer reuse, upload views and 16-bit indices</summary>
@@ -398,10 +379,7 @@ The page keeps one canvas for pointer input and hands a second to the
 game worker for drawing. Both ways of displaying the result require
 an isolated page, `OffscreenCanvas` and shared memory.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/presentation-compact.svg">
-  <img src="../assets/presentation.svg" alt="Direct presentation avoids CPU pixel readback. Copying a full 4K RGBA8 frame reads 31.64 MiB before the page flips and paints the rows.">
-</picture>
+![Direct presentation avoids CPU pixel readback. Copying a full 4K RGBA8 frame reads 31.64 MiB before the page flips and paints the rows.](../assets/presentation.svg)
 
 **Direct delivery** is the default request. The browser displays
 the worker’s canvas in place. The worker skips the full-frame readback
@@ -547,4 +525,4 @@ reached the monitor.
 
 ---
 
-[← Archives](asset-streaming.md)  ·  [The tour](README.md)  ·  [Frame pacing →](frame-pacing.md)
+[← Archives](asset-streaming.md) · [The tour](README.md) · [Frame pacing →](frame-pacing.md)

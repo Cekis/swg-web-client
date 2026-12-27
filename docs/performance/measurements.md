@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/bestine.webp" width="100%" alt="The rooftops of Bestine, with a sunlit arch and the hills beyond.">
-</div>
-
-[Inside the port](README.md)  /  **08** of 08
-
 # Reading the performance numbers
 
 **How can a walk average 58.8 FPS and still hitch?** At 60 Hz, a new picture is due every 16.67 ms. One interval in this recording lasted 51 ms. The average hides that gap.
@@ -16,10 +6,7 @@
 
 ## A real session at 4K
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/frame-intervals-compact.svg">
-  <img src="../assets/frame-intervals.svg" alt="In eight seconds on Tatooine, 470 engine frames had a median interval of 16.7 ms. Two intervals exceeded 33.4 ms.">
-</picture>
+![In eight seconds on Tatooine, 470 engine frames had a median interval of 16.7 ms. Two intervals exceeded 33.4 ms.](../assets/frame-intervals.svg)
 
 **Two of 470 intervals exceeded 33.4 ms.** During eight seconds of forward input on Tatooine, the engine recorded a **51 ms** gap near the one-second mark and a **34 ms** gap just after three seconds.
 
@@ -31,10 +18,7 @@ Each dot measures the gap between [successive starts of presentation](../../nati
 
 The route check failed. The three inputs may have shown different scenery, so the key alone cannot explain the timing.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/frame-percentiles-compact.svg">
-  <img src="../assets/frame-percentiles.svg" alt="All three windows had a 16.7 ms median. The p95, p99 and maximum intervals in ms were 18.7, 21.7 and 27 idle, 18.8, 25 and 30.4 holding D, and 23.1, 27.8 and 51 holding W. The routes differed.">
-</picture>
+![All three windows had a 16.7 ms median. The p95, p99 and maximum intervals in ms were 18.7, 21.7 and 27 idle, 18.8, 25 and 30.4 holding D, and 23.1, 27.8 and 51 holding W. The routes differed.](../assets/frame-percentiles.svg)
 
 <details>
 <summary><strong>Read the three samples as a table</strong></summary>
@@ -123,4 +107,4 @@ Report the conditions, sample counts and what changed. Omit account names, priva
 
 ---
 
-[← Network and audio](network-and-audio.md)  ·  [The tour](README.md)  ·  [Design choices →](../design-decisions/README.md)
+[← Network and audio](network-and-audio.md) · [The tour](README.md) · [Design choices →](../design-decisions/README.md)

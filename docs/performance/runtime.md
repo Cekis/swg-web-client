@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/freighter.webp" width="100%" alt="The offset cockpit of a YT-1300 freighter stands out against a dark sky in the Yavin system.">
-</div>
-
-[Inside the port](README.md)  /  **01** of 08
-
 # From desktop C++ to a browser tab
 
 Click while a model loads. The page can take your input even as the picture holds still. The game may act on it a frame later.
@@ -22,10 +12,7 @@ Before the first C++ file request, the page restores your profile and registers 
 
 **Two canvases share one rectangle.** The page takes input on `#canvas`. The worker draws on `#draw`. Clicks reach the same surface whether the browser shows the drawing directly or the page paints a copy.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/worker-map-compact.svg">
-  <img src="../assets/worker-map.svg" alt="The browser page starts the game pthread with callMain and queues input in shared Wasm memory. The game reads events and exchanges work with archive and network workers through memory. WebGL draws to #draw, which the browser shows after a yield. For the fallback, the game reads back pixels and the page paints the copy.">
-</picture>
+![The browser page starts the game pthread with callMain and queues input in shared Wasm memory. The game reads events and exchanges work with archive and network workers through memory. WebGL draws to #draw, which the browser shows after a yield. For the fallback, the game reads back pixels and the page paints the copy.](../assets/worker-map.svg)
 
 [Archive reads](asset-streaming.md) and [network traffic](network-and-audio.md) can continue on their own workers while the game waits for a model. The game collects the results when it resumes.
 
@@ -147,4 +134,4 @@ These tests simulate worker delays and high addresses. The [full build](../../na
 
 ---
 
-[← Native and web](desktop-and-web.md)  ·  [The tour](README.md)  ·  [Camera →](input-and-camera.md)
+[← Native and web](desktop-and-web.md) · [The tour](README.md) · [Camera →](input-and-camera.md)

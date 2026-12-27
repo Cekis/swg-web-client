@@ -1,13 +1,3 @@
-<div align="center">
-<a href="README.md"><picture>
-  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
-  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="assets/palace.webp" width="100%" alt="Stone statues line the approach to Theed Palace on Naboo.">
-</div>
-
-[Field guide](README.md)  /  Reference
-
 # Classic 64-bit architecture
 
 Turn the camera and the original C++ game draws a new view in your browser with WebGL 2. If it needs a texture, a local Node.js gateway reads the requested bytes from your game folder. When the game sends a packet, the same gateway relays it over UDP.
@@ -18,10 +8,7 @@ Turn the camera and the original C++ game draws a new view in your browser with 
 
 The browser page handles input and startup. A worker runs the game loop. The gateway connects both to the files and sockets on your computer.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="assets/classic-runtime-compact.svg">
-  <img src="assets/classic-runtime.svg" alt="The page and game worker exchange events and display updates. The page uses HTTP and the worker uses byte ranges and WebSocket with the local gateway. The gateway reads program and game files and connects its relay to login and game servers over UDP.">
-</picture>
+![The page and game worker exchange events and display updates. The page uses HTTP and the worker uses byte ranges and WebSocket with the local gateway. The gateway reads program and game files and connects its relay to login and game servers over UDP.](assets/classic-runtime.svg)
 
 <details>
 <summary><strong>Find the source for each component</strong></summary>
@@ -45,10 +32,7 @@ The build never opens your game folder. You need that folder to play. Choosing a
 <details>
 <summary><strong>From C++ source to the two release files</strong></summary>
 
-<picture>
-  <source media="(max-width: 650px)" srcset="assets/classic-build-compact.svg">
-  <img src="assets/classic-build.svg" alt="npm run build:classic uses the C++ tree, frozen platform code, patches and compiler flags to build libraries and archives, then links and checks SwgClient.mjs and SwgClient.wasm. Run npm run classic to serve both at /native/.">
-</picture>
+![npm run build:classic uses the C++ tree, frozen platform code, patches and compiler flags to build libraries and archives, then links and checks SwgClient.mjs and SwgClient.wasm. Run npm run classic to serve both at /native/.](assets/classic-build.svg)
 
 </details>
 
@@ -304,4 +288,4 @@ Build with `npm run build:classic` and start the gateway with `npm run classic`.
 
 ---
 
-[← Design choices](design-decisions/README.md)  ·  [Contents](README.md)  ·  [Browser modules →](NATIVE-MODULES.md)
+[← Design choices](design-decisions/README.md) · [Contents](README.md) · [Browser modules →](NATIVE-MODULES.md)

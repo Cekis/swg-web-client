@@ -1,13 +1,3 @@
-<div align="center">
-<a href="README.md"><picture>
-  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
-  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="assets/station.webp" width="100%" alt="A Rebel space station framed against Naboo, with the mesh visible along its left edge.">
-</div>
-
-[Field guide](README.md)  /  Reference
-
 # Classic gateway API
 
 **Poll `GET /native/status.json` to [check readiness](#check-readiness).** Calling `GET /native/config.json` without a launch ID can change the active launch.
@@ -81,10 +71,7 @@ With an account name, the start page sends `username` and `password` to `POST /a
 
 `GET /native` redirects to `/native/` with `308`. The [boot module](../public/native/boot.mjs) uses one `bootId` to keep these requests together.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="assets/gateway-snapshot-compact.svg">
-  <img src="assets/gateway-snapshot.svg" alt="Poll status.json to check readiness without changing a launch. A ready config.json request without X-SWG-Boot can commit a launch. Send the bootId in that header to probe instead. If the ID is missing or changed, reload even on HTTP 200.">
-</picture>
+![Poll status.json to check readiness without changing a launch. A ready config.json request without X-SWG-Boot can commit a launch. Send the bootId in that header to probe instead. If the ID is missing or changed, reload even on HTTP 200.](assets/gateway-snapshot.svg)
 
 1. **Start** by sending `GET /native/config.json` without `X-SWG-Boot`. Save the returned `bootId`. Before folder selection the response is `{"ready":false,"edition":null,"profileNamespace":null}`.
 2. **Load** the [manifest](#get-nativearchivemanifest) and [settings](#read-settings) with that ID in `X-SWG-Boot`. Load the entry script and its WebAssembly companion.
@@ -331,4 +318,4 @@ node --test test/native-status.test.js \
 
 ---
 
-[← Browser modules](NATIVE-MODULES.md)  ·  [Contents](README.md)  ·  [Isolation →](SECURITY-ISOLATION.md)
+[← Browser modules](NATIVE-MODULES.md) · [Contents](README.md) · [Isolation →](SECURITY-ISOLATION.md)

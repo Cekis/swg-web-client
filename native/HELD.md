@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../docs/README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../docs/assets/field-guide-compact.svg">
-  <img src="../docs/assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../docs/assets/equipment-case.webp" width="100%" alt="A metal case with a recessed latch and a sloping lid.">
-</div>
-
-[Field guide](../docs/README.md)  /  Reference
-
 # Held files and excluded SDKs
 
 You can [build Classic](README.md#first-build) without restoring anything
@@ -1023,4 +1013,4 @@ code. Their published counterparts live in `source/`.
 
 ---
 
-[← Shaders](graphics/webgl/README.md)  ·  [Contents](../docs/README.md)  ·  [Commands →](../docs/TOOLS-CLI-REFERENCE.md)
+[← Shaders](graphics/webgl/README.md) · [Contents](../docs/README.md) · [Commands →](../docs/TOOLS-CLI-REFERENCE.md)

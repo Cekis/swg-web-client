@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/massassi.webp" width="100%" alt="The Great Massassi Temple on Yavin 4 rises above a canopy of broad leaves and pink blooms.">
-</div>
-
-[Inside the port](README.md)  /  **04** of 08
-
 # Streaming game assets into Classic
 
 When you choose a game folder, Classic can find out which archives to use before it opens any of them.
@@ -86,10 +76,7 @@ The three timings cover only part of a launch. The client still has to find loos
 
 **Admission** checks those files. The gateway opens each archive once per catalog build. The browser registers the approved files with the game, leaving the archives in your folder.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/archive-prefix-compact.svg">
-  <img src="../assets/archive-prefix.svg" alt="In the generated 64-archive folder, selection reads 804 of 1,628,409 TOC bytes. The 36-byte header is followed by 64 names of 12 bytes each. Selection opens no TRE files. Admission later checks all 64.">
-</picture>
+![In the generated 64-archive folder, selection reads 804 of 1,628,409 TOC bytes. The 36-byte header is followed by 64 names of 12 bytes each. Selection opens no TRE files. Admission later checks all 64.](../assets/archive-prefix.svg)
 
 <details>
 <summary><strong>From folder checks to a sealed catalog</strong></summary>
@@ -109,10 +96,7 @@ To draw a shop sign, the game looks up the texture’s virtual filename and find
 
 Classic keeps the same lookup and decoding code. If the bytes are in memory, the cache supplies them. On a miss, a browser worker asks the gateway for the missing range.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/archive-range-compact.svg">
-  <img src="../assets/archive-range.svg" alt="A game or loader read copies cached bytes straight to the caller. On a miss, adjacent blocks form ranges. A browser worker requests a range, the gateway checks the file and reads at the offset, then the worker validates the reply and fills Wasm memory before the copy.">
-</picture>
+![A game or loader read copies cached bytes straight to the caller. On a miss, adjacent blocks form ranges. A browser worker requests a range, the gateway checks the file and reads at the offset, then the worker validates the reply and fills Wasm memory before the copy.](../assets/archive-range.svg)
 
 ### Overlap reads without changing the caller
 
@@ -250,4 +234,4 @@ Neither benchmark measures frame time or time to a playable scene.
 
 ---
 
-[← World](world-streaming.md)  ·  [The tour](README.md)  ·  [Rendering →](rendering.md)
+[← World](world-streaming.md) · [The tour](README.md) · [Rendering →](rendering.md)

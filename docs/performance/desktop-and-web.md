@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/coronet.webp" width="100%" alt="A boulevard in Coronet leads past a planter to a white rotunda among the towers.">
-</div>
-
-[Inside the port](README.md)  /  Desktop comparison
-
 # Native and web, side by side
 
 **Classic keeps the familiar 60 Hz zoom at higher update rates.** It also remembers toolbar positions across display sizes and checks for missing archives before starting the engine.
@@ -18,10 +8,7 @@ Follow the Windows and browser code below, [time a single algorithm change](#run
 
 ## Keep the same zoom at 240 Hz
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/zoom-rates-compact.svg">
-  <img src="../assets/zoom-rates.svg" alt="After 100 ms the original zoom rule covers 73.79%, 86.58%, 93.13% and 99.53% at 60, 90, 120 and 240 updates per second. Classic covers 73.79% at every tested rate.">
-</picture>
+![After 100 ms the original zoom rule covers 73.79%, 86.58%, 93.13% and 99.53% at 60, 90, 120 and 240 updates per second. Classic covers 73.79% at every tested rate.](../assets/zoom-rates.svg)
 
 **At 60 updates per second, both rules close 73.79% of the gap in 100 ms.** At 240, the desktop rule closes 99.53% in the same time. A faster update loop can change how the camera feels.
 
@@ -38,10 +25,7 @@ The [desktop camera](https://github.com/SWG-Source/client-tools/blob/ea41440e357
 
 ## Take your toolbar back to 1080p
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/bar-layouts-compact.svg">
-  <img src="../assets/bar-layouts.svg" alt="A saved-layout test moves the toolbar to the right at 1280 × 900. At 1920 × 1080 the toolbar returns to the lower left and the pet bar to the lower right.">
-</picture>
+![A saved-layout test moves the toolbar to the right at 1280 × 900. At 1920 × 1080 the toolbar returns to the lower left and the pet bar to the lower right.](../assets/bar-layouts.svg)
 
 Use the same character, game folder, browser profile and gateway address throughout. [Change the drawing size](../PLAYING.md#set-up-4k) between launches.
 
@@ -80,10 +64,7 @@ Patch the [game folder](../PLAYING.md#game-files) for your server first. Passing
 
 ## Run the same C++ on two targets
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/queue-targets-compact.svg">
-  <img src="../assets/queue-targets.svg" alt="One batch of 512 requests went from 110.39 to 35.12 microseconds on Linux x86-64 and from 537.14 to 36.79 in Memory64 under Node.js.">
-</picture>
+![One batch of 512 requests went from 110.39 to 35.12 microseconds on Linux x86-64 and from 537.14 to 36.79 in Memory64 under Node.js.](../assets/queue-targets.svg)
 
 **For 512 requests, compare the earlier list with the current queue on each target.** The median time to fill and drain the queue fell from **110.39 to 35.12 µs** on Linux x86-64. Under Node.js, the Memory64 version fell from **537.14 to 36.79 µs**. The new queue finished sooner in all 28 measured pairs on each target.
 
@@ -115,4 +96,4 @@ If a pause disappears on the second turn, investigate [first-use work](rendering
 
 ---
 
-[← Field guide](../README.md)  ·  [The tour](README.md)  ·  [Runtime →](runtime.md)
+[← Field guide](../README.md) · [The tour](README.md) · [Runtime →](runtime.md)

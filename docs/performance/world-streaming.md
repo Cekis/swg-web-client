@@ -1,13 +1,3 @@
-<div align="center">
-<a href="../README.md"><picture>
-  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
-  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
-</picture></a><br>
-<img src="../assets/endor.webp" width="100%" alt="Walkways wind between tree houses in the canopy of Endor.">
-</div>
-
-[Inside the port](README.md)  /  **03** of 08
-
 # How Classic streams the world
 
 Step through a shop door and Classic may have to create every object in the room at once.
@@ -116,10 +106,7 @@ During play, Classic aims to spend **1 ms per frame** adding finished terrain. I
 
 Back on the street, the shop across the road may look simpler for a moment. A model can have several levels of detail (LOD). While the preferred level loads, Classic draws an available alternative. If none is ready, the object can disappear from that frame.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/model-choice-compact.svg">
-  <img src="../assets/model-choice.svg" alt="Two example meshes represent the same shape. The game can draw the loaded 64-triangle mesh while the requested 256-triangle mesh loads. If no detail level is ready, the game can skip that object.">
-</picture>
+![Two example meshes represent the same shape. The game can draw the loaded 64-triangle mesh while the requested 256-triangle mesh loads. If no detail level is ready, the game can skip that object.](../assets/model-choice.svg)
 
 A nearby shop goes ahead of a distant tower. During play, Classic checks its **4 ms** allowance after each request, so it always handles at least one if the queue has work. It skips the time check during scene loading.
 
@@ -129,10 +116,7 @@ The earlier browser queue scanned a list for duplicates, then scanned again for 
 
 Classic still scans short lists. With 64 requests waiting, the next request normally triggers two changes. An index finds duplicates and a heap keeps the nearest request at the front.
 
-<picture>
-  <source media="(max-width: 650px)" srcset="../assets/model-priority-compact.svg">
-  <img src="../assets/model-priority.svg" alt="Three queued requests in order of squared distance from the camera. With these example distances, model B at 10 m comes first, C at 20 m second and A at 40 m third. Equal distances preserve first-request order.">
-</picture>
+![Three queued requests in order of squared distance from the camera. With these example distances, model B at 10 m comes first, C at 20 m second and A at 40 m third. Equal distances preserve first-request order.](../assets/model-priority.svg)
 
 <details>
 <summary><strong>Which requests qualify, tie or get cancelled</strong></summary>
@@ -269,4 +253,4 @@ At 60 Hz the entire frame has about 16.7 ms. At 120 Hz it has about 8.3 ms. A 4 
 
 ---
 
-[← Camera](input-and-camera.md)  ·  [The tour](README.md)  ·  [Archives →](asset-streaming.md)
+[← Camera](input-and-camera.md) · [The tour](README.md) · [Archives →](asset-streaming.md)
