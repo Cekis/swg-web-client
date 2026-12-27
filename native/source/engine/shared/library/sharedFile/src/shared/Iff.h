@@ -58,6 +58,10 @@ private:
 		int start;
 		int length;
 		int used;
+
+		// getNumberOfBlocksLeft: blocksLeft were left when used was countedAt; -1: not counted
+		int countedAt;
+		int blocksLeft;
 	};
 
 private:

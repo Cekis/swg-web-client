@@ -184,6 +184,7 @@ Iff::Iff(void)
 {
 	// clear out the stack data
 	memset(stack, 0, isizeof(*stack) * maxStackDepth);
+	stack[0].countedAt = -1;
 }
 
 // ----------------------------------------------------------------------
@@ -224,6 +225,7 @@ Iff::Iff(int newDataSize, const byte *newData, bool iffOwnsData) :
 {
 	// clear out the stack data
 	memset(stack, 0, isizeof(*stack) * maxStackDepth);
+	stack[0].countedAt = -1;
 
 	// setup the stack data to know about the data
 	stack[0].start  = 0;
@@ -259,6 +261,7 @@ Iff::Iff(const char *newFileName, bool optional)
 {
 	// clear out the stack data
 	memset(stack, 0, isizeof(*stack) * maxStackDepth);
+	stack[0].countedAt = -1;
 
 	// open the data file
 	static_cast<void>(open(newFileName, optional));
@@ -287,6 +290,7 @@ Iff::Iff(int initialSize, bool isGrowable, bool clearDataBuffer)
 {
 	// clear out the stack data
 	memset(stack, 0, isizeof(Stack) * maxStackDepth);
+	stack[0].countedAt = -1;
 	if (clearDataBuffer)
 		memset(data, 0, static_cast<size_t>(length));
 }
@@ -394,6 +398,7 @@ void Iff::open(AbstractFile & file, char const * const newFileName)
 	stack[0].start = 0;
 	stack[0].length = length;
 	stack[0].used   = 0;
+	stack[0].countedAt = -1;
 }
 
 // ----------------------------------------------------------------------
@@ -647,6 +652,7 @@ void Iff::adjustDataAsNeeded(int size)
 	{
 		// update the stack's idea of the block length
 		stack[i].length += size;
+		stack[i].countedAt = -1;
 
 		// the length of level 0 is the file size, so we should not write it
 		if (i)
@@ -1044,10 +1050,33 @@ int Iff::getNumberOfBlocksLeft(void) const
 
 	IFF_DEBUG_FATAL(inChunk, "in chunk");
 
+	// Loops ask this for every block. Go on from the last answer, as long as the blocks since then end exactly here.
+	Stack &s = stack[stackDepth];
+	if (s.countedAt >= 0 && s.countedAt <= s.used)
+	{
+		int at = s.countedAt;
+		int left = s.blocksLeft;
+		for ( ; at != s.used && left > 0; --left)
+		{
+			uint32 u;
+			memcpy(&u, data + s.start + at + sizeof(Tag), sizeof(u));
+			at += static_cast<int>(ntohl(u)) + isizeof(Tag) + isizeof(uint32);
+		}
+
+		if (at == s.used)
+		{
+			s.countedAt = at;
+			s.blocksLeft = left;
+			return left;
+		}
+	}
+
 	// count the number of times we can advance the used amount by the block size
 	for (result = 0, offset = 0; stack[stackDepth].used+offset < stack[stackDepth].length; ++result, offset += (getLength(stackDepth, offset) + isizeof(Tag) + isizeof(uint32)))
 		;
 
+	s.countedAt = s.used;
+	s.blocksLeft = result;
 	return result;
 }
 
@@ -1163,6 +1192,7 @@ bool Iff::enterForm(Tag name, bool validateName, bool optional)
 		s.start  = stack[stackDepth].start + stack[stackDepth].used + isizeof(Tag) + isizeof(uint32) + isizeof(Tag);
 		s.length = getLength(stackDepth) - isizeof(Tag);
 		s.used   = 0;
+		s.countedAt = -1;
 
 		// advance the stack frame
 		++stackDepth;
@@ -1255,6 +1285,7 @@ bool Iff::enterChunk(Tag name, bool validateName, bool optional)
 		s.start  = stack[stackDepth].start + stack[stackDepth].used + isizeof(Tag) + isizeof(uint32);
 		s.length = getLength(stackDepth);
 		s.used   = 0;
+		s.countedAt = -1;
 
 		// advance the stack frame
 		++stackDepth;
