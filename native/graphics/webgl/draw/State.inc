@@ -56,12 +56,23 @@ static void contextRestored(){
  callbacks(g.restoreList);
 }
 // Event handlers only note the event: they may run while the game is suspended in the middle of present().
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+// The page handles context loss synchronously. The game drains the two
+// notifications at its usual frame boundary, outside the GL proxy.
+bool lostCallback(int,void const*,void*){__atomic_store_n(&pendingLost,true,__ATOMIC_RELEASE);return true;}
+bool restoredCallback(int,void const*,void*){__atomic_store_n(&pendingRestored,true,__ATOMIC_RELEASE);return true;}
+static void contextEvents(){
+ if(__atomic_exchange_n(&pendingLost,false,__ATOMIC_ACQ_REL))contextLost();
+ if(__atomic_exchange_n(&pendingRestored,false,__ATOMIC_ACQ_REL))contextRestored();
+}
+#else
 bool lostCallback(int,void const*,void*){pendingLost=true;return true;}
 bool restoredCallback(int,void const*,void*){pendingRestored=true;return true;}
 static void contextEvents(){
  if(pendingLost){pendingLost=false;contextLost();}
  if(pendingRestored){pendingRestored=false;contextRestored();}
 }
+#endif
 void identity(GlMatrix4x4&m){
  m={};for(int i=0;i<4;i++)m.matrix[i][i]=1;
 }

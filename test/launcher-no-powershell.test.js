@@ -104,3 +104,19 @@ test('start does not show another copy, such as an earlier version, as this one'
   const src = readFileSync('tools/launcher.mjs', 'utf8');
   assert.match(src, /if \(await probe\(port\)\) \{\s+if \(await otherCopy\(port\)\) \{/);
 });
+
+test('explicit shared launch requires both files in the dedicated directory', t => {
+  const root = mkdtempSync(join(tmpdir(), 'swg-launcher-multi-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const app = join(root, 'native-app'), multi = join(root, 'native-app-multi');
+  mkdirSync(app); mkdirSync(multi);
+  for (const file of ['SwgClient.mjs','SwgClient.wasm']) writeFileSync(join(app,file),'');
+  writeFileSync(join(multi,'SwgClient.mjs'),'');
+  assert.deepEqual(nativeAppArgs(root,undefined,true), []);
+  writeFileSync(join(multi,'SwgClient.wasm'),'');
+  assert.deepEqual(nativeAppArgs(root), ['--native-app',app]);
+  const args = nativeAppArgs(root,undefined,true);
+  assert.deepEqual(args,['--native-app',multi]);
+  const web = 'http://127.0.0.1:8787/';
+  assert.deepEqual(startUrls(8787,args,true), {web,native:web+'native/multi.html',open:web});
+});

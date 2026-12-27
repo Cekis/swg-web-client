@@ -687,3 +687,71 @@ test('Commit D3c residual fixes: .255/32 allowlist, allow-server 400/busy, prese
   const closes = (cssRes.text.match(/\}/g) || []).length;
   assert.equal(opens, closes);
 });
+
+test('dedicated Classic launcher skips credential transfer and filters all automatic login paths in memory', async t => {
+  const source = '.include "login.cfg"\n[Station]\nsessionId="fixture-station-key"\nstationId=999\n' +
+    '[ClientGame]\nloginClientID="fixture-user" & loginServerPort0=44453\n' +
+    'loginClientPassword="fixture&password;#body" & skipIntro=1\n' +
+    'autoConnectToLoginServer=true & autoConnectToCentralServer=true\n' +
+    'autoConnectToGameServer=true & nextAutoConnectToGameServer=true\n' +
+    'avatarName="fixture-avatar"\n';
+  const f = makeFixture(t, source);
+  f.game.status = async () => ({ ready:true, folder:f.gameDir, edition:'source' });
+  f.game.requireAssets = async () => ({ edition:'source' });
+  const login = '[Station]\nsession\u0000ID=fixture-legacy\n[ClientGame]\nloginServerAddress0=127.0.0.1\n';
+  writeFileSync(join(f.gameDir,'login.cfg'), login);
+  // Launch the actual Source configuration path. The historical reader
+  // deliberately omits compound login settings before manual sign-in runs.
+  const { port,origin } = await startServer(t,{game:f.game,options:{native:{appDir:f.appDir,sharedGpu:true,followGame:true}}});
+  const target = JSON.parse((await rawHttp(port,'/api/target')).text);
+  assert.equal(target.native,'/native/multi.html');
+  assert.equal(target.sharedGpu,true);
+  for (const body of [{username:'Fixture',password:'filler'},{take:true}])
+    assert.equal((await postJson(port,origin,'/api/native-sign-in',body)).status,404);
+  const get = async name => {
+    const res = await rawHttp(port,'/native/'+name,{headers:{Origin:origin}});
+    assert.equal(res.status,200);
+    return res.text;
+  };
+  const cfg=JSON.parse(await get('config.json'));
+  assert.equal(cfg.edition,'source');
+  assert.ok(cfg.cfgs.includes('login.cfg'));
+  assert.equal(cfg.sharedGpu,true);
+  const client=await get('cfg/client.cfg');
+  assert.doesNotMatch(client,/fixture|loginClient|sessionId|stationId|autoConnect|avatarName|password/i);
+  assert.match(client,/loginServerPort0=44453/);
+  assert.match(client,/skipIntro=1/);
+  assert.doesNotMatch(await get('cfg/login.cfg'),/fixture/);
+  assert.equal(readFileSync(join(f.gameDir,'client.cfg'),'utf8'),source);
+  assert.equal(readFileSync(join(f.gameDir,'login.cfg'),'utf8'),login);
+  const sel = await postJson(port,origin,'/api/select-server',{
+    token:(await fetchRootToken(port)).token, target:{host:'127.0.0.1',port:44455}});
+  assert.equal(sel.status,200);
+  await get('config.json');
+  const updated = await get('cfg/login.cfg');
+  assert.match(updated,/loginServerPort0=44455/);
+  assert.doesNotMatch(updated,/fixture|sessionId/i);
+  assert.equal(readFileSync(join(f.gameDir,'login.cfg'),'utf8'),login);
+});
+
+test('a second shared launcher reuses the active choice without resetting or redirecting open sessions', async t => {
+  const f=makeFixture(t);
+  const {port,origin}=await startServer(t,{game:f.game,options:{native:{appDir:f.appDir,sharedGpu:true}}});
+  const post = async data => postJson(port,origin,'/api/select-server',{token:(await fetchRootToken(port)).token,...data});
+  const target={host:'127.0.0.1',port:44453};
+  assert.equal((await post({target})).status,200);
+  const cfg=async()=>JSON.parse((await rawHttp(port,'/native/config.json',{headers:{Origin:origin}})).text);
+  const first=await cfg();
+  const one=await openWs(t,port,origin), two=await openWs(t,port,origin);
+  const stats=async()=>JSON.parse((await rawHttp(port,'/native/udp-stats.json',{headers:{Origin:origin}})).text);
+  assert.equal((await stats()).activeSessions,2);
+  assert.equal((await post({target})).status,200);
+  assert.equal((await post({target,token:'invalid'})).status,403);
+  assert.equal((await post({target:{...target,port:44455}})).status,409);
+  assert.equal((await post({clear:true})).status,409);
+  assert.equal((await postJson(port,origin,'/api/game-files',{action:'recheck'})).status,409);
+  assert.equal((await cfg()).bootId,first.bootId);
+  assert.equal((await stats()).activeSessions,2);
+  assert.equal(one.destroyed,false);
+  assert.equal(two.destroyed,false);
+});

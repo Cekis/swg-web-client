@@ -294,6 +294,54 @@ inline void useProgram(GLuint id){swg_program_use(id);}
 inline void clearTargets(GLbitfield m){::glClear(m);}
 inline void deleteProgram(GLuint id){::glDeleteProgram(id);swg_program_deleted(id);}
 }}
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+// Keep the cache in front of the page-thread wrappers used above.
+#undef glEnable
+#undef glDisable
+#undef glIsEnabled
+#undef glViewport
+#undef glScissor
+#undef glColorMask
+#undef glDepthMask
+#undef glDepthFunc
+#undef glCullFace
+#undef glFrontFace
+#undef glStencilMask
+#undef glClearStencil
+#undef glClearDepthf
+#undef glClearColor
+#undef glDepthRangef
+#undef glPolygonOffset
+#undef glBlendFunc
+#undef glBlendFuncSeparate
+#undef glBlendEquation
+#undef glBlendEquationSeparate
+#undef glActiveTexture
+#undef glBindTexture
+#undef glDeleteTextures
+#undef glBindSampler
+#undef glDeleteSamplers
+#undef glBindBuffer
+#undef glDeleteBuffers
+#undef glBindVertexArray
+#undef glDeleteVertexArrays
+#undef glEnableVertexAttribArray
+#undef glDisableVertexAttribArray
+#undef glVertexAttrib4f
+#undef glVertexAttribPointer
+#undef glBindFramebuffer
+#undef glDeleteFramebuffers
+#undef glPixelStorei
+#undef glReadBuffer
+#undef glGetIntegerv
+#undef glGetBooleanv
+#undef glDrawArrays
+#undef glDrawElements
+#undef glUseProgram
+#undef glClear
+#undef glDrawElementsInstanced
+#undef glDeleteProgram
+#endif
 #define glEnable Web::GlState::enable
 #define glDisable Web::GlState::disable
 #define glIsEnabled Web::GlState::isEnabled

@@ -217,6 +217,95 @@ export function displayOptions(config, input, draw) {
  */
 const profileDetach = new WeakMap();
 
+// Only the explicitly enabled, same-origin multi-client host may supply a
+// shared context. Query text alone cannot opt a normal client into this path.
+function sharedGpuHost(config, page) {
+  const at = page.location;
+  if (!config.sharedGpu && !new URLSearchParams(at?.search ?? '').has('sharedGpu')) return null;
+  if (config.sharedGpu !== true || config.present !== 'draw' ||
+      at?.protocol !== 'http:' || at.hostname !== '127.0.0.1' ||
+      at.pathname !== '/native/' || at.search !== '?sharedGpu=1' || at.hash ||
+      (config.udp !== undefined && new URL(config.udp).href !== 'ws://' + at.host + '/udp') ||
+      !page.parent || page.parent === page || page.parent !== page.top)
+    throw Error('Open the shared Classic client from /native/multi.html on its dedicated gateway.');
+  const parent = page.parent;
+  const frame = page.frameElement;
+  if ((page.document && (!frame || !frame.isConnected || frame.contentWindow !== page ||
+      frame.contentDocument !== page.document || frame.ownerDocument !== parent.document)) ||
+      parent.location.origin !== at.origin || parent.location.pathname !== '/native/multi.html' ||
+      parent.location.search || parent.location.hash || typeof parent.SWGClassicHost?.acquire !== 'function')
+    throw Error('The Classic graphics host is unavailable. Reopen /native/multi.html.');
+  return parent.SWGClassicHost;
+}
+
+// Install before the module factory. Keep the original WebGL2 attributes and
+// let the host use the ordinary 2D path on this canvas for presentation.
+let activeSharedGpu;
+function bindSharedGpu(page, host, draw, config) {
+  if (!draw || typeof draw.getContext !== 'function') throw Error('Missing Classic drawing canvas.');
+  const before = Object.getOwnPropertyDescriptor(draw, 'getContext');
+  const original = draw.getContext;
+  let session, pendingPlanet, hasPlanet = false, closed = false;
+  function request(kind, attributes) {
+    if (kind !== 'webgl2' || this !== draw) return Reflect.apply(original, this, arguments);
+    if (closed) return null;
+    if (!session) {
+      // Startup may have awaited a large download. Recheck the live
+      // frame and host before the first allocation, even after a tab close.
+      if (sharedGpuHost(config, page) !== host || (page.document &&
+          (page.document.getElementById('draw') !== draw || draw.ownerDocument !== page.document)))
+        throw Error('This Classic client no longer belongs to the active host.');
+      const next = host.acquire(page, draw, attributes);
+      try {
+        if (closed || !next?.context ||
+            !['setPlanet', 'present', 'dispose', 'stats'].every(k => typeof next[k] === 'function'))
+          throw Error('Shared graphics could not attach to this client.');
+        if (hasPlanet) next.setPlanet(pendingPlanet);
+        session = next;
+      } catch (error) {
+        try { next?.dispose?.(); } catch {}
+        throw error;
+      }
+    }
+    return session.context;
+  }
+  function dispose() {
+    if (closed) return;
+    closed = true;
+    if (activeSharedGpu === bridge) activeSharedGpu = undefined;
+    page.removeEventListener?.('pagehide', dispose);
+    // Some Emscripten targets save getContext under this key before wrapping
+    // it for Safari. Undo only wrappers that belong to this exact session.
+    const wrapped = draw.getContextSafariWebGL2Fixed === request;
+    if (wrapped) delete draw.getContextSafariWebGL2Fixed;
+    if (draw.getContext === request || wrapped) {
+      if (before) Object.defineProperty(draw, 'getContext', before);
+      else delete draw.getContext;
+    }
+    const old = session;
+    session = pendingPlanet = undefined;
+    try { old?.dispose(); } catch {}
+  }
+  const bridge = Object.freeze({
+    get context() { return session?.context ?? null; },
+    get active() { return session?.active ?? false; },
+    setPlanet(id) {
+      if (closed) return false;
+      if (session) return session.setPlanet(id);
+      pendingPlanet = id;
+      hasPlanet = true;
+      return true;
+    },
+    present() { return session ? session.present() : false; },
+    stats() { return session?.stats() ?? null; },
+    dispose,
+  });
+  Object.defineProperty(draw, 'getContext', { configurable: true, writable: true, value: request });
+  activeSharedGpu = bridge;
+  page.addEventListener?.('pagehide', dispose);
+  return bridge;
+}
+
 function stopUserFs(userFs, mountpoint = '/swg') {
   if (!userFs || typeof userFs !== 'object') return;
   try {
@@ -248,10 +337,16 @@ function loadStockModule() {
   return import(import.meta.url.endsWith('/native-boot.mjs') ? BASE + 'native-stock.mjs' : './stock.mjs');
 }
 
-export async function attachUserProfile(Module, config, inputs, { screenshots, stockPromise } = {}) {
+export async function attachUserProfile(Module, config, inputs, { screenshots, stockPromise, signal } = {}) {
+  if (config?.sharedGpu === true) {
+    // /swg is already on this module's private MEMFS. Do not mount, restore,
+    // broadcast, import, or flush either persistent store in a shared child.
+    Module.FS.mkdir('/profile');
+    return { mode: 'memory', flush() {} };
+  }
   const ns = config?.profileNamespace;
   const hasUserFs = Boolean(Module.SWGUSERFS && typeof Module.SWGUSERFS.attach === 'function' && ns);
-  let detachScreenshots = null;
+  let detachScreenshots = null, ownedMount = null;
   if (hasUserFs) {
     // Read startup configuration from this selection on every launch. The
     // browser keeps the game's IFF settings and per-character layouts.
@@ -260,7 +355,42 @@ export async function attachUserProfile(Module, config, inputs, { screenshots, s
       const { mapStockRestore } = await (stockPromise ?? loadStockModule());
       options.mapRestoredFile = mapStockRestore;
     }
-    await Module.SWGUSERFS.attach(options);
+    // Older compiled modules skip restoration of root configs, but do
+    // not evict a one-use launch file written by an earlier bundle.
+    const userFs = Module.SWGUSERFS;
+    if (userFs.MEMORY_ONLY_CFG !== ACCOUNT_CFG && typeof indexedDB !== 'undefined' &&
+        typeof IDBKeyRange !== 'undefined' && typeof userFs.openDb === 'function' &&
+        typeof userFs.dropRows === 'function') {
+      const db = await userFs.openDb(ns);
+      try { await userFs.dropRows(db, [IDBKeyRange.bound(ACCOUNT_CFG, ACCOUNT_CFG + '\u0001', false, true)]); }
+      finally { db.close(); }
+    }
+    signal?.throwIfAborted?.();
+    // The linked bundles register a new mount synchronously, then await the
+    // profile read. A superseded read must not discard another launch's saves
+    // by comparing them against obsolete folder inputs.
+    const index = userFs.mounts?.length;
+    const attaching = userFs.attach(options);
+    const mount = userFs.mounts?.[index];
+    const owns = mount?.mountpoint === options.mountpoint && mount.namespace === ns;
+    if (owns) ownedMount = mount;
+    const abandon = () => {
+      if (!owns || !mount.ignored || !mount.inputs) return;
+      for (const path of mount.inputs.keys()) mount.ignored.add(path.split('/', 1)[0]);
+    };
+    if (signal?.aborted) abandon();
+    else signal?.addEventListener('abort', abandon, { once: true });
+    try { await attaching; }
+    finally {
+      signal?.removeEventListener('abort', abandon);
+      if (signal?.aborted && !owns && !userFs.mounts?.length) stopUserFs(userFs);
+      if (signal?.aborted && owns) {
+        stopUserFs({ mounts: [mount] });
+        mount.channel?.close?.();
+        mount.db?.close?.();
+      }
+    }
+    signal?.throwIfAborted?.();
     if (typeof screenshots?.attachToUserFs === 'function') {
       detachScreenshots = screenshots.attachToUserFs(Module.SWGUSERFS);
     }
@@ -283,6 +413,7 @@ export async function attachUserProfile(Module, config, inputs, { screenshots, s
         symlinkCreated = true;
       }
       await new Promise((ok, bad) => FS.syncfs(true, e => e ? bad(e) : ok()));
+      signal?.throwIfAborted?.();
     } catch (error) {
       if (symlinkCreated && typeof FS.unlink === 'function') {
         try { FS.unlink('/profile'); } catch {}
@@ -300,21 +431,49 @@ export async function attachUserProfile(Module, config, inputs, { screenshots, s
       throw error;
     }
   }
+  // Each lifecycle event still starts both saves immediately. Events can nest
+  // (e.g. pagehide from a flush) and writes can finish in either order.
+  let pending, finish, count = 0, unsaved = false;
+  function failed() {
+    unsaved = true;
+    try { console.warn('native client: profile save did not complete'); }
+    catch (error) { try { console.warn('native client: profile flush failed:', safeErrorText(error)); } catch {} }
+  }
   const profile = {
     mode: hasUserFs ? (hasIdbfs ? 'userfs+idbfs' : 'userfs') : 'idbfs',
     ...(screenshots ? { screenshots } : {}),
-    flush: () => {
-      // An abort can leave one storage backend unavailable. Still attempt the
-      // other save and let the original exit or error reach the status bar.
-      const failed = () => console.warn('native client: profile save did not complete');
+    // Only a bound mount can report queued work and transfer ownership.
+    // Older modules with a fire-and-forget flush keep their exit behavior.
+    get managed() { return Boolean(ownedMount); },
+    // The running game can queue another turn after flush() has settled.
+    // Detaching a mount discards that queue.
+    get queued() {
+      return Boolean(ownedMount?.tracking && (ownedMount.flushing || ownedMount.ops?.length));
+    },
+    get saving() { return ownedMount ? pending : undefined; },
+    get unsaved() { return Boolean(ownedMount && unsaved); },
+    flush() {
+      if (!hasUserFs && !hasIdbfs) return;
+      if (count++ === 0) {
+        unsaved = false;
+        pending = new Promise(resolve => { finish = resolve; });
+      }
+      const writes = [];
       if (hasUserFs) {
-        try { Module.SWGUSERFS.flush?.()?.catch?.(failed); }
+        try { writes.push(Promise.resolve(Module.SWGUSERFS.flush?.()).catch(failed)); }
         catch { failed(); }
       }
       if (hasIdbfs) {
-        try { Module.FS.syncfs(false, error => { if (error) failed(); }); }
-        catch { failed(); }
+        writes.push(new Promise((resolve, reject) => {
+          FS.syncfs(false, error => error ? reject(error) : resolve());
+        }).catch(failed));
       }
+      Promise.all(writes).then(() => {
+        if (--count) return;
+        finish(!unsaved);
+        pending = finish = undefined;
+      });
+      return pending;
     },
   };
   if (typeof detachScreenshots === 'function' || hasUserFs) {
@@ -503,6 +662,7 @@ export function sameLaunch(a, b) {
   return !!a?.ready && !!b?.ready && a.bootId === b.bootId && a.edition === b.edition && a.profileNamespace === b.profileNamespace &&
     a.entry === b.entry && a.present === b.present && a.udp === b.udp && a.archives === b.archives &&
     sameStringList(udpAllowList(a), udpAllowList(b)) &&
+    (a.sharedGpu === true) === (b.sharedGpu === true) &&
     (a.memory64 === true) === (b.memory64 === true) &&
     sameSelectedServer(a.selectedServer, b.selectedServer) &&
     sameStringList(a.args, b.args) && sameStringList(a.cfgs, b.cfgs);
@@ -520,7 +680,7 @@ const BOOT_STAGE_KEYS = [
 const BOOT_STAGE_SET = new Set(BOOT_STAGE_KEYS);
 const SAFE_EDITIONS = new Set(['historical', 'source']);
 const SAFE_PRESENT = new Set(['canvas', 'draw']);
-const SAFE_PROFILE_MODES = new Set(['userfs+idbfs', 'userfs', 'idbfs']);
+const SAFE_PROFILE_MODES = new Set(['userfs+idbfs', 'userfs', 'idbfs', 'memory']);
 
 const MAX_SAFE_TELEMETRY_MS = Number.MAX_VALUE / 1000;
 
@@ -1366,16 +1526,15 @@ function cardLostText({ again }) {
     `Close other programs and tabs that use it, then play in a smaller window.`;
   return `The browser lost the graphics card, so the game had to stop. ${what} After the restart you sign in again and choose your character.`;
 }
-function offerRestart(doc, status, again) {
+function offerRestart(doc, status, again, navigate) {
   const button = doc.createElement('button');
   button.type = 'button';
   button.textContent = again ? 'Go to the start page' : 'Restart the game';
-  button.addEventListener('click', () => {
-    if (button.disabled) return;
-    button.disabled = true;
+  button.addEventListener('click', () => navigate(() => {
     if (again) globalThis.location.assign('/');
     else globalThis.location.reload();   // no sign-in is kept for this: the game asks for it again
-  });
+    button.disabled = true;
+  }));
   status.append(' ', button);
   button.focus?.();
 }
@@ -1545,7 +1704,65 @@ let activeFrameDetach;
 let activeFullscreenDetach;
 let activeCrashDetach;
 let activePagehide;
-let activeProfileDetach;
+let activeProfile, bootRequest = 0, waitingForProfile = false;
+const dirtySettings = profile => Boolean(profile?.saving || profile?.queued || profile?.unsaved);
+
+// Don't strand a stopped client on a hung store. Keep pending writes and
+// retry controls alive, and never detach a mount while it still owns edits.
+async function waitForProfile(profile) {
+  let timer;
+  const expired = new Promise(resolve => { timer = setTimeout(() => resolve(false), 8000); });
+  try {
+    if (!profile.saving && (profile.unsaved || profile.running?.())) profile.flush();
+    // A late change may be queued while the registry write is in flight.
+    // Give that turn the rest of the same deadline, then require a retry.
+    let drained = false;
+    for (;;) {
+      while (profile.saving) {
+        if (await Promise.race([profile.saving, expired]) === false) return false;
+      }
+      if (drained || !profile.queued) break;
+      drained = true;
+      profile.flush();
+    }
+    return !dirtySettings(profile);
+  } finally { clearTimeout(timer); }
+}
+
+function saveBeforeLeaving(doc, status, getProfile, isCurrent) {
+  let leaving = false, note;
+  const show = text => {
+    note ??= doc.createElement('span');
+    if (!note.parentNode) status.append(' ', note);
+    note.textContent = text;
+  };
+  return async action => {
+    if (leaving || !isCurrent() || waitingForProfile) return;
+    const request = bootRequest, profile = getProfile();
+    leaving = true;
+    let left = false;
+    try {
+      if (dirtySettings(profile)) {
+        show('Saving settings…');
+        const saved = await waitForProfile(profile);
+        if (!isCurrent()) return;
+        if (request !== bootRequest) { show(''); return; }
+        if (!saved || dirtySettings(profile)) {
+          show('Settings could not be saved. Choose again to retry.');
+          return;
+        }
+        show('');
+      }
+      action();
+      left = true;
+    } catch {
+      if (isCurrent()) show('Could not leave the game. Choose again to retry.');
+    } finally {
+      if (!left) leaving = false;
+    }
+  };
+}
+
 let activeBootAbort;
 const safeErrorText = v => {
   try {
@@ -1570,13 +1787,24 @@ function watchEnded(target = globalThis) {
   ownedTarget = target;
 }
 // Beside the last message: what a player can do now.
-function offerWayOn(doc, status, reload = true) {
+function offerWayOn(doc, status, reload = true, navigate) {
   if (typeof doc?.createElement !== 'function' || typeof status?.append !== 'function') return;
   const again = doc.createElement('button'), home = doc.createElement('a');
   again.type = 'button';
   again.textContent = 'Reload the page';
-  again.onclick = () => globalThis.location?.reload?.();
+  const reloadPage = () => globalThis.location?.reload?.();
+  again.onclick = navigate ? () => navigate(reloadPage) : reloadPage;
   home.href = '/';
+  // The start page refuses framing. Keep every running game in its own
+  // frame and open the gateway as a separate tab, like the host does.
+  if (globalThis.location?.search === '?sharedGpu=1' && globalThis.parent !== globalThis) {
+    home.target = '_blank';
+    home.rel = 'noopener';
+  } else if (navigate) home.onclick = event => {
+    if (event?.ctrlKey || event?.metaKey || event?.shiftKey || event?.altKey) return;
+    event?.preventDefault?.();
+    return navigate(() => globalThis.location.assign('/'));
+  };
   home.textContent = 'Start page';
   if (reload) status.append(' ', again);
   status.append(' ', home);
@@ -1691,11 +1919,30 @@ function guardClientStart({ entry, version = '', alive = () => true, onLoading, 
 // For the tests; the exports of this file are fixed.
 Object.assign(boot, { guardClientStart, START_LIMITS });
 export async function boot(doc = document) {
+  // A failed save still owns its queued bytes. Until it succeeds, keep the
+  // old profile and its retry controls. Only the newest request may take over.
+  const request = ++bootRequest;
+  const previous = activeProfile;
+  waitingForProfile = dirtySettings(previous) || Boolean(previous?.running?.());
+  if (waitingForProfile) {
+    try {
+      const saved = await waitForProfile(previous);
+      if (request !== bootRequest) return null;
+      // A reentrant event can start another write as the waiter resolves.
+      if (!saved || dirtySettings(previous))
+        throw Error('Settings could not be saved. Try again before restarting.');
+    } finally {
+      if (request === bootRequest) waitingForProfile = false;
+    }
+  }
+  activeSharedGpu?.dispose();
+  let sharedGpu;
   const screenEpoch = ++screenReaderEpoch;
   const SUPERSEDED = Symbol('superseded');
-  const isCurrent = () => screenEpoch === screenReaderEpoch;
+  let sharedPageLeft = false;
+  const isCurrent = () => screenEpoch === screenReaderEpoch && !sharedPageLeft;
   const assertCurrent = () => {
-    if (!isCurrent()) throw SUPERSEDED;
+    if (!isCurrent() || (sharedGpu && activeSharedGpu !== sharedGpu)) throw SUPERSEDED;
   };
   const bootAbort = typeof AbortController === 'function' ? new AbortController() : null;
   const prevBootAbort = activeBootAbort;
@@ -1704,6 +1951,11 @@ export async function boot(doc = document) {
     try { prevBootAbort.abort(Error('Native boot was superseded.')); } catch {}
   }
   const bootSignal = bootAbort?.signal ?? null;
+  const leaveSharedPage = globalThis.location?.search === '?sharedGpu=1' ? () => {
+    sharedPageLeft = true;
+    bootAbort?.abort();
+    sharedGpu?.dispose();
+  } : null;
   installScreenReader(null, screenEpoch);
   if (activeFrameDetach) {
     activeFrameDetach();
@@ -1721,9 +1973,10 @@ export async function boot(doc = document) {
     globalThis.removeEventListener?.('pagehide', activePagehide);
     activePagehide = undefined;
   }
-  if (activeProfileDetach) {
-    try { activeProfileDetach(); } catch {}
-    activeProfileDetach = undefined;
+  if (previous) {
+    activeProfile = undefined;
+    try { profileDetach.get(previous)?.(); } catch {}
+    profileDetach.delete(previous);
   }
   if (doc && typeof doc === 'object') {
     const prevTitle = bootSetTitles.get(doc);
@@ -1762,6 +2015,7 @@ export async function boot(doc = document) {
   // 46 s silence timeout with the character still in the world.
   let threadsEnded = false;
   const endThreads = mod => {
+    sharedGpu?.dispose();
     if (threadsEnded || !mod) return;
     threadsEnded = true;
     try { mod.PThread?.terminateAllThreads?.(); } catch (error) { console.warn('native client: thread stop failed:', safeErrorText(error)); }
@@ -1769,6 +2023,7 @@ export async function boot(doc = document) {
   try {
   if (!isCurrent()) return null;
   activeBootAbort = bootAbort;
+  if (leaveSharedPage) globalThis.addEventListener?.('pagehide', leaveSharedPage);
   const status = doc.getElementById('status');
   const startup = startupIndicator(doc, isCurrent);
   const phase = text => {
@@ -1788,6 +2043,7 @@ export async function boot(doc = document) {
   assertCurrent();
   if (!config?.ready) throw Error('Choose a game folder in the web client first.');
   checkLaunch(config);
+  const gpuHost = sharedGpuHost(config, globalThis);
   if (typeof config.entry !== 'string' || !SAFE_ENTRY.test(config.entry) || config.entry.includes('..'))
     throw Error('Invalid native selection. Reload the page.');
   telemetry.setConfig(config);
@@ -1834,7 +2090,9 @@ export async function boot(doc = document) {
   // Direct present needs JSPI. The same build runs without it (its pre-js stubs the API and the
   // renderer keeps the readback copy); say why once, before the stubs make the test pass.
   const jspi = hasJspi();
-  if (!jspi) console.info('native client: JSPI not available in this browser; the client uses the copy present path');
+  if (!jspi) console.info(gpuHost
+    ? 'native client: shared frame submission runs without JSPI refresh waits'
+    : 'native client: JSPI not available in this browser; the client uses the copy present path');
   phase('Starting the native client…');
   // The same address for the page and all helper threads, good for one start: the threads take it from the browser's store.
   const version = /^[\w-]{43}$/.test(entryTag ?? '') ? '?v=' + entryTag : '';
@@ -1844,6 +2102,7 @@ export async function boot(doc = document) {
   startup?.phase('Loading the game engine…');
   input.focus({ preventScroll: true });
   let userProfile, haptics, frameDetach;
+  const navigate = saveBeforeLeaving(doc, status, () => userProfile, isCurrent);
   const onFullscreenChange = () => {
     if (isCurrent() && !doc.fullscreenElement) input.focus?.({ preventScroll: true });
   };
@@ -1866,7 +2125,10 @@ export async function boot(doc = document) {
     if (activeFrameDetach === detach) activeFrameDetach = undefined;
     detach();
   };
-  const save = () => { try { userProfile?.flush(); } catch (error) { console.warn('native client: profile flush failed:', safeErrorText(error)); } };
+  const save = () => {
+    if (!userProfile || (userProfile.managed && (!isCurrent() || activeProfile !== userProfile))) return;
+    try { userProfile.flush(); } catch (error) { console.warn('native client: profile flush failed:', safeErrorText(error)); }
+  };
   const stopHaptics = () => { try { haptics?.stopAll(); } catch (error) { console.warn('native client: haptics stop failed:', safeErrorText(error)); } };
   const safeText = safeErrorText;
   // One crash path for onAbort, a rejected callMain promise and errors that escape
@@ -1894,14 +2156,14 @@ export async function boot(doc = document) {
       save();
     }
     say('The native client stopped: ' + stopReason(what, fatal) + (gameFiles.stop ? ' ' + gameFiles.stop : ''), 'error');
-    if (isCurrent()) { clientEnded = true; offerWayOn(doc, status); }
+    if (isCurrent()) { clientEnded = true; offerWayOn(doc, status, true, navigate); }
   };
   let cardLost = false, cardWait = null;
   // LOST-CARD-02: with [ClientGraphics] restoreCard (off by default) the client stands still until the browser gives the card back.
   // It gives up by itself after 20 s; the page's own clock is for a client that cannot say so any more.
   const waitForCard = mod => {
     if (cardLost || cardWait || crashed || runtimeEnded || !isCurrent()) return;
-    noteCardLost();
+    if (!sharedGpu) noteCardLost();
     cardWait = { hidden: status.hidden, text: status.textContent, timer: setTimeout(() => stopForLostCard(mod, false), 60000) };
     cardWait.timer.unref?.();
     stopHaptics();
@@ -1919,7 +2181,7 @@ export async function boot(doc = document) {
     if (cardLost || crashed || runtimeEnded || !isCurrent()) return;
     if (cardWait) clearTimeout(cardWait.timer);
     cardLost = crashed = true;
-    const again = clientSays ?? (cardWait ? false : noteCardLost());
+    const again = !sharedGpu && (clientSays ?? (cardWait ? false : noteCardLost()));
     cardWait = null;
     perf?.stop();
     unwatchCrash();
@@ -1930,12 +2192,16 @@ export async function boot(doc = document) {
     say(cardLostText({ again }), 'error');
     clientEnded = true;   // the browser has its keys back
     try { doc.exitPointerLock?.(); } catch {}
-    offerRestart(doc, status, again);
+    offerRestart(doc, status, again, navigate);
   };
   const klid = await klidPromise;
   assertCurrent();
   let startSaid = null;
-  const sayStart = (text, state) => { say(text, state); if (state) offerWayOn(doc, status); startSaid = status.textContent; };
+  const sayStart = (text, state) => { say(text, state); if (state) offerWayOn(doc, status, true, navigate); startSaid = status.textContent; };
+  if (gpuHost) {
+    if (sharedGpuHost(config, globalThis) !== gpuHost) throw Error('The graphics host changed during startup.');
+    sharedGpu = bindSharedGpu(globalThis, gpuHost, draw, config);
+  }
   const guard = guardClientStart({
     entry: BASE + config.entry, version, alive: () => isCurrent() && !crashed,
     onLoading: () => sayStart('The game is still loading. On a slow connection this can take a few minutes.'),
@@ -1944,6 +2210,7 @@ export async function boot(doc = document) {
   });
   const Module = await telemetry.measure('moduleInitMs', () => SwgClient({
     ...displayOptions(config, input, draw),
+    ...(sharedGpu && { SWG_SHARED_GPU: sharedGpu }),
     SWG_KEYBOARD_LAYOUT: klid,
     SWG_UDP_RELAY_URL: config.udp,
     // Name each relay socket on every (re)open, so the relay can tell a reconnect
@@ -1958,6 +2225,7 @@ export async function boot(doc = document) {
     print: t => console.log(t),
     printErr: t => { fatal = fatalLine(t) || fatal; console.error(t); },
     onExit: code => {
+      sharedGpu?.dispose();
       if (cardLost) return;
       perf?.stop();
       unwatchCrash();
@@ -1967,13 +2235,19 @@ export async function boot(doc = document) {
       startup?.finish();
       const off = perfPage?.graphicsOff?.();
       if (off) say(GRAPHICS_OFF, 'error');
-      if (isCurrent()) { clientEnded = true; offerWayOn(doc, status, !off); }
+      if (isCurrent()) { clientEnded = true; offerWayOn(doc, status, !off, navigate); }
     },
     onAbort: what => crash(crashedModule, what),
   })).then(mod => { guard.finish(mod); return mod; }, error => { guard.finish(); throw error; });
   crashedModule = Module;
   if (crashed) endThreads(Module);
   assertCurrent();
+  // Never run a shared build in a standalone page, or a worker-owned GL
+  // build in a frame. Validate before opening any profile or calling main.
+  if (sharedGpu ? (Module['SWG_SHARED_GPU'] !== sharedGpu ||
+      typeof Module._swg_shared_gpu_abi !== 'function' || Module._swg_shared_gpu_abi() !== 1) :
+      Module._swg_shared_gpu_abi !== undefined)
+    throw Error('This Classic build does not match the selected graphics mode. Check the gateway app folder.');
   // With signature conversions the JS allocator may return a Number even
   // though the guest uses 64-bit addresses. Keep evidence from the binary.
   const memory64 = config.memory64 === true || detectMemory64(Module);
@@ -2024,7 +2298,7 @@ export async function boot(doc = document) {
       bootSignal?.removeEventListener?.('abort', onBootAbort);
     }
   });
-  const hasUserFs = Boolean(Module.SWGUSERFS && typeof Module.SWGUSERFS.attach === 'function' && config.profileNamespace);
+  const hasUserFs = Boolean(!sharedGpu && Module.SWGUSERFS && typeof Module.SWGUSERFS.attach === 'function' && config.profileNamespace);
   const screenshotsPromise = hasUserFs
     ? import(BASE + 'native-screenshots.mjs').catch(error => {
         if (isCurrent()) console.warn('native client: screenshot exporter unavailable:', safeErrorText(error));
@@ -2043,31 +2317,35 @@ export async function boot(doc = document) {
     assertCurrent();
     if (mod?.createScreenshotExporter) screenshots = mod.createScreenshotExporter({ revokeDelayMs: 60_000 });
   }
-  startup?.phase('Restoring your profile…');
-  userProfile = await telemetry.measure('profileMs', () => attachUserProfile(Module, config, inputs, { screenshots, stockPromise }));
+  startup?.phase(sharedGpu ? 'Preparing temporary settings…' : 'Restoring your profile…');
+  // SWGUSERFS stages inputs before enabling write tracking. Keep the
+  // short-lived sign-in out of the ordinary config/report collection.
+  const signIn = sharedGpu ? null : await takeStartPageSignIn(bootSignal);
+  assertCurrent();
+  const stagedInputs = hasUserFs && signIn ? { ...inputs, [ACCOUNT_CFG]: new TextEncoder().encode(signIn) } : inputs;
+  userProfile = await telemetry.measure('profileMs', () => attachUserProfile(Module, config, stagedInputs, { screenshots, stockPromise, signal: bootSignal }));
   let onPagehide;
   const detachProfile = () => {
+    if (activeProfile === userProfile) activeProfile = undefined;
     const detach = profileDetach.get(userProfile);
     if (!detach) return;
     profileDetach.delete(userProfile);
-    if (activeProfileDetach === detach) activeProfileDetach = undefined;
     try { detach(); } catch (error) { console.warn('native client: profile detach failed:', safeErrorText(error)); }
   };
   if (!isCurrent()) {
     detachProfile();
     throw SUPERSEDED;
   }
-  activeProfileDetach = profileDetach.get(userProfile);
+  activeProfile = userProfile;
   try {
-    if (await openFilesPanel(doc, Module, config, bootSignal)) {
+    if (!sharedGpu && await openFilesPanel(doc, Module, config, bootSignal)) {
       assertCurrent();
       input.focus({ preventScroll: true });
     }
-    const signIn = await takeStartPageSignIn(bootSignal);
     assertCurrent();
     const size = installedDisplay(['options.cfg', 'user.cfg'].map(n => inputs[n])), k = size.uiScale || 1;
-    if (size.width && size.height) carryLayouts(FS, size, [Math.round(size.width / k), Math.round(size.height / k)]);
-    if (signIn) FS.writeFile('/swg/' + ACCOUNT_CFG, signIn);
+    if (!sharedGpu && size.width && size.height) carryLayouts(FS, size, [Math.round(size.width / k), Math.round(size.height / k)]);
+    if (!hasUserFs && signIn) FS.writeFile('/swg/' + ACCOUNT_CFG, signIn);
     if (hasSelectedServer(config)) {
       const want = inputs[LOGIN_CFG];
       let staged;
@@ -2096,7 +2374,7 @@ export async function boot(doc = document) {
         telemetry.setArchiveCount(info.archiveCount);
       }));
       const mode = new URLSearchParams(globalThis.location?.search ?? '').get('opfs');
-      if ((mode === '1' || mode === 'import' || mode === 'fit') && globalThis.navigator?.storage?.getDirectory &&
+      if (!sharedGpu && (mode === '1' || mode === 'import' || mode === 'fit') && globalThis.navigator?.storage?.getDirectory &&
           typeof Module._swg_archive_opfs_pin === 'function' && typeof Module._swg_archive_opfs_enable === 'function' &&
           catalog.files.some(row => row.sha256)) {
         assertCurrent();
@@ -2169,6 +2447,7 @@ export async function boot(doc = document) {
       return Module;
     }
     startup?.phase('Preparing the first frame…');
+    if (userProfile.managed) userProfile.running = () => !runtimeEnded;
     const ran = Module.callMain(launchArgs);
     if (startup) {
       if (config.present === 'draw' && !crashed && !runtimeEnded) startup.running(() => screenSnapshot(Module));
@@ -2220,17 +2499,24 @@ export async function boot(doc = document) {
     detachFrame();
     if (isCurrent()) installScreenReader(null, screenEpoch);
     stopHaptics();
-    detachProfile();
+    // A synchronous callMain failure can follow an onAbort save. Its
+    // failed or pending writes must remain reachable by the exit controls.
+    if (!dirtySettings(userProfile)) detachProfile();
+    else if (userProfile.saving) userProfile.saving.then(() => {
+      if (!dirtySettings(userProfile)) detachProfile();
+    });
     endThreads(Module);
     throw error;
   }
   } catch (err) {
+    sharedGpu?.dispose();
     unwatchCrash();
     unwatchFullscreen();
     if (crashedModule) endThreads(crashedModule);
     if (err === SUPERSEDED || (!isCurrent() && bootSignal?.aborted)) return null;
     throw err;
   } finally {
+    if (leaveSharedPage) globalThis.removeEventListener?.('pagehide', leaveSharedPage);
     if (activeBootAbort === bootAbort) activeBootAbort = undefined;
     publishTelemetry();
   }
@@ -2242,7 +2528,9 @@ if (globalThis.document?.getElementById('status')) {
     if (status) {
       setNativeStatus(status, safeErrorText(error), 'error');
       clientEnded = true;
-      offerWayOn(document, status);
+      const epoch = screenReaderEpoch;
+      offerWayOn(document, status, true,
+        saveBeforeLeaving(document, status, () => activeProfile, () => screenReaderEpoch === epoch));
     }
   });
 }

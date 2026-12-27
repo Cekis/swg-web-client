@@ -206,7 +206,11 @@ static TextureGraphicsData*create(Texture const&v,TextureFormat const*formats,in
  configure();
  char const*const name=v.getName();bool const file=name&&*name&&!v.isDynamic()&&!v.isRenderTarget();
  planning=reading?0:file?1:2;
- Tex*t=new Tex(v.getWidth(),v.getHeight(),v.getDepth(),v.getMipmapLevelCount(),type,v.isRenderTarget(),formats,n,reading?readCut:0,true);
+ Tex*t=new Tex(v.getWidth(),v.getHeight(),v.getDepth(),v.getMipmapLevelCount(),type,v.isRenderTarget(),formats,n,reading?readCut:0,true
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+ ,file&&SwgSharedGpu::gameTexture(name)
+#endif
+ );
  planning=0;
  t->order=t->id;t->seen=frame;
  if(reading){fresh=t;return t;}

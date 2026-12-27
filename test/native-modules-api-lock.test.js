@@ -8,10 +8,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const NATIVE_DIR = fileURLToPath(new URL('../public/native/', import.meta.url));
 const BOOT_PATH = join(NATIVE_DIR, 'boot.mjs');
 
-// Locked public-API snapshot for all 12 helper modules in public/native/*.mjs.
+// Locked public-API snapshot for all 17 helper modules in public/native/*.mjs.
 // Keys are strictly sorted (Object.keys(mod).sort()); values record exact JS
 // typeof ('function' vs constant 'number' | 'object' | 'string').
 const EXPECTED_HELPER_APIS = Object.freeze({
+  'multi-host': Object.freeze({ createSessionPool: 'function', sampleActivity: 'function', sharedPayload: 'function', startHost: 'function' }),
+  'shared-gl': Object.freeze({ createSharedGl: 'function' }),
+  'shared-gl-pool': Object.freeze({ createPool: 'function' }),
+  'shared-gl-state': Object.freeze({ createGlState: 'function', invalidateGlState: 'function' }),
+  'shared-gl-storage': Object.freeze({ createUploadTracker: 'function' }),
   'stock': Object.freeze({
     filterStockConfig: 'function',
     mapStockRestore: 'function',
@@ -297,7 +302,7 @@ function snapshotExports(mod) {
   return out;
 }
 
-test('public/native helper module set matches the 12 locked modules plus boot.mjs', () => {
+test('public/native helper module set matches the 17 locked modules plus boot.mjs', () => {
   const files = readdirSync(NATIVE_DIR, { withFileTypes: true })
     .filter(entry => entry.isFile() && entry.name.endsWith('.mjs'))
     .map(entry => entry.name)

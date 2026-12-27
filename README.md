@@ -6,6 +6,7 @@ Play Star Wars Galaxies in Chrome or Edge. The original C++ game engine runs as 
 
 - [Build on Linux or WSL2](native/README.md)
 - [Choose your game folder and sign in](docs/PLAYING.md#start-the-web-client)
+- [Run multiple clients with shared textures and mesh buffers](docs/MULTI.md)
 - [Explore the architecture](docs/ARCHITECTURE-64BIT.md) and [changes from the Windows client](docs/performance/changes.md)
 
 [Contributing and tests](docs/TESTING-AND-BENCH.md) · [Third-party notices](THIRD-PARTY-NOTICES.txt) · [LGPL 2.1](COPYING.LGPLv2.1)

@@ -1,6 +1,6 @@
 # Browser modules
 
-The gateway serves 13 browser modules. Three load on every normal launch. [`boot.mjs`](../public/native/boot.mjs#L1693) starts the C++ client, `perf.mjs` supplies diagnostics and `haptics.mjs` handles gamepad vibration.
+The ordinary gateway serves 13 browser modules. The [shared graphics host](#shared-graphics-host) adds five more. Three load on every normal launch. [`boot.mjs`](../public/native/boot.mjs#L1921) starts the C++ client, `perf.mjs` supplies diagnostics and `haptics.mjs` handles gamepad vibration.
 
 If startup stalls, trace the requests in the browser’s Network panel. For installation and sign-in, see [running the Web Client](NATIVE.md).
 
@@ -17,14 +17,15 @@ If startup stalls, trace the requests in the browser’s Network panel. For inst
 | The client ignores a patch | [Settings and archive selection](#check-the-shared-settings-filter) |
 | A footstep mapping or visibility test fails | [Standalone helpers](#inspect-standalone-calculations) |
 | A slot conflict or a memory estimate | [Graphics registries](#validate-graphics-data) |
+| A second client cannot open or shows the wrong frame | [Shared graphics host](#shared-graphics-host) |
 | You added or changed a module | [Checks to run](#verify-a-change) |
 
 <details>
 <summary>Match a source file to its gateway URL</summary>
 
-[The game page](../public/native/index.html) at `/native/` requests `/native/native-boot.mjs` and `/native/native.css`. The [gateway route map](../lib/native-app.js#L52-L67) reserves all 13 module URLs and the stylesheet. Files with the same names in the build directory cannot override them.
+[The game page](../public/native/index.html) at `/native/` requests `/native/native-boot.mjs` and `/native/native.css`. The [gateway route map](../lib/native-app.js#L52-L74) reserves 21 routes, including seven for the shared graphics host. Files with the same names in the build directory cannot override them.
 
-| Source file | Gateway route |
+| Ordinary client source file | Gateway route |
 | --- | --- |
 | `public/native/boot.mjs` | `/native/native-boot.mjs` |
 | `public/native/haptics.mjs` | `/native/native-haptics.mjs` |
@@ -48,7 +49,7 @@ The gateway serves modules as `text/javascript` and the stylesheet `public/nativ
 
 ### `public/native/boot.mjs` — `/native/native-boot.mjs`
 
-Open the Network panel and reload `/native/`. Starting at `public/native/index.html`, follow the [launch sequence](../public/native/boot.mjs#L1693) to the first failed step.
+On the ordinary gateway, open the Network panel and reload `/native/`. Starting at `public/native/index.html`, follow the [launch sequence](../public/native/boot.mjs#L1921) to the first failed step.
 
 1. **Confirm the selection.** `/native/config.json` supplies the launch ID (`bootId`), configuration names, server, profile and entry file. If the folder changed during startup, check your selection and reload.
 2. **Check the game files.** Inspect `/native/archive/manifest` for missing archives. The loader, usually `SwgClient.mjs`, and `SwgClient.wasm` must come from the [same build](../native/README.md).
@@ -82,7 +83,7 @@ If you see `cannot seal archive catalog`, count all entries in `files` and any i
   - Functions and objects · `attachUserProfile`, `bindArchives`, `boot`, `checkLaunch`,
     `createBootTelemetry`, `displayOptions`, `hasArchiveExports`, `launchText`, `sameLaunch`,
     `screenSnapshot`
-- **Source size** · 106,179 bytes
+- **Source size** · 119,822 bytes
 
 </details>
 
@@ -122,9 +123,9 @@ A path such as `screenshots/shot01.tga` is valid. The exporter accepts `.tga`, `
 
 ### `public/native/perf.mjs` — `/native/native-perf.mjs`
 
-**Recording is off by default.** You can still inspect startup and display counters. The page [preloads the recorder](../public/native/boot.mjs#L1743) so it can summarize a graphics failure even if the gateway stops.
+**Recording is off by default.** You can still inspect startup and display counters. The page [preloads the recorder](../public/native/boot.mjs#L1996) so it can summarize a graphics failure even if the gateway stops.
 
-**If startup is slow**, inspect `globalThis.__swgBootTelemetry` in the browser console. It reports file counts, profile mode and [seven timers](../public/native/boot.mjs#L511-L520) under `stages`.
+**If startup is slow**, inspect `globalThis.__swgBootTelemetry` in the browser console. It reports file counts, profile mode and [seven timers](../public/native/boot.mjs#L671-L679) under `stages`.
 
 | Where time went | Fields in `stages` |
 | --- | --- |
@@ -137,7 +138,7 @@ A path such as `screenshots/shot01.tga` is valid. The exporter accepts `.tga`, `
 
 The page connects the reader in `draw` mode. If the reader is missing or returns `null`, these counters cannot tell you whether frames are arriving.
 
-**If motion is uneven**, open `/native/?perf=1` to [start recording](../public/native/boot.mjs#L1513-L1540). Check `src` before comparing results. The `engine` source measures game frames and `page` measures browser animation callbacks. Neither measures GPU time.
+**If motion is uneven**, open `/native/?perf=1` to [start recording](../public/native/boot.mjs#L1675-L1683). Check `src` before comparing results. The `engine` source measures game frames and `page` measures browser animation callbacks. Neither measures GPU time.
 
 On loopback, the [recorder](../public/native/perf.mjs) posts batches to `/native/perf`. The gateway saves them in `runtime/perf/` by default.
 
@@ -167,6 +168,8 @@ The [version 1 engine block](../public/native/perf.mjs#L24-L53) contains a 48-by
 </details>
 
 ## Import and browse profiles
+
+If **Settings could not be saved. Choose again to retry.** appears, keep the tab open and repeat the action. The ordinary client waits up to eight seconds for pending saves before offering a retry.
 
 ### `public/native/profile-import.mjs` — `/native/native-profile-import.mjs`
 
@@ -213,9 +216,9 @@ Under `profiles/`, the importer accepts layouts (`.uis`), chat windows (`.cht`) 
 
 At `/native/#files`, use the [file browser](../public/native/user-files.mjs) to inspect files under `/swg`. It groups chat logs, crash logs, mail, notes, exports, screenshots and other files.
 
-If a preview ends early, download the file. By default, text previews stop at 64 KiB or 32,768 characters, whichever comes first. Downloads have a default limit of 64 MiB per file.
+The file browser hides the temporary sign-in file `start_page_sign_in.cfg`, including copies left by older builds. If a preview ends early, download the file. By default, text previews stop at 64 KiB or 32,768 characters, whichever comes first. Downloads have a default limit of 64 MiB per file.
 
-If the list is empty, check the installation path, browser profile, gateway address and port. When persistent user storage is unavailable, [the panel](../public/native/boot.mjs#L1072-L1107) disables browsing and import.
+If the list is empty, check the installation path, browser profile, gateway address and port. When persistent user storage is unavailable, [the panel](../public/native/boot.mjs#L1233-L1251) disables browsing and import.
 
 <details>
 <summary>Tests and exports for user-files.mjs</summary>
@@ -230,7 +233,7 @@ If the list is empty, check the installation path, browser profile, gateway addr
   - Constants and tables · `DEFAULT_DOWNLOAD_MAX_BYTES`, `DEFAULT_PREVIEW_MAX_BYTES`,
     `DEFAULT_PREVIEW_MAX_CHARS`, `DEFAULT_REVOKE_DELAY_MS`, `USER_FILES_MOUNT`, `USER_FILE_CATEGORIES`,
     `USER_FILE_CATEGORY_LABELS`
-- **Source size** · 38,335 bytes
+- **Source size** · 38,501 bytes
 
 </details>
 
@@ -240,7 +243,7 @@ If the list is empty, check the installation path, browser profile, gateway addr
 
 **The Web Client normally reads archive ranges from your installation, even with `?opfs=1`.** The [cache](../public/native/opfs-import.mjs) verifies copies against [whole-file digests](ARCHITECTURE-64BIT.md#security-isolation-contract). The live folder manifest omits those digests.
 
-To check whether an archive qualifies, look for its `sha256` field in `/native/archive/manifest`. For entries with a digest, [startup](../public/native/boot.mjs#L2098-L2128) also checks for the browser’s origin-private file system (OPFS) and the compiled reader exports.
+To check whether an archive qualifies, look for its `sha256` field in `/native/archive/manifest`. For entries with a digest, [startup](../public/native/boot.mjs#L2376-L2386) also checks for the browser’s origin-private file system (OPFS) and the compiled reader exports.
 
 | Game page | Behavior |
 | --- | --- |
@@ -266,7 +269,7 @@ The worker copies up to 512 KiB at a time. It verifies each file before making i
 
 ### `public/native/stock.mjs` — `/native/native-stock.mjs`
 
-If a patch is missing, check the archive mounts in `client.cfg` and its includes. The [gateway](../server.js#L994) follows the selected installation’s settings. [Archive discovery](../lib/player-archives.js) uses the last `maxSearchPriority` under `[SharedFile]` in include order and skips mounts above it. The default is 20.
+If a patch is missing, check the archive mounts in `client.cfg` and its includes. The [gateway](../server.js#L1020) follows the selected installation’s settings. [Archive discovery](../lib/player-archives.js) uses the last `maxSearchPriority` under `[SharedFile]` in include order and skips mounts above it. The default is 20.
 
 When a caller requests restricted settings, the [settings filter](../public/native/stock.mjs) runs `mapStockRestore`. It removes unsafe paths and archive search directives from recognized startup files and returns other files unchanged.
 
@@ -395,6 +398,92 @@ The registry keeps 23 passes and 36 uniform buffer entries. Slots 0–19 are ded
     `UBO_BINDINGS_V4`, `UBO_BINDINGS_V4_BY_SLOT`, `UBO_BINDING_V4_BY_NAME`, `VERIFICATION_TOTALS_V4`,
     `VRAM_BUDGETS_V4`, `VRAM_IBL_TIER_NOTES_E5_54_V4`
 - **Source size** · 94,503 bytes
+
+</details>
+
+## Shared graphics host
+
+On the dedicated gateway (`npm run classic:multi` or `SWG_NATIVE_SHARED_GPU=1`), choose the game folder and server, then **Open Classic clients**. The host opens at `/native/multi.html`. A `404` on the [seven host assets](NATIVE-HTTP-API.md#built-in-assets-own-allow-list) is expected on the ordinary gateway. For a graphics mode mismatch, check the [build and gateway pairing](ARCHITECTURE-64BIT.md#shared-graphics-mode).
+
+**Sign in inside each client.** The clients use the same game folder and server. Each keeps its own temporary settings and registry in memory. Closing, reloading or restarting a client discards its changes. Use the ordinary client for persistent profiles.
+
+| Shared graphics source file | Gateway route |
+| --- | --- |
+| `public/native/multi.html` | `/native/multi.html` |
+| `public/native/multi.css` | `/native/native-multi.css` |
+| `public/native/multi-host.mjs` | `/native/native-multi-host.mjs` |
+| `public/native/shared-gl.mjs` | `/native/native-shared-gl.mjs` |
+| `public/native/shared-gl-pool.mjs` | `/native/native-shared-gl-pool.mjs` |
+| `public/native/shared-gl-state.mjs` | `/native/native-shared-gl-state.mjs` |
+| `public/native/shared-gl-storage.mjs` | `/native/native-shared-gl-storage.mjs` |
+
+### `public/native/multi-host.mjs` — `/native/native-multi-host.mjs`
+
+Choose **Open first client** or **New client** to create a game frame. The host checks the frame and its canvas before granting a graphics session. **Switch clients** shows frame and draw counts. Foreground shows which client the host asks to run. A window can lose focus while the client stays selected. Check the draw count to see whether it drew. The shared byte estimate covers duplicate static data only. A lost WebGL context affects every client attached to it.
+
+<details>
+<summary>Tests and exports for multi-host.mjs</summary>
+
+- **Tests:** [host sessions](../test/shared-gpu-host.test.js) · [controls and meter](../test/shared-gpu-ui.test.js) · [host route and child framing](../test/native-own-assets.test.js)
+
+- **Exports (4):** `createSessionPool`, `sampleActivity`, `sharedPayload`, `startHost`
+- **Source size** · 22,614 bytes
+
+</details>
+
+### `public/native/shared-gl.mjs` — `/native/native-shared-gl.mjs`
+
+`createSharedGl` owns one WebGL 2 context. Each `attach` call gives the client a distinct set of object names and a private render target. The session exposes `context`, `setPlanet`, `present`, `stats` and `dispose`. A write to shared storage first gives the writer a private copy.
+
+<details>
+<summary>Tests and exports for shared-gl.mjs</summary>
+
+- **Tests:** [client separation and writes](../test/shared-gl-isolation.test.js)
+
+- **Exports (1):** `createSharedGl`
+- **Source size** · 21,691 bytes
+
+</details>
+
+### `public/native/shared-gl-pool.mjs` — `/native/native-shared-gl-pool.mjs`
+
+`createPool` checks the resource kind, layout, size and exact upload bytes before reusing storage. The renderer uses a common pool for static assets across planets. Each owner releases its reference when finished. The last release frees the resource.
+
+<details>
+<summary>Tests and exports for shared-gl-pool.mjs</summary>
+
+- **Tests:** [exact matches and lifetime](../test/shared-gl-pool.test.js)
+
+- **Exports (1):** `createPool`
+- **Source size** · 14,252 bytes
+
+</details>
+
+### `public/native/shared-gl-state.mjs` — `/native/native-shared-gl-state.mjs`
+
+`createGlState` tracks the bindings, viewport and draw settings of one client. Switching clients restores that state. Call `invalidateGlState` after untracked changes to the underlying context so the next activation restores all affected slots.
+
+<details>
+<summary>Tests and exports for shared-gl-state.mjs</summary>
+
+- **Tests:** [state restoration](../test/shared-gl-state.test.js)
+
+- **Exports (2):** `createGlState`, `invalidateGlState`
+- **Source size** · 19,255 bytes
+
+</details>
+
+### `public/native/shared-gl-storage.mjs` — `/native/native-shared-gl-storage.mjs`
+
+`createUploadTracker` records supported static vertex and index buffers and 2D textures. A texture can arrive in slices. Every allocated mip level needs complete, nonoverlapping rows before the tracker calls `onReady`. Incomplete uploads stay private.
+
+<details>
+<summary>Tests and exports for shared-gl-storage.mjs</summary>
+
+- **Tests:** [upload coverage and replay](../test/shared-gl-storage.test.js)
+
+- **Exports (1):** `createUploadTracker`
+- **Source size** · 14,169 bytes
 
 </details>
 

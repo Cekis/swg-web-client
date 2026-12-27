@@ -4,9 +4,21 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 root=$(pwd -P)
-dest=$(dirname "$root")/native-app
 die() { echo "build:classic: $*" >&2; exit 2; }
 
+# A shell variable from another job must never change the public build.
+unset SWG_SHARED_GPU SWG_APP_OUT SWG_APP_WEB
+check_only=0
+suffix=
+for arg in "$@"; do
+  case "$arg" in
+    --check) [[ $check_only = 0 ]] || die "duplicate --check"; check_only=1 ;;
+    --shared-gpu) [[ -z $suffix ]] || die "duplicate --shared-gpu"; suffix=-multi; export SWG_SHARED_GPU=1 ;;
+    *) die "unknown argument $arg" ;;
+  esac
+done
+output=native-app$suffix
+dest=$(dirname "$root")/$output
 [[ -n ${JOBS:-} && -n ${EMSDK:-} ]] || die "use npm run build:classic"
 [[ -f $EMSDK/emsdk_env.sh ]] || die "set EMSDK to the activated Emscripten 7.0.5 SDK directory"
 EMSDK=$(cd "$EMSDK" && pwd -P)
@@ -27,16 +39,17 @@ done
 
 # Never replace a link, a user-selected game directory, or any unrelated file.
 check_output() {
-  [[ ! -L $dest ]] || die "native-app must be a real directory"
+  [[ ! -L $dest ]] || die "$output must be a real directory"
   [[ -e $dest ]] || return 0
-  [[ -d $dest ]] || die "native-app must be a directory"
+  [[ -d $dest ]] || die "$output must be a directory"
   for file in "$dest"/SwgClient.{wasm,mjs}; do
     [[ ! -L $file && ( ! -e $file || -f $file ) ]] || die "unexpected output $file"
   done
 }
 check_output
-echo "Classic build tools ready. Using $JOBS jobs."
-[[ ${1:-} != --check ]] || exit 0
+[[ -z $suffix || -s app/page-canvas.py ]] || die "missing native/app/page-canvas.py"
+echo "Classic build tools ready for $output. Using $JOBS jobs."
+[[ $check_only = 0 ]] || exit 0
 
 # Old development settings can point at a different tree, skip a check, or
 # select a link-only graphics stub. The Classic build always starts here.
@@ -62,25 +75,40 @@ grep -Fxq "tree=${SWG_SRC_TREE##*/}" "$SWG_SET/BUILDINFO" || die "unexpected lib
 grep -Fxq 'format gate: passed' "$SWG_SET/BUILDINFO" || die "format check did not pass"
 (cd "$SWG_SET" && sha256sum --quiet -c MANIFEST.sha256)
 LIBDIR="$SWG_SET" ./third_party/check-libxml2-wasm64.sh
-export TERRAIN_SET="$root/build64/graphics"
+export TERRAIN_SET="$root/build64/graphics$suffix"
+export SWG_APP_OUT="$root/app/build64/app$suffix"
+[[ ! -L $TERRAIN_SET && ! -L $SWG_APP_OUT ]] || die "graphics and app directories must not be links"
 ./build-graphics-set.sh "$TERRAIN_SET"
 (cd "$TERRAIN_SET" && sha256sum --quiet -c MANIFEST.sha256)
 
 # Link into a new directory so a failed build leaves the last good pair alone.
-stage=$(mktemp -d "$root/build64/classic.XXXXXXXX")
+stage=$(mktemp -d "$root/build64/classic$suffix.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 SWG_APP_WEB="$stage" ./app/build-app.sh
 [[ -s $stage/SwgClient.wasm && -s $stage/SwgClient.mjs ]] || die "incomplete link"
 node --check "$stage/SwgClient.mjs"
-node --input-type=module - "$stage/SwgClient.wasm" <<'NODE'
+node --input-type=module - "$stage/SwgClient.wasm" "$stage/SwgClient.mjs" "${SWG_SHARED_GPU:-0}" <<'NODE'
 import { readFileSync } from 'node:fs';
 import { importsSharedMemory64 } from '../lib/native-width.js';
 const bytes = readFileSync(process.argv[2]);
 if (!importsSharedMemory64(bytes) || !WebAssembly.validate(bytes)) throw Error('Expected a valid, threaded Memory64 client');
+const multi = process.argv[4] === '1';
+const glue = readFileSync(process.argv[3], 'utf8');
+if (glue.includes('_swg_shared_gpu_abi') !== multi) throw Error('Mixed Classic renderer and page bindings');
+if (multi) {
+  const symbols = WebAssembly.Module.exports(new WebAssembly.Module(bytes));
+  if (!symbols.some(x => x.kind === 'function' && x.name === 'swg_shared_gpu_abi')) {
+    throw Error('Missing shared GPU WebAssembly export');
+  }
+}
 NODE
 check_output
 mkdir -p "$dest"
 mv -fT "$stage/SwgClient.wasm" "$dest/SwgClient.wasm"
 mv -fT "$stage/SwgClient.mjs" "$dest/SwgClient.mjs"
 (cd "$dest" && sha256sum SwgClient.{mjs,wasm})
-echo "Built native-app. Start the gateway with npm run classic, then choose your SWG folder on the start page."
+if [[ -n $suffix ]]; then
+  echo "Built $output for the shared GPU host."
+else
+  echo "Built native-app. Start the gateway with npm run classic, then choose your SWG folder on the start page."
+fi

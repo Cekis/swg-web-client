@@ -113,10 +113,18 @@ struct Buffer {
  void ownStorage(int n){
   forgetChanges(); // all of it goes now
   slice=Slice();
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+  // GL_STATIC_DRAW is also used by generated terrain, characters, water
+  // and UI. Only admit the first write inside a named mesh primitive read.
+  bool const meshUpload = !id && !dynamic && SwgSharedGpu::readingMesh;
+#endif
   if(!id&&dynamic&&target==GL_ARRAY_BUFFER)id=s_spareNames.take();
   if(!id)glGenBuffers(1,&id);
   if(target==GL_ELEMENT_ARRAY_BUFFER)glBindVertexArray(g.vao); // the binding belongs to the bound vertex array
   glBindBuffer(target,id);
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+  if(meshUpload&&id&&(target==GL_ARRAY_BUFFER||target==GL_ELEMENT_ARRAY_BUFFER))SwgSharedGpu::mark(false);
+#endif
   glBufferData(target,n*sz,bytes,dynamic?GL_STREAM_DRAW:GL_STATIC_DRAW);
   if(!dynamic&&young<0){cardNew=true;young=int(youngBuffers.size());youngBuffers.push_back(this);}
  }

@@ -90,6 +90,7 @@
 #include "clientTextureRenderer/TextureRendererTemplate.h"
 #include "clientUserInterface/CuiLoadingManager.h"
 #ifdef __EMSCRIPTEN__
+extern "C" void swg_gpu_scene(char const * planet) __attribute__((weak));
 extern "C" void swg_perf_state(int loading, int hasPos, double x, double z, char const * planet) __attribute__((weak));
 // HIDDEN-02 (draw/HiddenPause.inc): 1 = an unfocused or hidden game has already paced this round.
 extern "C" int swg_hidden_rest(int must) __attribute__((weak));
@@ -1522,6 +1523,9 @@ void Game::_setScene(Scene* newScene)
 	const TerrainObject * const terrain = TerrainObject::getInstance ();
 
 	ms_sceneId.clear ();
+#ifdef __EMSCRIPTEN__
+	if (&swg_gpu_scene) swg_gpu_scene("");
+#endif
 
 	if (ms_scene)
 	{
@@ -1552,6 +1556,9 @@ void Game::_setScene(Scene* newScene)
 			WARNING (true, ("Game::setScene with null terrain"));
 
 		ms_sceneId = getSceneIdFromTerrainFilename(ms_sceneId.c_str());
+#ifdef __EMSCRIPTEN__
+		if (&swg_gpu_scene) swg_gpu_scene(ms_sceneId.c_str());
+#endif
 
 		WARNING (ms_sceneId.empty (), ("Game::setScene with empty sceneId"));
 	}

@@ -34,6 +34,9 @@ static void swg_frame_hold(double){}
 namespace SwgScreen {
 static bool direct=false;
 static bool quiet=false,quietTold=false;   // wait without making browser objects; may change between two pictures
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+#include "SharedPresent.inc"
+#else
 static int unseen=0,shownW=0,shownH=0;
 static bool attach(bool wanted) {
     direct=false;unseen=shownW=shownH=0;
@@ -263,4 +266,5 @@ static void detach() {
         if (state && state.id===$0 && state.active) state.detach();
     }, id);
 }
+#endif
 }

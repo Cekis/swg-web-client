@@ -69,7 +69,7 @@ npm ci --ignore-scripts
 npm run build:classic -- --check
 ```
 
-With the default settings, look for `Classic build tools ready. Using 8 jobs.`
+With the default settings, look for `Classic build tools ready for native-app. Using 8 jobs.`
 
 If you see [a setup error](#setup-and-source-files), fix it and repeat the check. This step leaves the C++ files uncompiled.
 

@@ -44,6 +44,9 @@ static TextureGraphicsData*create(Texture const&,TextureFormat const*,int,GLenum
 }}
 class Gl08TextureData final:public TextureGraphicsData {
 public:
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+ bool sharedSource=false;
+#endif
  int w,h,d,levels;
  bool render,compressed=false,valid=false;
  GLenum type,internal;
@@ -62,7 +65,11 @@ public:
  // WebGL cannot attach a BC surface to a framebuffer, so cache exactly
  // the single affected pixel, not a duplicate texture allocation.
  unsigned char first[6][4]={};bool representative[6]={};
- Gl08TextureData(int width,int height,int depth,int mips,GLenum type_,bool rt,TextureFormat const*formats,int n,int cut_=0,bool room_=false)
+ Gl08TextureData(int width,int height,int depth,int mips,GLenum type_,bool rt,TextureFormat const*formats,int n,int cut_=0,bool room_=false
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+ ,bool sharedSource_=false
+#endif
+ )
  :w(width),h(height),d(depth),levels(mips),render(rt),type(type_),internal(GL_RGBA8),format(TF_Count),cut(cut_),room(room_){
   using namespace Web;
   if(!g.handle||g.lost||w<=0||h<=0||d<=0||w>16384||h>16384||d>2048||!formats||n<1||
@@ -84,6 +91,9 @@ public:
   compressed=bc(format)&&type!=GL_TEXTURE_3D&&(format==TF_BC5?g.rgtc:g.s3tc)&&!render&&!(w%4)&&!(h%4)&&(w&(w-1))==0&&(h&(h-1))==0;
   internal=compressed?s3format(format):format==TF_ABGR_16F?GL_RGBA16F:format==TF_ABGR_32F?GL_RGBA32F:GL_RGBA8;
   if(!compressed&&bc(format))format=TF_ARGB_8888;
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+  sharedSource=sharedSource_;
+#endif
   if(making){later=making;making=nullptr;valid=true;return;}
   if(room&&Room::careful&&!cut)cut=Room::planned(*this);
   storage(room&&Room::careful);
@@ -97,6 +107,9 @@ public:
   if(id&&!borrowed)glDeleteTextures(1,&id);borrowed=false;fboKey=-1;
   glGenTextures(1,&id);
   glBindTexture(type,id);
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+  if(id&&type==GL_TEXTURE_2D&&sharedSource&&!render)SwgSharedGpu::mark(true);
+#endif
   if(type==GL_TEXTURE_3D)glTexStorage3D(type,levels,internal,w,h,d);
   else glTexStorage2D(type,levels,internal,w,h);
   glTexParameteri(type,GL_TEXTURE_MIN_FILTER,levels==1?GL_LINEAR:GL_LINEAR_MIPMAP_LINEAR);

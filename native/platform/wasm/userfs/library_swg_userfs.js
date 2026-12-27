@@ -32,6 +32,7 @@ addToLibrary({
   $SWGUSERFS__postset: "Module['SWGUSERFS'] = SWGUSERFS;",
   $SWGUSERFS: {
     STORE: 'files',
+    MEMORY_ONLY_CFG: 'start_page_sign_in.cfg',
     mounts: [],
     onFileWritten: null,
 
@@ -161,6 +162,7 @@ addToLibrary({
           typeof name === 'string' && /^[a-z0-9_-]+\.cfg$/i.test(name)))
         throw Error('SWGUSERFS: invalid reserved config name');
       const ignored = new Set(ignoredRootNames.map(name => name.toLowerCase()));
+      ignored.add(SWGUSERFS.MEMORY_ONLY_CFG); // includes broadcasts from older tabs
       if (typeof namespace !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(namespace))
         throw Error('SWGUSERFS: a game-folder namespace is required');
       FS.mkdirTree(mountpoint);
@@ -174,7 +176,9 @@ addToLibrary({
         var path = PATH.join2(mountpoint, rel);
         FS.mkdirTree(PATH.dirname(path));
         FS.writeFile(path, bytes);
-        state.inputs.set(rel.toLowerCase(), SWGUSERFS.digest(bytes));
+        if (rel.toLowerCase() === SWGUSERFS.MEMORY_ONLY_CFG) {
+          FS.lookupPath(path).node.swgLaunchOnly = true;
+        } else state.inputs.set(rel.toLowerCase(), SWGUSERFS.digest(bytes));
       }
       var restored = 0, persistent = false, stale = [];
       state.ignored = ignored; state.ignoreRootConfigs = ignoreRootConfigs; state.mapFile = mapRestoredFile;
@@ -197,6 +201,12 @@ addToLibrary({
         }
         for (var row of rows) {
           if (row?.kind === 'chunk') continue;
+          // Delete the exact launch-only row. Its chunk keys become
+          // orphans below. Leave ordinary reserved root configs intact.
+          if (typeof row?.path === 'string' && row.path.toLowerCase() === SWGUSERFS.MEMORY_ONLY_CFG) {
+            stale.push(row.path);
+            continue;
+          }
           if (row?.kind === 'file' && Number.isInteger(row.chunks) && row.chunks > 0 && !row.contents) {
             var parts = chunkRows.get(String(row.path).toLowerCase()) || [], total = 0, whole = null;
             for (var i = 0; i < row.chunks && parts[i]; i++) total += parts[i].length;
@@ -264,7 +274,8 @@ addToLibrary({
           if (name === '.' || name === '..') continue;
           var full = dir + '/' + name, path = rel ? rel + '/' + name : name, st = FS.stat(full);
           if (FS.isDir(st.mode)) walk(full, path);
-          else if (FS.isFile(st.mode) && path.toLowerCase().startsWith(lower))
+          else if (FS.isFile(st.mode) && path.toLowerCase().startsWith(lower) &&
+                   path.toLowerCase() !== SWGUSERFS.MEMORY_ONLY_CFG && !FS.lookupPath(full).node.swgLaunchOnly)
             out.push({ path, size: st.size, mtime: +st.mtime });
         }
       };
@@ -276,7 +287,10 @@ addToLibrary({
       if (!state) throw Error('SWGUSERFS: not mounted');
       var rel = SWGUSERFS.clean(path);
       if (!rel) throw Error('SWGUSERFS: path outside the game folder: ' + path);
-      return FS.readFile(PATH.join2(state.mountpoint, rel));
+      const full = PATH.join2(state.mountpoint, rel);
+      if (rel.toLowerCase() === SWGUSERFS.MEMORY_ONLY_CFG || FS.lookupPath(full).node.swgLaunchOnly)
+        throw Error('SWGUSERFS: launch file is unavailable');
+      return FS.readFile(full);
     },
 
     // Hands a written file to the user (native: it is in the game folder), e.g. a screenshot.
@@ -488,6 +502,9 @@ addToLibrary({
           var current; try { current = FS.lookupPath(full).node; } catch (_) {}
           if (!path || current !== node) return;
           var lower = path.toLowerCase();
+          // sync, close, rename and retry all arrive here. A staged
+          // launch file stays private even if its MEMFS node moves.
+          if (lower === SWGUSERFS.MEMORY_ONLY_CFG || node.swgLaunchOnly) { node.swgPending = false; return; }
           if (notify && FS.isFile(node.mode)) written.push(path);
           if (done.has(node)) return;   // one row per node per batch ('sync' + 'write' of one turn)
           done.add(node);

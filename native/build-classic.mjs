@@ -9,7 +9,9 @@ function stop(message) {
 }
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || args[0] !== '--check')) stop('usage: npm run build:classic [-- --check]');
+if (new Set(args).size !== args.length || args.some(arg => !['--check', '--shared-gpu'].includes(arg))) {
+  stop('usage: npm run build:classic [-- [--check] [--shared-gpu]]');
+}
 if (process.platform !== 'linux') stop('build in a Linux checkout with GNU tools. On Windows use WSL2.');
 if (Number(process.versions.node.split('.')[0]) < 24) stop('install Node.js 24 or newer');
 

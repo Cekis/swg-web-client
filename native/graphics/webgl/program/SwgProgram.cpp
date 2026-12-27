@@ -16,6 +16,9 @@ static_assert(sizeof(void*)==8, "64-bit client required");
 #endif
 #include "CloudProgram.h"
 #include "SkyGradient.h"
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+#include "SharedGlCommands.h"
+#endif
 struct BendRecipe;struct BendVariant;
 namespace {
 struct Program {

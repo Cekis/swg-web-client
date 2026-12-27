@@ -1,5 +1,6 @@
 node_modules/
 /native-app/
+/native-app-multi/
 runtime/
 server-address.json
 game-folders.json

@@ -140,3 +140,72 @@ test('a failed handoff returns control immediately', async t => {
   assert.equal(field('submit')['aria-busy'], 'false');
   assert.equal(field('password').readOnly, false);
 });
+
+test('shared launcher skips autofill and credential handoff, preserves server selection and resets the label', async t => {
+  const source = readFileSync(new URL('../public/client.js', import.meta.url), 'utf8');
+  const code = source.slice(source.indexOf('function showNativeSignIn()'), source.indexOf('async function setupFiles('));
+  const fields = Object.create(null);
+  const field = name => fields[name] ??= {
+    value: '', setAttribute(key, value) { this[key] = value; },
+    querySelector(key) { return field(name + ':' + key); },
+  };
+  const opened = [], credentials = [];
+  let allow = false;
+  const {launch, handOver, preset} = new Function('$', 'api', 'window', 'chooseServerForPlay',
+    'const host = $("host"), port = $("port"), account = $("account"), submit = $("submit"), useLocal = $("use-local");' +
+    'const preset = { native:"/native/multi.html", sharedGpu:true }, checking=false, filesReady=true, ' +
+    'nativeStops=false, selectingFolder=false, serverBusy=false;\n' + code +
+    '\nshowNativeSignIn(); return {launch:openNative, handOver, preset};')(
+      field, (...args) => credentials.push(args), {location:{assign:path => opened.push(path)}}, async () => allow);
+  t.mock.timers.enable({apis:['setTimeout']});
+  assert.equal(field('account').disabled, true);
+  assert.equal(field('password').disabled, true);
+  assert.equal(field('sign-in-fields:.login-fields').hidden, true);
+  assert.match(field('password-hint').textContent, /separately/);
+  field('account').value = 'Fixture';
+  field('password').value = 'filler';
+  await launch();
+  assert.equal(field('submit').disabled, false);
+  assert.deepEqual(opened, []);
+  allow = true;
+  await Promise.all([launch(), launch()]);
+  assert.deepEqual(opened, ['/native/multi.html']);
+  assert.equal(field('submit').disabled, true);
+  t.mock.timers.tick(3000);
+  assert.equal(field('submit:span').textContent, 'Open Classic clients');
+  assert.equal(field('host').readOnly, false);
+  // Guard handOver independently of the account reset in openNative.
+  assert.equal(await handOver('Fixture'), true);
+  assert.deepEqual(opened, ['/native/multi.html','/native/multi.html']);
+  for (const path of ['//other.invalid/multi.html', '/native/multi.html#sign-in', '/native/multi.html?token=x',
+      '/native/', '/native/../multi.html', null]) {
+    preset.native = path;
+    assert.equal(await handOver('Fixture'), false);
+  }
+  assert.deepEqual(opened, ['/native/multi.html','/native/multi.html']);
+  assert.deepEqual(credentials, []);
+});
+
+test('blank shared server fields request a token-guarded clear and respect a live-server refusal', async () => {
+  const source = readFileSync(new URL('../public/client.js', import.meta.url), 'utf8');
+  const choose = /^async function chooseServerForPlay\(\) \{\n[^]*?^\}/m.exec(source)[0];
+  const seen = [], note = {}, selected = {host:'127.0.0.1', port:44453};
+  let allowed = false;
+  const make = new Function('postSelectApi', 'note', 'selectedServer',
+    'let selectingServer=false, serverBusy=false, preset={sharedGpu:true}, port={value:""}, ' +
+    'selectToken="token", selectMutationEpoch=0, blockedServerIp=null;' +
+    'const selectErrors={inWorld:"busy"}, $=()=>note, formTarget=()=>({host:"", port:0}), ' +
+    'syncSelectButtons=()=>{},renderServerChoice=()=>{},startSelectPoll=()=>{};\n' + choose +
+    '\nreturn {go:chooseServerForPlay, selected:()=>selectedServer};');
+  const ui = make(async (path, body) => {
+    seen.push({path,body});
+    return allowed ? {ok:true,data:{selected:null}} : {ok:false,data:{error:'inWorld'}};
+  },note,selected);
+  await ui.go();
+  assert.deepEqual(seen[0],{path:'select-server',body:{token:'token',clear:true}});
+  assert.equal(note.textContent,'busy');
+  assert.equal(ui.selected(),selected);
+  allowed=true;
+  assert.equal(await ui.go(),true);
+  assert.equal(ui.selected(),null);
+});

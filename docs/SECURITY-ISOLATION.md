@@ -25,9 +25,9 @@ When you finish, log out, close the tab and press <kbd>Ctrl</kbd> + <kbd>C</kbd>
 
 ### Startup files and browser profiles
 
-**Clearing the fields leaves the previous server selected.** To use the installation’s settings, [restart the gateway](PLAYING.md#switch-servers) and clear both fields on the new start page. Server overrides affect only the launch copy.
+**Clearing the fields on the ordinary sign-in form leaves the previous server selected.** To use the installation’s settings, [restart the gateway](PLAYING.md#switch-servers) and clear both fields on the new start page. Server overrides affect only the launch copy.
 
-On one gateway origin and browser profile, servers using the same installation share preferences. Switching folders can change which character layouts you see.
+On the ordinary gateway, servers using the same installation share preferences within one gateway origin and browser profile. Switching folders can change which character layouts you see.
 
 <details>
 <summary><strong>Which settings the Web Client reads and restores</strong></summary>
@@ -39,6 +39,16 @@ The browser stages settings under `/swg/`. With `ignoreRootConfigs: true`, profi
 The [boot module](../public/native/boot.mjs) checks `profileNamespace`. For the selected installation, this combines `swg-v1-source-` with the first 12 lowercase hex digits of the resolved folder path’s SHA-256 hash.
 
 </details>
+
+### Shared client profiles
+
+**Use the [shared host](NATIVE-MODULES.md#shared-graphics-host) only for clients you trust together.** They use one origin, game folder and server selection. Separate game frames and WebGL state do not isolate them from other scripts on that origin.
+
+**Open Classic clients** applies your server choice. When both server fields are blank, the launcher requests the installation’s login settings. Leave all games before changing the active server or folder. A second launcher can [reuse the same selection](NATIVE-HTTP-API.md#choose-a-server) during play.
+
+Sign in inside each client. The shared gateway disables `POST /api/native-sign-in` and filters automatic sign-in and character selection from the launch copy of each settings file. It removes assignments for `loginClientID`, `loginClientPassword`, `sessionId`, `stationId`, `avatarName` and the automatic connection flags. The filter keeps separate settings on the same line when it can parse them safely. It drops ambiguous lines. The files in your installation stay unchanged.
+
+Each shared client keeps `/swg` and `/profile` in memory. It skips persistent profile mounts, the file browser and archive caching. Closing, restarting or reloading it discards its local changes.
 
 ### Loose game resources
 
@@ -76,7 +86,7 @@ If the gateway forgets your folder, check `game-folders.json`. Its saved path ta
 
 ### Protect sign-in details
 
-The gateway holds one pending sign-in in memory. **The game can collect it once within five minutes.** A collection attempt clears it, even after expiry. A new sign-in replaces it. Only `#sign-in` appears in the URL. The [browser](../public/native/boot.mjs#L711-L728) excludes the temporary file from profile saves.
+For ordinary startup, the gateway holds one pending sign-in in memory. **The game can collect it once within five minutes.** A collection attempt clears it, even after expiry. A new sign-in replaces it. Only `#sign-in` appears in the URL. The [browser](../public/native/boot.mjs#L873-L883) excludes the temporary file from profile saves.
 
 ![The folder path and layouts stay local. The game can collect a pending sign-in from the gateway once within five minutes. Check which login and game servers receive sign-in and game traffic over UDP.](assets/local-and-server.svg)
 
@@ -115,7 +125,7 @@ The relay checks IP addresses. Game traffic can use other ports on a permitted a
 | No explicit selection, including login settings from the installation | Loopback and RFC 1918 private networks, plus configured `SWG_UDP_ALLOW` entries |
 | Selected login server | Its resolved IP, eligible addresses it names and one separately approved game IP |
 
-Clearing or reselecting the login server removes the previous approval and learned addresses.
+Changing or clearing the login server removes the previous approval and learned addresses. Reusing the current selection during shared play preserves them.
 
 <details>
 <summary><strong>Operator limits and addresses learned from the login server</strong></summary>
@@ -151,7 +161,7 @@ For `403 origin`, reopen the printed IPv4 loopback address. A `localhost` bookma
 | `/udp` upgrade | Exact `Host` and `Origin`, `sec-websocket-version: 13` |
 | Native GET headers | At most one each of `Range`, `X-SWG-Boot` and `X-SWG-Archive` |
 
-The `/native/` page also accepts `Sec-Fetch-Site: none` or a top-level GET navigation from another site without an `Origin` header. These exceptions apply only to the page.
+The `/native/` page and, when enabled, the exact `/native/multi.html` host also accept `Sec-Fetch-Site: none` or a top-level GET navigation from another site without an `Origin` header. These exceptions do not extend to scripts, styles or game files.
 
 </details>
 
@@ -177,7 +187,9 @@ Shared WebAssembly memory requires cross-origin isolation. Check for `200`, `Cro
 | `Referrer-Policy` | `no-referrer` |
 | `Cache-Control` | `private, no-store` except for compiled app files |
 
-The native Content Security Policy defaults to `'none'`. Scripts, workers and styles come from this origin. `'wasm-unsafe-eval'` permits WebAssembly compilation. Connections stay on this origin or the gateway’s loopback WebSocket port. The policy blocks framing, form submissions, base URLs and embedded objects.
+The native Content Security Policy defaults to `'none'`. Scripts, workers and styles come from this origin. `'wasm-unsafe-eval'` permits WebAssembly compilation. Connections stay on this origin or the gateway’s loopback WebSocket port. The policy blocks form submissions, base URLs and embedded objects. Framing is blocked by default.
+
+On the shared gateway, only two successful HTML responses change the framing policy. The exact host `/native/multi.html` adds `frame-src 'self'` and still cannot be framed. Only the exact child `/native/?sharedGpu=1` allows `frame-ancestors 'self'`. Boot also checks that its direct parent is the top-level host on this origin. Extra query parameters do not grant framing permissions.
 
 </details>
 
@@ -202,27 +214,34 @@ The [archive protocol](NATIVE-HTTP-API.md#archive-protocol-nativearchive) requir
 
 ### `OWN` built-in route map (`lib/native-app.js`)
 
-The `OWN` map reserves 14 routes. Files in the build directory cannot replace these [built-in browser modules and styles](../public/native/).
+The `OWN` map reserves 21 routes. Files in the build directory cannot replace these [built-in assets](../public/native/). The seven **Shared only** routes require a dedicated gateway (`npm run classic:multi` or `SWG_NATIVE_SHARED_GPU=1`). The ordinary gateway returns `404` for valid same-origin GET requests to those routes.
 
 <details>
-<summary><strong>All 14 reserved routes and their source files</strong></summary>
+<summary><strong>All 21 reserved routes and their source files</strong></summary>
 
-| Route | File in `public/native/` |
-| --- | --- |
-| `/native/native-audio-zones.mjs` | `audio-zones.mjs` |
-| `/native/native-boot.mjs` | `boot.mjs` |
-| `/native/native-frustum-hiz-cull.mjs` | `frustum-hiz-cull.mjs` |
-| `/native/native-haptics.mjs` | `haptics.mjs` |
-| `/native/native-opfs-import.mjs` | `opfs-import.mjs` |
-| `/native/native-perf.mjs` | `perf.mjs` |
-| `/native/native-profile-import.mjs` | `profile-import.mjs` |
-| `/native/native-render-graph-slots.mjs` | `render-graph-slots.mjs` |
-| `/native/native-render-graph-v3.mjs` | `render-graph-v3.mjs` |
-| `/native/native-render-graph-v4.mjs` | `render-graph-v4.mjs` |
-| `/native/native-screenshots.mjs` | `screenshots.mjs` |
-| `/native/native-stock.mjs` | `stock.mjs` |
-| `/native/native-user-files.mjs` | `user-files.mjs` |
-| `/native/native.css` | `native.css` |
+| Route | File in `public/native/` | Gateway |
+| --- | --- | --- |
+| `/native/multi.html` | `multi.html` | Shared only |
+| `/native/native-audio-zones.mjs` | `audio-zones.mjs` | Both |
+| `/native/native-boot.mjs` | `boot.mjs` | Both |
+| `/native/native-frustum-hiz-cull.mjs` | `frustum-hiz-cull.mjs` | Both |
+| `/native/native-haptics.mjs` | `haptics.mjs` | Both |
+| `/native/native-multi-host.mjs` | `multi-host.mjs` | Shared only |
+| `/native/native-multi.css` | `multi.css` | Shared only |
+| `/native/native-opfs-import.mjs` | `opfs-import.mjs` | Both |
+| `/native/native-perf.mjs` | `perf.mjs` | Both |
+| `/native/native-profile-import.mjs` | `profile-import.mjs` | Both |
+| `/native/native-render-graph-slots.mjs` | `render-graph-slots.mjs` | Both |
+| `/native/native-render-graph-v3.mjs` | `render-graph-v3.mjs` | Both |
+| `/native/native-render-graph-v4.mjs` | `render-graph-v4.mjs` | Both |
+| `/native/native-screenshots.mjs` | `screenshots.mjs` | Both |
+| `/native/native-shared-gl-pool.mjs` | `shared-gl-pool.mjs` | Shared only |
+| `/native/native-shared-gl-state.mjs` | `shared-gl-state.mjs` | Shared only |
+| `/native/native-shared-gl-storage.mjs` | `shared-gl-storage.mjs` | Shared only |
+| `/native/native-shared-gl.mjs` | `shared-gl.mjs` | Shared only |
+| `/native/native-stock.mjs` | `stock.mjs` | Both |
+| `/native/native-user-files.mjs` | `user-files.mjs` | Both |
+| `/native/native.css` | `native.css` | Both |
 
 </details>
 

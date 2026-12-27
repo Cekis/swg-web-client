@@ -50,6 +50,22 @@
 
 #define PROFILE_COLLISION 0
 
+#if defined(__EMSCRIPTEN__) && defined(__wasm64__)
+// The renderer may choose to share immutable file geometry. Only the
+// primitive read is eligible, never a shader fetch or a constructed mesh.
+extern "C" int swg_gpu_mesh_scope(char const *owner, int restore) __attribute__((weak));
+namespace
+{
+	struct MeshReadScope
+	{
+		explicit MeshReadScope(char const *owner) :
+			prior(swg_gpu_mesh_scope ? swg_gpu_mesh_scope(owner, -1) : -1) {}
+		~MeshReadScope() { if (prior >= 0) swg_gpu_mesh_scope(nullptr, prior); }
+		int const prior;
+	};
+}
+#endif
+
 // ======================================================================
 
 namespace ShaderPrimitiveSetTemplateNamespace
@@ -1636,6 +1652,9 @@ void ShaderPrimitiveSetTemplate::load_sps_0000(char const * const owner, Iff & i
 			for (int primitiveIndex = 0; primitiveIndex < numberOfPrimitives; ++primitiveIndex)
 			{
 				LocalShaderPrimitiveTemplate *primitive = new LocalShaderPrimitiveTemplate(owner, *shaderTemplate);
+#if defined(__EMSCRIPTEN__) && defined(__wasm64__)
+				MeshReadScope const fromFile(owner);
+#endif
 				primitive->load_old(iff);
 				m_localShaderPrimitiveTemplateList->push_back(primitive);
 			}
@@ -1685,6 +1704,9 @@ void ShaderPrimitiveSetTemplate::load_sps_0001(char const * const owner, Iff & i
 			for (int primitiveIndex = 0; primitiveIndex < numberOfPrimitives; ++primitiveIndex)
 			{
 				LocalShaderPrimitiveTemplate *primitive = new LocalShaderPrimitiveTemplate(owner, *shaderTemplate);
+#if defined(__EMSCRIPTEN__) && defined(__wasm64__)
+				MeshReadScope const fromFile(owner);
+#endif
 				primitive->load(iff);
 				m_localShaderPrimitiveTemplateList->push_back(primitive);
 			}

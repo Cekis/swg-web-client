@@ -128,10 +128,10 @@ function assertNativeHeaders(headers) {
   assert.equal(get('cache-control'), 'private, no-store');
 }
 
-async function startGateway(t, f, { edition = 'historical' } = {}) {
+async function startGateway(t, f, { edition = 'historical', sharedGpu = false } = {}) {
   const state = { ready: true, folder: f.game, edition };
   const game = { requireAssets: async () => ({ edition: state.edition }), status: async () => state };
-  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir: f.app, followGame: edition === 'source' } });
+  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir: f.app, sharedGpu, followGame: edition === 'source' } });
   let closed = false;
   server.once('close', () => { closed = true; });
   server.listen(0, '127.0.0.1');
@@ -240,9 +240,25 @@ function buildArchiveJobs(manifest, archives) {
   return jobs;
 }
 
-test('historical: parallel storm across all native routes preserves bytes, bootId, zero 5xx, and closes cleanly', async t => {
+// Exercise both the standalone and the dedicated gateway. Only the
+// dedicated one should serve the five registered shared graphics modules.
+const gpuNames = new Set([
+  'native-multi-host.mjs', 'native-shared-gl.mjs', 'native-shared-gl-state.mjs',
+  'native-shared-gl-pool.mjs', 'native-shared-gl-storage.mjs',
+]);
+assert.equal(OWN_MJS_ROUTES.filter(r => gpuNames.has(r.name)).length, gpuNames.size);
+
+for (const sharedGpu of [false, true]) {
+const mode = sharedGpu ? 'shared: ' : 'standalone: ';
+const unavailable = route => !sharedGpu && gpuNames.has(route.name);
+const denied = r => {
+  assert.equal(r.status, 404);
+  assert.deepEqual(JSON.parse(r.body.toString('utf8')), { error: 'missing' });
+};
+
+test(mode + 'historical: parallel storm across all native routes preserves bytes, bootId, zero 5xx, and closes cleanly', async t => {
   const f = makeFixture(t);
-  const { server, reqFetch } = await startGateway(t, f, { edition: 'historical' });
+  const { server, reqFetch } = await startGateway(t, f, { sharedGpu, edition: 'historical' });
 
   // Cold-start parallel burst on /native/config.json must stabilize to one bootId.
   const coldConfigs = await Promise.all(Array.from({ length: 12 }, () => reqFetch('/native/config.json')));
@@ -337,6 +353,7 @@ test('historical: parallel storm across all native routes preserves bytes, bootI
     }),
     ...OWN_MJS_ROUTES.flatMap(route => [0, 1, 2].map(() => async () => {
       const r = await reqFetch(route.path);
+      if (unavailable(route)) return denied(r);
       assert.equal(r.status, 200, route.path);
       assert.equal(r.headers.get('content-type'), route.type, route.path);
       assert.equal(Number(r.headers.get('content-length')), route.bytes.length, route.path);
@@ -348,9 +365,9 @@ test('historical: parallel storm across all native routes preserves bytes, bootI
   await closeCleanly(server);
 });
 
-test('with separate game files: parallel multi-wave storm keeps bytes, bootId, and server.close() clean', async t => {
+test(mode + 'with separate game files: parallel multi-wave storm keeps bytes, bootId, and server.close() clean', async t => {
   const f = makeFixture(t, { withLoose: true });
-  const { server, reqFetch } = await startGateway(t, f, { edition: 'source' });
+  const { server, reqFetch } = await startGateway(t, f, { sharedGpu, edition: 'source' });
 
   const cfgRes = await reqFetch('/native/config.json');
   assert.equal(cfgRes.status, 200);
@@ -407,6 +424,7 @@ test('with separate game files: parallel multi-wave storm keeps bytes, bootId, a
       }),
       ...OWN_MJS_ROUTES.map(route => async () => {
         const r = await reqFetch(route.path);
+        if (unavailable(route)) return denied(r);
         assert.equal(r.status, 200, route.path);
         assertExactBytes(route.path, r.body, route.bytes);
       }),
@@ -417,9 +435,9 @@ test('with separate game files: parallel multi-wave storm keeps bytes, bootId, a
   await closeCleanly(server);
 });
 
-test('mixed valid and invalid concurrent requests yield zero 5xx and zero leaked sockets on close', async t => {
+test(mode + 'mixed valid and invalid concurrent requests yield zero 5xx and zero leaked sockets on close', async t => {
   const f = makeFixture(t);
-  const { server, port } = await startGateway(t, f, { edition: 'historical' });
+  const { server, port } = await startGateway(t, f, { sharedGpu, edition: 'historical' });
 
   const cfgRes = await getClose(port, '/native/config.json');
   assert.equal(cfgRes.status, 200);
@@ -467,8 +485,8 @@ test('mixed valid and invalid concurrent requests yield zero 5xx and zero leaked
     })),
     ...OWN_MJS_ROUTES.map(route => ({
       path: route.path,
-      status: 200,
-      check: r => assertExactBytes(route.path, r.body, route.bytes),
+      status: unavailable(route) ? 404 : 200,
+      check: unavailable(route) ? denied : r => assertExactBytes(route.path, r.body, route.bytes),
     })),
   ];
 
@@ -485,3 +503,5 @@ test('mixed valid and invalid concurrent requests yield zero 5xx and zero leaked
   // Without calling closeIdleConnections(), Connection: close must leave zero open sockets.
   await closeCleanly(server, { idleSweep: false });
 });
+
+}

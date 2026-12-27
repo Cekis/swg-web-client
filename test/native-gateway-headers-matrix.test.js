@@ -59,6 +59,11 @@ function parseOwnMap(source) {
 }
 
 const OWN_ENTRIES = parseOwnMap(NATIVE_APP_SOURCE);
+const GPU_ROUTES = new Set([
+  'multi.html', 'native-multi-host.mjs', 'native-multi.css', 'native-shared-gl.mjs',
+  'native-shared-gl-pool.mjs', 'native-shared-gl-state.mjs', 'native-shared-gl-storage.mjs',
+]);
+
 const OWN_MJS_ROUTES = OWN_ENTRIES.filter(e => /^native-.+\.mjs$/.test(e.routeName));
 
 function parseCsp(header) {
@@ -245,8 +250,8 @@ function mockNativeCall(route, {
 async function discoverEndpointMatrix(port, archiveId, { includeRedirect = true } = {}) {
   const ownRoutes = OWN_ENTRIES.map(({ routeName, mime }) => ({
     path: `/native/${routeName}`,
-    expectedStatus: 200,
-    expectedType: mime,
+    expectedStatus: GPU_ROUTES.has(routeName) ? 404 : 200,
+    expectedType: GPU_ROUTES.has(routeName) ? 'application/json' : mime,
     headers: {},
     isPage: false,
   }));

@@ -25,9 +25,9 @@ export function webPort(env = process.env, root = ROOT) {
 }
 
 // A native-app folder is used only when it and both client files are real (no link or junction).
-export function nativeAppArgs(root = ROOT, lstat = lstatSync) {
+export function nativeAppArgs(root = ROOT, lstat = lstatSync, sharedGpu = false) {
   try {
-    const dir = join(root, 'native-app');
+    const dir = join(root, sharedGpu ? 'native-app-multi' : 'native-app');
     const d = lstat(dir);
     if (!d.isDirectory() || d.isSymbolicLink()) return [];
     for (const name of ['SwgClient.mjs', 'SwgClient.wasm']) {
@@ -60,7 +60,7 @@ export function taskImage(tasklistText, pid) {
   return '';
 }
 
-function probe(port) {
+function probe(port, sharedGpu) {
   return new Promise(resolve => {
     const req = get({ host: '127.0.0.1', port, path: '/api/target', timeout: 2000 }, res => {
       let body = '';
@@ -69,6 +69,8 @@ function probe(port) {
       res.on('end', () => {
         try {
           const t = JSON.parse(body);
+          if (sharedGpu !== undefined && (sharedGpu !== (t.sharedGpu === true) ||
+              (sharedGpu && t.native !== '/native/multi.html'))) return resolve(false);
           resolve(res.statusCode === 200 && ((t.host === '' && t.port === '') ||
             (typeof t.host === 'string' && t.host && Number.isInteger(t.port) && t.port >= 1 && t.port <= 65535)));
         } catch { resolve(false); }
@@ -122,9 +124,9 @@ function openBrowser(url) {
 
 // The browser opens the start page: game folder, server and sign-in. With a valid native-app folder, signing in there
 // opens the original client; its own page needs a game folder first.
-export function startUrls(port, nativeArgs) {
+export function startUrls(port, nativeArgs, sharedGpu = false) {
   const web = `http://127.0.0.1:${port}/`;
-  const native = nativeArgs.length ? web + 'native/' : null;
+  const native = nativeArgs.length ? web + (sharedGpu ? 'native/multi.html' : 'native/') : null;
   return { web, native, open: web };
 }
 
@@ -138,14 +140,19 @@ export function folderAnswer(result, native) {
 }
 
 async function start(port) {
-  const args = nativeAppArgs();
-  const urls = startUrls(port, args);
+  const sharedGpu = process.env.SWG_NATIVE_SHARED_GPU === '1';
+  const args = nativeAppArgs(ROOT, lstatSync, sharedGpu);
+  if (sharedGpu && !args.length)
+    throw Error('Shared GPU mode needs native-app-multi with both SwgClient.mjs and SwgClient.wasm.');
+  const urls = startUrls(port, args, sharedGpu);
   if (await probe(port)) {
     if (await otherCopy(port)) {
       console.error('A web client is already running on http://127.0.0.1:%d/, but it was not started from here. It may be an earlier version.\n' +
         'Run Stop Web Client.cmd in its folder, or press Ctrl+C in its window. Then start this one again.', port);
       return 1;
     }
+    if (!await probe(port, sharedGpu))
+      throw Error('This gateway uses a different client mode. Leave its sessions running or close them before switching.');
   } else {
     // The gateway has no window of its own, so its error messages go to a file this launcher can show.
     mkdirSync(dirname(STATE), { recursive: true });
@@ -161,7 +168,7 @@ async function start(port) {
     for (let i = 0; i < 50 && !ready; i++) {
       await new Promise(r => setTimeout(r, 200));
       if (child.exitCode !== null) break;
-      ready = await probe(port);
+      ready = await probe(port, sharedGpu);
     }
     if (!ready) {
       const errors = readFileSync(ERRORS, 'utf8').trim();
@@ -201,7 +208,7 @@ async function folder(port) {
   const answer = (await rl.question('Paste the game folder path (Explorer: Shift+right-click > Copy as path),\nor press Enter to pick it in a window: ')).trim();
   rl.close();
   const { GameFiles, installationFolder } = await import('../lib/game-files.js');
-  const native = nativeAppArgs(ROOT).length > 0;
+  const native = nativeAppArgs(ROOT, lstatSync, process.env.SWG_NATIVE_SHARED_GPU === '1').length > 0;
   let path;
   if (answer) {
     path = installationFolder(answer, 'win32', native);

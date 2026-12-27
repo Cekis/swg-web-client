@@ -69,7 +69,7 @@ npm run native:graph -- --preset 4k
 - `npm run native:graph` fails on any v4 warning or error. The `4k` preset estimates memory use. Measure frame times in a running client.
 
 > [!NOTE]
-> A clean audit reports `13/13` for the [13 browser modules](NATIVE-MODULES.md) in `public/native/`. The v3 warning about the texture name on unit 0 in `P06_Clouds_NightSky` alone does not fail the audit.
+> A clean audit reports `18/18` for the [18 browser modules](NATIVE-MODULES.md) in `public/native/`. This includes the five shared graphics modules. The v3 warning about the texture name on unit 0 in `P06_Clouds_NightSky` alone does not fail the audit.
 
 See [the checkout tools](TOOLS-CLI-REFERENCE.md#inspect-a-checkout) for options and machine-readable reports.
 
@@ -91,6 +91,12 @@ sha256sum native-app/SwgClient.mjs native-app/SwgClient.wasm
 ```
 
 Keep `SwgClient.mjs` and `SwgClient.wasm` from the same build together. The `--glue` check inspects the generated JavaScript arguments to `EM_ASM`. With `SWG_TEST_LOADER` set, the test simulates worker failures in the generated pool code. Otherwise it uses a fixture.
+
+### Check the shared graphics host
+
+For the dedicated build, run `npm run build:classic -- --check --shared-gpu` to check prerequisites and `npm run build:classic -- --shared-gpu` to compile. Use `native-app-multi/` for the loader and hash checks. Start its gateway with `npm run classic:multi`.
+
+The [shared graphics fixture](../test/shared-pthread/README.md) checks client switching, drawing, resource reuse and teardown with synthetic scenes. Measure real gameplay separately before estimating how many clients a machine can run.
 
 ### Confirm a playable session
 

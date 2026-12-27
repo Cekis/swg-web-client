@@ -615,8 +615,11 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
         res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': data.length });
         return res.end(data);
       }
-      if (req.method === 'GET' && req.url === '/api/target') return json(200,
-        nativeRoute ? { ...defaults, native: '/native/' } : defaults);
+      if (req.method === 'GET' && req.url === '/api/target') {
+        if (nativeRoute?.sharedGpu)
+          return json(200, { ...defaults, native: '/native/multi.html', sharedGpu: true });
+        return json(200, nativeRoute ? { ...defaults, native: '/native/' } : defaults);
+      }
       if (req.method === 'GET' && req.url === '/api/select-server') {
         const site = req.headers['sec-fetch-site'];
         if (site !== undefined && site !== 'same-origin') return json(403, { error: 'origin' });
@@ -701,6 +704,8 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
           req.headers['content-type'].split(';')[0] !== 'application/json') {
         return json(403, { error: 'origin' });
       }
+      // A multi-client gateway has no single owner for a pending credential.
+      if (nativeRoute?.sharedGpu && req.url === '/api/native-sign-in') return json(404, { error: 'missing' });
       const data = await readBody(req, req.url === '/api/action' ? 12288 : 2048, controller.signal);
       if (req.url === '/api/select-server' || req.url === '/api/allow-server') {
         if (hasDuplicateHeader(req, 'origin') || hasDuplicateHeader(req, 'sec-fetch-site')) {
@@ -742,6 +747,23 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
           });
         }
         // POST /api/select-server
+        // A second launcher may reuse the exact live choice. The request still
+        // needs its same-origin page token. No DNS, approval or session changes.
+        if (nativeRoute?.sharedGpu && inGame() && !pending && !choosing && keys.length === 2) {
+          const target = data.target;
+          const same = selectedServer && target && typeof target === 'object' && !Array.isArray(target) &&
+            Object.keys(target).length === 2 && Object.hasOwn(target, 'host') && Object.hasOwn(target, 'port') &&
+            typeof target.host === 'string' && target.port === selectedServer.port &&
+            (target.host === selectedServer.ip || target.host.toLowerCase() === selectedServer.host.toLowerCase() ||
+              (target.host === 'localhost' && selectedServer.ip === '127.0.0.1'));
+          if (same || (!selectedServer && data.clear === true)) {
+            return json(200, {
+              selected: selectedServer ? { ...selectedServer, named: serverNamed.list() } : null,
+              blocked: lastBlocked ? { ip: lastBlocked.ip, port: lastBlocked.port } : null,
+              nextToken: nextToken(),
+            });
+          }
+        }
         if (keys.length === 2 && Object.hasOwn(data, 'clear') && data.clear === true) {
           if (inGame()) return json(409, { error: 'inWorld', message: 'Leave the game first', nextToken: nextToken() });
           if (pending || choosing) return json(409, { error: 'busy', message: 'Another request is in progress.', nextToken: nextToken() });
@@ -838,8 +860,9 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
         } else if (Object.keys(data).length !== 1 || !['status', 'choose', 'recheck'].includes(data.action)) {
           throw new LoginError('invalid');
         }
-        if (data.action === 'status') return json(200, await game.status(!active && !pending));
-        if (active) return json(409, { error: 'inWorld' });
+        const sharedInUse = nativeRoute?.sharedGpu && activeRelaySessions() > 0;
+        if (data.action === 'status') return json(200, await game.status(!active && !pending && !sharedInUse));
+        if (active || (sharedInUse && data.action !== 'browse')) return json(409, { error: 'inWorld' });
         if (choosing || (pending && pending !== '/api/check')) return json(409, { error: 'busy' });
         if (data.action === 'browse') {
           const listing = await listFolders(folder, controller.signal, Boolean(native));
@@ -971,13 +994,16 @@ if (isMain) {
   if (!['three.module.js', 'three.core.js'].every(name => existsSync(join(THREE_DIR, name))))
     throw new Error('Three.js is missing. Run this command in the client folder, then start again: npm ci --ignore-scripts\n' +
       'If you use the Windows package, extract the whole archive again.');
-  game = new GameFiles({ native: Boolean(process.argv.includes('--native-app') || process.env.SWG_NATIVE_APP) });
+  const sharedGpu = process.argv.includes('--shared-gpu') || process.env.SWG_NATIVE_SHARED_GPU === '1';
+  game = new GameFiles({ native: Boolean(sharedGpu || process.argv.includes('--native-app') || process.env.SWG_NATIVE_APP) });
   // Native WebAssembly client: --native-app <dir> or SWG_NATIVE_APP. Unset leaves /native off.
   const flag = process.argv.indexOf('--native-app');
   if (flag > 0 && flag !== process.argv.lastIndexOf('--native-app')) {
     throw Error('Duplicate --native-app flag. Give it only once.');
   }
-  const nativeApp = flag > 0 ? process.argv[flag + 1] : process.env.SWG_NATIVE_APP;
+  const nativeApp = flag > 0 ? process.argv[flag + 1] :
+    process.env.SWG_NATIVE_APP || (sharedGpu ? join(ROOT_DIR, 'native-app-multi') : undefined);
+  if (sharedGpu && !nativeApp) throw Error('Shared GPU mode requires the dedicated native-app-multi build.');
   if (nativeApp) {
     let resolvedApp;
     try {
@@ -991,7 +1017,7 @@ if (isMain) {
     }
   }
   const native = nativeApp ? {
-    followGame: true, appDir: nativeApp, present: process.env.SWG_NATIVE_PRESENT || DEFAULT_NATIVE_PRESENT,
+    followGame: true, appDir: nativeApp, sharedGpu, present: process.env.SWG_NATIVE_PRESENT || DEFAULT_NATIVE_PRESENT,
     // Archive ids stay valid across gateway restarts while their files are unchanged.
     archiveIdSecret: loadArchiveIdSecret(process.env.SWG_NATIVE_ID_KEY ||
       fileURLToPath(new URL('./runtime/native-archive-id.key', import.meta.url))),
@@ -1044,7 +1070,8 @@ if (isMain) {
   });
   server.listen(webPort, '127.0.0.1', () => {
     console.log('SWG Web Client   http://127.0.0.1:%d/', webPort);
-    if (native) console.log('Native client   http://127.0.0.1:%d/native/', webPort);
+    if (native?.sharedGpu) console.log('Classic clients http://127.0.0.1:%d/native/multi.html', webPort);
+    else if (native) console.log('Native client   http://127.0.0.1:%d/native/', webPort);
     if (target.host) console.log('LoginServer      %s:%d   (UDP)', target.host, target.port);
     if (target.gamePort) console.log('ConnectionServer %s:%d   (UDP)', target.host, target.gamePort);
     console.log('Press Ctrl+C to stop.');

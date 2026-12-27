@@ -15,16 +15,18 @@ curl -fsS http://127.0.0.1:8787/native/status.json
 
 | Result | Next step |
 | --- | --- |
-| `GET /api/target` lacks `"native": "/native/"` | Set the build directory. Otherwise `/native/` and its subroutes return `404`. |
+| `GET /api/target` omits `native` | Set the build directory. Otherwise `/native/` and its subroutes return `404`. |
+| `native` is `/native/` | Use the ordinary client. |
+| `native` is `/native/multi.html` and `sharedGpu` is `true` | Use **Open Classic clients** and sign in inside each client. |
 | `GET /native/status.json` reports `ready=false` | Choose the installation containing `client.cfg` on the [start page](PLAYING.md). |
 | `ready=true` and `archivesConfigured=true` | [Read the manifest](#get-nativearchivemanifest) to check the files. These flags confirm only folder selection and archive service availability. |
 
-Status also includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace` and `udp`. Keep paths, addresses and raw responses private.
+Status also includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace` and `udp`. The shared gateway adds `sharedGpu: true` to status, even before folder selection. Keep paths, addresses and raw responses private.
 
 <details>
 <summary>Point the gateway at a different build</summary>
 
-`npm run classic` serves `SwgClient.mjs` and `SwgClient.wasm` from `native-app/`. Change the [build directory](#load-the-compiled-client-nativeapp-file) with `node server.js --native-app <dir>`. Without the flag, `node server.js` reads `SWG_NATIVE_APP`. Choose the game installation on the start page.
+`npm run classic` serves `SwgClient.mjs` and `SwgClient.wasm` from `native-app/`. Change the [build directory](#load-the-compiled-client-nativeapp-file) with `node server.js --native-app <dir>`. Without the flag, `node server.js` reads `SWG_NATIVE_APP`. In [shared graphics mode](ARCHITECTURE-64BIT.md#shared-graphics-mode), the server defaults to `native-app-multi/` if neither is set. Choose the game installation on the start page.
 
 </details>
 
@@ -44,11 +46,13 @@ Send one `action` to `POST /api/game-files`.
 | `use` | Select an installation | Absolute `folder` path |
 | `recheck` | Retry the choice or reload the saved folder | None |
 
-**Check `folder`, `issue` and `missing` even on `200`.** A failed selection can leave the previous folder active with `ready=true`.
+**Check `folder`, `issue` and `missing` even on `200`.** A failed selection can leave the previous folder active with `ready=true`. While a shared relay session is active, `status` and `browse` remain available. The gateway rejects `choose`, `use` and `recheck` with `409 inWorld`.
 
 ### Choose a server
 
 Read `GET /api/select-server`. When `selected` is `null`, the game uses the installation’s login settings. If sign-in stalls, inspect `blocked` and any `refused` reason. Leave the game before switching servers. Switching invalidates the snapshot.
+
+On a shared gateway, a second launcher can reuse the same server and port during play, or confirm an already empty selection. This needs a fresh token and leaves the existing session and approvals intact. A change during play returns `409 inWorld`.
 
 <details>
 <summary>Set, clear or approve an address</summary>
@@ -56,7 +60,7 @@ Read `GET /api/select-server`. When `selected` is `null`, the game uses the inst
 The start page issues a single-use `token` valid for ten minutes. Use `nextToken` for the next change. Reload `/` after `403 token`.
 
 - **Set** the server with `POST /api/select-server`. Include `token` and a `target` containing `host` and UDP `port` (1–65,535).
-- **Clear** the selection with `token` and `clear` set to `true` on the same endpoint. Emptying the form leaves the selection active.
+- **Clear** the selection with `token` and `clear` set to `true` on the same endpoint. The ordinary sign-in form leaves the selection active when both server fields are blank. **Open Classic clients** submits a clear request when both fields are blank.
 - **Approve** a game address with `POST /api/allow-server`. Include `token` and a `host` matching `blocked.ip`. Approval replaces `connectionIp`. On `409 noBlockedServer`, recheck `blocked`.
 
 A selection has `host`, `ip`, `port` and optional `named` and `connectionIp` fields. The relay can also learn game addresses from [server replies](SECURITY-ISOLATION.md#where-game-traffic-can-go).
@@ -65,9 +69,11 @@ A selection has `host`, `ip`, `port` and optional `named` and `connectionIp` fie
 
 ### Sign in
 
-With an account name, the start page sends `username` and `password` to `POST /api/native-sign-in` and opens `/native/#sign-in`. Keep credentials out of URLs and logs.
+For an ordinary client with an account name, the start page sends `username` and `password` to `POST /api/native-sign-in` and opens `/native/#sign-in`. Keep credentials out of URLs and logs.
 
 Each sign-in replaces the previous one. The game can collect it once within **five minutes** by posting `{"take":true}` to the same endpoint. This clears the pending sign-in. Missing, expired or previously collected credentials yield `{}`.
+
+On the shared gateway, sign in inside each game client. The start page hides the account fields. A valid `POST /api/native-sign-in` returns `404` on this gateway, including requests to collect credentials. The gateway [filters automatic login settings](SECURITY-ISOLATION.md#shared-client-profiles) from their launch files.
 
 ## Read the launch snapshot
 
@@ -79,7 +85,7 @@ Each sign-in replaces the previous one. The game can collect it once within **fi
 2. **Load** the [manifest](#get-nativearchivemanifest), entry script, WebAssembly module and [settings](#read-settings). Send `X-SWG-Boot` with that ID on the manifest and settings requests.
 3. **Confirm** with `GET /native/config.json` and `X-SWG-Boot` before profile restoration and again before game startup. Neither probe commits a launch.
 
-**A `200` probe can omit `bootId`.** Reload if the ID is missing or any [launch field](../public/native/boot.mjs#L502-L508) differs.
+**A `200` probe can omit `bootId`.** Reload if the ID is missing or any [launch field](../public/native/boot.mjs#L661-L668) differs.
 
 <details>
 <summary>Read the fields of a ready launch</summary>
@@ -93,10 +99,11 @@ Each sign-in replaces the previous one. The game can collect it once within **fi
 | `udp` | URL | `ws://127.0.0.1:<port>/udp` |
 | `bootId` | 32 lowercase hex digits | ID of the committed launch, omitted on a mismatch |
 | `memory64` | optional `true` | Shared 64-bit memory detected |
+| `sharedGpu` | optional `true` | Dedicated gateway, included on ready launches and ready probes |
 | `selectedServer` | optional object | Resolved IPv4 address in `host` and UDP `port` |
 | `udpAllow` | optional list | Configured ranges or selected and approved `/32` addresses |
 
-The [fingerprint](../lib/native-app.js#L936-L941) covers `[profileNamespace, args, wasmStamp, …]`, server choice and settings names and hashes. `wasmStamp` is null unless the gateway detects shared 64-bit memory. A change gives the next launch a new `bootId`. The initial response can include `X-SWG-Entry-Tag` for the entry script.
+The [fingerprint](../lib/native-app.js#L998-L1003) covers `[profileNamespace, args, wasmStamp, …]`, server choice and settings names and hashes. `wasmStamp` is null unless the gateway detects shared 64-bit memory. A change gives the next launch a new `bootId`. The initial response can include `X-SWG-Entry-Tag` for the entry script.
 
 </details>
 
@@ -270,27 +277,38 @@ A matching `If-None-Match` returns `304`. The exact `?v=<tag>` on the entry scri
 
 ## Built-in Assets (`OWN` Allow-List)
 
-[Built-in modules and styles](../public/native/) take precedence over files in the build directory. See [module exports](NATIVE-MODULES.md).
+[Built-in assets](../public/native/) take precedence over files in the build directory. See [module exports](NATIVE-MODULES.md).
+
+Only the dedicated gateway (`npm run classic:multi` or `SWG_NATIVE_SHARED_GPU=1`) serves the seven **Shared only** routes. On an ordinary gateway, valid same-origin GET requests for these assets and for `/native/?sharedGpu=1` return `404`. A same-named build file cannot override that response.
+
+Open `/native/multi.html` without a query or fragment. The host loads `/native/?sharedGpu=1` in a same-origin frame. A host query such as `?v=1` returns `404`. A child URL with extra parameters can return the game page with framing blocked. See the [framing policy](SECURITY-ISOLATION.md#verify-isolation-headers).
 
 <details>
 <summary>Look up a built-in URL, source file or content type</summary>
 
-| Route | Source | `Content-Type` |
-|---|---|---|
-| `/native/native-audio-zones.mjs` | [audio-zones.mjs](../public/native/audio-zones.mjs) | `text/javascript` |
-| `/native/native-boot.mjs` | [boot.mjs](../public/native/boot.mjs) | `text/javascript` |
-| `/native/native-frustum-hiz-cull.mjs` | [frustum-hiz-cull.mjs](../public/native/frustum-hiz-cull.mjs) | `text/javascript` |
-| `/native/native-haptics.mjs` | [haptics.mjs](../public/native/haptics.mjs) | `text/javascript` |
-| `/native/native-opfs-import.mjs` | [opfs-import.mjs](../public/native/opfs-import.mjs) | `text/javascript` |
-| `/native/native-perf.mjs` | [perf.mjs](../public/native/perf.mjs) | `text/javascript` |
-| `/native/native-profile-import.mjs` | [profile-import.mjs](../public/native/profile-import.mjs) | `text/javascript` |
-| `/native/native-render-graph-slots.mjs` | [render-graph-slots.mjs](../public/native/render-graph-slots.mjs) | `text/javascript` |
-| `/native/native-render-graph-v3.mjs` | [render-graph-v3.mjs](../public/native/render-graph-v3.mjs) | `text/javascript` |
-| `/native/native-render-graph-v4.mjs` | [render-graph-v4.mjs](../public/native/render-graph-v4.mjs) | `text/javascript` |
-| `/native/native-screenshots.mjs` | [screenshots.mjs](../public/native/screenshots.mjs) | `text/javascript` |
-| `/native/native-stock.mjs` | [stock.mjs](../public/native/stock.mjs) | `text/javascript` |
-| `/native/native-user-files.mjs` | [user-files.mjs](../public/native/user-files.mjs) | `text/javascript` |
-| `/native/native.css` | [native.css](../public/native/native.css) | `text/css` |
+| Route | Source | `Content-Type` | Gateway |
+| --- | --- | --- | --- |
+| `/native/multi.html` | [multi.html](../public/native/multi.html) | `text/html; charset=utf-8` | Shared only |
+| `/native/native-audio-zones.mjs` | [audio-zones.mjs](../public/native/audio-zones.mjs) | `text/javascript` | Both |
+| `/native/native-boot.mjs` | [boot.mjs](../public/native/boot.mjs) | `text/javascript` | Both |
+| `/native/native-frustum-hiz-cull.mjs` | [frustum-hiz-cull.mjs](../public/native/frustum-hiz-cull.mjs) | `text/javascript` | Both |
+| `/native/native-haptics.mjs` | [haptics.mjs](../public/native/haptics.mjs) | `text/javascript` | Both |
+| `/native/native-multi-host.mjs` | [multi-host.mjs](../public/native/multi-host.mjs) | `text/javascript` | Shared only |
+| `/native/native-multi.css` | [multi.css](../public/native/multi.css) | `text/css` | Shared only |
+| `/native/native-opfs-import.mjs` | [opfs-import.mjs](../public/native/opfs-import.mjs) | `text/javascript` | Both |
+| `/native/native-perf.mjs` | [perf.mjs](../public/native/perf.mjs) | `text/javascript` | Both |
+| `/native/native-profile-import.mjs` | [profile-import.mjs](../public/native/profile-import.mjs) | `text/javascript` | Both |
+| `/native/native-render-graph-slots.mjs` | [render-graph-slots.mjs](../public/native/render-graph-slots.mjs) | `text/javascript` | Both |
+| `/native/native-render-graph-v3.mjs` | [render-graph-v3.mjs](../public/native/render-graph-v3.mjs) | `text/javascript` | Both |
+| `/native/native-render-graph-v4.mjs` | [render-graph-v4.mjs](../public/native/render-graph-v4.mjs) | `text/javascript` | Both |
+| `/native/native-screenshots.mjs` | [screenshots.mjs](../public/native/screenshots.mjs) | `text/javascript` | Both |
+| `/native/native-shared-gl-pool.mjs` | [shared-gl-pool.mjs](../public/native/shared-gl-pool.mjs) | `text/javascript` | Shared only |
+| `/native/native-shared-gl-state.mjs` | [shared-gl-state.mjs](../public/native/shared-gl-state.mjs) | `text/javascript` | Shared only |
+| `/native/native-shared-gl-storage.mjs` | [shared-gl-storage.mjs](../public/native/shared-gl-storage.mjs) | `text/javascript` | Shared only |
+| `/native/native-shared-gl.mjs` | [shared-gl.mjs](../public/native/shared-gl.mjs) | `text/javascript` | Shared only |
+| `/native/native-stock.mjs` | [stock.mjs](../public/native/stock.mjs) | `text/javascript` | Both |
+| `/native/native-user-files.mjs` | [user-files.mjs](../public/native/user-files.mjs) | `text/javascript` | Both |
+| `/native/native.css` | [native.css](../public/native/native.css) | `text/css` | Both |
 
 </details>
 

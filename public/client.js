@@ -197,7 +197,8 @@ async function chooseServerForPlay() {
   if (selectingServer || serverBusy || !preset) return;
   const target = formTarget();
   const note = $('server-selected-note');
-  if (!target.host || !validPort(target.port)) {
+  const clear = preset.sharedGpu === true && !target.host && !port.value.trim();
+  if (!clear && (!target.host || !validPort(target.port))) {
     note.textContent = selectErrors.invalidServer;
     note.hidden = false;
     return;
@@ -208,10 +209,11 @@ async function chooseServerForPlay() {
   selectingServer = true;
   syncSelectButtons();
   try {
-    const res = await postSelectApi('select-server', { token, target });
-    if (res.ok && res.data.selected) {
+    const res = await postSelectApi('select-server', clear ? { token, clear: true } : { token, target });
+    if (res.ok && (clear ? res.data.selected === null : res.data.selected)) {
       selectedServer = res.data.selected;
-      blockedServerIp = null;
+      blockedServerIp = typeof res.data.blocked?.ip === 'string' ? res.data.blocked.ip : null;
+      if (clear) note.textContent = '';
       renderServerChoice(true);
       startSelectPoll();
       return true;
@@ -336,6 +338,14 @@ function showNativeSignIn() {
   $('folder-help').textContent = 'Choose the SWG folder with client.cfg and the archives for your server. Your game files stay on this PC.';
   $('folder-instructions').textContent = 'Open the folder containing client.cfg and the game archives. Keep your server’s filenames.';
   host.required = port.required = account.required = false;
+  if (preset.sharedGpu === true) {
+    account.value = $('password').value = '';
+    account.disabled = $('password').disabled = true;
+    $('sign-in-fields').querySelector('.login-fields').hidden = true;
+    $('password-hint').textContent = 'Sign in separately inside each Classic client. All clients use this server and game folder. Closing a client discards its local settings and layouts.';
+    submit.querySelector('span').textContent = 'Open Classic clients';
+    return;
+  }
   $('password').disabled = false;
   $('password').placeholder = 'Password';
   $('password-hint').textContent = 'Leave the password blank if the server does not use one.';
@@ -344,7 +354,7 @@ function showNativeSignIn() {
 async function openNative() {
   if (!filesReady || selectingFolder || submit.disabled || signingIn) return;
   // The name on screen now is the one that is sent: nothing can be typed until this ends.
-  const username = account.value.trim();
+  const username = preset.sharedGpu === true ? '' : account.value.trim();
   account.value = username;
   lockSignIn(true);
   let opening = false;
@@ -362,11 +372,24 @@ function lockSignIn(on) {
   $('choose-folder').disabled = on;
   submit.disabled = on || !filesReady || nativeStops || checking || !preset || selectingFolder || serverBusy;
   submit.setAttribute('aria-busy', String(on));
-  submit.querySelector('span').textContent = on ? 'Opening game…' : 'Sign in';
+  if (preset.sharedGpu === true) {
+    host.readOnly = port.readOnly = on;
+    useLocal.disabled = on || serverBusy;
+  }
+  submit.querySelector('span').textContent = on ? 'Opening game…' :
+    (preset.sharedGpu === true ? 'Open Classic clients' : 'Sign in');
 }
 
 async function handOver(username) {
   $('notice').hidden = true;
+  if (preset.sharedGpu === true) {
+    // Never hand an account to a shared gateway, even after autofill.
+    const route = preset.native;
+    if (typeof route !== 'string' || !/^\/[a-z0-9-]+\/multi\.html$/.test(route) ||
+        !await chooseServerForPlay()) return false;
+    window.location.assign(route);
+    return true;
+  }
   // Without an address here, the client uses the server in the game folder's own login.cfg.
   if ((host.value.trim() || port.value.trim()) && !await chooseServerForPlay()) return false;
   if (username) {
@@ -631,7 +654,7 @@ useLocal.onclick = () => {
   host.value = preset.host;
   port.value = preset.port;
   serverChanged();
-  account.focus();
+  (preset?.sharedGpu ? submit : account).focus();
 };
 
 server.onclick = () => {
@@ -640,7 +663,7 @@ server.onclick = () => {
   const local = matchesPreset(target) && preset.gamePort;
   dialog(local ? 'Local Docker' : 'SWG network', 'Login server', [
     fields([['Server IP', target.host], ['Login UDP', target.port],
-      ['Game UDP', local || 'From the selected galaxy'], ['Sign-in', 'Account name only']]),
+      ['Game UDP', local || 'From the selected galaxy'], ['Sign-in', preset?.sharedGpu ? 'Inside each client' : 'Account name only']]),
     element('p', 'Check whether LoginServer responds without sending your account name. Galaxy availability is checked at sign-in.'),
   ], true);
 };
@@ -846,7 +869,7 @@ function reset() {
 const typing = () => Boolean(preset?.native) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
 function setupFocus() {
   if (typing()) return;
-  const target = !filesReady ? $('choose-folder') : account;
+  const target = !filesReady ? $('choose-folder') : preset?.sharedGpu ? submit : account;
   target?.focus({ preventScroll:true });
 }
 $('back').onclick = () => {
@@ -924,14 +947,21 @@ try {
   $('server-choice').hidden = false;
   syncSelectButtons();
   await syncServerChoice();
+  // Reopening the gateway must show the current choice. Do not replace a
+  // server the player has already started typing during the async lookup.
+  if (preset.sharedGpu && selectedServer && host.value === String(preset.host) && port.value === String(preset.port)) {
+    host.value = selectedServer.host;
+    port.value = selectedServer.port;
+    serverChanged();
+  }
   await setupFiles('status');
   if (preset.native) {
     // As soon as the account field is there, letters go into it. Without game files the server address comes first, as before.
     if (!typing()) {
-      if (filesReady) account.focus({ preventScroll: true });
+      if (filesReady) (preset.sharedGpu ? submit : account).focus({ preventScroll: true });
       else if (!preset.host) host.focus();
     }
-    if (preset.host) await checkConnection();
+    if (preset.host && !preset.sharedGpu) await checkConnection();
   } else if (preset.host && !login.hidden) await checkConnection();
   else if (!login.hidden) host.focus();
 } catch {

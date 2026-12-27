@@ -26,6 +26,29 @@ if [ "${SWG_WASM64:-0}" = 1 ]; then
   FFP=$M/third_party/prefix-ffmpeg8-w64; MAXMEM=16GB
   W64LINK="-sSIGNATURE_CONVERSIONS=swg_archive_add:_pp_,swg_win32_set_command_line:_p,swg_win32_set_identity:_ppp,swg_win32_pump_diag:p"
 fi
+# The page owns the shared WebGL2 context. The renderer uses a typed
+# command queue and keeps the application on its existing pthread.
+canvas_transfer='-sOFFSCREENCANVASES_TO_PTHREAD=#draw'
+gpu_exports=
+case ${SWG_SHARED_GPU:-0} in
+  0) ;;
+  1)
+    [[ ${SWG_WASM64:-0} = 1 && ${SWG_JSPI:-1} = 1 && ${SWG_GL_NUMBERS:-on} = on &&
+       -z ${GRAPHICS_STUB:-} && -z ${HELPER_LIBS:-} && -z ${DUP_OK:-} ]] ||
+      { echo "shared GPU needs the threaded wasm64 renderer, JSPI and standard GL numbering" >&2; exit 2; }
+    OUT=${SWG_APP_OUT:-$M/app/build64/app-multi}
+    WEB=${SWG_APP_WEB:-$M/app/web64-multi}
+    [[ $(realpath -m "$WEB") != "$(realpath -m "$M/../native-app")" &&
+       $(realpath -m "$WEB") != "$(realpath -m "$M/app/web64")" &&
+       $(realpath -m "$OUT") != "$(realpath -m "$M/app/build64/app")" ]] ||
+      { echo "shared GPU needs its own output directories" >&2; exit 2; }
+    SWG_RELEASE_STRINGS_GATE=1
+    # Keep the SDK's proxy-main -1 sentinel branch. page-canvas.py empties
+    # the list there, leaving #draw under the page's control.
+    canvas_transfer='-sOFFSCREENCANVASES_TO_PTHREAD=SWG_SHARED_GPU_PAGE_ONLY'
+    gpu_exports=,_swg_shared_gpu_abi ;;
+  *) echo "expected SWG_SHARED_GPU=0 or 1" >&2; exit 2 ;;
+esac
 mkdir -p $OUT/obj $WEB
 export TMPDIR=$OUT/tmp; mkdir -p $TMPDIR
 
@@ -88,7 +111,7 @@ em++ $LDFLAGS -O2 $objs -Wl,--start-group $libs -Wl,--end-group \
   -sMODULARIZE=1 -sEXPORT_NAME=SwgClient -sENVIRONMENT=web,worker \
   -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=${SWG_THREAD_POOL:-23} -sPTHREAD_POOL_SIZE_STRICT=0 -sALLOW_BLOCKING_ON_MAIN_THREAD=0 -sINVOKE_RUN=0 \
   ${SWG_APP_LINK:--sAUDIO_WORKLET=1 -sWASM_WORKERS=1 -Wl,--undefined=swg_gameaudio_webaudio} \
-  -sOFFSCREENCANVAS_SUPPORT=1 -Wl,--undefined=swg_imm32_get_proc ${PROFILING_FUNCS:+--profiling-funcs} '-sOFFSCREENCANVASES_TO_PTHREAD=#draw' -sEXIT_RUNTIME=1 \
+  -sOFFSCREENCANVAS_SUPPORT=1 -Wl,--undefined=swg_imm32_get_proc ${PROFILING_FUNCS:+--profiling-funcs} "$canvas_transfer" -sEXIT_RUNTIME=1 \
   -sFORCE_FILESYSTEM=1 -lidbfs.js $JSPI_LINK \
   --js-library $R/wasm/win32/js/library_swg_win32.js \
   --js-library $R/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js \
@@ -96,10 +119,16 @@ em++ $LDFLAGS -O2 $objs -Wl,--start-group $libs -Wl,--end-group \
   $([ -f $R/wasm/webgl/library_swg_webgl_views.js ] && echo "--js-library $R/wasm/webgl/library_swg_webgl_views.js") \
   $(for l in $R/wasm/glue/library_swg_*.js; do [ -f $l ] && echo "--js-library $l"; done; true) \
   -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,callMain,HEAPU8,PThread \
-  -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_swg_win32_set_command_line,_swg_win32_set_identity,_swg_archive_add,_swg_archive_seal,_swg_archive_count,_swg_win32_pump_diag \
+  -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_swg_win32_set_command_line,_swg_win32_set_identity,_swg_archive_add,_swg_archive_seal,_swg_archive_count,_swg_win32_pump_diag$gpu_exports \
   -o $WEB/SwgClient.mjs 2> $OUT/link.log || { tail -40 $OUT/link.log; exit 1; }
 # Graphics objects are numbered per kind, not all with one counter (number-gl-objects.py says why). SWG_GL_NUMBERS=off leaves the link as it is.
 python3 -I "$M/app/number-gl-objects.py" "$WEB/SwgClient.mjs" "${SWG_GL_NUMBERS:-on}"
+if [[ -n $gpu_exports ]]; then
+  python3 -I "$M/app/page-canvas.py" "$WEB/SwgClient.mjs"
+elif grep -qF _swg_shared_gpu_abi "$WEB/SwgClient.mjs"; then
+  echo "build-app: shared GPU renderer in ordinary Classic link" >&2
+  exit 2
+fi
 # always rewritten; zero undefined symbols is success (grep exits 1 on no match)
 { grep -o "undefined symbol: .*" $OUT/link.log || true; } | sed 's/ (referenced by.*//' | sort -u > $OUT/undefined.txt
 echo "undefined symbols: $(wc -l < $OUT/undefined.txt)"

@@ -68,7 +68,7 @@ function listPublicNativeFiles() {
 
 function nativeOwnedRouteName(file) {
   if (file === 'index.html') return '';
-  if (file === 'native.css') return 'native.css';
+  if (file === 'native.css' || file === 'multi.html') return file;
   return `native-${file}`;
 }
 
@@ -510,7 +510,7 @@ test('all public/native/*.mjs modules and native assets never leak through legac
   const f = makeFixture(t);
   const { port, origin } = await startGateway(t, {
     game: makeGame(f.game),
-    options: { native: { appDir: f.app } },
+    options: { native: { appDir: f.app, sharedGpu: true } },
   });
 
   const nativeFiles = listPublicNativeFiles();

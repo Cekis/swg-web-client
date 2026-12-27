@@ -148,7 +148,11 @@ static void after(){ // the frame has been handed over
 static int slice(Tex&t,int most,unsigned char const*bytes=nullptr){
  Later&l=*t.later;
  if(!l.next){
-  int const c=l.nextCut;l.next=new Tex(t.w>>c,t.h>>c,1,t.levels-c,t.type,false,&t.format,1);l.level=c;l.row=0;l.at=0;
+  int const c=l.nextCut;l.next=new Tex(t.w>>c,t.h>>c,1,t.levels-c,t.type,false,&t.format,1
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+   ,0,false,t.sharedSource
+#endif
+   );l.level=c;l.row=0;l.at=0;
   for(int m=0;m<c;m++)l.at+=double(pitch(l.from,mipDim(t.w,m)))*rows(l.from,mipDim(t.h,m));
   if(!l.next->valid)return 0;
  }
@@ -479,7 +483,11 @@ static void mend(){
   if(l.tinyMade&&l.tinyMade<=proven){l.blank=false;if(!l.full)t->id=l.tiny->id;++l.changes;continue;}
   blanks[kept++]=t;
   if(l.tinyMade||tries<1||frame-lastRefused<30||swg_texture_source_ask(l.source,1)!=1)continue;
-  --tries;delete l.tiny;l.tiny=new Tex(t->w>>l.base,t->h>>l.base,1,t->levels-l.base,GL_TEXTURE_2D,false,&t->format,1);
+  --tries;delete l.tiny;l.tiny=new Tex(t->w>>l.base,t->h>>l.base,1,t->levels-l.base,GL_TEXTURE_2D,false,&t->format,1
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+   ,0,false,t->sharedSource
+#endif
+   );
   double at=0;bool good=l.tiny->valid;
   for(int m=0;m<t->levels;m++){
    if(m>=l.base&&good)good=put(*l.tiny,m-l.base,l.from,0,mipDim(t->h,m),nullptr,l.source,at);
@@ -502,11 +510,19 @@ static TextureGraphicsData*make(Texture const&v,TextureFormat const*formats,int 
  int const w=v.getWidth(),h=v.getHeight(),levels=v.getMipmapLevelCount();
  Later*l=new Later;l->source=with.source;l->from=TextureFormat(with.format);l->base=baseOf(w,h);l->seen=frame;
  prepareColours();
- Tex::making=l;Tex*t=new Tex(w,h,1,levels,GL_TEXTURE_2D,false,formats,n);
+ Tex::making=l;Tex*t=new Tex(w,h,1,levels,GL_TEXTURE_2D,false,formats,n
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+   ,0,false,!v.isDynamic()&&!v.isRenderTarget()&&SwgSharedGpu::gameTexture(v.getName())
+#endif
+   );
  if(Tex::making){Tex::making=nullptr;swg_texture_source_delete(l->source);delete l;return t;} // refused, and it has said why
  l->place=all.size();all.push_back(t);
  auto const*bytes=static_cast<unsigned char const*>(with.bytes);
- l->tiny=new Tex(w>>l->base,h>>l->base,1,levels-l->base,GL_TEXTURE_2D,false,&t->format,1);
+ l->tiny=new Tex(w>>l->base,h>>l->base,1,levels-l->base,GL_TEXTURE_2D,false,&t->format,1
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+   ,0,false,t->sharedSource
+#endif
+   );
  double at=0;bool good=l->tiny->valid;
  for(int m=0;m<levels;m++){
   if(m>=l->base&&good)good=put(*l->tiny,m-l->base,l->from,0,mipDim(h,m),bytes,nullptr,at);

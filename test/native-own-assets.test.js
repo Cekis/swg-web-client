@@ -51,6 +51,10 @@ function parseOwnMap(source) {
   return entries;
 }
 
+const GPU_ROUTES = new Set([
+  'multi.html', 'native-multi-host.mjs', 'native-multi.css', 'native-shared-gl.mjs',
+  'native-shared-gl-pool.mjs', 'native-shared-gl-state.mjs', 'native-shared-gl-storage.mjs',
+]);
 const OWN_ENTRIES = parseOwnMap(NATIVE_APP_SOURCE).map(entry => ({
   ...entry,
   expected: readFileSync(new URL(entry.relFile, PUBLIC_ROOT)),
@@ -64,11 +68,11 @@ function expectedCsp(port) {
     "frame-ancestors 'none'; object-src 'none'";
 }
 
-function assertIsolationHeaders(headers, port, context) {
+function assertIsolationHeaders(headers, port, context, csp = expectedCsp(port)) {
   assert.equal(headers['cross-origin-opener-policy'], 'same-origin', `${context}: COOP`);
   assert.equal(headers['cross-origin-embedder-policy'], 'require-corp', `${context}: COEP`);
   assert.equal(headers['cross-origin-resource-policy'], 'same-origin', `${context}: CORP`);
-  assert.equal(headers['content-security-policy'], expectedCsp(port), `${context}: CSP`);
+  assert.equal(headers['content-security-policy'], csp, `${context}: CSP`);
   assert.equal(headers['x-content-type-options'], 'nosniff', `${context}: X-Content-Type-Options`);
   assert.equal(headers['referrer-policy'], 'no-referrer', `${context}: Referrer-Policy`);
   assert.equal(headers['cache-control'], 'private, no-store', `${context}: Cache-Control`);
@@ -101,10 +105,10 @@ function makeFixture(t) {
   return { root, appDir, gameDir, pins };
 }
 
-async function startServer(t, { appDir, gameDir, edition = 'historical' }) {
+async function startServer(t, { appDir, gameDir, edition = 'historical' }, sharedGpu = false) {
   const state = { ready: true, folder: gameDir, edition };
   const game = { requireAssets: async () => ({ edition }), status: async () => state };
-  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir } });
+  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir, sharedGpu } });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => {
@@ -135,17 +139,22 @@ test('OWN map parses cleanly and every registered public/ file is present and no
   }
 });
 
-test('every registered OWN /native/* asset returns 200, exact MIME, exact public/ bytes, and full COOP/COEP/CORP/CSP headers', async t => {
+test('all enabled OWN assets return 200, exact MIME, exact public/ bytes, and full COOP/COEP/CORP/CSP headers', async t => {
   const fixture = makeFixture(t);
-  const { port, req } = await startServer(t, fixture);
+  const ordinary = await startServer(t, fixture);
+  const multi = await startServer(t, fixture, true);
 
   for (const { routeName, relFile, mime, expected, sentinel } of OWN_ENTRIES) {
-    for (const url of [`/native/${routeName}`, `/native/${routeName}?v=1`]) {
+    const {port,req} = GPU_ROUTES.has(routeName) ? multi : ordinary;
+    const urlPath = '/native/' + routeName;
+    const host = routeName === 'multi.html';
+    const policy = expectedCsp(port) + (host ? "; frame-src 'self'" : '');
+    for (const url of host ? [urlPath] : [urlPath, urlPath + '?v=1']) {
       const res = await req(url);
       assert.equal(res.status, 200, `${url}: status`);
       assert.equal(res.headers['content-type'], mime, `${url}: content-type`);
       assert.equal(res.headers['content-length'], String(expected.length), `${url}: content-length`);
-      assertIsolationHeaders(res.headers, port, url);
+      assertIsolationHeaders(res.headers, port, url, policy);
       assert.ok(res.body.equals(expected), `${url}: body must match public/${relFile} byte-for-byte`);
       assert.equal(res.body.includes(sentinel), false, `${url}: must not serve appDir decoy`);
     }
@@ -157,7 +166,7 @@ test('every registered OWN /native/* asset returns 200, exact MIME, exact public
     assert.equal(ranged.status, 200, `/native/${routeName} with Range: status`);
     assert.equal(ranged.headers['content-type'], mime, `/native/${routeName} with Range: content-type`);
     assert.equal(ranged.headers['content-length'], String(expected.length), `/native/${routeName} with Range: content-length`);
-    assertIsolationHeaders(ranged.headers, port, `/native/${routeName} with Range`);
+    assertIsolationHeaders(ranged.headers, port, urlPath + ' with Range', policy);
     assert.ok(ranged.body.equals(expected), `/native/${routeName} with Range: must serve full public/${relFile}`);
     assert.equal(ranged.body.includes(sentinel), false, `/native/${routeName} with Range: must not serve appDir decoy`);
   }
@@ -191,17 +200,24 @@ test('every registered OWN /native/* asset rejects POST and PUT with 405 and ful
   }
 });
 
-test('every registered OWN /native/* asset allows same-origin Sec-Fetch-Site and rejects cross-site, same-site, and none with 403', async t => {
+test('the default gateway rejects cross-site, same-site and none on all OWN asset URLs', async t => {
   const fixture = makeFixture(t);
   const { port, req } = await startServer(t, fixture);
 
   for (const { routeName, relFile, mime, expected, sentinel } of OWN_ENTRIES) {
     const ok = await req(`/native/${routeName}`, { headers: { 'Sec-Fetch-Site': 'same-origin' } });
-    assert.equal(ok.status, 200, `same-origin /native/${routeName}: status`);
-    assert.equal(ok.headers['content-type'], mime, `same-origin /native/${routeName}: content-type`);
-    assertIsolationHeaders(ok.headers, port, `same-origin /native/${routeName}`);
-    assert.ok(ok.body.equals(expected), `same-origin /native/${routeName}: body must match public/${relFile}`);
-    assert.equal(ok.body.includes(sentinel), false, `same-origin /native/${routeName}: decoy leaked`);
+    if (GPU_ROUTES.has(routeName)) {
+      assert.equal(ok.status, 404);
+      assertIsolationHeaders(ok.headers, port, routeName);
+      assert.deepEqual(JSON.parse(ok.body), {error:'missing'});
+      assert.equal(ok.body.includes(sentinel), false);
+    } else {
+      assert.equal(ok.status, 200, `same-origin /native/${routeName}: status`);
+      assert.equal(ok.headers['content-type'], mime, `same-origin /native/${routeName}: content-type`);
+      assertIsolationHeaders(ok.headers, port, `same-origin /native/${routeName}`);
+      assert.ok(ok.body.equals(expected), `same-origin /native/${routeName}: body must match public/${relFile}`);
+      assert.equal(ok.body.includes(sentinel), false, `same-origin /native/${routeName}: decoy leaked`);
+    }
 
     for (const site of ['cross-site', 'same-site', 'none']) {
       const rejected = await req(`/native/${routeName}`, { headers: { 'Sec-Fetch-Site': site } });
@@ -211,4 +227,42 @@ test('every registered OWN /native/* asset allows same-origin Sec-Fetch-Site and
       assert.deepEqual(JSON.parse(rejected.body.toString('utf8')), { error: 'origin' });
     }
   }
+});
+
+test('only the opted-in host and exact child may frame Classic within the gateway', async t => {
+  const fixture = makeFixture(t);
+  const ordinary = await startServer(t, fixture);
+  const {port,req} = await startServer(t, fixture, true);
+  const host = '/native/multi.html', child = '/native/?sharedGpu=1';
+  const csp = expectedCsp(port);
+  const frame = { 'Sec-Fetch-Site':'same-origin', 'Sec-Fetch-Mode':'navigate', 'Sec-Fetch-Dest':'iframe' };
+  const visit = { 'Sec-Fetch-Site':'none', 'Sec-Fetch-Mode':'navigate', 'Sec-Fetch-Dest':'document' };
+  for (const path of [child, ...Array.from(GPU_ROUTES, name => '/native/' + name)]) {
+    const off = await ordinary.req(path);
+    assert.equal(off.status, 404, path);
+    assertIsolationHeaders(off.headers, ordinary.port, path);
+  }
+  for (const [path, headers, status, policy] of [
+    [host, visit, 200, csp + "; frame-src 'self'"],
+    [child, frame, 200, csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'")],
+    ['/native/', frame, 200, csp],
+    [child + '&sharedGpu=1', frame, 200, csp],
+    [child + '&other=1', frame, 200, csp],
+    ['/native/?sharedGpu=%31', frame, 200, csp],
+    [host + '?v=1', frame, 404, csp],
+    [child, { ...frame, 'Sec-Fetch-Site':'cross-site' }, 403, csp],
+    [child, { ...frame, Origin:'https://other.invalid' }, 403, csp],
+    ['/native/native-boot.mjs', {}, 200, csp],
+    ['/native/', visit, 200, csp],
+  ]) {
+    const response = await req(path,{headers});
+    assert.equal(response.status,status,path);
+    assertIsolationHeaders(response.headers,port,path,policy);
+  }
+  const cfg = JSON.parse((await req('/native/config.json')).body);
+  assert.equal(cfg.sharedGpu, true);
+  const recheck = JSON.parse((await req('/native/config.json', {headers:{'X-SWG-Boot':cfg.bootId}})).body);
+  assert.equal(recheck.sharedGpu, true);
+  assert.equal(recheck.bootId, cfg.bootId);
+  assert.equal(JSON.parse((await ordinary.req('/native/config.json')).body).sharedGpu, undefined);
 });

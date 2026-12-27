@@ -191,7 +191,11 @@ function makeBackingClientSource(stateKey) {
         ...(state.moduleExtras ?? {}),
         IDBFS: { kind: 'idbfs' },
         SWGUSERFS: {
+          ...(state.recordMount ? { mounts: [] } : {}),
           async attach(arg) {
+            if (this.mounts) {
+              this.mounts.push({ mountpoint: arg.mountpoint, namespace: arg.namespace, tracking: true, ops: [] });
+            }
             state.attachArgs.push(arg);
             activeUserFsNs = arg.namespace;
             if (state.userFsStores) {
@@ -1063,4 +1067,54 @@ test('the fitted aspect ratio applies to the full input rectangle', () => {
   assert.match(fit, /margin:\s*auto/);
   assert.match(fit, /width:\s*min\(100%, calc\(100cqh \* var\(--frame-ratio\)\)\)/);
   assert.match(fit, /height:\s*min\(100%, calc\(100cqw \/ var\(--frame-ratio\)\)\)/);
+});
+
+test('managed profile waits for both stores and holds the original mount for retries', async t => {
+  installEnv(t);
+  const config = makeConfig();
+  const {key,state} = makeClientState(t,{recordMount:true});
+  registerClientFixture(t, config.entry, makeBackingClientSource(key));
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url === '/native/config.json') return Response.json(config);
+    if (String(url).startsWith('/native/cfg/')) return new Response('[Cfg]\n');
+    throw Error('unexpected fetch');
+  });
+  t.mock.method(console, 'warn', () => {});
+  const {doc} = makeDom();
+  const first = await boot(doc);
+  const owner = first.SWGUSERFS.mounts[0], old = state.opts;
+  const writes = Promise.withResolvers(), registry = Promise.withResolvers();
+  state.onUserFsFlush = () => writes.promise;
+  state.onSyncfsSave = cb => registry.promise.then(cb);
+  const next = boot(doc);
+  writes.resolve();
+  await flushAsync();
+  assert.equal(owner.tracking, true);
+  assert.equal(state.attachArgs.length, 1);
+  registry.resolve(Error('save failed'));
+  await assert.rejects(next, /Settings could not be saved/);
+  assert.equal(owner.tracking, true);
+  assert.equal(state.attachArgs.length, 1);
+
+  let flushes = 0;
+  state.onUserFsFlush = async () => {
+    owner.ops.length = 0;
+    ++flushes;
+  };
+  state.onSyncfsSave = cb => {
+    if (flushes === 1) owner.ops.push('queued during save');
+    cb(null);
+  };
+  const second = await boot(doc);
+  assert.equal(flushes, 2);
+  assert.equal(owner.tracking, false);
+  assert.equal(second.SWGUSERFS.mounts[0].tracking, true);
+  old.onAbort('late');
+  old.onExit(1);
+  await flushAsync();
+  assert.equal(flushes, 2, 'retired mount cannot overwrite the new owner');
+  assert.equal(state.attachArgs.length, 2);
+  state.onUserFsFlush = state.onSyncfsSave = null;
+  state.opts.onExit(0);
+  await flushAsync();
 });

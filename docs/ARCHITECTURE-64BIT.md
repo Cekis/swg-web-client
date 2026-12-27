@@ -49,22 +49,28 @@ With `memory64: true`, the browser checks support before creating the module. Wi
 
 ## Browser client gateway
 
-If `/native/` returns `404`, check how you started the gateway. `npm run classic` passes `--native-app native-app`. Other launchers must specify `--native-app <dir>` or `SWG_NATIVE_APP`.
+If `/native/` returns `404`, check how you started the gateway. `npm run classic` passes `--native-app native-app`. The shared gateway defaults to `native-app-multi/`. For a custom build directory use `--native-app <dir>` or `SWG_NATIVE_APP`.
 
 [server.js](../server.js) registers the HTTP routes with `createNativeApp()` and the WebSocket relay with `attachUdpRelay()`.
 
 <details>
 <summary><strong>Which canvas receives input and which one shows the game</strong></summary>
 
-By default (`SWG_NATIVE_PRESENT=draw`), Emscripten transfers `#draw` to the worker. Boot omits `mainScriptUrlOrBlob`. [Direct presentation](../native/graphics/webgl/draw/PresentBridge.inc) displays `#draw` above `#canvas`, which retains focus and receives input.
+On the ordinary gateway with the default `SWG_NATIVE_PRESENT=draw`, Emscripten transfers `#draw` to the worker. Boot omits `mainScriptUrlOrBlob`. [Direct presentation](../native/graphics/webgl/draw/PresentBridge.inc) displays `#draw` above `#canvas`, which retains focus and receives input.
 
 Without JavaScript Promise Integration (JSPI), or with `?present=copy`, the page copies frames onto `#canvas`. A separate harness setting, `SWG_NATIVE_PRESENT=canvas`, passes `#canvas` and `mainScriptUrlOrBlob` to Emscripten. Both modes use `:root` for fullscreen.
 
 </details>
 
+### Shared graphics mode
+
+Build the separate `native-app-multi/` pair with `npm run build:classic -- --shared-gpu`. Start its dedicated gateway with `npm run classic:multi`. The gateway accepts `--shared-gpu` or `SWG_NATIVE_SHARED_GPU=1` and requires the default `draw` display. The [shared host](NATIVE-MODULES.md#shared-graphics-host) opens a separate game frame for each client. Boot checks the host, the exact child URL and the compiled `_swg_shared_gpu_abi()` result (`1`) before mounting profiles or calling `callMain()`.
+
+The game workers keep separate WebAssembly memories. The host owns the WebGL 2 context and presents each client’s render target on its own canvas. Eligible static buffers and textures can share storage across planets when their layout and bytes match. Each client keeps its settings in memory and signs in separately. The game folder and server selection apply to every client.
+
 ### Route map
 
-The start page sends the folder choice to `/api/game-files`, the server choice to `/api/select-server` and optional sign-in details to `/api/native-sign-in`.
+The start page sends the folder choice to `/api/game-files`, the server choice to `/api/select-server` and, on the ordinary gateway only, optional sign-in details to `/api/native-sign-in`.
 
 **Poll `/native/status.json` for readiness.** Without a launch ID, `/native/config.json` can replace the active launch. See the [HTTP and WebSocket reference](NATIVE-HTTP-API.md).
 
@@ -78,7 +84,10 @@ All routes use GET unless marked otherwise.
 | `/native` | `lib/native-app.js` | `308` redirect to `/native/`. |
 | `/native/` | `public/native/index.html` | Host page with `#canvas`, initially hidden `#draw` and `#status`. |
 | `/native/native.css` | `public/native/native.css` | Stage sizing, input and status layout. |
-| `/native/native-<name>.mjs` | `public/native/<name>.mjs` | Built-in `OWN` modules served as `text/javascript`. |
+| `/native/native-<name>.mjs` | `public/native/<name>.mjs` | Built-in `OWN` modules served as `text/javascript`. Five require [shared graphics mode](#shared-graphics-mode). |
+| `/native/multi.html` | `public/native/multi.html` | Shared host page on the dedicated gateway. |
+| `/native/native-multi.css` | `public/native/multi.css` | Shared host stylesheet on the dedicated gateway. |
+| `/native/?sharedGpu=1` | `public/native/index.html` | Exact child URL for the shared host. |
 | `/native/<file>` | `--native-app` or `SWG_NATIVE_APP` | Serves eligible top-level regular `.mjs`, `.js` and `.wasm` files found at startup. A change during opening or hashing can return `409` `{ error: 'changed' }`. |
 | `/native/config.json` | `lib/native-app.js`, `lib/native-width.js` | Starts or reuses a launch. With `X-SWG-Boot`, checks the existing launch without replacing it. |
 | `/native/status.json` | `lib/native-app.js` | Read-only launch state with `archivesConfigured`. Omits `bootId` and `memory64`. |
@@ -98,12 +107,12 @@ The built-in routes take precedence over app files. `/native/THIRD-PARTY-NOTICES
 
 The browser sends the launch’s `bootId` in `X-SWG-Boot` for settings and manifest requests. A stale ID can return `409`. Archive reads use separate file IDs.
 
-Servers using the **same game folder** can share saves within a browser profile and gateway origin. A server override strips old login addresses and ports from the launch copy, updates `login.cfg` and includes it last in `client.cfg`.
+On the ordinary gateway, servers using the **same game folder** can share saves within a browser profile and gateway origin. A server override strips old login addresses and ports from the launch copy, updates `login.cfg` and includes it last in `client.cfg`.
 
 <details>
 <summary><strong>Launch fields, configuration policies and sign-in</strong></summary>
 
-A ready `/native/config.json` includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace`, `udp` and `archives`. A new or matching launch includes `bootId`. Optional fields include `memory64`, `udpAllow`, `selectedServer` and `historicalNotUsed`. Both settings policies load the same compiled client.
+A ready `/native/config.json` includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace`, `udp` and `archives`. A new or matching launch includes `bootId`. Optional fields include `memory64`, `sharedGpu`, `udpAllow`, `selectedServer` and `historicalNotUsed`. Both settings policies load the same compiled client.
 
 **Selected installation (`source`).** `npm run classic` sets `followGame: true`. From `client.cfg`, the gateway follows case-insensitive `.cfg` and `.inc` includes in the installation root, up to 32 files of 1 MiB each. In `[SharedFile]`, the last `maxSearchPriority` in include order wins. It defaults to 20. Mounts can name server-specific TRE and TOC files.
 
@@ -111,7 +120,7 @@ A ready `/native/config.json` includes `edition`, `entry`, `present`, `cfgs`, `a
 
 **Launch identity.** Changing the profile namespace, arguments, detected Memory64 file identity, server or settings hashes changes the next launch ID. The entry script has a separate `ETag`.
 
-**Sign-in.** Launch arguments start with `--` and include `@historical.cfg` only when generated. Boot adds `@start_page_sign_in.cfg` for one-time sign-in and excludes it from saves.
+**Sign-in.** Launch arguments start with `--` and include `@historical.cfg` only when generated. On the ordinary gateway, boot adds `@start_page_sign_in.cfg` for one-time sign-in and excludes it from saves.
 
 </details>
 
@@ -120,7 +129,7 @@ A ready `/native/config.json` includes `edition`, `entry`, `present`, `cfgs`, `a
 
 Profile names combine `swg-v1-source-` or `swg-v1-historical-` with the first 12 hex digits of the resolved folder path’s SHA-256 hash.
 
-Browser storage keeps character layouts and options separate from the installation. `SWGUSERFS` mounts at `/swg` and skips saved root settings on restore. IDBFS mounts at `/profile-<profileNamespace>` with `/profile` pointing there, or directly at `/profile` without symlink support. See the [launch guide](NATIVE.md) to import profiles or recover layouts.
+Shared clients use [temporary profiles](SECURITY-ISOLATION.md#shared-client-profiles). The ordinary client saves character layouts and options in browser storage. `SWGUSERFS` mounts at `/swg` and skips saved root settings on restore. IDBFS mounts at `/profile-<profileNamespace>` with `/profile` pointing there, or directly at `/profile` without symlink support. See the [launch guide](NATIVE.md) to import profiles or recover layouts.
 
 </details>
 
@@ -152,9 +161,9 @@ The gateway skips missing optional files and mounts above the priority limit. A 
 <details>
 <summary><strong>Request origin, archive identity and relay limits</strong></summary>
 
-**Origin.** Native HTTP requires `127.0.0.1` at both ends and `Host: 127.0.0.1:<port>`. A supplied `Origin` must match `http://127.0.0.1:<port>`. Only `/native/` allows exceptions to the same-origin `Sec-Fetch-Site` check.
+**Origin.** Native HTTP requires `127.0.0.1` at both ends and `Host: 127.0.0.1:<port>`. A supplied `Origin` must match `http://127.0.0.1:<port>`. The `/native/` page and the enabled `/native/multi.html` host allow [limited navigation exceptions](SECURITY-ISOLATION.md#request-checks) to the `Sec-Fetch-Site` check.
 
-**Files.** Both archive routes require `X-SWG-Archive: range-v1`. The gateway [derives opaque IDs](../lib/native-app.js#L390-L396) from path, size, modification time and a local key. If the key is unavailable, it uses random IDs. The reader checks regular-file identity before and after disk reads. A change can return `409`. Older IDs can still identify unchanged files.
+**Files.** Both archive routes require `X-SWG-Archive: range-v1`. The gateway [derives opaque IDs](../lib/native-app.js#L403-L408) from path, size, modification time and a local key. If the key is unavailable, it uses random IDs. The reader checks regular-file identity before and after disk reads. A change can return `409`. Older IDs can still identify unchanged files.
 
 **Relay.** The relay checks each datagram. By default it permits loopback, RFC 1918 IPv4 addresses and `SWG_UDP_ALLOW` entries. Selecting a server switches to its IP and eligible learned or approved game addresses. Clients must mask WebSocket frames. UDP payloads can contain up to 65,507 bytes.
 
@@ -171,9 +180,9 @@ In a pinned catalog, `sha256` covers a prefix. The gateway validates the format 
 
 ## Browser-safe native modules (`public/native/*.mjs`)
 
-All **13** `.mjs` modules and `native.css` have reserved routes in [the gateway](../lib/native-app.js) (14 `OWN` entries).
+All **18** `.mjs` modules, two stylesheets and the shared host page have reserved routes in [the gateway](../lib/native-app.js) (21 `OWN` entries). The ordinary gateway serves 13 modules and `native.css`. The [shared graphics host](#shared-graphics-mode) adds five modules, its page and its stylesheet.
 
-[Boot preloads the performance module](../public/native/boot.mjs#L1743) for crash summaries, even if the gateway later stops. Opening the [files panel](../public/native/boot.mjs#L1103-L1104) loads both profile helpers.
+[Boot preloads the performance module](../public/native/boot.mjs#L1996) for crash summaries, even if the gateway later stops. On the ordinary gateway, opening the [files panel](../public/native/boot.mjs#L1263-L1264) loads both profile helpers.
 
 <details>
 <summary><strong>Module paths, routes, byte counts and exports</strong></summary>
@@ -183,7 +192,7 @@ The [module reference](NATIVE-MODULES.md) lists exports and tests. Use `globalTh
 | Source file | Route | Size | Exports | Role & wiring |
 | --- | --- | ---: | ---: | --- |
 | `public/native/audio-zones.mjs` | `/native/native-audio-zones.mjs` | 13,275 B | 6 | Audio parameters and footstep surfaces. Standalone. |
-| `public/native/boot.mjs` | `/native/native-boot.mjs` | 106,179 B | 10 | Host entry, launch, filesystem, relay and diagnostics. |
+| `public/native/boot.mjs` | `/native/native-boot.mjs` | 119,822 B | 10 | Host entry, launch, filesystem, relay and diagnostics. |
 | `public/native/frustum-hiz-cull.mjs` | `/native/native-frustum-hiz-cull.mjs` | 55,724 B | 39 | Frustum, depth pyramid and sort keys. Standalone. |
 | `public/native/haptics.mjs` | `/native/native-haptics.mjs` | 11,167 B | 2 | Gamepad rumble through `Module.SWGHAPTICS`. |
 | `public/native/stock.mjs` | `/native/native-stock.mjs` | 19,111 B | 3 | Stock settings and profile filters shared with Node. |
@@ -194,7 +203,12 @@ The [module reference](NATIVE-MODULES.md) lists exports and tests. Use `globalTh
 | `public/native/render-graph-v3.mjs` | `/native/native-render-graph-v3.mjs` | 91,754 B | 26 | Schema 3.0.0 and 23 passes. Standalone. |
 | `public/native/render-graph-v4.mjs` | `/native/native-render-graph-v4.mjs` | 94,503 B | 28 | Schema 4.0.0 and 23 passes. Standalone. |
 | `public/native/screenshots.mjs` | `/native/native-screenshots.mjs` | 11,835 B | 5 | Exports screenshots from `/swg/screenshots/`. |
-| `public/native/user-files.mjs` | `/native/native-user-files.mjs` | 38,335 B | 21 | Browser saves panel for `/native/#files`. |
+| `public/native/user-files.mjs` | `/native/native-user-files.mjs` | 38,501 B | 21 | Browser saves panel for `/native/#files`. |
+| `public/native/multi-host.mjs` | `/native/native-multi-host.mjs` | 22,614 B | 4 | Shared only. Manages client frames, focus and graphics sessions. |
+| `public/native/shared-gl.mjs` | `/native/native-shared-gl.mjs` | 21,691 B | 1 | Shared only. Routes WebGL 2 calls, separates render targets and presents each view. |
+| `public/native/shared-gl-pool.mjs` | `/native/native-shared-gl-pool.mjs` | 14,252 B | 1 | Shared only. Checks static data for exact matches and tracks references. |
+| `public/native/shared-gl-state.mjs` | `/native/native-shared-gl-state.mjs` | 19,255 B | 2 | Shared only. Restores bindings and draw state when clients switch. |
+| `public/native/shared-gl-storage.mjs` | `/native/native-shared-gl-storage.mjs` | 14,169 B | 1 | Shared only. Tracks complete buffer and texture uploads for reuse. |
 
 </details>
 
@@ -268,12 +282,13 @@ For a slow launch, [choose a check](TOOLS-CLI-REFERENCE.md) based on where the d
 | --- | --- | --- | --- |
 | `npm run build:classic` | `node native/build-classic.mjs` | Compile | Compile and verify the program pair. |
 | `npm run classic` | `node server.js --native-app native-app` | Server | Serve the compiled client on loopback. |
+| `npm run classic:multi` | `node server.js --shared-gpu --native-app native-app-multi` | Server | Serve the shared host at `/native/multi.html`. |
 | `npm start` | `node server.js` | Server | Start the gateway. Set `SWG_NATIVE_APP` to serve a compiled build. |
 | `npm test` | `node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-concurrency=6 test/*.test.js` | Synthetic tests | Run repository tests. |
 | `npm run pins` | `node tools/generate-native-pins.mjs` | Writes sidecars | Generate or validate archive pins. |
 | `npm run native:diag` | `node tools/native-diag.mjs` | Read-only loopback | Read status and UDP counters. |
 | `npm run native:bench` | `node tools/native-bench.mjs` | Synthetic loopback | Measure local HTTP and archive reads. |
-| `npm run native:modules` | `node tools/native-modules-check.mjs --strict` | Read-only | Audit all `13` `public/native/*.mjs` modules and `validateGraphV3()` / `validateGraphV4()`. |
+| `npm run native:modules` | `node tools/native-modules-check.mjs --strict` | Read-only | Audit all `18` `public/native/*.mjs` modules and `validateGraphV3()` / `validateGraphV4()`. |
 | `npm run native:graph` | `node tools/native-render-graph-summary.mjs --check` | Read-only | Check the v4 registry. |
 | `npm run native:summary` | `node tools/native-repo-summary.mjs --check` | Read-only | Count files and check routes, links and mirrors. |
 
