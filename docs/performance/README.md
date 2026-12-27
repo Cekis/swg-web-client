@@ -1,6 +1,6 @@
 # Inside the port
 
-[Project home](../../README.md) · [Documentation](../README.md) · [Measure a session](measurements.md)
+[Project home](../../README.md) · [Documentation](../README.md) · [Native vs. web](desktop-and-web.md) · [Measure a session](measurements.md)
 
 **Turn around in a crowded starport.** The mouse moves a few millimetres. The camera swings past a wall. A group of buildings enters view. Some models are already in memory. Others are still in an archive on your drive. At 60 FPS the client has about **16.67 ms** until the next frame.
 
@@ -32,7 +32,7 @@ Imagine the camera closes 20% of the remaining gap in one step at 60 Hz. Doing t
 
 ### Change the queue when a crowd enters view
 
-A sorted list can be cheap for four requests. The same strategy becomes expensive when thousands arrive together. The queue test compares the work of ordering the requests while checking that the same models win.
+A short list can be cheap to scan for four requests. The same strategy becomes expensive when thousands arrive together. The queue test compares the work of ordering the requests while checking that the same models win.
 
 ![The current queue takes a little longer at four requests and falls from 23.48 to 0.39 ms at 4,096 requests](../assets/detail-queue.svg)
 

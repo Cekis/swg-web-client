@@ -48,7 +48,7 @@ Log out in the game before stopping the gateway with <kbd>Ctrl</kbd> + <kbd>C</k
 
 Turn the camera toward a city. The C++ client decides which buildings appear, the gateway reads the requested parts of your archives, and the renderer translates the game’s draw calls to WebGL 2.
 
-[**Follow a frame through the port →**](docs/performance/README.md) · [What changed from desktop](docs/performance/runtime.md) · [How to measure it](docs/performance/measurements.md)
+[**Follow a frame through the port →**](docs/performance/README.md) · [Native vs. web](docs/performance/desktop-and-web.md) · [How to measure it](docs/performance/measurements.md)
 
 <details>
 <summary><strong>Other ways to start</strong></summary>

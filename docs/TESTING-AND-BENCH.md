@@ -92,6 +92,10 @@ A zero exit code means both `/native/status.json` and `/native/udp-stats.json` r
 | `ready=false` | Review the [client folder and startup requirements](NATIVE.md). |
 | Valid status, but no game traffic | Check the session and UDP counters during sign-in. A successful HTTP probe alone cannot confirm a game connection. |
 
+## Compare native and WebAssembly queue costs
+
+Use the [paired C++ replay](performance/world-streaming.md#replay-both-compiler-targets) to time the earlier and current model queues on Linux x86-64 and in Memory64. It needs no game folder, browser or server. For the visual comparison and its limits, see [native and web](performance/desktop-and-web.md#run-the-same-c-on-two-targets).
+
 ## Compare loopback timings
 
 `npm run native:bench` starts a temporary gateway on this computer, uses generated data and cleans up afterward. It measures HTTP requests for status, UDP statistics and archive byte ranges. It requires no running client.

@@ -1,6 +1,6 @@
 # From desktop C++ to a browser tab
 
-[Performance guide](README.md) · [Documentation](../README.md)
+[Performance guide](README.md) · [Native vs. web](desktop-and-web.md) · [Documentation](../README.md)
 
 The most revealing line in the port is [`while (!isOver())`](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1082-L1095). That loop can run for hours. Put it on the browser’s main thread and the page would stop handling input. Move it to a worker and a second problem appears. **When does the worker return to its own event loop so the browser can show the frame?**
 

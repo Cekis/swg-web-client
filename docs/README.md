@@ -16,7 +16,7 @@
 
 ## Follow a frame
 
-[**Take the illustrated tour →**](performance/README.md)
+[**Take the illustrated tour →**](performance/README.md) · [Compare native and web](performance/desktop-and-web.md)
 
 Follow a camera turn through a crowded starport. Each chapter pairs the design choice with source links, tradeoffs and a way to check it.
 

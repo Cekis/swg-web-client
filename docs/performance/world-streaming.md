@@ -112,7 +112,7 @@ The [detail test](../../native/app/tests/detail_wanted_test.cpp) compares agains
 
 ## Measure a queue burst
 
-This comparison times only the queue bookkeeping for a batch of unique object requests, from the first request until the queue empties. The original linear queue and the current header ran in the same standalone Memory64 program. Each used the same sequence of squared distances. The driver alternated which ran first and checked matching output.
+This comparison times only the queue bookkeeping for a batch of unique object requests, from the first request until the queue empties. The earlier browser port’s linear queue and the current header ran in the same standalone Memory64 program. Each used the same sequence of squared distances. The driver alternated which ran first and checked matching output.
 
 | Requests | Linear queue (µs) | Current queue (µs) |
 | ---: | ---: | ---: |
@@ -128,95 +128,41 @@ The table shows **median microseconds per batch** over seven paired samples afte
 
 The tiny batches were slightly slower. The index paid off in the larger cases. The 4,096-request row is a stress test. These timings exclude real file reads, appearance creation, rendering and browser scheduling. They cannot tell us how often a particular camera turn produces a large queue or how much frame time it saves.
 
-<details>
-<summary>Run a standalone comparison with Emscripten and Node.js</summary>
+### Replay both compiler targets
 
-Use a shell with `em++` from the [native toolchain](../../native/README.md#toolchain) and Node.js 24 or newer. Run this from the repository root. This compact replay uses the same request pattern and a linear reference queue. It uses the SDK’s standard library and runs directly in Node.js, so expect different absolute times. The program stops if the output checksums disagree.
+The first table uses the game’s STLport headers. This second experiment uses each toolchain’s **default standard library** so that a contributor can run both builds with just the SDK. The sample counts, object layout and timing environment differ. Compare columns within a run.
+
+On Linux x86-64, activate the [Emscripten SDK](../../native/README.md#toolchain) and run this from the repository root. Use Node.js 24 or newer, Python 3 and a host C++ toolchain.
 
 ```sh
-(
-  set -eu
-  dir=$(mktemp -d)
-  inc=native/source/engine/client/library/clientObject/src/shared/appearance
-  cat > "$dir/queue.cpp" <<'cpp'
-#include <algorithm>
-#include <chrono>
-#include <cstdio>
-#include <cstdlib>
-#include "DetailWanted.h"
-
-struct alignas(16) Object { unsigned long data[12]; } objects[4096];
-using Current = DetailWanted<Object>;
-using Entry = Current::Entry;
-
-struct Linear {
-    std::vector<Entry> entries;
-    void want(Object *object, int level, float distance) {
-        for (auto &e : entries)
-            if (e.item == object && e.level == level) {
-                e.distance = std::min(e.distance, distance);
-                return;
-            }
-        entries.push_back({object, level, distance});
-    }
-    bool takeNearest(Entry &e) {
-        if (entries.empty()) return false;
-        auto first = std::min_element(entries.begin(), entries.end());
-        e = *first;
-        entries.erase(first);
-        return true;
-    }
-};
-
-template<class Queue>
-double timeBatch(int n, int rounds, unsigned long long &sum) {
-    using Clock = std::chrono::steady_clock;
-    auto start = Clock::now();
-    unsigned seed = 30267;
-    sum = 0;
-    Queue q;
-    for (int r = 0; r < rounds; ++r) {
-        for (int i = 0; i < n; ++i) {
-            seed = seed * 1664525u + 1013904223u;
-            q.want(objects + i, 2, float((seed >> 9) % 1024));
-        }
-        Entry e;
-        for (int i = 0; i < n; ++i) {
-            if (!q.takeNearest(e)) std::abort();
-            sum = sum * 65599u + (e.item - objects) + e.level + unsigned(e.distance);
-        }
-        if (q.takeNearest(e)) std::abort();
-    }
-    return std::chrono::duration<double, std::micro>(Clock::now() - start).count() / rounds;
-}
-
-int main() {
-    std::puts("requests linear_us current_us");
-    for (int n : {4, 16, 64, 128, 512, 1024, 4096}) {
-        int rounds = std::max(1, std::min(50000, 1800000 / (n*n + 1)));
-        double a[7], b[7];
-        for (int i = -1; i < 7; ++i) {
-            unsigned long long x, y;
-            int count = i < 0 ? 1 : rounds;
-            int k = std::max(i, 0);
-            if (i % 2) b[k] = timeBatch<Current>(n, count, y);
-            a[k] = timeBatch<Linear>(n, count, x);
-            if (!(i % 2)) b[k] = timeBatch<Current>(n, count, y);
-            if (x != y) std::abort();
-        }
-        std::sort(a, a+7);
-        std::sort(b, b+7);
-        std::printf("%d %.4f %.4f\n", n, a[3], b[3]);
-    }
-}
-cpp
-  em++ -m64 -O2 -std=gnu++14 -I"$inc" "$dir/queue.cpp" -o "$dir/queue.cjs"
-  node "$dir/queue.cjs"
-  rm "$dir/queue.cpp" "$dir/queue.cjs" "$dir/queue.wasm"
-  rmdir "$dir"
-)
+CXX="$EMSDK/upstream/bin/clang++" NODE="$(command -v node)" \
+  bash native/app/tests/detail_wanted_bench.sh > detail-samples.csv
 ```
 
+The [script](../../native/app/tests/detail_wanted_bench.sh) prints medians to the terminal and writes **448 sample rows** plus a header to `detail-samples.csv`. The [driver](../../native/app/tests/detail_wanted_bench.cpp) seeds both queues with the same requests, drains them and checks the output. A mismatch stops the run.
+
+| Requests | x86-64 list | x86-64 current | Memory64 list | Memory64 current |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 0.028 | 0.033 | 0.066 | 0.050 |
+| 16 | 0.298 | 0.320 | 0.681 | 0.502 |
+| 64 | 2.83 | 3.18 | 8.98 | 6.26 |
+| 65 | 2.92 | 3.13 | 9.31 | 3.26 |
+| 128 | 8.78 | 6.39 | 35.10 | 6.60 |
+| 512 | 110.39 | 35.12 | 537.14 | 36.79 |
+| 1,024 | 406.31 | 77.55 | 2,092.03 | 80.68 |
+| 4,096 | 5,876.28 | 366.85 | 33,200.77 | 334.02 |
+
+**All times are median microseconds per batch.** The current queue uses a linear scan through 64 requests. The 65th can trigger the indexed queue. Repeated runs need not favor the new code at exactly that boundary.
+
+<details>
+<summary><strong>Build flags, repetitions and a second run</strong></summary>
+
+The test ran on a Ryzen 9 7950X under Linux. Both targets used the Clang 24 frontend from Emscripten 7.0.5 with `-O2`, 64-bit pointers and 16-byte entries. The WebAssembly module ran under Node.js 26.13.1. The test alternated target order over four runs. Each batch had two warm-ups and seven measured pairs per run. The driver also alternated which queue ran first.
+
+At 512 requests a separate rebuild measured 111.94 → 35.18 µs on x86-64 and 534.22 → 38.61 µs in Memory64. Both checks include only the queue. They exclude file reads, model creation, the graphics driver and display timing.
+
 </details>
+
+[See the 512-request chart and desktop comparison](desktop-and-web.md#run-the-same-c-on-two-targets)
 
 For a gameplay comparison, [repeat a playable session](../TESTING-AND-BENCH.md#confirm-a-playable-session) with the same camera path, display rate and graphics settings. Separate the first visit from the return trip. Record the slowest frames as well as typical ones. At 60 Hz the entire frame has about 16.7 ms. At 120 Hz it has about 8.3 ms. A single callback or terrain insertion can take time away from other work at either rate.
