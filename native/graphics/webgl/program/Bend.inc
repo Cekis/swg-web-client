@@ -61,14 +61,14 @@ static Ahead::Key const*source(Program const&r){
  return nullptr;
 }
 static void remember(Program&r,Ahead::Key const&k){
- if(!on||k.cloud)return;
+ if(!on||k.cloud||k.skyNoise)return;
  r.recipe=new BendRecipe{k,std::string((char const*)k.v,k.nv),std::string((char const*)k.p,k.np)};
  r.recipe->key.v=r.recipe->v.data();r.recipe->key.p=r.recipe->p.data();
 }
 static BendVariant*begin(Program&r,unsigned mask,double now){
  BendVariant*const v=new BendVariant{mask,0,0,0,0,nullptr,true,now+(asks?0.:1000.),r.bent};r.bent=v;
  Ahead::Key const*const k=source(r);
- if(!k||k->cloud)return v;
+ if(!k||k->cloud||k->skyNoise)return v;
  SwgGLSL vs,ps;ps.cubes=k->cubes;ps.volumes=k->volumes;
  if(!swg_convert_vs(vs,(unsigned char const*)k->v,k->nv)||!swg_convert_ps(ps,(unsigned char const*)k->p,k->np))return v;
  std::string t(vs.bytes,vs.used);

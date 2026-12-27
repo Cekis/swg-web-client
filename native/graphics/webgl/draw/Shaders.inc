@@ -337,6 +337,7 @@ bool fixedPipeline(StaticShader const&,Pass const&,bool,int*,int,int,unsigned,bo
 // untestedPrograms, off: a pass that never tests alpha gets a program without that test (SwgProgram.cpp, dropTest). The picture is
 // the same. Asked once, before the first link: a pass keeps the program it was linked with.
 extern "C" void swg_program_untested(bool);
+extern "C" GLuint swg_gradient_sky_link(char const*,const void*,size_t,char const*,const void*,size_t);
 struct Untested{
  static bool on(){static bool const v=[]{bool const b=ConfigFile::getKeyBool("ClientGraphics","untestedPrograms",false);fprintf(stderr,"SWG untestedPrograms %s\n",b?"on":"off");return b;}();return v;}
  explicit Untested(bool testEnabled){swg_program_untested(on()&&!testEnabled);}
@@ -354,8 +355,14 @@ static GLuint linkPair(ShaderImplementationPassVertexShader const&v,ShaderImplem
    isCloud=id!=0;
   }
   if(!id){
-  id=swg_program_link(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps.data,ps.length);
-  ++PerfBlock::links;
+   // Read once, before either a warm link or a demand link. A refused
+   // variant always falls through to the unmodified stock program.
+   static bool const skyNoise=ConfigFile::getKeyBool("ClientTerrain","skyNoise",false);
+   if(skyNoise&&!cubes&&!volumes)
+    id=swg_gradient_sky_link(v.m_fileName.getString(),v.m_text,v.m_textLength,
+      f.m_fileName.getString(),ps.data,ps.length);
+   if(!id)id=swg_program_link(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps.data,ps.length);
+   ++PerfBlock::links;
   }
   return id;
 }

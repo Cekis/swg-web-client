@@ -15,6 +15,7 @@ static_assert(sizeof(void*)==8, "64-bit client required");
 #include <time.h>
 #endif
 #include "CloudProgram.h"
+#include "SkyGradient.h"
 struct BendRecipe;struct BendVariant;
 namespace {
 struct Program {
@@ -125,9 +126,9 @@ static void dropTest(SwgGLSL&ps){
  if(!end||memchr(at,'\n',size_t(end-at))||strstr(end+1,from)){++kept;sayUntested();return;}
  memset(at,' ',size_t(end-at)+sizeof to-1);++freed;sayUntested();
 }
-static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char* pn,const void* p,size_t np,bool cloud){
+static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char* pn,const void* p,size_t np,bool cloud,bool skyNoise=false){
  error[0]=0;
- Ahead::Key key={v,nv,p,np,samplerCubes,samplerVolumes,cloud,untested};
+ Ahead::Key key={v,nv,p,np,samplerCubes,samplerVolumes,cloud,untested,skyNoise};
  if(Ahead::on){
   if(Ahead::Entry*e=Ahead::find(key)){
    if(Ahead::starting)return !e->failed;
@@ -143,6 +144,7 @@ static GLuint swgLinkInternal(const char* vn,const void* v,size_t nv,const char*
  if((ps.cubes&ps.volumes)||((ps.cubes|ps.volumes)>>16)){fail("invalid sampler dimensions");return 0;}
  if(!(cloud?CEdge::vertex(vs,(const unsigned char*)v,nv):swg_convert_vs(vs,(const unsigned char*)v,nv))){fail("VS %.180s: %s",vn?vn:"?",vs.error);return 0;}
  if(!swg_convert_ps(ps,(const unsigned char*)p,np)){fail("PS %.180s: %s",pn?pn:"?",ps.error);return 0;}
+ if(skyNoise&&!SkyGradient::apply(ps))return 0;
  for(int i=0;i<16;i++){
   if(ps.samplers[i]&&(((ps.volumes>>i&1)&&ps.samplers[i]!=4)||((ps.cubes>>i&1)&&ps.samplers[i]!=3))){
    fail("sampler dimension mismatch at s%d",i);return 0;
@@ -303,6 +305,10 @@ extern "C" void swg_program_forget_all(){
  memset(fog,0,sizeof fog);error[0]=0;
 }
 
+extern "C" GLuint swg_gradient_sky_link(char const*vn,const void*v,size_t nv,char const*pn,const void*p,size_t np){
+ if(samplerCubes||samplerVolumes||!SkyGradient::identify(vn,pn,p,np))return 0;
+ return swgLinkInternal(vn,v,nv,pn,p,np,false,true);
+}
 extern "C" GLuint swg_cloud_link(char const*vn,const void*v,size_t nv,char const*pn,const void*p,size_t np){
  if(!CEdge::cloud(vn,v,nv,pn,p,np)||samplerCubes||samplerVolumes)return 0;
  return swgLinkInternal(vn,v,nv,pn,p,np,true);

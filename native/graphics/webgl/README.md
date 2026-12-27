@@ -24,6 +24,36 @@ If installed, `glslangValidator` checks both generated shaders. A successful run
 
 [Test script](tests/classic_vertex_test.sh) · [Test cases](tests/classic_vertex_test.cpp) · [Vertex translator](translator/Vertex.cpp) · [Material passes](draw/Shaders.inc)
 
+## Optional sky gradient dithering
+
+At dawn or dusk, an 8-bit sky gradient can show visible bands. To try a fine, stable pattern between colour steps, add this entry to the active client configuration before starting Classic.
+
+```ini
+[ClientTerrain]
+skyNoise=1
+```
+
+The default is off. Set `skyNoise=0` and restart to return to the original shader. The setting is read once at the first program link. It only affects the stock gradient sky pair with a recognised pixel program. A custom pixel shader, a different resource path or a failed variant link uses the ordinary translation. The pattern adds less than one colour step to the RGB channels after fog and leaves alpha unchanged.
+
+For a visual check, compare the same sky and camera twice at native resolution. Inspect a smooth section of the sky for banding, then move the camera and check that the pattern stays fixed on screen. Also inspect clouds, water and text, which should look unchanged.
+
+Run this optional host check from the repository root. It uses a synthetic constant-colour shader and requires a C++14 compiler. It checks the program filter and generated source. If available, `glslangValidator` also checks the fragment shader.
+
+```bash
+(
+  set -eu
+  base=native/graphics/webgl
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' EXIT
+  "${CXX:-c++}" -std=gnu++14 -I"$base/translator" \
+    "$base/tests/sky_gradient_test.cpp" "$base/translator/Pixel.cpp" -o "$scratch/sky"
+  "$scratch/sky" > "$scratch/gradient.frag"
+  if command -v glslangValidator >/dev/null; then
+    glslangValidator "$scratch/gradient.frag"
+  fi
+)
+```
+
 ## Compile the wasm64 archives
 
 Complete the [first Classic build](../../README.md#first-build) and load the [same SDK environment](../../README.md#set-up-each-new-shell) in your shell. This check reuses the frozen headers and compiler flags. It writes to `native/build64/renderer-check/` without changing the playable client.
