@@ -96,7 +96,7 @@ Keep `SwgClient.mjs` and `SwgClient.wasm` from the same build together. The `--g
 
 **This check requires a patched installation, an account and a reachable server.**
 
-1. Run `npm run classic`. In a browser that supports shared Memory64, open the address printed by the gateway.
+1. Run `npm run classic`. Open the link beside **SWG Web Client** in a browser that supports shared Memory64.
 2. Select your game folder, wait for **Game files ready** and sign in. Confirm that the world appears.
 3. Open your inventory, walk into a new area, turn the camera and return. Repeat the walk. Note where a pause starts and whether it recurs.
 4. Log out and stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Restart it and check that it remembers your folder.

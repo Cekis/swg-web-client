@@ -30,10 +30,10 @@ A successful build creates `native-app/SwgClient.mjs` and `native-app/SwgClient.
 
 ## Connect to a server
 
-1. Open the address from the terminal, usually `http://127.0.0.1:8787/`.
+1. In Chrome or Edge, open the link beside **SWG Web Client** in the terminal, usually `http://127.0.0.1:8787/`.
 2. Select **Choose client folder** and open the SWG installation that contains `client.cfg` and your server’s archives.
 3. Select **Use folder**. When **Game files ready** appears, check the path below it.
-4. Enter the **Server address** and **Login port**. To use your installation’s local server settings, leave both fields blank on a fresh gateway.
+4. For a public server, enter the **Server address** and UDP **Login port** your server operator provides. For a local server, leave both fields blank on a fresh gateway to use your installation’s settings.
 5. Enter your account details, or leave both account fields blank to log in inside the game. Select **Sign in** to open `/native/`.
 
 All tabs share the server selection. Clearing the fields keeps the last server active. [Restart the gateway](docs/PLAYING.md#switch-servers) to use the login settings from your installation again.

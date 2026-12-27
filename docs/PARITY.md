@@ -8,7 +8,7 @@ Classic runs the original C++ client in the browser. You’ll need a complete SW
 
 ## What you can try
 
-[Build Classic](../native/README.md), then run `npm run classic` from the repository root. Open **SWG Web Client** in Chrome or Edge. Classic requires shared 64-bit WebAssembly memory (Memory64) and WebGL 2.
+[Build Classic](../native/README.md), then run `npm run classic` from the repository root. In Chrome or Edge, open the link beside **SWG Web Client** in the terminal. Classic requires shared 64-bit WebAssembly memory (Memory64) and WebGL 2.
 
 1. Select **Choose client folder**, open the folder containing `client.cfg` and select **Use folder**. Your settings can reference [patches with server-specific filenames](NATIVE.md) through local includes.
 2. For a public server, enter its address and UDP login port even if `login.cfg` lists them. Blank fields on a fresh gateway use the installation’s settings under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).

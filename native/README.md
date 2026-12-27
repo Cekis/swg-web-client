@@ -90,7 +90,9 @@ Start the gateway and leave the terminal open.
 npm run classic
 ```
 
-For files stored elsewhere, use `node server.js --native-app "/path/to/app"`. Open **SWG Web Client** in Chrome or Edge and follow [Playing and settings](../docs/PLAYING.md).
+If the build is outside `native-app/`, use `node server.js --native-app "/path/to/app"` instead.
+
+The terminal prints two links. Open **SWG Web Client** in Chrome or Edge, usually at `http://127.0.0.1:8787/`. [Choose your game folder](../docs/PLAYING.md#game-files) and [sign in](../docs/PLAYING.md#server-and-sign-in). The **Native client** link skips setup and uses the current selection.
 
 Run `npm test` for repository checks. The build itself [tests the Memory64 XML parser](third_party/check-libxml2-wasm64.sh). Both checks work without game files or a running gateway.
 
