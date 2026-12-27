@@ -1,20 +1,20 @@
 # SWG Web Client
 
-Classic runs the Star Wars Galaxies C++ client in a browser using 64-bit WebAssembly and WebGL 2. A local Node.js gateway reads your game folder and connects you to your server.
+Classic runs the Star Wars Galaxies C++ client in a browser using 64-bit WebAssembly and WebGL 2. A local Node.js gateway reads the game assets from your SWG installation and connects to your server.
 
-[Download the illustrated Classic guide](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip) for offline reading. Extract the ZIP and open `index.html` to search the guide and enlarge diagrams.
+[Download the illustrated field guide](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip) or [read the documentation on GitHub](docs/README.md). To use the guide offline, extract the ZIP and open `index.html`.
 
 ## Requirements
 
-- Linux or WSL2 for the build, with Node.js 24 or later, Emscripten 7.0.5, Python 3.10 or later and libclang.
-- A recent Chrome or Edge browser with shared Memory64 support.
-- Your own SWG installation, patched for the server you want to join. This repository does not include game assets.
+- **Game files.** Update your SWG installation with your server’s launcher.
+- **Browser.** Use a recent version of Chrome or Edge with shared Memory64 support.
+- **Build tools.** Use Linux or WSL2 with Node.js 24 or later, Emscripten 7.0.5, Python 3.10 or later and libclang.
 
-If you already built the client, run `npm run classic` in the checkout and open the address printed in the terminal.
+If you’ve already built Classic, run `npm run classic` in the repository root and [connect to a server](#connect-to-a-server).
 
 ## Build Classic
 
-Follow the [toolchain setup](native/README.md#toolchain) and activate the SDK in your shell. Use a case-sensitive filesystem and paths without spaces.
+[Install the toolchain and activate the SDK](native/README.md#toolchain). Choose a case-sensitive Linux filesystem and keep spaces out of the checkout and SDK paths.
 
 ```bash
 git clone https://github.com/Cekis/swg-web-client.git
@@ -24,39 +24,39 @@ npm run build:classic
 npm run classic
 ```
 
-The build creates `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm`. The gateway prints the address to open. Leave that terminal running.
+A successful build creates `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm`. The last command starts the gateway. Leave the terminal open while you play.
 
-[When to rebuild](native/README.md#rebuilds) · [If the build stops](native/README.md#if-the-build-stops)
+[Diagnose a failed build](native/README.md#if-the-build-stops) or [check when to rebuild](native/README.md#rebuilds).
 
 ## Connect to a server
 
-Your installation supplies the game assets. The local gateway reads those files and relays the connection to your server.
+1. Open the address from the terminal, usually `http://127.0.0.1:8787/`.
+2. Select **Choose client folder** and open the SWG installation that contains `client.cfg` and your server’s archives.
+3. Select **Use folder**. When **Game files ready** appears, check the path below it.
+4. Enter the **Server address** and **Login port**. To use your installation’s local server settings, leave both fields blank on a fresh gateway.
+5. Enter your account details, or leave both account fields blank to log in inside the game. Select **Sign in** to open `/native/`.
 
-1. Open the printed address, usually `http://127.0.0.1:8787/`, in a recent Chrome or Edge with shared Memory64 support.
-2. Select **Choose client folder**. Open the folder containing `client.cfg` and your server’s game archives. Select **Use folder** and wait for **Game files ready**.
-3. Enter the **Server address** and **Login port**. On a fresh gateway you can leave both blank to use the installation’s login settings.
-4. Enter your account details and select **Sign in**. Classic opens at `/native/`. If you prefer the in-game login screen, leave both account fields empty.
+All tabs share the server selection. Clearing the fields keeps the last server active. [Restart the gateway](docs/PLAYING.md#switch-servers) to use the login settings from your installation again.
 
 Log out in the game before stopping the gateway with `Ctrl+C`.
 
 ## Other ways to start
 
-`npm run classic` runs `node server.js --native-app native-app`. Point `--native-app` at another build directory to use an existing build. On Windows, [Start Web Client.cmd](Start%20Web%20Client.cmd) detects the two files under `native-app/`.
+`npm run classic` runs `node server.js --native-app native-app`. To reuse a build elsewhere on disk, pass its directory to `--native-app`. On Windows, [Start Web Client.cmd](Start%20Web%20Client.cmd) detects the two files under `native-app/`.
 
-Running `node server.js` without a configured native build starts the [separate JavaScript client](docs/PLAYING.md#legacy-javascript-client). That client uses Three.js, needs `sku0_client.toc` with its archives and supports a subset of gameplay with blank passwords.
+Running `node server.js` without a configured native build starts the [legacy JavaScript client](docs/PLAYING.md#legacy-javascript-client). It uses Three.js, requires `sku0_client.toc` with its archives and supports a subset of gameplay with blank passwords.
 
 ## Documentation
 
-- [Build instructions](native/README.md) and [troubleshooting](docs/NATIVE.md#troubleshooting)
-- [Sign-in, controls and settings](docs/PLAYING.md), [4K setup](docs/PLAYING.md#set-up-4k) and [server selection](docs/PLAYING.md#switch-servers)
-- [Current support](docs/PARITY.md) and [gateway isolation](docs/SECURITY-ISOLATION.md)
-- [Architecture](docs/ARCHITECTURE-64BIT.md) and [performance](docs/performance/README.md)
-- [All documentation](docs/README.md)
+- [Controls and settings](docs/PLAYING.md#controls-and-settings) and [4K setup](docs/PLAYING.md#set-up-4k)
+- [Troubleshooting](docs/NATIVE.md#troubleshooting) and [known limitations](docs/PARITY.md)
+- [Client architecture](docs/ARCHITECTURE-64BIT.md) and [network and file access](docs/SECURITY-ISOLATION.md)
+- [Changes from the desktop client](docs/performance/changes.md) and [performance measurements](docs/performance/measurements.md)
 
 ## Contribute
 
-Run `npm test` from the checkout root before sending changes. The default suite runs without a game installation or a live server. See [tests and benchmarks](docs/TESTING-AND-BENCH.md).
+Run `npm test` from the repository root before submitting a change. The default suite runs without a game installation or a live server. See [Tests and benchmarks](docs/TESTING-AND-BENCH.md).
 
 ## Third-party licenses and notices
 
-[Third-party notices](THIRD-PARTY-NOTICES.txt) cover the native libraries, runtime and JavaScript dependencies. [GNU LGPL 2.1](COPYING.LGPLv2.1) applies to FFmpeg. The Three.js license ships in `node_modules/three/LICENSE` after `npm ci`. The Windows portable package includes that license and Node.js’s `runtime/LICENSE`.
+[Third-party notices](THIRD-PARTY-NOTICES.txt) cover the native libraries, runtime and JavaScript dependencies. [GNU LGPL 2.1](COPYING.LGPLv2.1) applies to FFmpeg. After `npm ci`, the Three.js license is in `node_modules/three/LICENSE`. The Windows portable package includes that license and Node.js’s `runtime/LICENSE`.

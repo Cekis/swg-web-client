@@ -66,10 +66,20 @@ test('native-repo-summary --check contract mentions OWN routes in USAGE and docs
   assert.match(help.stdout, /--check[\s\S]*OWN routes/i);
 
   const cliRef = readFileSync(join(REPO_ROOT, 'docs/TOOLS-CLI-REFERENCE.md'), 'utf8');
-  assert.match(cliRef, /`--check` — Gate mode:[\s\S]{0,140}OWN` routes/);
+  const options = cliRef.split('### Check repository links and routes')[1]?.split(/^#/m)[0];
+  assert.ok(options, 'expected repository checks in the command guide');
 
   const benchDoc = readFileSync(join(REPO_ROOT, 'docs/TESTING-AND-BENCH.md'), 'utf8');
-  assert.match(benchDoc, /exits `0` in `--check` mode only when[\s\S]{0,140}OWN` routes exist/);
+  const steps = benchDoc.split('## Check the source tree')[1]?.split(/^#/m)[0];
+  assert.ok(steps, 'expected source tree checks in the test guide');
+  for (const section of [options, steps]) {
+    assert.match(section, /`npm run native:summary`[^.\n]*`--check`/);
+    assert.match(section, /(?:Success|Exit code `0`) requires/i);
+    assert.match(section, /working local links/);
+    assert.match(section, /no symlinks/);
+    assert.match(section, /valid source mirrors/);
+    assert.match(section, /`OWN` routes[^\n]*valid (?:backing )?files/);
+  }
 });
 
 test('parseArgs helpers redact credentials and file URLs directly before throwing', () => {

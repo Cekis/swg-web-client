@@ -168,7 +168,10 @@ test('TOOLS-CLI-REFERENCE.md, SECURITY-ISOLATION.md and TESTING-AND-BENCH.md ref
   assert.ok(nativeModules.includes('opfs-import.mjs'));
 
   const cli = readUtf8('docs/TOOLS-CLI-REFERENCE.md');
-  assert.match(cli, /`validateGraphV3\(\)`[\s\S]{0,20}`validateGraphV4\(\)`/);
+  const validators = /\b(?:calls|runs) `validateGraphV3\(\)` (?:and|\/) `validateGraphV4\(\)` when (?:exported|a module exports them)\b/;
+  const moduleOptions = cli.split('### Audit native browser modules')[1]?.split(/^#/m)[0];
+  assert.ok(moduleOptions, 'expected module audit instructions');
+  assert.match(moduleOptions, validators);
   assert.match(cli, /`--base-indices <file>`/);
 
   const sec = readUtf8('docs/SECURITY-ISOLATION.md');
@@ -176,8 +179,9 @@ test('TOOLS-CLI-REFERENCE.md, SECURITY-ISOLATION.md and TESTING-AND-BENCH.md ref
   assert.ok(sec.includes('`/native/native-opfs-import.mjs`'));
 
   const tb = readUtf8('docs/TESTING-AND-BENCH.md');
-  assert.match(tb, /`validateGraphV3\(\)` \/ `validateGraphV4\(\)`/);
-  assert.match(tb, /runs `validateGraphV3\(\)` \/\s*`validateGraphV4\(\)` when exported/);
+  const moduleStep = tb.split('\n').find(line => line.includes('`npm run native:modules`'));
+  assert.ok(moduleStep, 'expected a test step for native:modules');
+  assert.match(moduleStep, validators);
 });
 
 test('all audited non-JS repo assets contain zero host paths, emails, or credential prefixes', () => {

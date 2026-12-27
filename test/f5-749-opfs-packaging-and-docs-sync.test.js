@@ -126,9 +126,13 @@ test('F5-749: module count, OWN table order, opfs-import exports, and fileSha256
   // docs/TESTING-AND-BENCH.md
   const tb = readUtf8('docs/TESTING-AND-BENCH.md');
   assert.doesNotMatch(tb, /\b10-module\b/);
-  assert.ok(tb.includes(`for the ${moduleCount}-module \`public/native/\` reference`));
-  assert.ok(tb.includes(`On the current ${moduleCount}-module set documented in [NATIVE-MODULES.md](NATIVE-MODULES.md)`));
-  assert.ok(tb.includes(`passes \`${moduleCount}/${moduleCount}\` modules`));
+  const audit = tb.split('## Check the source tree')[1]?.split(/^#/m)[0];
+  assert.ok(audit, 'expected browser module audit results');
+  const result = audit.split('\n').find(line => line.includes('](NATIVE-MODULES.md)'));
+  assert.ok(result, 'expected a link to the module inventory');
+  assert.ok(result.includes('`public/native/`'));
+  assert.match(result, new RegExp(`\\b${moduleCount} (?:browser )?modules\\b`));
+  assert.ok(result.includes(`\`${moduleCount}/${moduleCount}\``));
 
   // docs/NATIVE-HTTP-API.md
   const httpDoc = readUtf8('docs/NATIVE-HTTP-API.md');

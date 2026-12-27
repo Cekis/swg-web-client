@@ -1,6 +1,8 @@
 # Classic browser modules
 
-The browser hands control to the game in [`boot.mjs`](../public/native/boot.mjs#L1693). If a launch stalls, trace the last request that succeeded. If the game is running, check its frame counters or saved files below. For installation and sign-in, see [running Classic](NATIVE.md).
+The gateway serves 13 browser modules. Three load on every normal launch. [`boot.mjs`](../public/native/boot.mjs#L1693) starts the C++ client, `perf.mjs` supplies diagnostics and `haptics.mjs` handles gamepad vibration.
+
+If startup stalls, trace the requests in the browser’s Network panel. For installation and sign-in, see [running Classic](NATIVE.md).
 
 ![Of 13 built-in modules, boot, perf and haptics are on the normal startup path. Screenshots, two profile tools and the archive cache load under specific conditions. Six other modules stay outside Classic page startup.](assets/module-imports.svg)
 
@@ -20,7 +22,7 @@ The browser hands control to the game in [`boot.mjs`](../public/native/boot.mjs#
 <details>
 <summary>Match a source file to its gateway URL</summary>
 
-[The game page](../public/native/index.html) at `/native/` requests `/native/native-boot.mjs` and `/native/native.css`. The [gateway route map](../lib/native-app.js#L52-L67) reserves all 13 module URLs and the stylesheet. A file with the same name in the build directory cannot replace one of these responses.
+[The game page](../public/native/index.html) at `/native/` requests `/native/native-boot.mjs` and `/native/native.css`. The [gateway route map](../lib/native-app.js#L52-L67) reserves all 13 module URLs and the stylesheet. Files with the same names in the build directory cannot override them.
 
 | Source file | Gateway route |
 | --- | --- |
@@ -38,7 +40,7 @@ The browser hands control to the game in [`boot.mjs`](../public/native/boot.mjs#
 | `public/native/render-graph-v3.mjs` | `/native/native-render-graph-v3.mjs` |
 | `public/native/render-graph-v4.mjs` | `/native/native-render-graph-v4.mjs` |
 
-Modules use `text/javascript`. The stylesheet `public/native/native.css` uses `text/css`.
+The gateway serves modules as `text/javascript` and the stylesheet `public/native/native.css` as `text/css`.
 
 </details>
 
@@ -46,18 +48,18 @@ Modules use `text/javascript`. The stylesheet `public/native/native.css` uses `t
 
 ### `public/native/boot.mjs` — `/native/native-boot.mjs`
 
-Open the browser’s Network panel and reload `/native/`. Follow the [startup code](../public/native/boot.mjs#L1693) from `public/native/index.html` and stop at the first failed step.
+Open the Network panel and reload `/native/`. Starting at `public/native/index.html`, follow the [launch sequence](../public/native/boot.mjs#L1693) to the first failed step.
 
-1. **Confirm the selection.** `/native/config.json` supplies the launch ID, configuration names, server, profile and entry file. If the folder changes as the game starts, check the selection and reload.
-2. **Check the game files.** Inspect `/native/archive/manifest` for missing archives. Confirm that the configured loader, usually `SwgClient.mjs`, and `SwgClient.wasm` came from the same [Classic build](../native/README.md).
-3. **Restore the profile.** The page checks the selection again. With `SWGUSERFS` and a profile namespace it mounts persistent files at `/swg`. Startup settings come from the selected installation. With `IDBFS`, registry data persists in IndexedDB under `/profile`.
-4. **Register the catalog.** [Archive binding](../public/native/boot.mjs#L34-L96) registers each entry once and stops if the sealed count differs. At this stage the client needs names, sizes and IDs. It requests the actual bytes as it plays.
-5. **Hand off to C++.** The page checks the selection once more before `callMain()`. If the game opens but cannot reach a galaxy, follow [the relay](NATIVE-HTTP-API.md#websocket-udp-relay-udp).
+1. **Confirm the selection.** `/native/config.json` supplies the launch ID (`bootId`), configuration names, server, profile and entry file. If the folder changed during startup, check your selection and reload.
+2. **Check the game files.** Inspect `/native/archive/manifest` for missing archives. The configured loader, usually `SwgClient.mjs`, and `SwgClient.wasm` must come from the same [Classic build](../native/README.md).
+3. **Restore the profile.** The page rechecks the selection. With `SWGUSERFS` and a profile namespace, it restores saved files under `/swg`. Startup settings come from your installation. With `IDBFS`, the registry under `/profile` persists in IndexedDB.
+4. **Register the catalog.** [Archive binding](../public/native/boot.mjs#L34-L96) registers names, sizes and IDs once. The sealed count must match the number of entries. The game requests the bytes as it needs them.
+5. **Hand off to C++.** The page confirms the selection again before calling `callMain()`. If the game opens but cannot reach a galaxy, [trace the relay](NATIVE-HTTP-API.md#websocket-udp-relay-udp).
 
 <details>
 <summary>Check a rejected catalog or a mismatched file count</summary>
 
-For `cannot seal archive catalog`, count entries in `files` and, if present, `playerFiles` in the [HTTP API](NATIVE-HTTP-API.md) manifest. The sealed count must equal their sum. A successful launch reports that total as `archiveCount`.
+If you see `cannot seal archive catalog`, count all entries in `files` and any in `playerFiles` in the [HTTP API](NATIVE-HTTP-API.md) manifest. The sealed count must equal that total. A successful launch reports it as `archiveCount`.
 
 | Field | Accepted input |
 | --- | --- |
@@ -86,9 +88,9 @@ For `cannot seal archive catalog`, count entries in `files` and, if present, `pl
 
 ### `public/native/haptics.mjs` — `/native/native-haptics.mjs`
 
-If a gamepad responds without vibrating, call `isSupported(index)` to check that pad for `dual-rumble`. Calling `isSupported()` checks for any compatible pad. The page attaches the [controller](../public/native/haptics.mjs) to `Module.SWGHAPTICS` before `callMain()`. Play continues without vibration.
+The page attaches the [controller](../public/native/haptics.mjs) to `Module.SWGHAPTICS` before `callMain()`. If a gamepad responds without vibrating, call `isSupported(index)` to check that pad for `dual-rumble`. Use `isSupported()` to check all connected pads. Play continues without vibration.
 
-`rumble(index, weakMagnitude, strongMagnitude, durationMs)` also accepts an options object. Valid indices are 0–63. The controller clamps motor strength to 0–1 and duration to 0–5,000 ms.
+Call `rumble(index, weakMagnitude, strongMagnitude, durationMs)` or pass an options object. Valid indices run from 0 to 63. The controller limits motor strength to 0–1 and duration to 0–5,000 ms.
 
 <details>
 <summary>Tests and exports for haptics.mjs</summary>
@@ -102,9 +104,9 @@ If a gamepad responds without vibrating, call `isSupported(index)` to check that
 
 ### `public/native/screenshots.mjs` — `/native/native-screenshots.mjs`
 
-If the browser blocks a download, look in [saved files](#import-and-browse-profiles) before taking another screenshot. The [exporter](../public/native/screenshots.mjs) requires persistent storage and waits for a completed write directly under `/swg/screenshots/`.
+If the browser blocks a download, check [saved files](#import-and-browse-profiles) before taking another screenshot. The [exporter](../public/native/screenshots.mjs) requires persistent storage and waits for `SWGUSERFS` to finish writing an image directly under `/swg/screenshots/`.
 
-Use a name such as `screenshots/shot01.tga`. Accepted extensions are `.tga`, `.bmp`, `.jpg` and `.jpeg`. The default limit is 64 MiB per file. The page revokes temporary download URLs after 60 seconds.
+A path such as `screenshots/shot01.tga` is valid. The exporter accepts `.tga`, `.bmp`, `.jpg` and `.jpeg` files up to 64 MiB each by default. The page revokes temporary download URLs after 60 seconds.
 
 <details>
 <summary>Tests and exports for screenshots.mjs</summary>
@@ -120,9 +122,9 @@ Use a name such as `screenshots/shot01.tga`. Accepted extensions are `.tga`, `.b
 
 ### `public/native/perf.mjs` — `/native/native-perf.mjs`
 
-**Recording is off by default.** The page [preloads the recorder](../public/native/boot.mjs#L1743) so it can still summarize a graphics failure if the gateway stops. You can inspect startup and display counters without starting a recording.
+**Recording is off by default.** You can still inspect startup and display counters. The page [preloads the recorder](../public/native/boot.mjs#L1743) so it can summarize a graphics failure even if the gateway stops.
 
-**Slow startup.** In the browser console, inspect `globalThis.__swgBootTelemetry` for file counts and profile mode. Use its `stages` object to compare the [seven stage timers](../public/native/boot.mjs#L511-L520).
+**If startup is slow**, inspect `globalThis.__swgBootTelemetry` in the browser console. It reports file counts, profile mode and [seven timers](../public/native/boot.mjs#L511-L520) under `stages`.
 
 | Where time went | Fields in `stages` |
 | --- | --- |
@@ -131,18 +133,22 @@ Use a name such as `screenshots/shot01.tga`. Accepted extensions are `.tga`, `.b
 | Reading settings and restoring the profile | `cfgsMs`, `profileMs` |
 | Registering game files | `archiveBindMs` |
 
-**Frozen picture.** Read `globalThis.__swgScreenSnapshot?.()` twice, a few seconds apart. Compare samples only if their `id` matches. A rising `shown` count means presentation continues. A rising `failed` count points to a presentation error. A missing reader or `null` gives you no usable sample.
+**If the picture freezes**, call `globalThis.__swgScreenSnapshot?.()` twice, a few seconds apart. Compare samples with the same `id`. A rising `shown` count means presentation continues. A rising `failed` count indicates a presentation error.
 
-**Uneven motion.** Open `/native/?perf=1` to [start recording](../public/native/boot.mjs#L1513-L1540). Check `src` before comparing results. `engine` measures game frames and `page` measures browser animation callbacks. Neither measures GPU time.
+The page connects the reader in `draw` mode. If the reader is missing or returns `null`, these counters cannot tell you whether frames are arriving.
 
-On loopback the [recorder](../public/native/perf.mjs) posts batches to `/native/perf`. The gateway writes to `runtime/perf/` by default. On other hosts, open **Frame stats** and choose **Download records** to save up to 20,000 recent records. See the [performance guide](performance/README.md) for comparison methods.
+**If motion is uneven**, open `/native/?perf=1` to [start recording](../public/native/boot.mjs#L1513-L1540). Check `src` before comparing results. The `engine` source measures game frames and `page` measures browser animation callbacks. Neither measures GPU time.
+
+On loopback, the [recorder](../public/native/perf.mjs) posts batches to `/native/perf`. The gateway saves them in `runtime/perf/` by default.
+
+Open **Frame stats** and choose **Download records** to save up to 3,600 recent one-second samples. On other hosts a separate buffer holds up to 20,000 records, including events. See the [performance guide](performance/README.md) for comparison methods.
 
 <details>
 <summary>Interpret the frame statistics and engine data</summary>
 
-The recorder normally samples once a second. `frameStats` reports the median, 99th percentile and maximum in milliseconds. `over33` counts frames strictly above 33.4 ms and `over100` counts frames strictly above 100 ms. A single long pause can raise the maximum while the median stays steady.
+The recorder normally samples once a second. For each interval, `frameStats` reports the median, 99th percentile and longest frame in milliseconds. A single pause can raise the maximum while leaving the median steady. The counters `over33` and `over100` count frames strictly above 33.4 ms and 100 ms respectively.
 
-The [version 1 engine block](../public/native/perf.mjs#L24-L53) has a 48-byte header and three circular arrays for frame, game and presentation times. Capacity must be a power of two from 64 through 65,536. Presentation can include the wait for refresh. The optional parts block adds per-task timings and counters.
+The [version 1 engine block](../public/native/perf.mjs#L24-L53) contains a 48-byte header and three circular arrays for frame, game and presentation times. Capacity must be a power of two from 64 through 65,536. Presentation time can include the wait for refresh. The optional parts block adds per-task timings and counters.
 
 </details>
 
@@ -164,18 +170,18 @@ The [version 1 engine block](../public/native/perf.mjs#L24-L53) has a 48-byte he
 
 ### `public/native/profile-import.mjs` — `/native/native-profile-import.mjs`
 
-Open `/native/#files` to pause startup and review the import before the game uses the files.
+Open `/native/#files` to pause startup and review a profile folder before importing it into this browser.
 
-1. Choose **Import profile folder**. The [importer](../public/native/profile-import.mjs) reads the source folder and prepares a plan without changing those files.
-2. Review the byte total and the counts of accepted, skipped and rejected files. Choose **Import selected folder** to write accepted files to this browser profile.
+1. Choose **Import profile folder**. The [importer](../public/native/profile-import.mjs) reads the folder and prepares a plan. It leaves the original files untouched.
+2. Review the total size and the counts of accepted, skipped and rejected files. Choose **Import selected folder** to copy the accepted files into this browser profile.
 3. When the import finishes, choose **Continue to game**.
 
-**Skipped layout?** The `skip-newer` policy keeps the browser copy unless both timestamps are known and the imported file is newer.
+If a layout is missing after import, compare the timestamps. The default `skip-newer` policy keeps the browser copy unless both timestamps are known and the incoming file is newer.
 
 <details>
 <summary>Check which files and folder sizes the importer accepts</summary>
 
-Under `profiles/`, the importer accepts layouts (`.uis`), chat windows (`.cht`) and other [supported profile files](../public/native/profile-import.mjs#L19-L52). It also accepts supported mail files. At the root it accepts only `local_machine_options.iff` and `local_machine_options.iff.bak`.
+Under `profiles/`, the importer accepts layouts (`.uis`), chat windows (`.cht`) and other [supported files](../public/native/profile-import.mjs#L19-L52). It also accepts selected mail formats. At the root it accepts only `local_machine_options.iff` and `local_machine_options.iff.bak`.
 
 | Limit | Default |
 | --- | ---: |
@@ -205,9 +211,11 @@ Under `profiles/`, the importer accepts layouts (`.uis`), chat windows (`.cht`) 
 
 ### `public/native/user-files.mjs` — `/native/native-user-files.mjs`
 
-Use the [file browser](../public/native/user-files.mjs) in the same panel to preview or download files from `/swg`. It groups chat logs, crash logs, mail, notes, exports, screenshots and other files. If a preview ends early, download the file. The default text preview stops at 64 KiB or 32,768 characters, whichever comes first. Downloads default to 64 MiB per file.
+At `/native/#files`, use the [file browser](../public/native/user-files.mjs) to inspect files under `/swg`. It groups chat logs, crash logs, mail, notes, exports, screenshots and other files.
 
-**Empty list?** Check the installation path, browser profile, gateway address and port. If persistent user storage is unavailable, [the panel](../public/native/boot.mjs#L1072-L1107) disables both browsing and import.
+If a preview ends early, download the file. By default, text previews stop at 64 KiB or 32,768 characters, whichever comes first. Downloads have a default limit of 64 MiB per file.
+
+If the list is empty, check the installation path, browser profile, gateway address and port. When persistent user storage is unavailable, [the panel](../public/native/boot.mjs#L1072-L1107) disables browsing and import.
 
 <details>
 <summary>Tests and exports for user-files.mjs</summary>
@@ -230,9 +238,9 @@ Use the [file browser](../public/native/user-files.mjs) in the same panel to pre
 
 ### `public/native/opfs-import.mjs` — `/native/native-opfs-import.mjs`
 
-**Look for `sha256` on an archive in `/native/archive/manifest`.** The [cache](../public/native/opfs-import.mjs) needs [whole-file digests](ARCHITECTURE-64BIT.md#security-isolation-contract) to verify each copy. Classic’s live folder manifest omits them, so it keeps reading ranges from the installation even with `?opfs=1`.
+**Classic normally reads archive ranges from your installation, even with `?opfs=1`.** The [cache](../public/native/opfs-import.mjs) verifies copies against [whole-file digests](ARCHITECTURE-64BIT.md#security-isolation-contract). Classic’s live folder manifest omits those digests.
 
-For entries with a digest, [startup](../public/native/boot.mjs#L2098-L2128) also checks for the browser’s origin-private file system (OPFS) and the compiled reader exports.
+To check whether an archive qualifies, look for its `sha256` field in `/native/archive/manifest`. For entries with a digest, [startup](../public/native/boot.mjs#L2098-L2128) also checks for the browser’s origin-private file system (OPFS) and the compiled reader exports.
 
 | Game page | Behavior |
 | --- | --- |
@@ -240,7 +248,7 @@ For entries with a digest, [startup](../public/native/boot.mjs#L2098-L2128) also
 | `/native/?opfs=import` | Ask permission to copy eligible files and resume partial copies. |
 | `/native/?opfs=fit` | Ask permission, skip locked files and files over quota, then try the next file. |
 
-The worker reads up to 512 KiB at a time and verifies each file before publishing it under `swg-archives/`. A digest mismatch stops the import. The client can still read the installation if you cancel or the browser evicts a copy.
+The worker copies up to 512 KiB at a time. It verifies each file before making it available under `swg-archives/`. A digest mismatch stops the import. If you cancel or the browser evicts a copy, the client can still read the installation.
 
 **Back up your profile before clearing site data.** The browser can remove saved layouts and chat files along with cached archives.
 
@@ -258,9 +266,9 @@ The worker reads up to 512 KiB at a time and verifies each file before publishin
 
 ### `public/native/stock.mjs` — `/native/native-stock.mjs`
 
-[Classic](../server.js#L994) uses the selected installation. For a missing patch, start at `client.cfg` and follow its includes in order. Check [archive discovery](../lib/player-archives.js) for the mount and the effective `maxSearchPriority`. The default is 20. An archive above the effective limit stays unmounted.
+If [Classic](../server.js#L994) misses a patch, open `client.cfg` in your installation and follow its includes in order. Look for the archive mount. [Archive discovery](../lib/player-archives.js) uses the last `maxSearchPriority` setting it encounters under `[SharedFile]`. The default is 20. Classic skips mounts above the limit.
 
-Use the [settings filter](../public/native/stock.mjs) when a caller requests restricted settings. `mapStockRestore` removes unsafe paths and archive search directives from recognized startup files. It returns other files unchanged.
+When a caller requests restricted settings, the [settings filter](../public/native/stock.mjs) runs `mapStockRestore`. It removes unsafe paths and archive search directives from recognized startup files and returns other files unchanged.
 
 <details>
 <summary>Tests and exports for stock.mjs</summary>
@@ -274,11 +282,13 @@ Use the [settings filter](../public/native/stock.mjs) when a caller requests res
 
 ## Inspect standalone calculations
 
-The gateway serves both helpers for independent checks. Neither runs during Classic startup.
+The gateway serves both helpers for independent tests. They run outside Classic startup.
 
 ### `public/native/audio-zones.mjs` — `/native/native-audio-zones.mjs`
 
-To test a footstep rule, give the [audio helper](../public/native/audio-zones.mjs) a texture name and check which sound it selects. It can also convert reverb presets to Web Audio parameters without opening an audio device. Defaults are 0.32 for preset gain, 1.0 for the wet signal cap and 0.8 for footstep headroom.
+Pass the surface map to `createFootstepResolver` in the [audio helper](../public/native/audio-zones.mjs). Call `resolveTexture` with a texture name to see the `surface` and matching rule (`matchedBy`). Use `sampleFootstep` to check the sound for that surface.
+
+The helper can also convert reverb presets to Web Audio parameters without opening an audio device. The defaults are 0.32 for preset gain, 1.0 for the wet signal cap and 0.8 for footstep headroom.
 
 <details>
 <summary>Tests and exports for audio-zones.mjs</summary>
@@ -292,9 +302,9 @@ To test a footstep rule, give the [audio helper](../public/native/audio-zones.mj
 
 ### `public/native/frustum-hiz-cull.mjs` — `/native/native-frustum-hiz-cull.mjs`
 
-To reproduce a failed visibility test, start with a column-major matrix and normalized device depth from −1 to 1. The [visibility helper](../public/native/frustum-hiz-cull.mjs) checks points, spheres and boxes against six viewing planes. A depth pyramid supports occlusion tests. Sorting uses unsigned 64-bit `BigInt` keys with a 24-bit depth field.
+To reproduce a failed visibility test, use a column-major matrix and normalized device depth from −1 to 1. The [visibility helper](../public/native/frustum-hiz-cull.mjs) checks points, spheres and boxes against six viewing planes. It uses a depth pyramid for occlusion tests and unsigned 64-bit `BigInt` keys with a 24-bit depth field for sorting.
 
-For an object that disappears during play, start with [Classic’s C++ visibility code](../native/platform/sdk-replacements/visibility/src/SwgVisibility.cpp). The JavaScript tests cover the standalone calculations.
+If an object disappears during play, start with [Classic’s C++ visibility code](../native/platform/sdk-replacements/visibility/src/SwgVisibility.cpp). The JavaScript tests cover the standalone calculations.
 
 <details>
 <summary>Tests and exports for frustum-hiz-cull.mjs</summary>
@@ -317,13 +327,13 @@ For an object that disappears during play, start with [Classic’s C++ visibilit
 
 ## Validate graphics data
 
-Run `npm run native:modules` to check both registries. For a detailed v4 report, run `npm run native:graph`. That command fails on any v4 warning or error.
+Use `npm run native:modules` to check both the v3 and v4 registries. For a detailed v4 report, run `npm run native:graph`. This command fails on any v4 warning or error.
 
-The `1080p`, `1440p` and `4k` tables estimate planned allocations. They neither measure GPU usage nor change the [Classic renderer](../native/graphics/webgl/README.md).
+The `1080p`, `1440p` and `4k` tables estimate planned allocations. They leave the [Classic renderer](../native/graphics/webgl/README.md) unchanged. To measure GPU usage, profile a running client.
 
 ### `public/native/render-graph-slots.mjs` — `/native/native-render-graph-slots.mjs`
 
-Run `validatePassBindings` against the [16-pass registry](../public/native/render-graph-slots.mjs) for schema `2.0.0`. Two passes can reuse a texture unit from 0–7. Units 8–15 are shared. Uniform buffers use slots 0–18, leaving 19–23 free.
+Run `validatePassBindings` against the [16-pass registry](../public/native/render-graph-slots.mjs) for schema `2.0.0`. Passes can reuse texture units 0–7 independently. Units 8–15 are shared across the graph. Uniform buffers occupy slots 0–18, leaving 19–23 free.
 
 <details>
 <summary>Tests and exports for render-graph-slots.mjs</summary>
@@ -341,7 +351,9 @@ Run `validatePassBindings` against the [16-pass registry](../public/native/rende
 
 ### `public/native/render-graph-v3.mjs` — `/native/native-render-graph-v3.mjs`
 
-Expect one `resource-alias` warning from `validateGraphV3()` for texture unit 0 in `P06_Clouds_NightSky`. [Schema `3.0.0`](../public/native/render-graph-v3.mjs) has 23 passes and 36 uniform buffer entries. Slots 0–18 are dedicated, 19 is reserved and 20–23 are shared between stages. Each memory budget covers 29 targets.
+Expect one `resource-alias` warning from `validateGraphV3()`. For texture unit 0, `P06_Clouds_NightSky` uses the name `mat_slot_0_or_atmos_sky`. The registry uses `mat_slot_0`.
+
+[Schema `3.0.0`](../public/native/render-graph-v3.mjs) has 23 passes and 36 uniform buffer entries. Slots 0–18 are dedicated, 19 is reserved and 20–23 are shared between stages. Each memory budget covers 29 targets.
 
 <details>
 <summary>Tests and exports for render-graph-v3.mjs</summary>
@@ -363,7 +375,9 @@ Expect one `resource-alias` warning from `validateGraphV3()` for texture unit 0 
 
 ### `public/native/render-graph-v4.mjs` — `/native/native-render-graph-v4.mjs`
 
-In [schema `4.0.0`](../public/native/render-graph-v4.mjs), the cloud pass uses the canonical texture name. Expect no warnings or errors from `validateGraphV4()`. The registry keeps 23 passes and 36 uniform buffer entries. Slots 0–19 are now dedicated and 20–23 remain shared. Each budget covers 32 targets.
+In [schema `4.0.0`](../public/native/render-graph-v4.mjs), the cloud pass uses `mat_slot_0`. Expect no warnings or errors from `validateGraphV4()`.
+
+The registry keeps 23 passes and 36 uniform buffer entries. Slots 0–19 are dedicated and 20–23 remain shared. Each memory budget covers 32 targets.
 
 <details>
 <summary>Tests and exports for render-graph-v4.mjs</summary>
@@ -386,7 +400,7 @@ In [schema `4.0.0`](../public/native/render-graph-v4.mjs), the cloud pass uses t
 
 ## Verify a change
 
-Run these checks from the repository root with Node.js 24 or later. They use synthetic data and a local test gateway.
+Run these checks from the repository root with Node.js 24 or newer. The tests use synthetic data and a local gateway.
 
 ```sh
 npm run native:modules
@@ -394,9 +408,9 @@ npm run native:graph
 node --test test/native-docs-routes-sync.test.js test/native-own-assets.test.js
 ```
 
-The [module check](../tools/native-modules-check.mjs) audits routes, imports and exports. The [asset tests](../test/native-own-assets.test.js) compare response bytes, content types and isolation headers. If a file imports locally but fails through the gateway, check its route and content type first.
+The [module check](../tools/native-modules-check.mjs) audits routes, imports and exports. The [asset tests](../test/native-own-assets.test.js) compare response bytes, content types and isolation headers. If a module imports locally but fails through the gateway, check its route and content type first.
 
-When adding a module, update the gateway route map, this page’s table and module section, the [API route list](NATIVE-HTTP-API.md#built-in-assets-own-allow-list) and the [architecture inventory](ARCHITECTURE-64BIT.md).
+When adding a module, update the gateway route map, the table and module section on this page, the [API route list](NATIVE-HTTP-API.md#built-in-assets-own-allow-list) and the [architecture inventory](ARCHITECTURE-64BIT.md).
 
 ---
 

@@ -1,13 +1,15 @@
 # Testing and benchmarking
 
-**Run the suite without a game installation or account.** The tests use local fixtures. Start in the repository root with **Node.js 24 or newer**, npm, Git and Bash. The examples assume Linux and standard shell utilities.
+**You can run the full suite without a game installation or an account.** The tests use local fixtures. A live session checks sign-in and gameplay separately.
+
+Start in the repository root with **Node.js 24 or newer**, npm, Git and Bash. The examples use Linux and standard shell utilities.
 
 ```sh
 npm ci --ignore-scripts
 npm test
 ```
 
-Expect exit code `0`. Check failures, cancellations and skips. Some checks skip without Python 3, a C++ compiler or other optional inputs.
+A passing run exits with code `0`. Check the summary for failures, cancellations and skips. Some tests skip without Python 3, a C++ compiler or other optional inputs.
 
 | What you’re checking | Where to start |
 | --- | --- |
@@ -21,7 +23,7 @@ Expect exit code `0`. Check failures, cancellations and skips. Some checks skip 
 
 ## Run a focused test
 
-Rerun the first failing file, or pick a symptom below. Keep `--import` for the suite’s temporary directory setup.
+Rerun the first failing file on its own, or choose a symptom below. Keep `--import` to use the suite’s temporary directory setup.
 
 **Missing archives or unexpected patch order**
 
@@ -41,12 +43,12 @@ node --test --import ./test/real-tmpdir.mjs test/native-archive-ranges.test.js
 node --test --import ./test/real-tmpdir.mjs test/native-memory64.test.js test/native-start-threads.test.js
 ```
 
-Record the command and the first mismatch between expected and actual values. After a fix, rerun the file, then `npm test`.
+Record the command and the first difference between the expected and actual results. After a fix, rerun that file and then `npm test`.
 
 <details>
 <summary><strong>Run the full suite directly with Node</strong></summary>
 
-`npm test` executes all `test/*.test.js` files in separate processes, up to six at once. To reproduce it directly, use the command from `package.json`.
+`npm test` executes all `test/*.test.js` files in separate processes, up to six at once. To run it directly, use this command from `package.json`.
 
 ```sh
 node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-concurrency=6 test/*.test.js
@@ -62,25 +64,25 @@ npm run native:modules
 npm run native:graph -- --preset 4k
 ```
 
-- `npm run native:summary` exits `0` in `--check` mode only when documentation links resolve, mirror checks pass and all `OWN` routes exist with valid targets. Match each failed route in `lib/native-app.js` to its file under `public/`.
-- `npm run native:modules` checks registration, MIME types, imports and use of Node-only code. It runs `validateGraphV3()` / `validateGraphV4()` when exported.
-- `npm run native:graph` requires v4 validation with zero warnings. The `4k` preset estimates memory. Measure frame times in a running client.
+- `npm run native:summary` includes `--check`. Exit code `0` requires valid source mirrors and documentation with working local links and no symlinks. The `OWN` routes in `lib/native-app.js` must exist and point to valid files under `public/`.
+- `npm run native:modules` checks route registration, MIME types, imports and Node-only code. It calls `validateGraphV3()` and `validateGraphV4()` when a module exports them.
+- `npm run native:graph` fails on any v4 warning or error. The `4k` preset estimates memory use. Measure frame times in a running client.
 
 > [!NOTE]
-> On the current 13-module set documented in [NATIVE-MODULES.md](NATIVE-MODULES.md), a clean run passes `13/13` modules. The v3 texture binding warning for `P06_Clouds_NightSky` alone does not fail the module audit.
+> A clean audit reports `13/13` for the [13 browser modules](NATIVE-MODULES.md) in `public/native/`. The v3 warning about the texture name on unit 0 in `P06_Clouds_NightSky` alone does not fail the audit.
 
-See [the tool options](TOOLS-CLI-REFERENCE.md#inspect-a-checkout) for the 13-module `public/native/` reference checks and machine-readable output.
+See [the checkout tools](TOOLS-CLI-REFERENCE.md#inspect-a-checkout) for options and machine-readable reports.
 
 ## Verify a Classic build
 
-For a fresh build, use a case-sensitive Linux checkout with the [native toolchain](../native/README.md#toolchain).
+Use a case-sensitive Linux checkout with the [native toolchain](../native/README.md#toolchain). The first command checks prerequisites. The second compiles Classic.
 
 ```sh
 npm run build:classic -- --check
 npm run build:classic
 ```
 
-**Check the generated loader** and save both hashes with the revision.
+Check the generated loader and record both hashes with the source revision.
 
 ```sh
 npm run native:modules -- --glue native-app/SwgClient.mjs
@@ -88,16 +90,16 @@ SWG_TEST_LOADER="$PWD/native-app/SwgClient.mjs" node --test test/native-start-th
 sha256sum native-app/SwgClient.mjs native-app/SwgClient.wasm
 ```
 
-Keep `SwgClient.mjs` and `SwgClient.wasm` from the same build together. `--glue` checks generated JavaScript arguments. `SWG_TEST_LOADER` runs simulated worker failures against the generated pool code. Without it, the test uses a fixture.
+Keep `SwgClient.mjs` and `SwgClient.wasm` from the same build together. The `--glue` check inspects the generated JavaScript arguments to `EM_ASM`. With `SWG_TEST_LOADER` set, the test simulates worker failures in the generated pool code. Otherwise it uses a fixture.
 
 ### Confirm a playable session
 
-**This check needs a patched installation, an account and a reachable server.**
+**This check requires a patched installation, an account and a reachable server.**
 
-1. Run `npm run classic` and open the address printed by the gateway in a browser with shared Memory64 support.
-2. Choose your folder, wait for **Game files ready** and sign in. Confirm that the world appears.
-3. Open inventory, walk into a new area, turn the camera and return. Repeat the walk. Record where a pause starts and whether it happens on both passes.
-4. Log out, stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> and restart it. Check that it remembers the folder.
+1. Run `npm run classic`. In a browser that supports shared Memory64, open the address printed by the gateway.
+2. Select your game folder, wait for **Game files ready** and sign in. Confirm that the world appears.
+3. Open your inventory, walk into a new area, turn the camera and return. Repeat the walk. Note where a pause starts and whether it recurs.
+4. Log out and stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Restart it and check that it remembers your folder.
 
 Report the first failed step, revision, both hashes, browser version, operating system, resolution and graphics settings. [Remove private details](SECURITY-ISOLATION.md#protect-sign-in-details) before sharing.
 
@@ -109,34 +111,34 @@ Leave `npm run classic` running. In a second terminal, use the port shown at sta
 npm run native:diag -- --port 8787
 ```
 
-**Exit code `0` and `ready=false` can occur together.** The command validates replies from `/native/status.json` and `/native/udp-stats.json`.
+**A successful probe can report `ready=false`.** Exit code `0` confirms valid replies from `/native/status.json` and `/native/udp-stats.json`. The `ready` field reports whether the gateway has a game folder selected.
 
 | Result | What to check |
 | --- | --- |
 | Unreachable or timed out | Check the process and port in the first terminal. |
 | `ready=false` | Choose the [client folder](NATIVE.md) on the start page, then repeat the command. |
-| `ready=true` but sign-in stalls | Compare `sessions`, `in` and `out` before and during sign-in. If requests rise without replies, [check the server choice](NATIVE-HTTP-API.md#choose-a-server). |
+| `ready=true` but sign-in stalls | Compare `sessions`, `in` and `out` before and during sign-in. If browser traffic (`in`) rises without replies (`out`), [check the server choice](NATIVE-HTTP-API.md#choose-a-server). |
 
 ## Compare native and WebAssembly queue costs
 
-The [C++ replay](performance/world-streaming.md#replay-both-compiler-targets) times the earlier and current model queues on Linux x86-64 and in Memory64 without game files, a browser or a server. [Compare the results](performance/desktop-and-web.md#run-the-same-c-on-two-targets) in microseconds per batch.
+The [C++ replay](performance/world-streaming.md#replay-both-compiler-targets) feeds identical requests to the earlier and current model queues on Linux x86-64 and in Memory64. It needs no game files, browser or server. [Compare queue costs](performance/desktop-and-web.md#run-the-same-c-on-two-targets) in microseconds per batch.
 
 ## Compare loopback timings
 
-`npm run native:bench` times local HTTP requests for status, UDP statistics and archive ranges. It creates and removes a temporary gateway and data.
+`npm run native:bench` times local HTTP requests for status, UDP statistics and archive byte ranges. It creates a temporary gateway and synthetic data, then removes both.
 
-Use the first command for a quick table. Run the second before your change, then repeat it with `after.json`. Redirection replaces existing files.
+The first command prints a table. Run the second before your change, then repeat it with `after.json` in place of `before.json`. Redirection overwrites existing files.
 
 ```sh
 npm run native:bench
 node tools/native-bench.mjs --iterations 200 --warmup 10 --archive-bytes 524288 --json > before.json
 ```
 
-Keep the machine, Node version and options fixed. **At 40 requests, p99 is the single slowest request. At 200, it’s the third slowest.**
+Keep the machine, Node version and options fixed. **At 40 requests per endpoint, p99 is the slowest request. At 200, it’s the third slowest.**
 
 ![Sort timed requests from fastest to slowest for each endpoint. With 40 requests, p50, p95 and p99 select ranks 20, 38 and 40. With 200, they select ranks 100, 190 and 198.](assets/request-ranks.svg)
 
-Compare `endpoints.archiveRange` across repeated runs.
+Compare the same fields under `endpoints.archiveRange` across several runs of each revision.
 
 | Question | Look for |
 | --- | --- |

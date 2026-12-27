@@ -1,37 +1,36 @@
 # What Classic supports
 
-**Classic runs the original C++ client in your browser.** Bring a complete SWG installation patched for your server and an account you have permission to use.
-
-![The player supplies an SWG installation patched for the server. The C++ build produces SwgClient.mjs and SwgClient.wasm for the browser. Sign in to a compatible game server with an authorized account.](assets/classic-requirements.svg)
-
 [Play](#what-you-can-try) · [Known limits](#where-to-expect-limits) · [Test coverage](#what-automated-tests-cover) · [Desktop comparison](#compare-with-desktop) · [JavaScript client](#why-older-feature-lists-differ)
+
+Classic runs the original C++ client in the browser. You’ll need a complete SWG installation patched for your server and an account you have permission to use.
+
+![A patched SWG installation supplies the game data. The C++ build produces SwgClient.mjs and SwgClient.wasm. An authorized account connects you to a compatible server.](assets/classic-requirements.svg)
 
 ## What you can try
 
-[Build Classic](../native/README.md) once. Run `npm run classic` from the repository root. In Chrome or Edge, open the link beside **SWG Web Client**. Classic needs shared 64-bit WebAssembly memory (Memory64) and WebGL 2.
+[Build Classic](../native/README.md), then run `npm run classic` from the repository root. Open **SWG Web Client** in Chrome or Edge. Classic requires shared 64-bit WebAssembly memory (Memory64) and WebGL 2.
 
-1. Select **Choose client folder**. Find the folder containing `client.cfg` and choose **Use folder**. Classic follows local includes and the archives they name, including [patches with server-specific filenames](NATIVE.md).
-2. For a public server, enter its address and UDP login port even if they appear in `login.cfg`. On a fresh gateway, blank fields use the installation’s settings under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
-3. Select **Sign in** to open `/native/`. Once you reach character selection, choose a character. Wait for the world to appear, then open your inventory and walk a few steps.
+1. Select **Choose client folder**, open the folder containing `client.cfg` and select **Use folder**. Your settings can reference [patches with server-specific filenames](NATIVE.md) through local includes.
+2. For a public server, enter its address and UDP login port even if `login.cfg` lists them. Blank fields on a fresh gateway use the installation’s settings under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
+3. Select **Sign in** to open `/native/`. Choose a character. Once the world appears, open your inventory and walk a few steps to check that the interface and movement respond.
 
-Use the [player guide](PLAYING.md) to adjust controls and graphics or [set up a 3840 × 2160 display](PLAYING.md#set-up-4k). The browser keeps settings separately for each installation. **Change folder** switches installations.
+The [player guide](PLAYING.md) covers controls, graphics and [3840 × 2160 displays](PLAYING.md#set-up-4k). If you switch installations with **Change folder**, the browser loads that installation’s settings.
 
 ## Where to expect limits
 
-| What you see | What to check next |
-| --- | --- |
-| **Game files ready** | The folder passed its first check. If launch stops, [look up the message](NATIVE.md#troubleshooting). |
-| **Server online** after **Check connection** | The login service replied without checking your account. [Sign in](PLAYING.md#server-and-sign-in) to see your characters. |
-| Character selection | The server supplied a character list. If the world never opens, check for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
+| Last step that worked | What it confirms | If you can’t continue |
+| --- | --- | --- |
+| **Game files ready** | The folder passed its initial check. | [Look up the launch message](NATIVE.md#troubleshooting). |
+| **Server online** after **Check connection** | The login service replied without checking your account. | [Sign in](PLAYING.md#server-and-sign-in) to request your characters. |
+| Character selection | The server returned the character list. | Check for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
 
-The galaxy can use a different address from the login service. World entry depends on that connection, your game data and the server’s protocol. **Combat, crafting and space flight** each need a separate play check on your server.
+The galaxy can use a different address from the login service. World entry depends on that connection, your patches and the server’s protocol. Test **combat, crafting and space flight** separately on your server.
 
-- **Voice** and **Card Game** are disabled. Your game files can still show their menu entries.
-- **Missing surfaces or effects** can indicate a failed [shader translation](../native/graphics/webgl/README.md). Look for `VERTEX PROGRAM NOT UNDERSTOOD` in the browser console. Classic skips the affected draw.
+**Voice** and **Card Game** are disabled even if their menu entries appear. For missing surfaces or effects, look for `VERTEX PROGRAM NOT UNDERSTOOD` in the browser console. Classic skips the affected draw when [shader translation](../native/graphics/webgl/README.md) fails.
 
 ## What automated tests cover
 
-These checks use synthetic data or stand-ins. They need no installation or game server.
+These checks use synthetic data and local substitutes for the browser or game. They run without an SWG installation or a game server.
 
 | Area | What the tests exercise |
 | --- | --- |
@@ -43,22 +42,22 @@ These checks use synthetic data or stand-ins. They need no installation or game 
 
 ### Compare with desktop
 
-1. **Match the scene.** Use the same server, files, character, location, camera and settings. Log out between sessions.
-2. **Repeat one action.** Walk through the same doorway or open the same inventory window. Record the first difference. Report character selection and world entry separately.
-3. **Describe the setup.** Include the revision, browser, operating system, window size, zoom and display resolution. Leave account details and game files out of the report. [Check screenshots and logs before sharing](SECURITY-ISOLATION.md#protect-sign-in-details).
+1. Use the same server, game files, character, location, camera and settings in both clients. Log out between sessions.
+2. Repeat one action, such as walking through a doorway or opening the inventory. Record the first difference. For connection problems, say whether you reached character selection and whether you entered the world.
+3. Include the revision, browser, operating system, window size, browser zoom and display resolution. Omit account details and game files. [Review screenshots and logs before sharing](SECURITY-ISOLATION.md#protect-sign-in-details).
 
-**Contributing a fix?** Add a [regression test](TESTING-AND-BENCH.md#run-a-focused-test) for the failure and a case that already works.
+For a fix, add a [regression test](TESTING-AND-BENCH.md#run-a-focused-test) that reproduces the failure and a second case that already works.
 
 ## Why older feature lists differ
 
-Older feature lists and message counts describe the **JavaScript client**. It supports a subset of gameplay and requires a blank password. Running `node server.js` without `--native-app` or `SWG_NATIVE_APP` opens that client.
+Older feature lists and message counts describe the separate **JavaScript client**. It supports a subset of gameplay and requires a blank password. Running `node server.js` without `--native-app` or `SWG_NATIVE_APP` opens that client.
 
 <details>
 <summary><strong>How to read the JavaScript coverage counts</strong></summary>
 
-The [JavaScript library](../lib/parity/index.js) decodes messages and models game state. A decoder can pass a test even if no screen uses its output.
+The [JavaScript library](../lib/parity/index.js) decodes messages and models game state. A decoder can pass its tests even if no screen uses its output.
 
-Test it offline (59 JS files, unified dispatcher `lib/parity/index.js`) with 66 corresponding unit test suites (`test/parity-*.test.js`).
+The offline tests cover the library (59 JS files, unified dispatcher `lib/parity/index.js`) with 66 corresponding unit test suites (`test/parity-*.test.js`).
 
 | Layer | Files | Coverage | Notes |
 | --- | ---: | --- | --- |

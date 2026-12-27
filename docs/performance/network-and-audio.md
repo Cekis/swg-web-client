@@ -1,38 +1,36 @@
 # Network and audio performance
 
-A player runs past the cantina. The picture pauses as a model loads, yet the music carries on. The next movement update may already be in the browser.
+A long file read can delay a movement update even if the server has already replied. The browser’s network worker can queue the reply, and its audio thread can keep playing music, while the game thread waits for the file.
 
 [Trace a packet](#trace-a-packet) · [Check loading delays](#check-loading-delays) · [Trace a sound](#trace-a-sound) · [Check silent playback](#check-silent-playback) · [Run the checks](#run-the-checks)
 
-The game, network worker and audio mixer keep different schedules. To trace a pause, follow a packet to the game and a sound to the speakers.
-
 ## Trace a packet
 
-On Windows, C++ sends a datagram straight to a UDP socket. In the browser, the same call writes to shared memory and wakes a worker. A WebSocket carries the datagram to the local gateway, which owns the UDP socket.
+On Windows, the C++ client sends a datagram directly to a UDP socket. In the browser, the same call writes to shared memory and wakes a worker. The worker sends the datagram over a WebSocket to the local gateway, which owns the UDP socket.
 
 ![The C++ UDP manager and a network worker exchange packets through one shared send ring and a receive ring per socket. WebSockets run over loopback to the local gateway. UDP connects the gateway to the game server. Replies follow the reverse route.](../assets/packet-route.svg)
 
-A reply lands in that socket’s queue. **The game decides when to act on it.** Even a prompt reply can sit there while the game finishes a frame.
+Replies follow the reverse route. The worker queues each reply for its socket, where it may wait until the game finishes the current frame.
 
 <details>
 <summary><strong>How Classic keeps the Windows socket calls</strong></summary>
 
-The [UDP library](../../native/source/external/3rd/library/udplibrary/UdpLibrary.cpp) calls `sendto` and `recvfrom` on nonblocking sockets. [WasmWinsock](../../native/platform/wasm/winsock/WasmWinsock.cpp) implements both through circular queues, or rings, in shared memory.
+The [UDP library](../../native/source/external/3rd/library/udplibrary/UdpLibrary.cpp) uses `sendto` and `recvfrom` on nonblocking sockets. [WasmWinsock](../../native/platform/wasm/winsock/WasmWinsock.cpp) implements these calls with circular queues, also called rings, in shared memory.
 
-By default, the [network worker](../../native/platform/wasm/winsock/library_swg_winsock.js) manages one WebSocket per game socket. It opens and closes sockets in order. Sends share one ring. Each receiving socket gets its own ring for incoming datagrams.
+By default, the [network worker](../../native/platform/wasm/winsock/library_swg_winsock.js) manages one WebSocket per game socket and handles open and close requests in order. All sockets share one send ring. Each has its own receive ring.
 
 </details>
 
 ### Count the bytes
 
-Send **496 bytes** of game data. Add a destination address, a port and WebSocket framing, and the browser sends **510 bytes** to the gateway. The gateway forwards the original **496 bytes** as UDP payload to the server.
+A **496-byte** game packet fits in a **510-byte WebSocket frame**. The extra 14 bytes carry the address, port and WebSocket framing. The local gateway removes them and forwards the original **496 bytes** as the UDP payload.
 
 ![A 496-byte UDP payload becomes a 502-byte message. One WebSocket frame takes 510 bytes outbound or 506 inbound. The send ring uses 528 bytes in memory.](../assets/relay.svg)
 
 <details>
 <summary><strong>Check the packet arithmetic</strong></summary>
 
-The [client defaults](../../native/source/engine/shared/library/sharedNetwork/src/shared/ConfigSharedNetwork.cpp) set `maxRawPacketSize` and `fragmentSize` to 496 bytes. A connection can negotiate a smaller size. These figures assume one unfragmented [WebSocket frame](../../lib/udp-relay.js) each way with equal payloads.
+The [client defaults](../../native/source/engine/shared/library/sharedNetwork/src/shared/ConfigSharedNetwork.cpp) set `maxRawPacketSize` and `fragmentSize` to 496 bytes, though a connection can negotiate a smaller size. The example assumes equal payloads in both directions and one unfragmented [WebSocket frame](../../lib/udp-relay.js) each way.
 
 | Location | Calculation | Bytes |
 | --- | --- | ---: |
@@ -41,22 +39,22 @@ The [client defaults](../../native/source/engine/shared/library/sharedNetwork/sr
 | Gateway to browser | 502 + 4 for header | 506 |
 | UDP payload beyond the gateway | Original game data | 496 |
 
-The [browser frame](../../test/native-udp-relay-bounds.test.js) carries a four-byte masking key. Gateway replies travel without a mask. These totals exclude TCP, IP and UDP headers.
+The [browser frame](../../test/native-udp-relay-bounds.test.js) includes a four-byte masking key, which explains why the gateway’s unmasked reply is four bytes smaller. The totals exclude TCP, IP and UDP headers.
 
-In memory, 16 bytes of bookkeeping bring the 502-byte message to 518 bytes. Another 10 bytes align it to a 16-byte boundary. Only the message inside that **528-byte record** enters the WebSocket frame.
+The **528-byte record** in the send ring includes 16 bytes of bookkeeping and 10 bytes of padding to align the next record on a 16-byte boundary. Only the 502-byte message goes into the WebSocket frame.
 
 </details>
 
 ### Find the source of a delay
 
-One busy socket can delay the others. If the oldest message won’t fit in its WebSocket buffer, it stays at the front of the shared send ring. Everything behind it waits.
+One busy socket can delay all the others. If the oldest message won’t fit in its WebSocket buffer, the worker leaves it at the front of the shared send ring, blocking later messages until space opens up.
 
-The worker normally asks to retry after **5 ms**. Browser scheduling can stretch that interval. If the ring fills first, a nonblocking send can fail.
+The worker normally requests a retry after **5 ms**, though the browser can schedule it later. If the ring fills in the meantime, a nonblocking send can fail.
 
 <details>
 <summary><strong>Queue limits, retries and dropped packets</strong></summary>
 
-The worker normally sleeps on `Atomics.waitAsync` until a send wakes it. A stalled message triggers the 5 ms retry. Without `waitAsync`, the worker polls every 4 ms.
+The worker normally sleeps on `Atomics.waitAsync` until the next send. A blocked message sets the 5 ms retry timer. Without `waitAsync`, the worker polls every 4 ms.
 
 | Queue | Default limit | At capacity |
 | --- | --- | --- |
@@ -66,59 +64,59 @@ The worker normally sleeps on `Atomics.waitAsync` until a send wakes it. A stall
 | Gateway to UDP | 4,096 pending datagrams or 4 MiB | The gateway drops further packets |
 | Gateway to browser | 4 MiB write buffer | The gateway drops further replies |
 
-The gateway pauses WebSocket reads at 64 pending and in-flight sends combined. It can resume at 32 or fewer. It also requests a 4 MiB UDP receive buffer from the operating system. The granted size can vary. Queue limits alone cannot predict round-trip time.
+The gateway pauses WebSocket reads at 64 pending and in-flight sends combined and can resume at 32 or fewer. It requests a 4 MiB UDP receive buffer from the operating system, which may grant a different size. Queue limits alone cannot predict round-trip time.
 
 </details>
 
 ## Check loading delays
 
-The network worker can receive packets while the game reads a file. The server still needs acknowledgements from C++ to keep sending.
+The server needs acknowledgements from the C++ client to keep sending data. A long file read can delay the game update that sends them.
 
-After **250 ms** without a regular network update, the file reader can give the UDP manager a turn. During a long wait it checks again at **50 ms** intervals. The server can hear back even while the player stands still on screen.
+After **250 ms** without a regular network update, the file reader can call the UDP manager to send acknowledgements. It can repeat the call at intervals of at least **50 ms** while waiting. The game handles queued events when normal updates resume.
 
 <details>
 <summary><strong>When the file reader helps the network</strong></summary>
 
-[Game startup](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp) enables `pumpTransportWhileLoading` by default. [FileStreamer](../../native/source/engine/shared/library/sharedFile/src/shared/FileStreamer.cpp) schedules the extra calls. [NetworkHandler](../../native/source/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp) services the UDP managers and defers callbacks until normal game dispatch.
+[Game startup](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp) enables `pumpTransportWhileLoading` by default. [FileStreamer](../../native/source/engine/shared/library/sharedFile/src/shared/FileStreamer.cpp) schedules the extra calls, and [NetworkHandler](../../native/source/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp) services the UDP managers while deferring game callbacks.
 
-By default, the engine skips this work when queued input exceeds 64 MiB. It also skips it when its own network thread is active. That thread runs separately from the browser worker and defaults to off.
+By default, the engine skips these calls when the incoming queue exceeds 64 MiB or when the engine’s own network thread is active. That thread is separate from the browser worker and is off by default.
 
-An unexpected WebSocket closure starts retries at 100 ms. The interval doubles up to 8 seconds. [Classic boot](../../public/native/boot.mjs) enables socket resumption. The relay can hold the UDP port for two seconds after an abnormal disconnect. Later attempts may need a new connection.
+After a dropped WebSocket connection, the worker normally retries after 100 ms and doubles the interval up to 8 seconds. Close codes `1002`, `1007` and `1009` stop retries. [Classic boot](../../public/native/boot.mjs) enables socket resumption, so the relay can reserve the UDP port for two seconds after an abnormal disconnect. A later attempt may need a new port.
 
 </details>
 
-To check where the delay begins, compare `GET /native/udp-stats.json` before and after the same action.
+To check where a delay begins, compare the counters at `GET /native/udp-stats.json` before and after the same action.
 
-- `packetsOut` rises when the gateway forwards replies toward the browser. It can’t tell you when the player moved on screen.
-- `droppedPackets` can rise after a full queue, a policy rejection or an unknown peer. Check [server selection](../SECURITY-ISOLATION.md#where-game-traffic-can-go) before attributing drops to load.
+- `packetsOut` counts replies the gateway queues for the browser. It cannot tell you when a reply reached the browser or affected the picture.
+- `droppedPackets` can increase when a queue fills, a policy rejects a packet or the peer is unknown. Check [server selection](../SECURITY-ISOLATION.md#where-game-traffic-can-go) before attributing a drop to load.
 
 ## Trace a sound
 
-The game thread chooses which sounds play. The browser’s audio thread can mix the next stretch of music without waiting for a new picture.
+The game thread selects the sounds to play. Once playback starts, the browser’s audio thread can keep mixing while the game works on the next frame.
 
-Classic mixes voices and reverb at the original **22,050 Hz**. It then converts the combined channels to **48,000 Hz** for Web Audio.
+Classic mixes voices and reverb at the original **22,050 Hz**, then resamples the combined channels at **48,000 Hz** for Web Audio.
 
 ![The game thread reads files and picks voices. An AudioWorklet mixes voices, reverb and queued movie audio at 22,050 Hz. The mixer resamples the combined channels to 48,000 Hz for Web Audio. The same millisecond contains more output samples.](../assets/audio-mix.svg)
 
 <details>
 <summary><strong>From the original sound driver to the browser’s audio thread</strong></summary>
 
-The [original client](../../native/source/engine/client/library/clientAudio/src/win32/Audio.cpp) opens a 16-bit Miles driver at 22,050 Hz. Classic keeps the game’s sample selection and priorities and uses miniaudio to decode samples.
+The [original client](../../native/source/engine/client/library/clientAudio/src/win32/Audio.cpp) opens a 16-bit Miles driver at 22,050 Hz. Classic retains the game’s rules for selecting and prioritizing sounds and uses miniaudio to decode samples.
 
-The [browser build](../../native/app/build-app.sh) runs the game on a pthread. The browser’s main thread creates the audio context and an AudioWorklet. The game thread handles files and game callbacks during playback.
+The [browser build](../../native/app/build-app.sh) runs the game on a pthread that handles files and game callbacks. The browser’s main thread creates the audio context and an AudioWorklet.
 
-The worklet runs the [GameAudio mixer](../../native/source/engine/client/library/clientAudio/src/win32/GameAudio.cpp) in WebAssembly on the audio rendering thread. It copies interleaved samples into separate Web Audio channel buffers. A callback can still wait for the mixer lock.
+The worklet runs the [GameAudio mixer](../../native/source/engine/client/library/clientAudio/src/win32/GameAudio.cpp) in WebAssembly on the audio rendering thread and copies interleaved samples into separate Web Audio channel buffers. An audio callback may still wait for the mixer lock.
 
 </details>
 
 ### Separate block size from playback time
 
-A request for 128 frames at 48,000 Hz covers **2.67 ms** of sound. The decoder can read 512 source frames at a time, but the browser’s request sets how much audio plays in this interval.
+A browser request for 128 frames at 48,000 Hz covers **2.67 ms** of playback. The decoder can read 512 source frames at once and keep unused samples for a later request.
 
 <details>
 <summary><strong>Decoder blocks, filter lookahead and latency estimates</strong></summary>
 
-An audio frame holds one sample per channel. The mixer generates enough 22,050 Hz frames for the output filter, then resamples the mix.
+An audio frame holds one sample per channel. The mixer generates enough frames at 22,050 Hz to feed the output filter, then resamples the mix.
 
 | Stage | Default or limit |
 | --- | --- |
@@ -128,28 +126,28 @@ An audio frame holds one sample per channel. The mixer generates enough 22,050 H
 | Output filter | 48 taps with 24 input frames of lookahead |
 | Worklet | Requested frame count, scratch space for up to 4,096 frames per channel |
 
-The output request spans `128 / 48000 × 1000 ≈ 2.67 ms`. At the mix rate, the filter looks ahead `24 / 22050 × 1000 ≈ 1.09 ms`.
+The output request spans `128 / 48000 × 1000 ≈ 2.67 ms`. The filter looks ahead by 24 frames at the mix rate, or `24 / 22050 × 1000 ≈ 1.09 ms`.
 
-The device estimate adds one 128-frame interval to the audio context’s `baseLatency` and rounds to milliseconds. A click-to-sound measurement must also account for the wait until the next mix and the hardware output delay.
+Classic estimates device latency by adding one 128-frame interval to the audio context’s `baseLatency` and rounding to milliseconds. The delay from a click to an audible sound also includes the wait for the next mix and the hardware output delay.
 
 </details>
 
 ## Check silent playback
 
-1. **Click the game or press a key.** The browser can suspend playback until you interact. Classic listens for another gesture if playback stops again.
-2. **Check the selected audio device** and the [page isolation headers](../SECURITY-ISOLATION.md#verify-isolation-headers). The worklet needs a 48 kHz context. If the requested speaker layout fails, Classic tries stereo before disabling sound.
-3. **Trigger the sound again.** A short effect can finish while the speakers are silent.
+1. **Click the game or press a key.** The browser can suspend playback until you interact with the page. If it suspends playback again, Classic listens for another gesture.
+2. **Check the selected audio device** and the [page isolation headers](../SECURITY-ISOLATION.md#verify-isolation-headers). The worklet needs a 48 kHz context. Classic can mix surround sound down to a layout the device supports. If opening the requested device configuration fails, the game tries stereo before disabling sound.
+3. **Trigger the sound again.** A short effect can finish while playback is suspended.
 
 <details>
 <summary><strong>How the game keeps time during silence</strong></summary>
 
-After 200 ms without audio rendering on an open device, the game thread can mix silently. It discards the output and advances up to one second per service call. Playback positions advance and completion events fire, so old effects don’t pile up and play together when sound returns.
+After 200 ms without audio rendering on an open device, the game thread can advance the mix silently by up to one second per service call. It discards the output while updating playback positions and firing completion events. This keeps old effects from playing together when sound returns.
 
 </details>
 
 ## Run the checks
 
-These offline checks cover packet handling and the sound clock. Measure live server latency and the delay to your speakers separately.
+The offline checks cover packet handling and the sound clock. Live server latency and the delay to your speakers require separate measurements.
 
 <details>
 <summary><strong>Check the relay, counters and audio response headers</strong></summary>
@@ -166,7 +164,7 @@ node --test test/udp-relay-hotpath-fixes.test.js \
 <details>
 <summary><strong>Check the sound clock without a sound device</strong></summary>
 
-After [building Classic](../../native/README.md) on Linux, activate Emscripten and set `EMSDK` to its SDK directory. Run the [offline clock test](../../native/app/tests/audio_suspended_clock_test.sh) from the repository root. It checks suspended playback on the host and in Memory64 under Node.js.
+After [building Classic](../../native/README.md) on Linux, activate Emscripten and set `EMSDK` to its SDK directory. Run the [offline clock test](../../native/app/tests/audio_suspended_clock_test.sh) from the repository root to check suspended playback on the host and in Memory64 under Node.js.
 
 ```sh
 export SWG_PORT_ROOT="$PWD/native"

@@ -1,47 +1,31 @@
-# Contents
+# Classic documentation
 
-[**Build Classic**](../native/README.md#toolchain) · [Play](PLAYING.md) · [Inside the port](#inside-the-port) · [Developer reference](#reference)
+[Build Classic](../native/README.md#toolchain) on Linux or WSL2. For an existing build, run `npm run classic` in the repository root and [open the start page](PLAYING.md#start-classic).
 
-[Download the illustrated Classic guide](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip) for offline reading. Extract the ZIP and open `index.html` to search the guide and enlarge diagrams.
+[Download the illustrated field guide](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip) to read offline. Extract the ZIP and open `index.html`.
 
 ## Getting started
 
-**First visit** — [Build the C++ game](../README.md#build-classic), [choose your game folder](PLAYING.md#game-files) and [sign in](PLAYING.md#server-and-sign-in). On later visits, run `npm run classic`.
+1. [Choose the SWG installation](PLAYING.md#game-files) patched for your server.
+2. [Connect and sign in](PLAYING.md#server-and-sign-in).
+3. [Set the resolution](PLAYING.md#set-up-4k) and [adjust the controls](PLAYING.md#controls-and-settings).
 
-**Set up your screen** — [Choose 4K](PLAYING.md#set-up-4k) · [Adjust controls](PLAYING.md#controls-and-settings) · [Recover a missing window](PLAYING.md#a-window-is-off-screen)
+Before [switching servers](PLAYING.md#switch-servers), check whether the new server needs its own patch set. [Back up your settings](PLAYING.md#back-up-or-import-settings) before moving the installation or clearing browser data.
 
-**Move to another server** — [Switch servers](PLAYING.md#switch-servers) · [Check archive order](NATIVE.md#how-classic-finds-game-files) · [Restore a layout](PLAYING.md#saved-profiles)
+### Troubleshooting
 
-### Something stopped working
-
-| Where you stopped | Check first |
+| Symptom | What to check |
 | --- | --- |
-| During the build | [Find the first failed step](../native/README.md#if-the-build-stops) |
-| Choosing a folder | [Check files and patches](NATIVE.md#troubleshooting) |
-| At sign-in | [Check the address and login port](PLAYING.md#troubleshooting) |
-| In the world | [Diagnose a frozen frame](NATIVE.md#diagnose-a-screen-that-stops-updating) |
-| Comparing clients | [Capabilities and limits](PARITY.md) · [Legacy JavaScript client](PLAYING.md#legacy-javascript-client) |
+| The build stopped | [First failed step and build log](../native/README.md#if-the-build-stops) |
+| The gateway rejected a folder | [Configuration files and archives](NATIVE.md#troubleshooting) |
+| The login screen won’t connect | [Server address, port and account](PLAYING.md#troubleshooting) |
+| Sign-in succeeded but the world won’t load | [Galaxy address and connection limits](design-decisions/README.md#login-and-galaxy-connections) |
+| The display stopped updating | [Frame counter and pending reads](NATIVE.md#diagnose-a-screen-that-stops-updating) |
+| A window is off screen | [Window positions](PLAYING.md#a-window-is-off-screen) |
 
 ## Inside the port
 
-[Performance chapters](performance/README.md)
-
-[**Native and web, side by side**](performance/desktop-and-web.md) · Why the desktop camera changes speed at 240 Hz and how Classic keeps the original 60 Hz feel.
-
-[**What changed in Classic**](performance/changes.md) · Look up 38 changes and defaults, from the startup worker pool to the last settings save.
-
-### From a click to a frame
-
-1. [Run the C++ engine in a tab](performance/runtime.md)
-2. [Turn a mouse movement into a camera turn](performance/input-and-camera.md)
-3. [Choose which buildings to load](performance/world-streaming.md)
-4. [Read just enough of an archive](performance/asset-streaming.md)
-5. [Draw a material with WebGL 2](performance/rendering.md)
-6. [Put the frame on screen](performance/frame-pacing.md)
-7. [Keep packets and audio moving](performance/network-and-audio.md)
-8. [Read a frame timing trace](performance/measurements.md)
-
-[**Eight seconds on Tatooine**](performance/measurements.md) · Two long intervals are easy to miss in an average of 58.8 FPS. Find them on the trace and learn how to record your own.
+[Compare the Windows client with Classic](performance/desktop-and-web.md) or [look up a specific change](performance/changes.md). The [performance guide](performance/README.md) explains how the browser handles each part of a frame.
 
 ## Reference
 

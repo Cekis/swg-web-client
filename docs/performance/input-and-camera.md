@@ -1,33 +1,33 @@
 # Input and camera movement
 
-Click in chat and type `e` before the next frame. The game can read the letter first. **Classic restores the order** so the click gives chat focus before the `e` arrives.
+A mouse click and the first letter you type reach the game through separate queues. Classic merges those queues in order. If you click in chat and type `e` in the same frame, chat gets focus before the letter arrives.
 
 ## Follow one frame
 
 The desktop client reads physical controls through DirectInput and typed text through Win32 window messages. At `/native/`, the browser supplies both interfaces to the same C++ code.
 
-The game handles window messages before polling devices. It holds letters in a queue until DirectInput can merge them with clicks and keystrokes in order.
+The game processes window messages before polling devices. It holds text until DirectInput can merge it with the clicks and keystrokes that preceded it.
 
 ![The game thread merges DirectInput clicks and Win32 text in sequence. Chat gains focus before the letter e arrives. Unhandled input continues to the ground scene and chase camera.](../assets/input-order.svg)
 
-- **Key position** determines the scan code. The browser’s `KeyW` becomes DirectInput `0x11`. Your keymap decides what that position does.
-- **Typed text** follows the keyboard layout. On a French keyboard, the circumflex dead key followed by `e` gives Win32 a single `ê`.
-- **Mouse buttons** keep their roles. Browser buttons 0, 1 and 2 become DirectInput buttons 0, 2 and 1 to preserve middle-click and right-click.
+- **Key position** determines the scan code. The browser’s `KeyW` becomes DirectInput `0x11`, and your keymap assigns an action to that position.
+- **Typed text** follows the keyboard layout. On a French keyboard, pressing the circumflex dead key followed by `e` sends Win32 a single `ê`.
+- **Mouse buttons** keep their functions. Classic maps browser buttons 0, 1 and 2 to DirectInput buttons 0, 2 and 1 to preserve middle-click and right-click.
 
 <details>
 <summary><strong>Trace a click and a letter through the two queues</strong></summary>
 
-The [DirectInput wrapper](../../native/platform/engine/client/library/clientDirectInput/src/linux/DirectInput.cpp#L1-L3) and [window wrapper](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp#L1-L5) compile the Windows implementations into WebAssembly. The [keyboard listener](../../native/platform/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L448-L467) translates `KeyboardEvent.code` through the [key and button map](../../native/platform/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L49-L97). The [Win32 listener](../../native/platform/wasm/win32/js/library_swg_win32.js#L619-L641) handles text separately. The [French keyboard test](../../native/app/tests/input_lane_test.cpp#L419-L428) checks the combined character.
+The [DirectInput wrapper](../../native/platform/engine/client/library/clientDirectInput/src/linux/DirectInput.cpp#L1-L3) and [window wrapper](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp#L1-L5) compile the Windows implementations into WebAssembly. The [keyboard listener](../../native/platform/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L448-L467) translates `KeyboardEvent.code` through the [key and button map](../../native/platform/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L49-L97), while the [Win32 listener](../../native/platform/wasm/win32/js/library_swg_win32.js#L619-L641) handles text separately. The [French keyboard test](../../native/app/tests/input_lane_test.cpp#L419-L428) checks the combined character.
 
-Follow the [game loop](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1125-L1267) through the [character queue](../../native/source/engine/client/library/clientDirectInput/src/win32/DirectInput.cpp#L317-L348) to the [merge in DirectInput](../../native/source/engine/client/library/clientDirectInput/src/win32/DirectInput.cpp#L2068-L2104).
+The [game loop](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1125-L1267) passes text through the [character queue](../../native/source/engine/client/library/clientDirectInput/src/win32/DirectInput.cpp#L317-L348) before the [merge in DirectInput](../../native/source/engine/client/library/clientDirectInput/src/win32/DirectInput.cpp#L2068-L2104).
 
-Browser events enter [per-device buffers in shared memory](../../native/platform/engine/client/library/clientDirectInput/src/linux/dinput_web.cpp#L5-L20). A full buffer drops new arrivals and signals `DI_BUFFEROVERFLOW` on the next read. Earlier reports stay in order.
+Browser events enter [per-device buffers in shared memory](../../native/platform/engine/client/library/clientDirectInput/src/linux/dinput_web.cpp#L5-L20). If a buffer fills, it drops new arrivals, preserves the order of earlier reports and signals `DI_BUFFEROVERFLOW` on the next read.
 
 </details>
 
 ## Match the pointer to the display
 
-Fit a 3,840-pixel game view into 1,920 CSS pixels. At 100% page zoom, **12 horizontal movement units become 24 game counts**. With sensitivity at 1, that gives `180° × 24 / 3840 = 1.125°` of yaw before inertia or UI capture.
+At 100% page zoom, a 3,840-pixel game view shown at 1,920 CSS pixels turns **12 horizontal movement units into 24 game counts**. With sensitivity at 1, that gives `180° × 24 / 3840 = 1.125°` of yaw before camera inertia or UI capture.
 
 ![At 100% page zoom, 12 movement units become 24 game counts across a 3840-pixel view shown at 1920 CSS pixels. At sensitivity 1 that gives 1.125° of yaw before inertia or UI capture.](../assets/pointer-scale.svg)
 
@@ -35,11 +35,11 @@ Fit a 3,840-pixel game view into 1,920 CSS pixels. At 100% page zoom, **12 horiz
 counts per movement unit = client width / canvas CSS width / page zoom
 ```
 
-With a free pointer, Win32 maps the canvas to game coordinates. Under pointer lock, Win32 and DirectInput share one scale for relative motion. The UI reads the system cursor position so it counts each movement once.
+When the pointer is free, Win32 maps its position on the canvas to game coordinates. Under pointer lock, Win32 and DirectInput use the same scale for relative motion. The UI reads the system cursor position so it counts each movement only once.
 
-Display scaling and page zoom both affect device pixel ratio. Classic estimates zoom separately and carries fractions between reports. Two half-counts make one count.
+Display scaling and page zoom both affect the device pixel ratio, so Classic estimates zoom separately. It carries fractions between reports, allowing two half-counts to produce one full count.
 
-A short frame can fall between mouse reports. Classic keeps up to 50 ms of smoothing history without replaying the turn. If a widget captures one axis, Classic clears its history for that axis.
+Some short frames fall between mouse reports. Classic keeps up to 50 ms of smoothing history across those frames without replaying the turn. When a widget captures an axis, the game clears its history for that axis.
 
 <details>
 <summary><strong>Check the pointer scale and the 50 ms limit</strong></summary>
@@ -52,37 +52,37 @@ A short frame can fall between mouse reports. Classic keeps up to 50 ms of smoot
 
 ## Release and regain focus
 
-**At the screen edge**, the virtual cursor stops at the clip boundary. Pointer lock keeps reporting motion, so you can keep turning. Only the operating system applies pointer acceleration.
+**At the screen edge**, the virtual cursor stops at its boundary, but pointer lock keeps reporting motion so you can continue to turn. Classic preserves the operating system’s pointer acceleration without applying it twice.
 
-**Press <kbd>Esc</kbd>.** The browser may unlock the pointer and keep the keystroke. Classic supplies the missing press once. If the game still requests lock, a click or eligible key can restore it.
+**When you press <kbd>Esc</kbd>**, the browser may release the pointer and keep the keystroke. If the page still has focus, Classic can supply the missing press once. A click or eligible key can restore lock if the game still requests it.
 
-**Switch tabs mid-drag.** The game loses access to foreground devices. On return it resets input before the next batch, releases mouse look and UI capture, and cancels the drag and pending menus without a click.
+**When you switch tabs mid-drag**, the game loses access to foreground devices. On return, it resets input before the next batch, releases mouse look and UI capture, and cancels the drag and pending menus without generating a click.
 
 <details>
 <summary><strong>Distinguish Escape from a focus change</strong></summary>
 
-The [pointer lock test](../../native/app/tests/input_lane_test.cpp#L162-L191) checks acceleration settings. The [Escape handler](../../native/platform/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L335-L368) skips the replacement press if focus changes, the game releases the pointer or the browser already delivered the key.
+The [pointer lock test](../../native/app/tests/input_lane_test.cpp#L162-L191) checks acceleration settings. The [Escape handler](../../native/platform/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L335-L368) skips the replacement press if focus changes, the game releases the pointer, the browser already delivered the key or a shortcut modifier is held.
 
-After [foreground devices lose acquisition](../../native/platform/engine/client/library/clientDirectInput/src/linux/dinput_web.cpp#L1544-L1559), [DirectInput queues a reset](../../native/source/engine/client/library/clientDirectInput/src/win32/DirectInput.cpp#L2056-L2066) on reacquisition. [CuiIoWin](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiIoWin.cpp#L985-L998) releases mouse look and capture. [UIManager](../../native/source/external/3rd/library/ui/src/win32/UIManager.cpp#L2186-L2199) clears the drag and pending menus.
+Once [foreground devices lose acquisition](../../native/platform/engine/client/library/clientDirectInput/src/linux/dinput_web.cpp#L1544-L1559), [DirectInput queues a reset](../../native/source/engine/client/library/clientDirectInput/src/win32/DirectInput.cpp#L2056-L2066) when the game regains access. [CuiIoWin](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiIoWin.cpp#L985-L998) releases mouse look and capture, and [UIManager](../../native/source/external/3rd/library/ui/src/win32/UIManager.cpp#L2186-L2199) clears the drag and pending menus.
 
 </details>
 
 ## Keep repeated input distinct
 
-Hold <kbd>Left</kbd> and <kbd>Up</kbd> together. If both commands repeat in one frame, **both must arrive in order**.
+When you hold <kbd>Left</kbd> and <kbd>Up</kbd> together, both commands can repeat in one frame. The game delivers them in order.
 
-DirectInput ignores browser repeats. The game generates its own from held bindings. The UI restores the original event state before each command in the batch, keeping a double-click flag from reaching the next press.
+DirectInput ignores browser repeats because the game generates its own from held bindings. Before processing each command, the UI restores the original event state so a double-click flag cannot carry over to the next press.
 
 <details>
 <summary><strong>Check simultaneous repeats and context menus</strong></summary>
 
-[InputMap](../../native/source/engine/shared/library/sharedInputMap/src/shared/InputMap.cpp#L1018-L1044) generates repeats. [CuiIoWin](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiIoWin.cpp#L1086-L1111) handles each command. The [UI regression test](../../native/app/tests/cui_input_test.cpp#L130-L180) checks both keys, isolates double-clicks and verifies that a held alternate menu releases at its own coordinates.
+[InputMap](../../native/source/engine/shared/library/sharedInputMap/src/shared/InputMap.cpp#L1018-L1044) generates repeats and [CuiIoWin](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiIoWin.cpp#L1086-L1111) handles each command. The [UI regression test](../../native/app/tests/cui_input_test.cpp#L130-L180) checks both keys, isolates double-clicks and verifies that a held alternate menu releases at its own coordinates.
 
 </details>
 
 ## Route wheel travel
 
-One wheel notch is **120 units**. A browser report can contain part of a notch or several at once. Classic sends all complete notches together and saves the remainder.
+One wheel notch equals **120 units**. A browser report can cover part of a notch or several at once. Classic sends complete notches together and carries the signed remainder into the next report.
 
 | Incoming units | DirectInput receives | Left over |
 | --- | --- | --- |
@@ -91,16 +91,16 @@ One wheel notch is **120 units**. A browser report can contain part of a notch o
 | −300 | −240 | −60 |
 | +60 | Nothing | 0 |
 
-The first scroll waits for a whole notch. A change in focus or pointer lock clears any remainder.
+In this sequence, the fourth +30 report completes the first notch. The final +60 cancels the previous −60 without producing another scroll. A change in focus or pointer lock clears any remainder.
 
-A scrolling widget gets first use of the wheel. In the ground scene, an unused report zooms the camera. Hold <kbd>Ctrl</kbd> to zoom the radar instead.
+A scrolling widget gets first use of the wheel. In the ground scene’s chase view, an unused report zooms the camera. Hold <kbd>Ctrl</kbd> alone to zoom the radar instead.
 
-From stop 4, a **+240 wheel report** moves the camera to stop 2. A **zoom command** with the same value moves one stop, to 3.
+From stop 4, a **+240 wheel report** moves the camera two stops to 2. An explicit **zoom command** with the same value moves it one stop to 3.
 
 <details>
 <summary><strong>Follow one wheel report from browser to camera</strong></summary>
 
-The [wheel converter](../../native/platform/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L285-L296) prefers a nonzero `wheelDeltaY`. Otherwise it reverses the sign of `deltaY`. One line contributes 40 units. One page or 100 pixels contributes 120.
+The [wheel converter](../../native/platform/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L285-L296) uses a nonzero `wheelDeltaY` when available. Otherwise it reverses the sign of `deltaY` and counts 40 units per line, 120 per page or 120 per 100 pixels. A single report can carry up to 32,767 notches in either direction.
 
 Trace the [signed remainder](../../native/platform/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L508-L536) through [widget scrolling](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiIoWin.cpp#L754-L768) and [ground controls](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L1758-L1795). Compare the [wheel tests](../../native/app/tests/input_lane_test.cpp#L465-L509) with the [zoom command rule](../../native/source/engine/client/library/clientGame/src/shared/camera/CameraZoom.h#L6-L18).
 
@@ -108,30 +108,30 @@ Trace the [signed remainder](../../native/platform/engine/client/library/clientD
 
 ## Ease the chase camera
 
-**Zoom speed** in **Options → Controls** sets how much of the remaining gap the camera closes in one normal step.
+Under **Options → Controls**, **Zoom speed** sets the fraction of the remaining distance the camera covers in one normal step.
 
-At 20%, a 60 Hz frame leaves 80% of the gap. Two full steps at 120 Hz would leave 64%. Classic scales each half-length frame by `√0.8`, so **two short frames leave the same 80%**.
+At 20% zoom speed, one 60 Hz frame leaves 80% of the gap. In the same time at 120 Hz, two full steps would leave only 64%. Classic multiplies the gap by `√0.8` on each half-length frame, so **two short frames leave the same 80%**.
 
 ![At 16.67 ms the camera has 80% of the zoom gap left at both 60 and 120 Hz. Two unadjusted steps would leave only 64%.](../assets/zoom.svg)
 
-With frame rules enabled, only frames shorter than 1/66 second split the step. Longer frames take one ordinary step. Collision can shorten the final distance. [Compare 100 ms of zoom at four update rates](desktop-and-web.md#keep-the-same-zoom-at-240-hz).
+With frame rules enabled, Classic splits the step only for frames shorter than 1/66 second. All other frames take one ordinary step. A collision can still shorten the final distance. [Compare 100 ms of zoom at four update rates](desktop-and-web.md#keep-the-same-zoom-at-240-hz).
 
 <details>
 <summary><strong>Check the zoom formula and optional turn and glide settings</strong></summary>
 
 The [zoom slider](../../native/source/game/client/library/swgClientUserInterface/src/shared/page/SwgCuiOptControls.cpp#L103-L107) supplies the fraction. [FrameRule](../../native/source/engine/shared/library/sharedFoundation/src/shared/FrameRule.h#L39-L62) calculates the step for [chase camera interpolation](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L606-L627).
 
-In `[ClientGame/FreeChaseCamera]`, [both optional settings default to off](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L142-L154). `quickTurn` smooths increases in turn speed while you keep turning the same way. `quickGlide` smooths changes in camera offset.
+In `[ClientGame/FreeChaseCamera]`, [both optional settings default to off](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L142-L154). The `quickTurn` setting smooths increases in turn speed while you keep turning in the same direction, and `quickGlide` smooths changes in camera offset.
 
-[CameraEase](../../native/source/engine/client/library/clientGame/src/shared/camera/CameraEase.h#L17-L26) uses `1 − exp(−rate × seconds)` with a rate of 12 for turns and 8 for glides. A 0.1-second cap limits the jump after a stall.
+[CameraEase](../../native/source/engine/client/library/clientGame/src/shared/camera/CameraEase.h#L17-L26) uses `1 − exp(−rate × seconds)` with a rate of 12 for turns and 8 for glides. Capping the elapsed time at 0.1 seconds limits the jump after a stall.
 
 </details>
 
 ## Keep walls out of view
 
-Zoom out from 2 units toward 10 with a wall at 7. The camera should ease back and stop short of the wall. Checking all the way to 10 could pull it straight to the obstruction.
+As the camera zooms out from 2 units toward 10, a wall at 7 should limit the final view without speeding up the approach. Checking the entire path too early could pull the camera straight to the wall.
 
-Classic tests **the distance this frame will draw**. Four rays in a diamond catch off-center obstacles by default. **Simple camera collision** uses one center ray. Either mode can check the space beside your shoulder.
+Classic checks the camera’s **position for the current frame**. By default, four rays arranged in a diamond detect off-center obstacles. **Simple camera collision** uses one center ray with 0.25 units of clearance. Both modes can also check the space beside your shoulder.
 
 | Camera at distance 8 | Hits | Distance after collision |
 | --- | --- | --- |
@@ -142,13 +142,13 @@ Classic tests **the distance this frame will draw**. Four rays in a diamond catc
 <details>
 <summary><strong>Inspect collision and the switch out of chase mode</strong></summary>
 
-The [Graphics option](../../native/source/game/client/library/swgClientUserInterface/src/shared/page/SwgCuiOptGraphics.cpp#L268-L269) selects the [collision check](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L679-L739). Leave chase mode and the [transition code](../../native/source/engine/client/library/clientGame/src/shared/camera/CameraTransition.h#L6-L35) adds the orbit offset to the base angle once. With 1 radian of base yaw and 0.75 radians of offset, the first two free views both show 1.75 radians.
+The [Graphics option](../../native/source/game/client/library/swgClientUserInterface/src/shared/page/SwgCuiOptGraphics.cpp#L268-L269) selects the [collision check](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L679-L739). When you leave chase mode, the [transition code](../../native/source/engine/client/library/clientGame/src/shared/camera/CameraTransition.h#L6-L35) adds the orbit offset to the base angle once. With 1 radian of base yaw and 0.75 radians of offset, the first two free views both show 1.75 radians.
 
 </details>
 
 ## Reproduce the checks
 
-Run the camera and UI checks offline from the checkout root with Python 3 and a C++ compiler. You won’t need game files.
+Run the camera and UI checks offline from the checkout root with Python 3 and a C++ compiler. Neither check requires game files.
 
 ```sh
 out=$(mktemp -d)
@@ -157,7 +157,7 @@ c++ -std=c++14 native/app/tests/camera_transition_test.cpp -o "$out/camera"
 bash native/app/tests/cui_input_test.sh
 ```
 
-Expect `Camera transition checks passed 25` and three `PASS` lines. With a fixed target, 20% zoom speed and no collision, the camera closes **73.79%** of the gap in 100 ms at 60, 90, 120 and 240 Hz. All four rates are simulated.
+The expected output includes `Camera transition checks passed 25` and three `PASS` lines. The test simulates 60, 90, 120 and 240 Hz with a fixed target, 20% zoom speed and no collision. At all four rates, the camera closes **73.79%** of the gap in 100 ms.
 
 After a [Classic source build](../../native/README.md), set `EMSDK` to the activated SDK directory and run the Memory64 input suite.
 
@@ -178,9 +178,9 @@ The [zoom, yaw and collision test](../../native/app/tests/camera_transition_test
 
 **Try it in the ground scene**
 
-1. Scroll a list with room to move. The camera should stay put. Move over the world and scroll again to zoom.
-2. Press <kbd>Esc</kbd> under pointer lock. Check that the pointer releases and the game responds once.
-3. Switch tabs mid-drag. On return, check that the drag ended and no menu opened from the old press.
+1. Scroll a list that has room to move and check that the camera stays still. Move the pointer over the world and scroll again to zoom.
+2. Press <kbd>Esc</kbd> under pointer lock and check that the pointer releases and the game responds once.
+3. Switch tabs mid-drag. When you return, check that the drag ended and no menu opened from the old press.
 
 ---
 

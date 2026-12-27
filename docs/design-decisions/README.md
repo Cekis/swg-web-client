@@ -1,68 +1,64 @@
-# Design decisions
+# Files, server messages and saved settings
 
-Trace a stale texture to the file Classic opened, a failed connection to the address it received, or a missing window to the layout it read.
+Classic reads game files from the installation you select. The server supplies the galaxy list and decides whether commands succeed. The browser keeps each character’s window layout in a separate profile file.
 
 [Game files and text](#game-files-and-text) · [Server messages](#server-messages) · [Saved settings](#saved-settings)
 
 ## Game files and text
 
-### Which copy of a texture wins?
+### Texture priority
 
-**Check the installation folder first.** A loose `texture/sample.dds` there overrides the same path in every mounted archive. If the file exists only in archives, the [game’s file reader](../../native/source/engine/shared/library/sharedFile/src/shared/TreeFile.cpp#L469-L499) takes the first match in priority order.
+When a patch appears to leave an old texture in place, check for a loose copy first. For example, `texture/sample.dds` in the installation folder overrides the same path in every mounted archive. Otherwise the [archive reader](../../native/source/engine/shared/library/sharedFile/src/shared/TreeFile.cpp#L469-L499) uses the first match in priority order.
 
-Priority 8 beats priority 4. A folder at priority 5 belongs between those archives. Mounting it as loose files would let it override the patch, so the [gateway skips that `searchPath`](../../lib/player-archives.js#L194-L214). Check [loose resources](../SECURITY-ISOLATION.md#loose-game-resources) before changing the archive order.
+Suppose two archives have priorities 8 and 4, and a `searchPath` folder has priority 5. The priority 8 archive should win. Mounting the folder as loose files would give it priority over both archives, so the [gateway skips that folder](../../lib/player-archives.js#L194-L214). The [loose resource rules](../SECURITY-ISOLATION.md#loose-game-resources) explain which files the client can load directly.
 
-### Where does a command error get its wording?
+### Command names and error messages
 
-**Wrong ability name?** Check the [command name in `cmd_n`](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSkillManager.cpp#L171-L175). For a sentence that describes the wrong failure, compare the server’s error code with the [message template in `cmd_err`](../../native/source/engine/shared/library/sharedGame/src/shared/command/Command.cpp#L158-L180).
+If a message names the wrong ability, check [`cmd_n`](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSkillManager.cpp#L171-L175). If it gives the wrong reason for a failure, compare the server’s error code with the corresponding template in [`cmd_err`](../../native/source/engine/shared/library/sharedGame/src/shared/command/Command.cpp#L158-L180).
 
-The [command queue](../../native/source/engine/client/library/clientGame/src/shared/command/ClientCommandQueue.cpp#L880-L895) also looks up details such as the character’s movement or state. It passes the translated detail and command name to a [formatter](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiStringVariablesManager.cpp#L349-L381) so each language can place them in the right order.
+The [command queue](../../native/source/engine/client/library/clientGame/src/shared/command/ClientCommandQueue.cpp#L880-L895) supplies details such as the character’s current movement or state. The [message formatter](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiStringVariablesManager.cpp#L349-L381) inserts the translated details and ability name in the order the language requires.
 
 ## Server messages
 
-### Why can sign-in work while world entry fails?
+### Login and galaxy connections
 
-The login server supplies a [host and port for each available galaxy](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLoginManager.cpp#L428-L474). Choosing one opens a [separate connection](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLoginManager.cpp#L1042-L1047) to the advertised address. A successful sign-in tells you only that the first connection worked.
+Sign-in and world entry use different connections. The login server sends a [list of galaxies with their hosts and ports](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLoginManager.cpp#L428-L474). When you select a galaxy, the client [opens a second connection](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLoginManager.cpp#L1042-L1047) to its advertised address.
 
-**Check the address the galaxy advertises.** For a public login server, the gateway [rejects private and loopback addresses in its replies](../../lib/server-named.js#L38-L49). Confirm the advertised host and port with the operator and review [where game traffic can go](../SECURITY-ISOLATION.md#where-game-traffic-can-go).
+If sign-in works but you can’t enter the world, confirm the galaxy’s address and port with the server operator. The gateway [rejects private and loopback addresses](../../lib/server-named.js#L38-L49) advertised by a public login server. See [connection limits](../SECURITY-ISOLATION.md#where-game-traffic-can-go).
 
-### Why does movement include a room ID?
+### Movement between rooms
 
-A character at `(2, 1)` in room 41 can be 20 metres from a character at `(2, 1)` in room 42. [Movement messages](../../native/source/engine/client/library/clientGame/src/shared/controller/ClientController.cpp#L362-L395) include the parent ID when the sender uses local coordinates.
+Two rooms can both contain a position `(2, 1)`. The coordinates are local to each room, so [movement updates](../../native/source/engine/client/library/clientGame/src/shared/controller/ClientController.cpp#L362-L395) also carry the parent ID.
 
-At a doorway, compare the parent ID and local position on each side. The [receiving controller](../../native/source/engine/client/library/clientGame/src/shared/controller/ClientController.cpp#L501-L529) must resolve the new room before it applies the position. If the room is missing, it skips that update.
+At a doorway, compare the parent ID and local position on either side. The [receiving controller](../../native/source/engine/client/library/clientGame/src/shared/controller/ClientController.cpp#L501-L529) skips the update if it can’t find the new room. Applying the coordinates to the previous room would put the character in the wrong place.
 
-### Why can a cooldown disappear?
+### Combat cooldowns
 
-The client can [start a combat timer](../../native/source/engine/client/library/clientGame/src/shared/command/ClientCommandQueue.cpp#L1034-L1058) as soon as you act. The timer gives you immediate feedback while the server decides whether the action succeeds.
+Classic can [start a cooldown timer](../../native/source/engine/client/library/clientGame/src/shared/command/ClientCommandQueue.cpp#L1034-L1058) before the server accepts a command. A [rejection](../../native/source/engine/client/library/clientGame/src/shared/command/ClientCommandQueue.cpp#L838-L862) clears the timer in the interface. The command queue also checks the sequence ID before clearing the stored cooldown.
 
-A [failure reply](../../native/source/engine/client/library/clientGame/src/shared/command/ClientCommandQueue.cpp#L838-L862) resets the timer in the interface. The queue also checks the sequence ID before clearing the stored cooldown. If actions A and B share a group and the rejection for A arrives after B starts, B keeps its cooldown.
+This check matters when two abilities share a cooldown. If the first command fails after the second begins, the late reply for the first command leaves the second command’s cooldown in effect.
 
 ## Saved settings
 
-### Which settings follow a character?
+### Character layouts
 
-**Check the installation, then the character.** Within one browser profile and gateway address, Classic [groups saved data by installation path](../../lib/native-app.js#L886-L913). Changing only the login address keeps that storage available. Moving the installation selects a different set of files.
+For a given browser profile and gateway address, Classic [groups saved files by installation path](../../lib/native-app.js#L886-L913). Changing the login server keeps those files available. Moving the installation selects a different set of files.
 
-The [interface stores each layout](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L197-L215) at `profiles/<login>/<galaxy>/<character ID>.uis`. Look for that ID before [importing a backup](../PLAYING.md#back-up-or-import-settings). Two characters on the same account can have different window arrangements.
+The [layout path](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L197-L215) is `profiles/<login>/<galaxy>/<character ID>.uis`. Check all three identifiers before you [import a backup](../PLAYING.md#back-up-or-import-settings).
 
-### Why do some window settings reset?
+### Missing chat tabs and moved windows
 
-For a **missing chat tab**, check the layout version. Classic reads [versions 0003 through 0006](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L643-L675) of the `.uis` file. The [readers for versions 0003 to 0005](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L371-L425) discard old chat tab settings because the channel IDs changed.
+- **Chat tabs.** Classic reads [layout versions 0003 through 0006](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L643-L675). [Versions 0003 through 0005](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L371-L425) use older channel IDs, so the client discards their chat tab settings.
+- **Window positions.** If the saved dimensions differ from the current render resolution, the [layout reader](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L328-L366) ignores saved sizes and positions. Set the resolution before rearranging windows.
+- **Toolbar and pet bar.** The [browser saves these positions separately](../../public/native/boot.mjs#L784-L799). When the game starts at a previously used resolution, it can restore the bars while keeping the latest shortcuts and chat settings.
 
-For **windows that moved or changed size**, check the game’s render resolution. The [resolution check](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L328-L366) ignores saved sizes and positions when the stored dimensions differ. Set the resolution before rearranging windows.
+### When the client saves
 
-The [browser adjusts the toolbar and pet bar](../../public/native/boot.mjs#L784-L799) separately. When you return to a known size, it can restore those two positions while keeping the latest toolbar slots and chat settings.
+Log out before closing the tab. A browser can discard the page before the game finishes writing its settings. Before you clear site data, [export your layout](../PLAYING.md#back-up-or-import-settings).
 
-### Why save during play?
+The [game’s autosave loop](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L935-L955) checks for changed settings during play. It saves when autosave is enabled and the configured interval has elapsed.
 
-**Log out before closing the tab.** A desktop client can write its files while the window closes. A browser can discard a page sooner. If you have just rearranged the interface, [export the layout](../PLAYING.md#back-up-or-import-settings) before clearing site data.
-
-The game [checks for changed settings](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L935-L955) as you play. Its regular save depends on automatic saving being enabled and the configured interval having elapsed.
-
-### Does the one-minute timer guarantee a save?
-
-No. The [browser timer](../../native/platform/wasm/win32/js/library_swg_win32.js#L773-L809) requests a checkpoint every minute, when the page becomes hidden and before the leave prompt. The [standard build](../../native/build-classic.sh#L43-L72) clears extra sources. Its [link list](../../native/app/build-app.sh#L36-L42) omits [the checkpoint handler](../../native/app/src/SaveCheckpoint.cpp#L49-L93), so the [request returns zero](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32User.cpp#L4746-L4754). Files the game has already written can still reach browser storage.
+The browser also [requests a checkpoint](../../native/platform/wasm/win32/js/library_swg_win32.js#L773-L809) once a minute, when the tab becomes hidden and before asking you to confirm that you want to leave. In the [standard build](../../native/build-classic.sh#L43-L72), the [link list](../../native/app/build-app.sh#L36-L42) omits the [checkpoint handler](../../native/app/src/SaveCheckpoint.cpp#L49-L93). The [request returns zero](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32User.cpp#L4746-L4754). The timer cannot force the game to save unsaved changes. Files the game has already written can still reach browser storage.
 
 ---
 

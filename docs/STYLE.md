@@ -1,25 +1,31 @@
 # Writing Classic documentation
 
-Start with the task the reader wants to complete. Put the shortest working procedure first, then explain how to check the result and recover if it fails.
+Edit the Markdown file for the task you’re changing. Put installation commands in the [build guide](../native/README.md), player instructions in [Playing and settings](PLAYING.md) and measurements in the [performance guide](performance/README.md). Link to the instructions from other pages so they stay in sync.
 
 ## Choose a format
 
-- Use plain Markdown. Keep READMEs focused on requirements, commands and links to detailed guides.
-- Use numbered steps when order matters and tables for settings, limits or comparisons.
-- Show the command, the directory to run it from and the expected result. Mark optional settings and identify the default.
-- Link to source files relative to the article. For an external comparison, link to the exact revision.
+Use a numbered list when the order matters. Name the control exactly as it appears in the client and give the reader a way to check the result.
+
+| If you are documenting | Include |
+| --- | --- |
+| A command | Working directory, prerequisites, command and expected output |
+| A setting | Label, default, allowed values and when the change takes effect |
+| A file | Which program reads it, where it belongs and how to restore it |
+| A failure | The message or symptom, the first check and the recovery step |
+
+For example, **Choose client folder** takes the directory containing `client.cfg`. After you select **Use folder**, look for **Game files ready** and check the displayed path. Those details distinguish the SWG installation from the repository you built.
 
 ## Show a measurement
 
-Give the revision, hardware, renderer, scene, resolution, cap and sample window. Explain which clock supplied each value. A queue replay measures queue work. Use a matched run of the game to compare frame rates.
+Name the revision, hardware, scene, renderer, resolution, frame cap, clock and sample window. State what the test measured and what it excluded.
 
-See [measurement examples](performance/measurements.md) and the [test procedure](TESTING-AND-BENCH.md).
+The [model queue replay](performance/world-streaming.md#measure-a-queue-burst) times a C++ algorithm. To compare the frame rates players experience, [record comparable sessions](performance/desktop-and-web.md#compare-a-desktop-and-browser-session) in the same scene.
 
 ## Review a change
 
-1. Test the instructions in a fresh shell.
-2. Check the links and heading anchors in GitHub’s preview.
-3. Verify that the text explains each figure even when images are hidden.
-4. Keep personal paths, local settings, account data and game assets out of the examples.
+1. Follow the instructions in a fresh shell or browser profile.
+2. Check relative links and heading anchors in the GitHub preview. Pin links to external code to the revision you tested.
+3. Hide the images and confirm the instructions still work. Give each diagram a text alternative that explains the result.
+4. Remove personal paths, account details, local settings and game files from examples.
 
 [Documentation index](README.md)

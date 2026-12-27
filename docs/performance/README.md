@@ -1,45 +1,41 @@
 # Inside the port
 
-Turn toward a busy starport. You may see a simpler model of the building while Classic loads the detailed one.
+At 60 FPS, the client has about 16.67 ms to process input, update the world and draw each frame. Reading a file or compiling a shader can take longer than that. Classic moves some of this work to other threads and spreads the rest across frames.
 
-At **60 frames per second**, the next picture is due in **16.67 ms**. In that time the game has to process your mouse movement, choose what to draw and hand the result to the browser.
+[Compare the Windows and browser clients](desktop-and-web.md) or [look up changes by subsystem](changes.md).
 
 ## From input to display
 
-[Compare the desktop client and the browser](desktop-and-web.md) or [look up a change by its effect on play](changes.md). The eight chapters below follow a frame from input to display.
-
-| Chapter | What happens during play |
+| Chapter | What to look for |
 | --- | --- |
-| [Run the engine](runtime.md) | The C++ game runs as Memory64 WebAssembly on a worker, leaving the page free to handle input. |
-| [Move the camera](input-and-camera.md) | Classic maps pointer coordinates, accumulates fractional wheel motion and keeps events in order. |
-| [Choose the detail](world-streaming.md) | Classic reuses nearby objects, selects terrain detail and puts the nearest model requests first. |
-| [Read the missing bytes](asset-streaming.md) | The client checks its cache before asking the local gateway for a range of archive bytes. |
-| [Draw the scene](rendering.md) | The renderer translates shaders, reuses graphics state and sends geometry to WebGL 2. |
-| [Show the frame](frame-pacing.md) | The worker presents the image and adjusts its timing when the tab is hidden. |
-| [Sound and networking](network-and-audio.md) | The gateway relays packets while the audio device plays buffered samples. |
-| [Read the numbers](measurements.md) | A walk on Tatooine averaged 58.8 FPS. One interval between frames still lasted 51 ms. |
+| [Runtime](runtime.md) | The page handles browser events while a worker runs the C++ game loop. |
+| [Input and camera](input-and-camera.md) | The client maps pointer positions to game pixels and keeps clicks and keystrokes in order. |
+| [World streaming](world-streaming.md) | A building can appear at a lower level of detail while the client loads the model it needs. |
+| [Archive reads](asset-streaming.md) | A cache miss sends a request for a range of bytes to the local gateway. |
+| [Rendering](rendering.md) | WebGL 2 draws the scene with translated shaders and reuses graphics state between draws. |
+| [Frame pacing](frame-pacing.md) | The time spent presenting the image counts toward the frame limit. |
+| [Network and audio](network-and-audio.md) | Packet delivery, game updates and audio playback run on separate schedules. |
+| [Measurements](measurements.md) | A 51 ms interval in the Tatooine recording shows why an average of 58.8 FPS can still feel uneven. |
 
 ## Three decisions you can measure
 
-### Keep the camera’s feel at a higher refresh rate
+### Camera speed at higher frame rates
 
-At 20% zoom speed, the chase camera closes a fifth of the gap to its target in one 60 Hz frame. At 120 Hz, two full steps would close **36%** in the same time. Classic takes two smaller steps that together close 20% of the original gap.
+At a zoom speed of 20%, the camera closes one fifth of the remaining distance to its target in a single 60 Hz update. At 120 Hz it gets two updates in the same time. Moving 20% per update would close 36% of the gap. Classic [adjusts each step for elapsed time](input-and-camera.md#ease-the-chase-camera), so the two updates still cover 20%.
 
-[Follow the zoom calculation and collision checks](input-and-camera.md#ease-the-chase-camera)
+### Model request order
 
-### Change the queue when a crowd enters view
+Classic searches a short list directly. When a new request arrives with 64 already waiting, the client builds an index to detect duplicates and a heap to select the nearest model.
 
-Classic scans short lists. When another request arrives with 64 pending, an index helps find duplicates and a heap keeps the nearest request at the front.
+In the [Memory64 replay](world-streaming.md#measure-a-queue-burst), the new queue took slightly longer to process four requests. The median rose from **0.046 to 0.065 µs**. At 4,096 requests, the median fell from **23.48 to 0.39 ms**. The replay measured the time to fill and drain the queue. It excluded file reads, model creation and drawing.
 
-In the [Memory64 queue replay](world-streaming.md#measure-a-queue-burst), the median time for four requests rose slightly, from **0.046 to 0.065 µs**. For a stress test of 4,096 requests, it fell from **23.48 to 0.39 ms**. That measures queue work alone. It cannot predict a player’s frame rate.
+### The cost of copying a 4K frame
 
-### Leave the image on the GPU
+A 3840 × 2160 image at four bytes per pixel occupies **31.64 MiB**. Reading back 60 frames per second transfers **1.85 GiB/s** before any additional copies on the page.
 
-At 3840 × 2160, four bytes per pixel add up to **31.64 MiB**. Reading back 60 such frames per second moves **1.85 GiB/s** before the page does any further copying.
+[Direct presentation](frame-pacing.md#direct-presentation) lets the browser display the worker’s canvas in place. If that path is unavailable, the [copy path](frame-pacing.md#copy-presentation) reads the pixels back.
 
-With [direct presentation](frame-pacing.md#direct-presentation), the browser displays the worker’s canvas in place. The [copy path](frame-pacing.md#copy-presentation) reads the pixels back when direct presentation is unavailable.
-
-## Find a pause
+## Diagnosing a delay
 
 | What you notice | Inspect first |
 | --- | --- |

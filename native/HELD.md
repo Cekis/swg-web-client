@@ -1,8 +1,6 @@
 # Held files and excluded SDKs
 
-You can [build Classic](README.md#first-build) without restoring anything
-on this list. A missing filename can appear in several directories.
-Check the **whole path**, including its first directory.
+**You can [build Classic](README.md#first-build) without restoring any files on this list.** Use the inventory to check which copy of a file the repository excludes.
 
 | Look up | Entries |
 | --- | ---: |
@@ -10,26 +8,21 @@ Check the **whole path**, including its first directory.
 | [Individual files outside the repository](#files-held-669) | 669 |
 | [Source history](#source-history-33) | 33 |
 
-The history section records 23 earlier files still in the checkout, seven
-proposed audio files and three paths already counted as held.
+The 33 history records cover 23 earlier files still in the checkout, seven proposed audio files and three paths also listed among the 669 held files.
 
-To search every group at once, run this from the repository root with
-the filename you need.
+To look up a filename, search from the repository root. Check the **whole path** for each match.
 
 ```sh
 grep -nF 'ShaderPrimitiveSorter.cpp' native/HELD.md
 ```
 
+The two table entries for `ShaderPrimitiveSorter.cpp` refer to the copy under `platform/`. Classic builds the file in `source/engine/client/library/clientGraphics/src/shared/`.
+
 ## Third-party SDK directories
 
-Classic omits proprietary SDKs and vendor code without redistribution
-rights. See the [platform replacements](README.md#platform-replacements)
-for the libraries and services the client uses.
+Classic omits proprietary SDKs and vendor code that cannot be redistributed. The [platform replacements](README.md#platform-replacements) describe the libraries and services Classic uses.
 
-The [source check](../test/native-source-held-hygiene.test.js) looks
-for each directory under both `native/` and `native/source/`. The
-exclusion for `external/3rd/library/dpvs` covers four files changed for
-the port. They have no separate rows in the file inventory.
+The [source check](../test/native-source-held-hygiene.test.js) looks for each directory under both `native/` and `native/source/`. The entry for `external/3rd/library/dpvs` includes four files modified for the port. They have no separate rows in the file inventory.
 
 <details>
 <summary>Libraries from Alienbrain through Mozilla (17)</summary>
@@ -92,14 +85,9 @@ the port. They have no separate rows in the file inventory.
 
 ## Files held (669)
 
-Paths in these tables start at `native/`. The [library build](build-all.sh)
-and [graphics build](build-graphics-set.sh) read the C++ rows to check
-for missing source files before compilation.
+Each path starts at `native/`. The [library build](build-all.sh) and [graphics build](build-graphics-set.sh) read the C++ rows before compilation. If a library needs a listed source file and the build tree lacks it, the script stops and names the file.
 
-Classic uses the published game, scene, options, graphics and terrain
-code in `source/`. Those files retain their original notices and omit
-internal test controls. A held copy in `platform/` or `patches/` does
-not exclude the corresponding published source.
+Classic builds the game, scene, options, graphics and terrain code from `source/`. Those files retain their original notices and omit internal test controls. The entries under `platform/` and `patches/` refer to separate copies.
 
 <details>
 <summary>Windows SDK header, test data and client source copies (8)</summary>
@@ -938,13 +926,9 @@ not exclude the corresponding published source.
 
 ## Source history (33)
 
-The original inventory dates to December 22, 2026. Classic builds with
-the [published audio implementation](replacement/clientAudio/) and its
-matching combat and music code. The records below distinguish earlier
-source that remains in the checkout from proposed files that stayed out.
+The state column records conditions on **December 22, 2026**. Any mention of pending repairs or “the current build” applies to that date.
 
-The final three paths refer to test copies of the game and graphics
-code. Their published counterparts live in `source/`.
+Classic uses the [published audio implementation](replacement/clientAudio/) and its matching combat and music code. The tables distinguish earlier source still in the checkout from proposed audio files that stayed out. The last three rows identify test copies of game and graphics code. Their published counterparts are in `source/`.
 
 <details>
 <summary>Audio interfaces, configuration and playback (12)</summary>
