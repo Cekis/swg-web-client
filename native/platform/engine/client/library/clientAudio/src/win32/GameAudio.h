@@ -142,4 +142,4 @@ inline void AIL_register_stream_callback(HSTREAM s, GameEndCallback cb) { AIL_re
 inline void AIL_stream_ms_position(HSTREAM s, int *total, int *pos) { AIL_sample_ms_position(s, total, pos); }
 inline void AIL_set_stream_ms_position(HSTREAM s, int ms) { AIL_set_sample_ms_position(s, ms); }
 inline void AIL_set_stream_loop_count(HSTREAM s, int n) { AIL_set_sample_loop_count(s, n); }
-inline void AIL_set_stream_loop_block(HSTREAM s, int a, int b) { AIL_set_sample_loop_block(s, a, b); }
+void AIL_set_stream_loop_block(HSTREAM, int begin, int end);

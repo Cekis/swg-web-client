@@ -1937,6 +1937,15 @@ void AIL_set_sample_loop_block(HSAMPLE s, int begin, int end)
     if (a < b) { s->loopBegin = a; s->loopEnd = b; }
 }
 
+void AIL_set_stream_loop_block(HSTREAM s, int begin, int end)
+{
+    Guard guard;
+    // AV-02, measured on Mss32.dll 7.2a: a stream whose loop end lies past the end of the file starts again from the
+    // file's first frame, not from the loop start. All 18 looped tracks in music.iff are such files.
+    if (s && s->bytes && end > 0 && unsigned(end) > s->bytes) begin = end = 0;
+    AIL_set_sample_loop_block(s, begin, end);
+}
+
 void AIL_sample_ms_position(HSAMPLE s, int *total, int *current)
 {
     Guard guard;
