@@ -24,7 +24,7 @@ The [command queue](../../native/source/engine/client/library/clientGame/src/sha
 
 Sign-in and world entry use different connections. The login server sends a [list of galaxies with their hosts and ports](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLoginManager.cpp#L428-L474). When you select a galaxy, the client [opens a second connection](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLoginManager.cpp#L1042-L1047) to its advertised address.
 
-If sign-in works but you can’t enter the world, confirm the galaxy’s address and port with the server operator. The gateway [rejects private and loopback addresses](../../lib/server-named.js#L38-L49) advertised by a public login server. See [connection limits](../SECURITY-ISOLATION.md#where-game-traffic-can-go).
+If sign-in works but you can’t enter the world, confirm the galaxy’s address and port with the server operator. The gateway [rejects private and loopback addresses](../../lib/server-named.js#L38-L49) advertised by a public login server. See [connection limits](../SECURITY-ISOLATION.md#allowed-server-addresses).
 
 ### Movement between rooms
 
@@ -44,7 +44,7 @@ This check matters when two abilities share a cooldown. If the first command fai
 
 For a given browser profile and gateway address, the Web Client [groups saved files by installation path](../../lib/native-app.js#L886-L913). Changing the login server keeps those files available. Moving the installation selects a different set of files.
 
-The [layout path](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L197-L215) is `profiles/<login>/<galaxy>/<character ID>.uis`. Check all three identifiers before you [import a backup](../PLAYING.md#back-up-or-import-settings).
+The [layout path](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L197-L215) is `profiles/<login>/<galaxy>/<character ID>.uis`. Check all three identifiers before you [import a backup](../PLAYING.md#profile-backup-and-import).
 
 ### Missing chat tabs and moved windows
 
@@ -52,9 +52,9 @@ The [layout path](../../native/source/engine/client/library/clientUserInterface/
 - **Window positions.** If the saved dimensions differ from the current render resolution, the [layout reader](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L328-L366) ignores saved sizes and positions. Set the resolution before rearranging windows.
 - **Toolbar and pet bar.** The [browser saves these positions separately](../../public/native/boot.mjs#L784-L799). When the game starts at a previously used resolution, it can restore the bars while keeping the latest shortcuts and chat settings.
 
-### When the client saves
+### Save intervals
 
-Log out before closing the tab. A browser can discard the page before the game finishes writing its settings. Before you clear site data, [export your layout](../PLAYING.md#back-up-or-import-settings).
+Log out before closing the tab. A browser can discard the page before the game finishes writing its settings. Before you clear site data, [export your layout](../PLAYING.md#profile-backup-and-import).
 
 The [game’s autosave loop](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L935-L955) checks for changed settings during play. It saves when autosave is enabled and the configured interval has elapsed.
 

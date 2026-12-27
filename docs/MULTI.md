@@ -1,4 +1,4 @@
-# Run multiple SWG Web Client sessions
+# Multiple Web Client sessions
 
 Use **New client** inside a single MULTI page for each alt. That page owns one WebGL 2 context. Separate MULTI pages create separate contexts. Each client connects independently to the same selected server and uses the same installed game folder.
 
@@ -22,7 +22,7 @@ Check prerequisites with `npm run build:web -- --check --shared-gpu`. Use the co
 
 The build produces `native-app-multi/SwgClient.mjs` and `native-app-multi/SwgClient.wasm`. Keep that pair together and use the matching gateway and browser files. To return to single-client play, stop the dedicated gateway, clear `SWG_NATIVE_SHARED_GPU` if you exported it, and run `npm run web` with the [single-client build](../native/README.md).
 
-## Read the meter
+## Activity counters
 
 | Reading | What it tells you |
 | --- | --- |
@@ -32,7 +32,7 @@ The build produces `native-app-multi/SwgClient.mjs` and `native-app-multi/SwgCli
 
 The meter samples once a second. A sample spanning a switch can include both clients. A loading client can also draw. Background clients continue processing the game, network and pending uploads while the browser permits it. Keep the default `hiddenPause=1` for [background draw suspension](performance/frame-pacing.md#hidden-tabs).
 
-## What shares memory
+## Shared GPU resources
 
 The renderer compares the exact upload bytes and the GPU layout of eligible static textures and mesh buffers. Compressed textures uploaded in rows become eligible after all the rows in each mip level arrive. The first physical object stays alive until the last client using it lets go. Writing to a shared object first gives that client a private copy. Changing planets preserves matching static objects in use by other clients.
 

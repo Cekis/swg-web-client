@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 438" width="920" height="438" role="img" aria-labelledby="title description">
-<title id="title">One header changes what the gateway does</title>
+<title id="title">Launch request types</title>
 <desc id="description">Poll status.json to check readiness without changing a launch. A ready config.json request without X-SWG-Boot can commit a launch. Send the bootId in that header to probe instead. If the ID is missing or changed, reload even on HTTP 200.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">LAUNCH CHECKS</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">GET REQUESTS  /  LOCAL GATEWAY</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">One header changes what the gateway does</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Launch request types</text>
 <defs>
       <linearGradient id="aqua" x1="0" x2="0" y1="0" y2="1">
         <stop stop-color="#6dd7d9"/><stop offset="1" stop-color="#25717a"/>

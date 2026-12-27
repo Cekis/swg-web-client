@@ -2,16 +2,16 @@
 
 <a name="native-client-route-native"></a>
 
-[First build](#turning-it-on) · [Game files](#choose-the-client-for-your-server) · [Sign in](#connect-to-a-server) · [Troubleshooting](#troubleshooting) · [Import settings](#profile-layout-and-launch-arguments) · [Diagnostics](#checks)
+[First build](#build-and-launch) · [Game files](#game-installation) · [Sign in](#server-connection) · [Troubleshooting](#troubleshooting) · [Import settings](#profile-layout-and-launch-arguments) · [Diagnostics](#launch-diagnostics)
 
-## Turning it on
+## Build and launch
 
 The Web Client uses shared 64-bit WebAssembly memory (Memory64) to run the game and WebGL 2 to draw it. Your SWG installation supplies the data and patches. You can play without a separate data pack or `indices.json`.
 
 After you [install the toolchain](../native/README.md#toolchain) and [build the Web Client](../native/README.md#first-build), run `npm run web` from the repository root. Leave the terminal open while you play.
 
 <details>
-<summary><strong>Build and launch from a fresh checkout</strong></summary>
+<summary><strong>First build</strong></summary>
 
 Use Node.js 24+, Emscripten 7.0.5 and Python 3.10+ with libclang on a case-sensitive Linux filesystem. On Windows, use WSL2. Run these commands from the repository root.
 
@@ -21,7 +21,7 @@ npm run build:web -- --check
 npm run build:web
 ```
 
-After `Built native-app.` appears, start the gateway. If the build stops early, [check the first error](../native/README.md#if-the-build-stops) before starting it.
+After `Built native-app.` appears, start the gateway. If the build stops early, [check the first error](../native/README.md#build-failures) before starting it.
 
 ```sh
 npm run web
@@ -33,7 +33,7 @@ Keep `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` together. If you
 
 Open **SWG Web Client** in Chrome or Edge, usually at `http://127.0.0.1:8787/`. Choose your installation and sign in there. The second link, **Native client**, opens `/native/` with the current selection.
 
-## Choose the client for your server
+## Game installation
 
 1. Update SWG with your server’s launcher, then close it. Keep each server’s patch set in its own folder.
 2. On the start page, select **Choose client folder** or **Change folder**. Open the [folder containing `client.cfg`](PLAYING.md#game-files) and select **Use folder**.
@@ -43,7 +43,7 @@ If the gateway finds no usable archives, it looks for a single installation one 
 
 The gateway normally saves the path in `game-folders.json`. Switching folders doesn’t require a rebuild. An incompatible archive format or network protocol may need a different build.
 
-### How the game finds files
+### File search order
 
 **Game files ready** confirms the initial folder check. At launch, the game opens archives named by `client.cfg` and its local `.cfg` and `.inc` includes. The gateway checks archive headers when the game requests the list.
 
@@ -60,7 +60,7 @@ Open `patches.inc`. In this example, the last number in `searchTree_00_8` gives 
 searchTree_00_8=server_patch.tre
 ```
 
-Look for `patches.inc` in [the gateway’s settings list](#checks). Then check the last `maxSearchPriority` under `[SharedFile]` in include order. A limit of 7 skips the patch. The default of 20 allows it.
+Look for `patches.inc` in [the gateway’s settings list](#launch-diagnostics). Then check the last `maxSearchPriority` under `[SharedFile]` in include order. A limit of 7 skips the patch. The default of 20 allows it.
 
 A `searchTOC` entry opens a table of contents (TOC) and the TRE archives it lists. Keep your server’s filenames and priorities.
 
@@ -85,9 +85,9 @@ The gateway checks resource folders such as `texture/` first, then relative `sea
 
 </details>
 
-## Connect to a server
+## Server connection
 
-Enter the public server’s address and UDP login port even if `login.cfg` lists them. On a fresh gateway, blank fields use `client.cfg` and its includes under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
+Enter the public server’s address and UDP login port even if `login.cfg` lists them. On a fresh gateway, blank fields use `client.cfg` and its includes under the [default connection limits](SECURITY-ISOLATION.md#allowed-server-addresses).
 
 | Start page action | What it does |
 | --- | --- |
@@ -97,7 +97,7 @@ Enter the public server’s address and UDP login port even if `login.cfg` lists
 
 You can go straight to **Sign in**. Enter your credentials or leave both account fields blank to use the game’s login screen. The gateway passes your credentials to the game once, within five minutes.
 
-**All tabs share the server selection.** It overrides `login.cfg` in memory and stays active if you clear the fields. To use your installation’s settings again, [restart the gateway](PLAYING.md#switch-servers) and leave both fields blank.
+**All tabs share the server selection.** It overrides `login.cfg` in memory and stays active if you clear the fields. To use your installation’s settings again, [restart the gateway](PLAYING.md#server-selection) and leave both fields blank.
 
 Log out before closing the game tab. Stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal. See [Playing and settings](PLAYING.md) for controls.
 
@@ -108,21 +108,21 @@ Read the last message before you reload. **Start page** lets you change the game
 | Gateway message or symptom | First step |
 | --- | --- |
 | The terminal asks for `npm ci --ignore-scripts` | Run that command from the repository root and restart the gateway. |
-| `Invalid --native-app directory` | Point the gateway to the folder containing [both build files](#turning-it-on). |
+| `Invalid --native-app directory` | Point the gateway to the folder containing [both build files](#build-and-launch). |
 | `indices.json is invalid` | Move the optional list out of the build folder and restart the gateway. |
 
 | Game message or symptom | First step |
 | --- | --- |
-| **Choose a game folder** | Open **SWG Web Client** and [choose the installation](#choose-the-client-for-your-server). |
+| **Choose a game folder** | Open **SWG Web Client** and [choose the installation](#game-installation). |
 | Isolation or Memory64 error | Open the printed `127.0.0.1` address in an up-to-date version of Chrome or Edge. |
 | **The game selection changed** | Finish changing the folder or server in other tabs, then reload. |
-| A game file is missing or unreadable | Check the [patch list](#how-the-game-finds-files) and repair the named file with the launcher. |
+| A game file is missing or unreadable | Check the [patch list](#file-search-order) and repair the named file with the launcher. |
 | **The game is still loading** | Keep the tab open. If the message changes to **The game did not finish starting**, select **Reload the page**. |
 | **Server online** but the world won’t load | Check whether the galaxy is available. Look in the game tab for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
-| The picture freezes during play | [Check whether the frame counters advance](#diagnose-a-screen-that-stops-updating). |
-| The browser lost the graphics card | [Follow the restart prompt](PLAYING.md#the-browser-lost-the-graphics-card). |
+| The picture freezes during play | [Check whether the frame counters advance](#frozen-display). |
+| The browser lost the graphics card | [Restart instructions](PLAYING.md#the-browser-lost-the-graphics-card). |
 
-Margins preserve the game’s aspect ratio as you resize the browser. To change rendering resolution, [edit the display settings](PLAYING.md#set-up-4k) and relaunch.
+Margins preserve the game’s aspect ratio as you resize the browser. To change rendering resolution, [edit the display settings](PLAYING.md#4k-resolution) and relaunch.
 
 **Voice** and **Card Game** are unavailable in the browser.
 
@@ -132,9 +132,9 @@ If a layout is missing, check the browser profile, gateway address and port, the
 
 ![Two installations on one gateway have separate IndexedDB profiles. Each name ends with the first 12 hexadecimal digits of the resolved path’s SHA-256 hash.](assets/profile-paths.svg)
 
-Each resolved installation path gets an IndexedDB profile named `swg-v1-source-` followed by 12 hexadecimal digits. Compare `profile=` in [the gateway diagnostics](#checks) before and after switching folders.
+Each resolved installation path gets an IndexedDB profile named `swg-v1-source-` followed by 12 hexadecimal digits. Compare `profile=` in [the gateway diagnostics](#launch-diagnostics) before and after switching folders.
 
-To [restore a backup](PLAYING.md#back-up-or-import-settings), log out and close the game tab. Select the destination installation and open `/native/#files` in a new tab on the same gateway. Choose **Import profile folder** and select `profiles`. A single `.uis` file lacks the folders that identify its owner.
+To [restore a backup](PLAYING.md#profile-backup-and-import), log out and close the game tab. Select the destination installation and open `/native/#files` in a new tab on the same gateway. Choose **Import profile folder** and select `profiles`. A single `.uis` file lacks the folders that identify its owner.
 
 To include `local_machine_options.iff` or its `.bak` backup, select the parent of `profiles/`.
 
@@ -179,7 +179,7 @@ The gateway uses opaque archive IDs and checks file identity before and after ea
 
 The gateway listens on `127.0.0.1` and checks the host and origin. By default the relay permits loopback and private network destinations. Selecting a server limits traffic to its login IP, permitted game servers named in that session and an explicitly approved game server address. See [gateway isolation](SECURITY-ISOLATION.md) for operator controls.
 
-## Checks
+## Launch diagnostics
 
 With the gateway running, open a second terminal in the repository root and run `npm run native:diag`. For port 8788, use `npm run native:diag -- --port 8788`.
 
@@ -193,7 +193,7 @@ With the gateway running, open a second terminal in the repository root and run 
 
 Set `CHROMIUM` to the browser’s absolute executable path and run `node tools/check-native-viewport.mjs --chromium "$CHROMIUM"` to check the 4K layout with synthetic files and no game scene.
 
-### Diagnose a screen that stops updating
+### Frozen display
 
 Check for `present=draw` in `npm run native:diag`. Only `draw` exposes the frame counters, in both direct and copy presentation.
 
@@ -215,7 +215,7 @@ To record a pause, run this in the console and play at one resolution for 20 sec
 }
 ```
 
-Save only the printed JSON array in `samples.json`. Run the [frame delivery check](TOOLS-CLI-REFERENCE.md#check-frame-delivery) from the repository root.
+Save only the printed JSON array in `samples.json`. Run the [frame delivery check](TOOLS-CLI-REFERENCE.md#frame-delivery-tests) from the repository root.
 
 ```sh
 node tools/check-native-presentation.mjs < samples.json
@@ -223,7 +223,7 @@ node tools/check-native-presentation.mjs < samples.json
 
 Read `reason` in the result. If `shown` stays flat for ten seconds, the checker reports `stalled` even if frames resume. For `resized` or `restarted`, record a fresh sample. For `sparse`, keep the tab active and sample at intervals of 7.5 seconds or less.
 
-## Create the archive list
+## Archive manifest generation
 
 Normal play doesn’t require `indices.json`. To compare installations or measure archive transfers, set `GAME_DIR` to your installation path and run the [pin generator](TOOLS-CLI-REFERENCE.md#toolsgenerate-native-pinsmjs) from the repository root before starting the gateway.
 
@@ -236,9 +236,9 @@ The generator follows only `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg`
 
 The generator requires a `searchTOC` mount. It rejects missing declared archives, duplicate direct mounts and priorities above the configured limit. The `stock` and `source` labels classify reference entries.
 
-## Check archive transfers locally
+## Local transfer tests
 
-1. [Create a reference list](#create-the-archive-list) that covers every mounted archive.
+1. [Create a reference list](#archive-manifest-generation) that covers every mounted archive.
 2. In `watch.json`, list 1–512 distinct lowercase virtual paths as a JSON array, for example `["texture/surface.dds"]`. Keep the file within 256 KiB.
 3. Start the gateway with the watch file.
 

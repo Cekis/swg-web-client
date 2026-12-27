@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 451" width="920" height="451" role="img" aria-labelledby="title description">
-<title id="title">The same zoom after 100 milliseconds</title>
+<title id="title">Zoom after 100 ms</title>
 <desc id="description">Percentage of a fixed zoom distance covered with a speed of 0.2 before collision checks. With 60, 90, 120 and 240 updates per second the desktop rule covers 73.79, 86.58, 93.13 and 99.53 percent. The Web Client covers 73.79 percent at every tested rate.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">CHASE CAMERA</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">C++ TEST   /   100 MS</text>
-<text x="32" y="83" text-anchor="start" fill="#fff7ea" font-size="31" font-weight="670" letter-spacing="0">Zoom progress after 100 ms</text>
+<text x="32" y="83" text-anchor="start" fill="#fff7ea" font-size="31" font-weight="670" letter-spacing="0">Zoom after 100 ms</text>
 <text x="32" y="116" text-anchor="start" fill="#c5c8ce" font-size="20" font-weight="450" letter-spacing="0">Fraction of the full distance covered at a zoom speed of 0.2, before collision checks.</text>
 <text x="273.0" y="151" text-anchor="middle" fill="#c5c8ce" font-size="16" font-weight="510" letter-spacing="0">0%</text>
 <path d="M273.0 159V424" fill="none" stroke="#2e4355" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />

@@ -1,10 +1,10 @@
 # WebGL renderer and shader translator
 
-Use the [host test](#test-vertex-translation) to isolate vertex translation and cache errors. The [wasm64 build](#compile-the-wasm64-archives) checks the renderer and program linker against the game’s headers and compiler flags.
+Use the [host test](#vertex-shader-tests) to isolate vertex translation and cache errors. The [wasm64 build](#wasm64-libraries) checks the renderer and program linker against the game’s headers and compiler flags.
 
 Run both checks from the repository root.
 
-## Test vertex translation
+## Vertex shader tests
 
 The test needs Bash and a compiler that accepts `-std=gnu++14`. Set `CXX` to override `c++`. It runs without game files, a GPU or the Emscripten SDK.
 
@@ -16,7 +16,7 @@ The test translates assembly and HLSL into GLSL and checks that an empty program
 
 If installed, `glslangValidator` checks both generated shaders. A successful run ends with **WebGL vertex translation passed**.
 
-### What to check when a draw disappears
+### Missing draw calls
 
 1. Find `VERTEX PROGRAM NOT UNDERSTOOD` in the log. Save the fingerprint, byte count and parse error. The [vertex translator](translator/Vertex.cpp#L119-L130) caches failures and logs each one only once.
 2. Check the startup log even if the draw disappeared later. On the first vertex shader, a [background worker](draw/Ahead.inc) begins translating selected assembly and HLSL programs from the player’s files.
@@ -54,9 +54,9 @@ Run this optional host check from the repository root. It uses a synthetic const
 )
 ```
 
-## Compile the wasm64 archives
+## Wasm64 libraries
 
-Complete the [first Web Client build](../../README.md#first-build) and load the [same SDK environment](../../README.md#set-up-each-new-shell) in your shell. This check reuses the frozen headers and compiler flags. It writes to `native/build64/renderer-check/` without changing the playable client.
+Complete the [first Web Client build](../../README.md#first-build) and load the [same SDK environment](../../README.md#shell-environment) in your shell. This check reuses the frozen headers and compiler flags. It writes to `native/build64/renderer-check/` without changing the playable client.
 
 ```bash
 (
@@ -79,7 +79,7 @@ The build verifies that all four object files target wasm64. Expect `OK` for eac
 | `screen2/libswg_webgl.a` | Terrain, material and water passes, gamma correction and presentation |
 | `shader1/libswg_shader.a` | Vertex and pixel translators and the program linker |
 
-### How the archives reach the client
+### Link order
 
 The [renderer build](build.sh) compiles four translation units with `SWG_CLASSIC_ONLY`. If the frozen tree is missing, check that `SWG_SRC_TREE` points to a directory containing `FLAGS.sh`. A full build refreshes the [source snapshot](../../freeze64.sh) and records its path in `native/build64/web-freeze.log`.
 

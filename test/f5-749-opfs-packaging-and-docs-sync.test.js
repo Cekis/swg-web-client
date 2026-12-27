@@ -126,7 +126,7 @@ test('F5-749: module count, OWN table order, opfs-import exports, and fileSha256
   // docs/TESTING-AND-BENCH.md
   const tb = readUtf8('docs/TESTING-AND-BENCH.md');
   assert.doesNotMatch(tb, /\b10-module\b/);
-  const audit = tb.split('## Check the source tree')[1]?.split(/^#/m)[0];
+  const audit = tb.split('## Source tree checks')[1]?.split(/^#/m)[0];
   assert.ok(audit, 'expected browser module audit results');
   const result = audit.split('\n').find(line => line.includes('](NATIVE-MODULES.md)'));
   assert.ok(result, 'expected a link to the module inventory');

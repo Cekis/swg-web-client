@@ -1,6 +1,6 @@
 # SWG Web Client documentation
 
-[Check what you need](GETTING-STARTED.md) or [build on Linux or WSL2](../native/README.md#toolchain). If you already have a build, run `npm run web` from the repository root and [open the start page](PLAYING.md#start-the-web-client).
+[Check what you need](GETTING-STARTED.md) or [build on Linux or WSL2](../native/README.md#toolchain). If you already have a build, run `npm run web` from the repository root and [open the start page](PLAYING.md#web-client-startup).
 
 [Download the illustrated field guide](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip) to read offline. Extract the ZIP and open `index.html`.
 
@@ -8,22 +8,22 @@
 
 1. [Choose the SWG installation](PLAYING.md#game-files) patched for your server.
 2. [Connect and sign in](PLAYING.md#server-and-sign-in).
-3. [Set the resolution](PLAYING.md#set-up-4k) and [adjust the controls](PLAYING.md#controls-and-settings).
+3. [Set the resolution](PLAYING.md#4k-resolution) and [adjust the controls](PLAYING.md#controls-and-settings).
 
-Check the required patch set before [switching servers](PLAYING.md#switch-servers). [Back up your settings](PLAYING.md#back-up-or-import-settings) before moving your installation or clearing browser data.
+Check the required patch set before [switching servers](PLAYING.md#server-selection). [Back up your settings](PLAYING.md#profile-backup-and-import) before moving your installation or clearing browser data.
 
 ### Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| The build stopped | [First failed step and build log](../native/README.md#if-the-build-stops) |
+| The build stopped | [First failed step and build log](../native/README.md#build-failures) |
 | The gateway rejected a folder | [Configuration files and archives](NATIVE.md#troubleshooting) |
 | The login screen won’t connect | [Server address, port and account](PLAYING.md#troubleshooting) |
 | Sign-in succeeded but the world won’t load | [Galaxy address and connection limits](design-decisions/README.md#login-and-galaxy-connections) |
-| The display stopped updating | [Frame counters and display errors](NATIVE.md#diagnose-a-screen-that-stops-updating) |
+| The display stopped updating | [Frame counters and display errors](NATIVE.md#frozen-display) |
 | A window is off screen | [Window positions](PLAYING.md#a-window-is-off-screen) |
 
-## Inside the port
+## Engine performance
 
 [Compare the Windows client with the Web Client](performance/desktop-and-web.md) or [look up a specific change](performance/changes.md). The [performance guide](performance/README.md) explains how the browser handles each part of a frame.
 
@@ -39,4 +39,4 @@ Check the required patch set before [switching servers](PLAYING.md#switch-server
 
 ---
 
-[← Project](../README.md) · [Build the Web Client →](../native/README.md)
+[← Project](../README.md) · [Web Client build →](../native/README.md)

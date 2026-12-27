@@ -13,15 +13,15 @@ A passing run exits with code `0`. Check the summary for failures, cancellations
 
 | What you’re checking | Where to start |
 | --- | --- |
-| Game folders, archives or browser startup | [Run a focused test](#run-a-focused-test) |
-| Native browser modules or documentation | [Check the source tree](#check-the-source-tree) |
-| C++ or WebGL | [Verify a Web Client build](#verify-a-web-client-build) |
-| Input, loading and display | [Confirm a playable session](#confirm-a-playable-session) |
-| A running gateway | [Check the gateway](#check-the-gateway) |
-| Model queue performance | [Compare queue costs](#compare-native-and-webassembly-queue-costs) |
-| Local transfer speed | [Compare loopback timings](#compare-loopback-timings) |
+| Game folders, archives or browser startup | [Individual tests](#individual-tests) |
+| Native browser modules or documentation | [Source tree checks](#source-tree-checks) |
+| C++ or WebGL | [Build verification](#build-verification) |
+| Input, loading and display | [In-game tests](#in-game-tests) |
+| A running gateway | [Gateway tests](#gateway-tests) |
+| Model queue performance | [Compare queue costs](#model-queue-benchmarks) |
+| Local transfer speed | [Loopback benchmarks](#loopback-benchmarks) |
 
-## Run a focused test
+## Individual tests
 
 Rerun the first failing file on its own, or choose a symptom below. Keep `--import` to use the suite’s temporary directory setup.
 
@@ -46,7 +46,7 @@ node --test --import ./test/real-tmpdir.mjs test/native-memory64.test.js test/na
 Record the command and the first difference between the expected and actual results. After a fix, rerun that file and then `npm test`.
 
 <details>
-<summary><strong>Run the full suite directly with Node</strong></summary>
+<summary><strong>Full Node.js test suite</strong></summary>
 
 `npm test` executes all `test/*.test.js` files in separate processes, up to six at once. To run it directly, use this command from `package.json`.
 
@@ -56,7 +56,7 @@ node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-conc
 
 </details>
 
-## Check the source tree
+## Source tree checks
 
 ```sh
 npm run native:summary
@@ -71,9 +71,9 @@ npm run native:graph -- --preset 4k
 > [!NOTE]
 > A clean audit reports `18/18` for the [18 browser modules](NATIVE-MODULES.md) in `public/native/`. This includes the five shared graphics modules. The v3 warning about the texture name on unit 0 in `P06_Clouds_NightSky` alone does not fail the audit.
 
-See [the checkout tools](TOOLS-CLI-REFERENCE.md#inspect-a-checkout) for options and machine-readable reports.
+See [the checkout tools](TOOLS-CLI-REFERENCE.md#source-checks) for options and machine-readable reports.
 
-## Verify a Web Client build
+## Build verification
 
 Use a case-sensitive Linux checkout with the [native toolchain](../native/README.md#toolchain). The first command checks prerequisites. The second compiles the C++ client and WebGL renderer.
 
@@ -92,13 +92,13 @@ sha256sum native-app/SwgClient.mjs native-app/SwgClient.wasm
 
 Keep `SwgClient.mjs` and `SwgClient.wasm` from the same build together. The `--glue` check inspects the generated JavaScript arguments to `EM_ASM`. With `SWG_TEST_LOADER` set, the test simulates worker failures in the generated pool code. Otherwise it uses a fixture.
 
-### Check the shared graphics host
+### Shared graphics tests
 
 For the dedicated build, run `npm run build:web -- --check --shared-gpu` to check prerequisites and `npm run build:web -- --shared-gpu` to compile. Use `native-app-multi/` for the loader and hash checks. Start its gateway with `npm run web:multi`.
 
 The [shared graphics fixture](../test/shared-pthread/README.md) checks client switching, drawing, resource reuse and teardown with synthetic scenes. Measure real gameplay separately before estimating how many clients a machine can run.
 
-### Confirm a playable session
+### In-game tests
 
 **This check requires a patched installation, an account and a reachable server.**
 
@@ -107,9 +107,9 @@ The [shared graphics fixture](../test/shared-pthread/README.md) checks client sw
 3. Open your inventory, walk into a new area, turn the camera and return. Repeat the walk. Note where a pause starts and whether it recurs.
 4. Log out and stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Restart it and check that it remembers your folder.
 
-Report the first failed step, revision, both hashes, browser version, operating system, resolution and graphics settings. [Remove private details](SECURITY-ISOLATION.md#protect-sign-in-details) before sharing.
+Report the first failed step, revision, both hashes, browser version, operating system, resolution and graphics settings. [Remove private details](SECURITY-ISOLATION.md#credentials) before sharing.
 
-## Check the gateway
+## Gateway tests
 
 Leave `npm run web` running. In a second terminal, use the port shown at startup.
 
@@ -123,13 +123,13 @@ npm run native:diag -- --port 8787
 | --- | --- |
 | Unreachable or timed out | Check the process and port in the first terminal. |
 | `ready=false` | Choose the [client folder](NATIVE.md) on the start page, then repeat the command. |
-| `ready=true` but sign-in stalls | Compare `sessions`, `in` and `out` before and during sign-in. If browser traffic (`in`) rises without replies (`out`), [check the server choice](NATIVE-HTTP-API.md#choose-a-server). |
+| `ready=true` but sign-in stalls | Compare `sessions`, `in` and `out` before and during sign-in. If browser traffic (`in`) rises without replies (`out`), [check the server choice](NATIVE-HTTP-API.md#server-selection). |
 
-## Compare native and WebAssembly queue costs
+## Model queue benchmarks
 
-The [C++ replay](performance/world-streaming.md#replay-both-compiler-targets) feeds identical requests to the earlier and current model queues on Linux x86-64 and in Memory64. It needs no game files, browser or server. [Compare queue costs](performance/desktop-and-web.md#run-the-same-c-on-two-targets) in microseconds per batch.
+The [C++ replay](performance/world-streaming.md#linux-and-wasm64-timings) feeds identical requests to the earlier and current model queues on Linux x86-64 and in Memory64. It needs no game files, browser or server. [Compare queue costs](performance/desktop-and-web.md#model-queue-benchmarks) in microseconds per batch.
 
-## Compare loopback timings
+## Loopback benchmarks
 
 `npm run native:bench` times local HTTP requests for status, UDP statistics and archive byte ranges. It creates a temporary gateway and synthetic data, then removes both.
 
@@ -154,7 +154,7 @@ Compare the same fields under `endpoints.archiveRange` across several runs of ea
 
 The default range is 524,288 bytes (512 KiB). Save the raw JSON, including `environment` and `config`, with each revision.
 
-For slow startup, [time folder selection](TOOLS-CLI-REFERENCE.md#compare-client-folder-checks). For visual hitches, [repeat the same walk](#confirm-a-playable-session) or [check recorded display counters](TOOLS-CLI-REFERENCE.md#check-frame-delivery).
+For slow startup, [time folder selection](TOOLS-CLI-REFERENCE.md#folder-selection-benchmark). For visual hitches, [repeat the same walk](#in-game-tests) or [check recorded display counters](TOOLS-CLI-REFERENCE.md#frame-delivery-tests).
 
 ---
 

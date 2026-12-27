@@ -1,4 +1,4 @@
-# Rendering with WebGL 2
+# WebGL 2 renderer
 
 SWG Web Client replaces the Direct3D 9 device with a WebGL 2 renderer on the game worker. The C++ game still chooses the objects, materials and draw order.
 
@@ -6,11 +6,11 @@ A crate hidden behind a wall can fail the visibility test before the game issues
 
 At 3840 × 2160, displaying the worker’s canvas directly avoids a **31.64 MiB** readback per frame. At 60 FPS that readback alone would move **1.85 GiB/s** before the page copied any rows.
 
-[Follow a frame](#follow-a-frame) · [Shader translation](#translate-and-reuse-shaders) ·
-[Uploads](#move-geometry-and-textures) · [Presentation](#present-the-frame) ·
-[Verification](#verify-the-renderer)
+[Graphics interface](#graphics-interface) · [Shader translation](#shader-translation) ·
+[Uploads](#gpu-uploads) · [Presentation](#frame-presentation) ·
+[Verification](#renderer-tests)
 
-## Follow a frame
+## Graphics interface
 
 The Windows client loads a renderer DLL and looks up `GetApi`. The Web Client calls the linked function directly. Both return the same C++ graphics interface.
 
@@ -29,7 +29,7 @@ The [graphics loader](../../native/source/engine/client/library/clientGraphics/s
 
 </details>
 
-### Inspect triangle edges
+### Wireframe mode
 
 In wireframe mode, a square panel shows a diagonal where the [quad renderer](../../native/graphics/webgl/draw/Buffers.inc#L517-L523) splits it into two triangles.
 
@@ -37,7 +37,7 @@ WebGL 2 has no polygon line mode. The renderer [draws triangle edges as lines](.
 
 Text and other interface elements already in screen coordinates stay filled.
 
-### Follow a shadow across a seam
+### Shadow volume seams
 
 Where three triangles share an edge, a gap in a shadow volume can cast a long, narrow streak across the ground.
 
@@ -52,7 +52,7 @@ Under `[ClientObject]`, [`closedOutlines` is on by default](../../native/source/
 
 </details>
 
-### Reject invisible work
+### Visibility culling
 
 The game sets culling flags for the camera. At a doorway the visibility test narrows the view to the opening. Objects in the next room remain candidates if any part lies inside that view.
 
@@ -69,7 +69,7 @@ Several faces can cover a cell together. The visibility test uses the farthest d
 
 </details>
 
-### Combine draws without breaking order
+### Draw batching
 
 Reversing two layers of translucent smoke can change their color. The renderer groups draws by shader and buffer only where the render phase permits reordering. Other phases preserve depth or submission order.
 
@@ -90,7 +90,7 @@ The renderer draws the meshes separately if the shader cannot use those transfor
 
 </details>
 
-### Move one icon by a pixel
+### Toolbar draw order
 
 Three toolbar icons sit in a row, each eight pixels wide. The interface submits them from left to right at x = 0, 8 and 16. The outer icons use shader A and the middle icon uses shader B.
 
@@ -99,7 +99,7 @@ The icons share no pixels. The renderer can draw all three in **two batches**, f
 Move the third icon one pixel left to x = 15. It now overlaps the middle icon in column 15. To paint the third icon on top, the renderer preserves the order A, B, A in **three batches**.
 
 <details>
-<summary>How the interface preserves draw order</summary>
+<summary>UI batch rules</summary>
 
 The [desktop interface](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L170-L183) flushes its quads whenever the shader changes. The Web Client [searches open batches](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L57-L73) from newest to oldest for a matching shader. It stops at the first intervening overlap. [Touching edges](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L139-L156) do not count as overlap.
 
@@ -107,7 +107,7 @@ The [interface renderer](../../native/source/engine/client/library/clientUserInt
 
 </details>
 
-## Translate and reuse shaders
+## Shader translation
 
 A material describes a surface in one or more passes. Each pass sets textures, lights, blending and tests for depth, stencil and alpha.
 
@@ -152,7 +152,7 @@ The [fixed-function program](../../native/graphics/webgl/draw/Fixed.inc#L158-L19
 
 </details>
 
-### Reduce first-use stalls
+### Shader compilation
 
 A surface’s first draw can stall while the browser compiles its shader. To prepare programs in advance, the renderer uses a list of **289 candidate pairs**. When the game requests its first vertex shader, a low-priority worker translates each distinct vertex program on the list that it finds in the player’s files.
 
@@ -180,7 +180,7 @@ A surface needed before its program is ready can still wait for a link or requir
 
 </details>
 
-### Skip repeated state changes
+### State cache
 
 Two consecutive draws can use the same texture without binding it twice. The desktop renderer already caches Direct3D state. In the Web Client, skipping a redundant WebGL call also avoids a call through JavaScript.
 
@@ -195,7 +195,7 @@ Two consecutive draws can use the same texture without binding it twice. The des
 
 </details>
 
-## Move geometry and textures
+## GPU uploads
 
 ### Vertex and index buffers
 
@@ -270,11 +270,11 @@ The [deferred loading option](../../native/graphics/webgl/draw/Demand.inc), `[Cl
 
 </details>
 
-## Present the frame
+## Frame presentation
 
 After drawing the world and interface, the renderer resolves any extra antialiasing samples, applies display settings and submits the image.
 
-### Preserve display settings
+### Antialiasing and gamma
 
 A screenshot can differ from the image on the monitor. The desktop client adjusts gamma at the display. The Web Client applies a **256-entry lookup table** to the entire frame, including the interface, then restores the uncorrected image for screenshots and other reads.
 
@@ -291,7 +291,7 @@ The [gamma pass](../../native/graphics/webgl/draw/Gamma.inc) saves the original 
 
 </details>
 
-### Deliver the image
+### Canvas presentation
 
 The page keeps one canvas for pointer input and transfers another to the game worker. Both paths require cross-origin isolation, `OffscreenCanvas` and shared memory.
 
@@ -320,7 +320,7 @@ These figures count only the readback. Actual frame rates and transfer costs dep
 
 </details>
 
-### Bound queued GPU work
+### GPU fences
 
 A **fence** marks the end of a frame’s GPU commands. The GPU signals it when the work is complete. The CPU can usually prepare the next frame in the meantime.
 
@@ -339,7 +339,7 @@ The [JavaScript bindings](../../native/platform/wasm/webgl/library_swg_webgl_vie
 
 </details>
 
-### Recover from a lost WebGL context
+### WebGL context loss
 
 Losing the WebGL context invalidates the scene’s textures, buffers and programs. Even if the browser restores the context, the game must reload the scene.
 
@@ -352,9 +352,9 @@ The [renderer discards device state](../../native/graphics/webgl/draw/State.inc#
 
 </details>
 
-## Verify the renderer
+## Renderer tests
 
-### Run checks without a browser
+### Offline tests
 
 Run these commands from the repository root with Node.js 24 or later, Bash and a C++17 compiler. The visibility script calls `g++`.
 
@@ -376,7 +376,7 @@ At revision `802b6326` the [visibility test](../../native/platform/sdk-replaceme
 </details>
 
 <details>
-<summary>Recount the shader pairs after editing the list</summary>
+<summary>Shader pair count</summary>
 
 ```sh
 awk -F'"' '/^[{]/ { ++pairs; v[$2]=1; p[$4]=1 }
@@ -387,7 +387,7 @@ The command reports the number of candidate pairs, distinct vertex programs and 
 
 </details>
 
-### Compare delivery paths in a running client
+### Presentation benchmarks
 
 1. [Build and start the Web Client](../NATIVE.md) with your own game files. In the browser console, look for `SWG present: direct` or `SWG present: copy`. A later warning can report a switch to copying.
 2. Open `/native/?present=direct` and `/native/?present=copy` in separate runs. Log out between runs. The query overrides `[Direct3d9] directPresent`, subject to browser support.
@@ -402,7 +402,7 @@ globalThis.__swgScreenSnapshot?.()
 Compare samples only if their `id` values match. A rising `failed` count indicates errors while painting a copy.
 
 <details>
-<summary>What the display counters measure</summary>
+<summary>Display counters</summary>
 
 In direct mode, the [screen snapshot](../../public/native/boot.mjs#L1208-L1247) reports a worker counter that the page samples periodically. In copy mode, it counts successful paints and accumulates the page’s painting time in `displayMs`.
 
@@ -412,4 +412,4 @@ Neither counter measures GPU time or confirms how many frames reached the monito
 
 ---
 
-[← Archives](asset-streaming.md) · [The tour](README.md) · [Frame pacing →](frame-pacing.md)
+[← Archives](asset-streaming.md) · [Performance](README.md) · [Frame pacing →](frame-pacing.md)

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 650" width="920" height="650" role="img" aria-labelledby="title description">
-<title id="title">Who handles input and who draws?</title>
+<title id="title">Thread roles</title>
 <desc id="description">The browser page starts the game pthread with callMain and queues input in shared Wasm memory. The game reads events and exchanges work with archive and network workers through memory. WebGL draws to #draw, which the browser shows after a yield. For the fallback, the game reads back pixels and the page paints the copy.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">BROWSER RUNTIME</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">STARTUP  /  SHARED MEMORY</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Who handles input and who draws?</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Thread roles</text>
 <path d="M142 155H78Q40 155 40 193V433Q40 471 78 471H410" fill="none" stroke="#72ccff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
 <g transform="translate(410 471) scale(1)" stroke="#72ccff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M-8 -5L0 0L-8 5" transform="rotate(0)"/></g>
 <path d="M778 155H842Q880 155 880 193V433Q880 471 842 471H510" fill="none" stroke="#72ccff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />

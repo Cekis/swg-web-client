@@ -1,12 +1,12 @@
-# Protect local data in the Web Client
+# Data isolation
 
 Your computer serves the page at `127.0.0.1`. **Your sign-in and game traffic go to the game server.** Check the installation and destination before entering account details.
 
-[Choose a folder](#choose-a-trusted-folder) · [Protect local data](#what-stays-on-this-computer) · [Check destinations](#where-game-traffic-can-go) · [Troubleshoot requests](#request-checks)
+[Choose a folder](#folder-permissions) · [Protect local data](#local-data) · [Check destinations](#allowed-server-addresses) · [Troubleshoot requests](#request-checks)
 
-## Before signing in
+## Connection settings
 
-1. Start a [trusted build](../native/README.md#run-and-check) with `npm run web` from the repository root. Open the address beside **SWG Web Client**, normally `http://127.0.0.1:8787/`.
+1. Start a [trusted build](../native/README.md#launch-verification) with `npm run web` from the repository root. Open the address beside **SWG Web Client**, normally `http://127.0.0.1:8787/`.
 2. Choose a dedicated game installation separate from the build directory. Confirm the path under **Game files ready**.
 3. Verify **Server address** and **Login port** with the server operator. The port in the browser’s address bar belongs to the local gateway.
 4. For a public server, fill in both fields and choose **Use server for play**. Check the IP and port beside **Selected**.
@@ -17,7 +17,7 @@ Use a trusted computer, browser profile and extensions. Other programs can conta
 
 When you finish, log out, close the tab and press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the gateway terminal.
 
-## Choose a trusted folder
+## Folder permissions
 
 **Check the path after the picker closes.** Without `client.cfg` or usable archives, the [picker](../lib/game-files.js) checks up to 200 immediate subfolders. It selects a single match or tries the parent if none match. A failed choice can leave the previous folder active.
 
@@ -25,7 +25,7 @@ When you finish, log out, close the tab and press <kbd>Ctrl</kbd> + <kbd>C</kbd>
 
 ### Startup files and browser profiles
 
-**Clearing the fields on the ordinary sign-in form leaves the previous server selected.** To use the installation’s settings, [restart the gateway](PLAYING.md#switch-servers) and clear both fields on the new start page. Server overrides affect only the launch copy.
+**Clearing the fields on the ordinary sign-in form leaves the previous server selected.** To use the installation’s settings, [restart the gateway](PLAYING.md#server-selection) and clear both fields on the new start page. Server overrides affect only the launch copy.
 
 On the ordinary gateway, servers using the same installation share preferences within one gateway origin and browser profile. Switching folders can change which character layouts you see.
 
@@ -44,7 +44,7 @@ The [boot module](../public/native/boot.mjs) checks `profileNamespace`. For the 
 
 **Use the [shared host](NATIVE-MODULES.md#shared-graphics-host) only for clients you trust together.** They use one origin, game folder and server selection. Separate game frames and WebGL state do not isolate them from other scripts on that origin.
 
-**Open multiple clients** applies your server choice. When both server fields are blank, the launcher requests the installation’s login settings. Leave all games before changing the active server or folder. A second launcher can [reuse the same selection](NATIVE-HTTP-API.md#choose-a-server) during play.
+**Open multiple clients** applies your server choice. When both server fields are blank, the launcher requests the installation’s login settings. Leave all games before changing the active server or folder. A second launcher can [reuse the same selection](NATIVE-HTTP-API.md#server-selection) during play.
 
 Sign in inside each client. The shared gateway disables `POST /api/native-sign-in` and filters automatic sign-in and character selection from the launch copy of each settings file. It removes assignments for `loginClientID`, `loginClientPassword`, `sessionId`, `stationId`, `avatarName` and the automatic connection flags. The filter keeps separate settings on the same line when it can parse them safely. It drops ambiguous lines. The files in your installation stay unchanged.
 
@@ -70,7 +70,7 @@ Each scan skips top-level `profiles/` and `screenshots/` directories. It accepts
 
 </details>
 
-## What stays on this computer
+## Local data
 
 | Location | What to protect |
 | --- | --- |
@@ -84,7 +84,7 @@ If the gateway forgets your folder, check `game-folders.json`. Its saved path ta
 
 `SWG_NATIVE_ID_KEY` and `SWG_NATIVE_PERF_DIR` change the key and log locations.
 
-### Protect sign-in details
+### Credentials
 
 For ordinary startup, the gateway holds one pending sign-in in memory. **The game can collect it once within five minutes.** A collection attempt clears it, even after expiry. A new sign-in replaces it. Only `#sign-in` appears in the URL. The [browser](../public/native/boot.mjs#L873-L883) excludes the temporary file from profile saves.
 
@@ -94,11 +94,11 @@ For ordinary startup, the gateway holds one pending sign-in in memory. **The gam
 
 Keep network traces private. They can contain request bodies, paths and settings. Before sharing logs or screenshots, remove credentials, paths, server addresses, page tokens, IDs and chat text.
 
-### Keep or move browser settings
+### Settings storage
 
 **If a layout is missing**, check the browser profile, gateway port and installation path. Clearing site data can erase settings for several installations.
 
-Log out, leave the gateway running and open `/native/#files` on the same origin. [Download a backup](PLAYING.md#back-up-or-import-settings) before restoring settings. [Profile import](../public/native/profile-import.mjs) accepts supported files under `profiles/` plus `local_machine_options.iff` and its `.bak` backup at the root. Check the skipped and rejected counts.
+Log out, leave the gateway running and open `/native/#files` on the same origin. [Download a backup](PLAYING.md#profile-backup-and-import) before restoring settings. [Profile import](../public/native/profile-import.mjs) accepts supported files under `profiles/` plus `local_machine_options.iff` and its `.bak` backup at the root. Check the skipped and rejected counts.
 
 <details>
 <summary><strong>Where the browser stores game writes and registry data</strong></summary>
@@ -107,11 +107,11 @@ Log out, leave the gateway running and open `/native/#files` on the same origin.
 
 </details>
 
-### Review optional diagnostics
+### Diagnostic data
 
 `/native/?perf=1` enables local [frame recording](../lib/native-perf-log.js). Logs can include browser, renderer, scene and timing details. The gateway limits them to 512 files of 64 MiB each. [Coverage recording](../lib/native-coverage.js) reports to the gateway terminal.
 
-## Where game traffic can go
+## Allowed server addresses
 
 **If the character list loads but the world never opens**, check the game tab for a second address. The login server can direct you to a different machine.
 
@@ -130,7 +130,7 @@ Changing or clearing the login server removes the previous approval and learned 
 <details>
 <summary><strong>Operator limits and addresses learned from the login server</strong></summary>
 
-The browser opens a local WebSocket at `/udp`. The gateway forwards datagrams to permitted IPv4 addresses and can resolve hostnames with DNS. The [server choice API](NATIVE-HTTP-API.md#choose-a-server) reports `blocked` for addresses awaiting approval and `refused` for those you cannot approve.
+The browser opens a local WebSocket at `/udp`. The gateway forwards datagrams to permitted IPv4 addresses and can resolve hostnames with DNS. The [server choice API](NATIVE-HTTP-API.md#server-selection) reports `blocked` for addresses awaiting approval and `refused` for those you cannot approve.
 
 When you select a server, `SWG_UDP_ALLOW` limits the choice and any automatic or manual approvals. It accepts up to 32 unique canonical IPv4 addresses or ranges from `/16` to `/32`. Invalid entries prevent startup.
 
@@ -148,7 +148,7 @@ The default [relay limits](NATIVE-HTTP-API.md#bounds-opcodes-and-error-semantics
 
 For **Invalid or expired page token**, reload the start page and check the server fields. Each token lets you select or approve an address once within ten minutes.
 
-For `403 origin`, reopen the printed IPv4 loopback address. A `localhost` bookmark can fail because the gateway checks the exact host and port. See the [API error guide](NATIVE-HTTP-API.md#diagnose-a-failure).
+For `403 origin`, reopen the printed IPv4 loopback address. A `localhost` bookmark can fail because the gateway checks the exact host and port. See the [API error guide](NATIVE-HTTP-API.md#error-responses).
 
 <details>
 <summary><strong>Required headers by request type</strong></summary>
@@ -165,7 +165,7 @@ The `/native/` page and, when enabled, the exact `/native/multi.html` host also 
 
 </details>
 
-### Verify isolation headers
+### Isolation headers
 
 For missing cross-origin isolation, inspect the [headers](../lib/native-app.js) on `/native/` at the printed port. The start page at `/` uses a different policy. Use GET because HEAD returns `405`.
 
@@ -193,13 +193,13 @@ On the shared gateway, only two successful HTML responses change the framing pol
 
 </details>
 
-## How the gateway reads files
+## Gateway file access
 
-### Check the build directory
+### Build directory
 
 Keep unrelated scripts outside the build directory. At startup, the gateway records eligible top-level `.mjs`, `.js` and `.wasm` filenames. It checks static resources against their allowed directory. On `409` during a rebuild, finish the build and restart the gateway.
 
-### Read game files by ID
+### Archive IDs
 
 **Switching folders can leave old IDs usable.** The gateway retains up to 16,384 older IDs for unchanged files. Reads stop when no game folder is selected.
 
@@ -245,7 +245,7 @@ The `OWN` map reserves 21 routes. Files in the build directory cannot replace th
 
 </details>
 
-## Verify changes locally
+## Isolation tests
 
 Run these checks with synthetic data from the repository root.
 

@@ -50,8 +50,8 @@ test('the Web Client guides cover the compiled game only', () => {
     assert.doesNotMatch(text, /javascript[- ](?:client|gameplay)|lib\/parity\/|\/api\/parity|why-older-feature-lists-differ/i, file);
   }
   const support = readFileSync(join(REPO_ROOT, 'docs/PARITY.md'), 'utf8');
-  assert.match(support, /^# What the Web Client supports/m);
-  assert.match(support, /^## What automated tests cover/m);
+  assert.match(support, /^# Web Client support/m);
+  assert.match(support, /^## Automated test coverage/m);
 });
 
 test('native-repo-summary --check contract mentions OWN routes in USAGE and docs', () => {
@@ -60,11 +60,11 @@ test('native-repo-summary --check contract mentions OWN routes in USAGE and docs
   assert.match(help.stdout, /--check[\s\S]*OWN routes/i);
 
   const cliRef = readFileSync(join(REPO_ROOT, 'docs/TOOLS-CLI-REFERENCE.md'), 'utf8');
-  const options = cliRef.split('### Check repository links and routes')[1]?.split(/^#/m)[0];
+  const options = cliRef.split('### Repository links and routes')[1]?.split(/^#/m)[0];
   assert.ok(options, 'expected repository checks in the command guide');
 
   const benchDoc = readFileSync(join(REPO_ROOT, 'docs/TESTING-AND-BENCH.md'), 'utf8');
-  const steps = benchDoc.split('## Check the source tree')[1]?.split(/^#/m)[0];
+  const steps = benchDoc.split('## Source tree checks')[1]?.split(/^#/m)[0];
   assert.ok(steps, 'expected source tree checks in the test guide');
   for (const section of [options, steps]) {
     assert.match(section, /`npm run native:summary`[^.\n]*`--check`/);

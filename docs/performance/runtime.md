@@ -1,10 +1,10 @@
-# From desktop C++ to a browser tab
+# WebAssembly runtime
 
 The Web Client runs the desktop game loop on an Emscripten pthread. The page can receive input while the worker loads assets or draws a frame, but the game acts on a click only when it next processes input.
 
-[Follow startup](#follow-startup) · [Trace a wait](#trace-a-wait) · [Check pointer widths](#check-pointer-widths) · [Run the checks](#run-the-checks)
+[Startup sequence](#startup-sequence) · [Thread waits](#thread-waits) · [Windows and Wasm64 data types](#windows-and-wasm64-data-types) · [Runtime diagnostics](#runtime-diagnostics)
 
-## Follow startup
+## Startup sequence
 
 Before starting C++, the page checks browser support, loads the WebAssembly module, restores the profile and registers the selected archives.
 
@@ -15,7 +15,7 @@ The page receives input on `#canvas` and the worker renders to `#draw`. The canv
 The [archive reader](asset-streaming.md) and [network code](network-and-audio.md) can transfer data on their own workers. The game thread must resume before it can apply the results to the scene.
 
 <details>
-<summary><strong>From the launch page to the C++ game loop</strong></summary>
+<summary><strong>Entry points</strong></summary>
 
 1. The [gateway](../../lib/native-app.js#L268-L280) sends cross-origin isolation headers. The [startup checks](../../public/native/boot.mjs#L1784-L1801) require `crossOriginIsolated` and probe for shared 64-bit WebAssembly memory when the gateway advertises Memory64.
 2. With `-sINVOKE_RUN=0`, the page can instantiate `SwgClient.mjs` without starting the game. Once the profile and archives are ready, it calls [`Module.callMain(launchArgs)`](../../public/native/boot.mjs#L2157-L2182) and handles any rejection without waiting for the game to exit.
@@ -25,9 +25,9 @@ The linker flag `-sOFFSCREENCANVASES_TO_PTHREAD=#draw` transfers the drawing sur
 
 </details>
 
-## Trace a wait
+## Thread waits
 
-When C++ pauses, the call site tells you which thread can make progress.
+The game thread can block on a Win32 object, wait for the browser to attach input handlers, or yield during frame presentation.
 
 | Call | What allows the game to continue |
 | --- | --- |
@@ -35,10 +35,10 @@ When C++ pauses, the call site tells you which thread can make progress.
 | `swg_win32_js_attach` | The page returns after attaching input listeners. |
 | `swg_frame_yield` | A refresh normally lets the worker resume C++ in a later task. |
 
-In the last case the worker’s event loop can run while the WebAssembly stack is suspended. That lets the browser display the worker’s canvas without a full-frame copy.
+During `swg_frame_yield`, the worker’s event loop runs while the WebAssembly stack is suspended. That lets the browser display the worker’s canvas without a full-frame copy.
 
 <details>
-<summary><strong>How the three calls work</strong></summary>
+<summary><strong>Condition variables, proxy calls and JSPI</strong></summary>
 
 - [`WaitForSingleObject`](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32Kernel.cpp#L1426-L1502) uses the Win32 adapter’s multiple-object wait. A blocking wait sleeps on a pthread condition variable.
 - [`swg_win32_js_attach`](../../native/platform/wasm/win32/js/library_swg_win32.js#L459-L466) is a synchronous proxy call. A busy page can delay the worker here.
@@ -52,12 +52,12 @@ Without JSPI, [startup shims](../../native/platform/wasm/frame/swg_frame_pre.js)
 
 [Frame pacing](frame-pacing.md#presentation-paths) covers the cost of readback and the fallback when refresh callbacks stop.
 
-## Check pointer widths
+## Windows and Wasm64 data types
 
 Windows x64 and Wasm64 both use 64-bit pointers. A C++ `long` occupies four bytes on Windows and eight in Wasm64. Substituting `long` for a Windows `LONG` can therefore shift every later field in a shared structure.
 
 <details>
-<summary><strong>Windows types and the compiler settings that preserve them</strong></summary>
+<summary><strong>Type widths</strong></summary>
 
 The Windows x64 data model is LLP64. Wasm64 uses LP64. The [Win32 type definitions](../../native/platform/engine/shared/library/sharedFoundation/src/linux/WasmWin32Types.h#L139-L157) enforce the expected widths at compile time.
 
@@ -74,12 +74,12 @@ The [compiler flags](../../native/flags.sh) retain GNU C++14, delayed template p
 
 </details>
 
-### Follow an address past 4 GiB
+### Addresses above 4 GiB
 
 Staging an archive name **128 bytes above 4 GiB** gives it the address `0x100000080`. Truncating it to 32 bits leaves `0x80`. A write can then succeed at byte 128 and corrupt unrelated game data.
 
 <details>
-<summary><strong>How archive registration handles high addresses and memory growth</strong></summary>
+<summary><strong>Archive pointers after memory growth</strong></summary>
 
 The [high-address test](../../test/native-memory64.test.js#L38-L48) simulates an allocation at `0x100000080n`. With loose files present, the staging buffer reserves 260 bytes for the name, placing the ID at `0x100000184n`.
 
@@ -89,7 +89,7 @@ With `-sSIGNATURE_CONVERSIONS`, some exports accept a JavaScript `Number` for a 
 
 </details>
 
-## Read the memory and thread limits
+## Memory and thread limits
 
 The Web Client starts with **256 MiB** of shared WebAssembly memory and can grow to **16 GiB**. The game uses a separate allocation target for cache cleanup.
 
@@ -113,12 +113,12 @@ For positive `navigator.deviceMemory` estimates up to 8 GiB, the [memory adapter
 
 </details>
 
-## Run the checks
+## Runtime diagnostics
 
 Inspect `globalThis.__swgBootTelemetry` in the browser console. Compare `moduleInitMs` for module startup, `profileMs` for profile restoration and `archiveBindMs` for registration. The page publishes these timings before `callMain`, so they exclude the game’s first frame.
 
 <details>
-<summary><strong>Check memory width, heap growth, worker startup and boot telemetry</strong></summary>
+<summary><strong>Memory64 and worker tests</strong></summary>
 
 Run the offline tests from the repository root with Node.js 24 or later.
 
@@ -126,10 +126,10 @@ Run the offline tests from the repository root with Node.js 24 or later.
 node --test test/native-width.test.js test/native-memory64.test.js test/native-start-threads.test.js test/native-boot-telemetry.test.js
 ```
 
-The tests simulate delayed worker startup and allocations above 4 GiB. The [full build](../../native/README.md#what-gets-built) also checks format strings for width mismatches, verifies the linked module’s shared Memory64 import and calls `WebAssembly.validate`.
+The tests simulate delayed worker startup and allocations above 4 GiB. The [full build](../../native/README.md#build-artifacts) also checks format strings for width mismatches, verifies the linked module’s shared Memory64 import and calls `WebAssembly.validate`.
 
 </details>
 
 ---
 
-[← Native and web](desktop-and-web.md) · [The tour](README.md) · [Camera →](input-and-camera.md)
+[← Native and web](desktop-and-web.md) · [Performance](README.md) · [Camera →](input-and-camera.md)

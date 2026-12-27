@@ -1,8 +1,8 @@
 # Playing and settings
 
-[Game files](#game-files) · [Server and sign-in](#server-and-sign-in) · [Controls and settings](#controls-and-settings) · [4K](#set-up-4k) · [Saved profiles](#saved-profiles) · [Troubleshooting](#troubleshooting)
+[Game files](#game-files) · [Server and sign-in](#server-and-sign-in) · [Controls and settings](#controls-and-settings) · [4K](#4k-resolution) · [Saved profiles](#saved-profiles) · [Troubleshooting](#troubleshooting)
 
-## Start the Web Client
+## Web Client startup
 
 [Build the Web Client from source](../native/README.md) once. To play, open a terminal in the folder containing `server.js` and start the local gateway.
 
@@ -44,10 +44,10 @@ The game starts with `client.cfg`, follows its local `.cfg` and `.inc` includes 
 Ask the server operator for the address and UDP login port. The port in your browser’s address bar belongs to the gateway.
 
 - **Public server** — Enter the hostname or IPv4 address in **Server address** and the port in **Login port**, even if `login.cfg` lists them.
-- **Local server** — On a fresh gateway, leave both server fields blank to use `client.cfg` and its includes, usually `login.cfg`. The [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go) apply.
+- **Local server** — On a fresh gateway, leave both server fields blank to use `client.cfg` and its includes, usually `login.cfg`. The [default connection limits](SECURITY-ISOLATION.md#allowed-server-addresses) apply.
 
 > [!IMPORTANT]
-> **All tabs share your server selection.** Clearing the fields leaves it active. [Restart the gateway](#switch-servers) to use the installation’s settings again.
+> **All tabs share your server selection.** Clearing the fields leaves it active. [Restart the gateway](#server-selection) to use the installation’s settings again.
 
 1. Enter your **Account name** and **Password**. For a password-free server, enter only the name. To use the game’s login screen, leave both account fields blank.
 2. Select **Sign in** to apply the server details and open the game at `/native/`. Complete any login prompt there.
@@ -55,7 +55,7 @@ Ask the server operator for the address and UDP login port. The port in your bro
 
 If you can see your characters but the world won’t load, [check the galaxy connection](#the-server-doesnt-respond).
 
-### Switch servers
+### Server selection
 
 Log out and return to the start page. For a different patch set, choose **Change folder** first.
 
@@ -82,12 +82,12 @@ Click in the world and try your movement and inventory keys. If letters appear i
 
 - **Camera** — In chase view, scroll over the world to zoom. A list under the pointer can scroll instead. Hold <kbd>Ctrl</kbd> alone while scrolling to zoom the radar.
 - **Pointer** — Press <kbd>Esc</kbd> to release the mouse. This can also close an in-game menu. Click in the game to resume.
-- **Sound** — If the game starts silently, click in the game or press a key, then [check playback](performance/network-and-audio.md#check-silent-playback).
+- **Sound** — If the game starts silently, click in the game or press a key, then [check playback](performance/network-and-audio.md#no-sound).
 - **Crowded areas** — If movement looks choppy, try reducing view distance in **Graphics**.
 
 To return to character selection, enter `/ui action gameMenuActivate` in chat and choose **Disconnect**. When you finish playing, log out before closing the tab. Stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal.
 
-### Set up 4K
+### 4K resolution
 
 Resizing the browser scales the picture. The game still draws each frame at the resolution set in your game files.
 
@@ -112,7 +112,7 @@ At **3840 × 2160**, `2.0` keeps menus roughly the same relative size as `1.0` a
 
 Each installation has its own browser saves. For a missing layout, check the browser profile, gateway address and port, game folder, account, galaxy and character.
 
-### Back up or import settings
+### Profile backup and import
 
 Log out and close the game tab. Leave the gateway running. Check the selected folder, then open `/native/#files` in a new tab on the same gateway, usually `http://127.0.0.1:8787/native/#files`. Look for **Profile & user files**.
 
@@ -153,7 +153,7 @@ If there’s no reply, confirm the address and port with the operator. **Server 
 2. Confirm the **Blocked game server address** with the server operator. If it matches, select **Allow game server**.
 3. Retry in the original game tab. Selecting the login server again clears the approval.
 
-If the approval button is missing, [check the connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go) with the operator.
+If the approval button is missing, [check the connection limits](SECURITY-ISOLATION.md#allowed-server-addresses) with the operator.
 
 ### The game asks you to sign in again
 
@@ -161,7 +161,7 @@ The Web Client can retrieve your sign-in details from the gateway once, within f
 
 ### A window is off screen
 
-Restore your previous resolution and relaunch. If a window is still missing, [back up the character’s layout](#back-up-or-import-settings) before trying a reset.
+Restore your previous resolution and relaunch. If a window is still missing, [back up the character’s layout](#profile-backup-and-import) before trying a reset.
 
 **`/ui hudReset` clears the saved layout immediately.** Enter the command in chat, then disconnect and reconnect to restore default window positions and sizes.
 
@@ -176,9 +176,9 @@ If the game says it’s waiting, give it a few seconds to recover. After a disco
 | What appears | What to do |
 | --- | --- |
 | **Restart the game** | Select it, sign in again and choose your character. |
-| **Go to the start page** after a second loss | Close other graphics-heavy tabs and programs. Try a [lower rendering resolution](#set-up-4k). |
+| **Go to the start page** after a second loss | Close other graphics-heavy tabs and programs. Try a [lower rendering resolution](#4k-resolution). |
 | The browser has switched off its graphics | Close every browser window and restart the browser. If it happens again, check graphics acceleration. |
 
 ---
 
-[← Build the Web Client](../native/README.md) · [Contents](README.md) · [Game files →](NATIVE.md)
+[← Web Client build](../native/README.md) · [Contents](README.md) · [Game files →](NATIVE.md)

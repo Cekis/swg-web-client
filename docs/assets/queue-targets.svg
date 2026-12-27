@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 472" width="920" height="472" role="img" aria-labelledby="title description">
-<title id="title">Ordering 512 model requests on two targets</title>
+<title id="title">512-request benchmark</title>
 <desc id="description">Median microseconds in an isolated replay of the browser queue. On Linux x86-64 the median fell from 110.39 to 35.12 microseconds. In Node Memory64 it fell from 537.14 to 36.79 microseconds. This test does not run a game.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">MODEL QUEUE</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">REPLAYED   /   28 PAIRS PER TARGET</text>
-<text x="32" y="83" text-anchor="start" fill="#fff7ea" font-size="31" font-weight="670" letter-spacing="0">The same 512 requests, two builds</text>
+<text x="32" y="83" text-anchor="start" fill="#fff7ea" font-size="31" font-weight="670" letter-spacing="0">512-request benchmark</text>
 <text x="32" y="117" text-anchor="start" fill="#c5c8ce" font-size="20" font-weight="450" letter-spacing="0">Median time to fill and drain one batch. Both builds returned the same order.</text>
 <path d="M170.0 168V409" fill="none" stroke="#2b4254" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
 <text x="170.0" y="156" text-anchor="middle" fill="#c5c8ce" font-size="16" font-weight="480" letter-spacing="0">0</text>

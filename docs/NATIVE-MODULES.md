@@ -6,19 +6,19 @@ If startup stalls, trace the requests in the browser’s Network panel. For inst
 
 ![On a normal launch the page loads boot, perf and haptics. Screenshots, two profile tools and the archive cache load under specific conditions. The other six modules run outside startup.](assets/module-imports.svg)
 
-## Find a module
+## Module index
 
 | What are you checking? | Where to look |
 | --- | --- |
-| Startup stops before the first frame | [Launch sequence, gamepad and screenshots](#start-the-game) |
-| The picture freezes or motion stutters | [Frame counters and timing](#diagnose-a-slow-or-stalled-frame) |
-| A layout, chat file or screenshot is missing | [Profile import and file browser](#import-and-browse-profiles) |
-| The browser keeps reading an archive from disk | [Browser cache requirements](#cache-archives-in-the-browser) |
-| The client ignores a patch | [Settings and archive selection](#check-the-shared-settings-filter) |
-| A footstep mapping or visibility test fails | [Standalone helpers](#inspect-standalone-calculations) |
-| A slot conflict or a memory estimate | [Graphics registries](#validate-graphics-data) |
+| Startup stops before the first frame | [Launch sequence, gamepad and screenshots](#startup-and-device-access) |
+| The picture freezes or motion stutters | [Frame counters and timing](#frame-diagnostics) |
+| A layout, chat file or screenshot is missing | [Profile import and file browser](#profile-access) |
+| The browser keeps reading an archive from disk | [Browser cache requirements](#browser-archive-cache) |
+| The client ignores a patch | [Settings and archive selection](#settings-filter) |
+| A footstep mapping or visibility test fails | [Standalone helpers](#audio-zones-and-visibility) |
+| A slot conflict or a memory estimate | [Graphics registries](#render-graph-validation) |
 | A second client cannot open or shows the wrong frame | [Shared graphics host](#shared-graphics-host) |
-| You added or changed a module | [Checks to run](#verify-a-change) |
+| You added or changed a module | [Checks to run](#module-tests) |
 
 <details>
 <summary>Match a source file to its gateway URL</summary>
@@ -45,7 +45,7 @@ The gateway serves modules as `text/javascript` and the stylesheet `public/nativ
 
 </details>
 
-## Start the game
+## Startup and device access
 
 ### `public/native/boot.mjs` — `/native/native-boot.mjs`
 
@@ -105,7 +105,7 @@ Call `rumble(index, weakMagnitude, strongMagnitude, durationMs)` or pass an opti
 
 ### `public/native/screenshots.mjs` — `/native/native-screenshots.mjs`
 
-If the browser blocks a download, check [saved files](#import-and-browse-profiles) before taking another screenshot. The [exporter](../public/native/screenshots.mjs) requires persistent storage and waits for `SWGUSERFS` to finish writing an image directly under `/swg/screenshots/`.
+If the browser blocks a download, check [saved files](#profile-access) before taking another screenshot. The [exporter](../public/native/screenshots.mjs) requires persistent storage and waits for `SWGUSERFS` to finish writing an image directly under `/swg/screenshots/`.
 
 A path such as `screenshots/shot01.tga` is valid. The exporter accepts `.tga`, `.bmp`, `.jpg` and `.jpeg` files up to 64 MiB each by default. The page revokes temporary download URLs after 60 seconds.
 
@@ -119,7 +119,7 @@ A path such as `screenshots/shot01.tga` is valid. The exporter accepts `.tga`, `
 
 </details>
 
-## Diagnose a slow or stalled frame
+## Frame diagnostics
 
 ### `public/native/perf.mjs` — `/native/native-perf.mjs`
 
@@ -167,7 +167,7 @@ The [version 1 engine block](../public/native/perf.mjs#L24-L53) contains a 48-by
 
 </details>
 
-## Import and browse profiles
+## Profile access
 
 If **Settings could not be saved. Choose again to retry.** appears, keep the tab open and repeat the action. The ordinary client waits up to eight seconds for pending saves before offering a retry.
 
@@ -237,7 +237,7 @@ If the list is empty, check the installation path, browser profile, gateway addr
 
 </details>
 
-## Cache archives in the browser
+## Browser archive cache
 
 ### `public/native/opfs-import.mjs` — `/native/native-opfs-import.mjs`
 
@@ -265,7 +265,7 @@ The worker copies up to 512 KiB at a time. It verifies each file before making i
 
 </details>
 
-## Check the shared settings filter
+## Settings filter
 
 ### `public/native/stock.mjs` — `/native/native-stock.mjs`
 
@@ -283,7 +283,7 @@ When a caller requests restricted settings, the [settings filter](../public/nati
 
 </details>
 
-## Inspect standalone calculations
+## Audio zones and visibility
 
 The gateway serves both helpers for independent tests. Neither runs at startup.
 
@@ -328,7 +328,7 @@ If an object disappears during play, start with the [C++ visibility code](../nat
 
 </details>
 
-## Validate graphics data
+## Render graph validation
 
 Use `npm run native:modules` to check both the v3 and v4 registries. For a detailed v4 report, run `npm run native:graph`. This command fails on any v4 warning or error.
 
@@ -487,7 +487,7 @@ Choose **Open first client** or **New client** to create a game frame. The host 
 
 </details>
 
-## Verify a change
+## Module tests
 
 Run these checks from the repository root with Node.js 24 or newer. The tests use synthetic data and a local gateway.
 

@@ -1,8 +1,8 @@
-# Before you start
+# Requirements
 
 Keep the Web Client source and your SWG installation in separate folders. The build produces the program your browser runs. Your installation supplies the maps, models, sounds and server patches.
 
-## Build the Web Client
+## Web Client build
 
 Use **Linux or WSL2** with Node.js 24 or later, Emscripten 7.0.5 and Python 3.10 or later with libclang. You can build and test the Web Client without game files.
 
@@ -10,7 +10,7 @@ Use **Linux or WSL2** with Node.js 24 or later, Emscripten 7.0.5 and Python 3.10
 
 Already have a build? Check that `native-app/` contains both `SwgClient.mjs` and `SwgClient.wasm` from the same build.
 
-## Connect to a server
+## Server connection
 
 Update your SWG installation with your server’s launcher. You’ll need an account on that server and a version of Chrome or Edge with WebGL 2 and shared 64-bit WebAssembly memory.
 
@@ -21,9 +21,9 @@ Update your SWG installation with your server’s launcher. You’ll need an acc
 
 Log out in the game before you stop the gateway with `Ctrl+C`.
 
-## Other ways to start
+## Windows launcher
 
-On Windows, [Start Web Client.cmd](../Start%20Web%20Client.cmd) detects the build in `native-app/`. If you keep the build elsewhere, [set its path when you start the gateway](TOOLS-CLI-REFERENCE.md#build-or-start-the-web-client).
+On Windows, [Start Web Client.cmd](../Start%20Web%20Client.cmd) detects the build in `native-app/`. If you keep the build elsewhere, [set its path when you start the gateway](TOOLS-CLI-REFERENCE.md#build-and-launch-commands).
 
 ---
 

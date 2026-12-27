@@ -1,19 +1,19 @@
-# How the Web Client streams game assets
+# Game asset streaming
 
 The launcher identifies archives from the game configuration and the file names in each table of contents (TOC). The gateway then checks each selected archive before the game can read it.
 
 In a test folder with **64 TRE archives**, selection read **804 bytes** of the TOC and opened no TREs. The earlier implementation opened TREs 70 times during that step.
 
-[Compare results](#compare-startup-costs) · [Follow a read](#follow-a-read-from-the-game-to-disk) · [Check memory use](#account-for-memory-and-copies) · [Diagnose a pause](#diagnose-a-pause)
+[Selection time](#folder-selection-time) · [Archive reads](#archive-reads) · [Memory use](#block-cache) · [Archive diagnostics](#archive-diagnostics)
 
-## Compare startup costs
+## Folder selection time
 
 Median selection time fell from **84.046 ms to 0.810 ms** on this fixture. The launcher scanned the directory once and read the configuration and TOC prefix once each. The Web Client opens meshes and textures when the game requests them.
 
 The saving was specific to startup. A separate test found no clear change in the latency of a 4 KiB transfer.
 
 <details>
-<summary><strong>Stage timings and file counts before and after</strong></summary>
+<summary><strong>Selection timings by stage</strong></summary>
 
 | Stage | Before p50 | After p50 | Before p95 | After p95 |
 | --- | ---: | ---: | ---: | ---: |
@@ -39,7 +39,7 @@ An untimed run before warm-up counted synchronous file operations on the Node.js
 
 </details>
 
-### Reproduce the comparison
+### Startup benchmark
 
 Run the [startup benchmark](../../tools/bench-classic-start.mjs) from the repository root with Node.js 24 or newer. It generates a temporary folder and needs no game installation, gateway, browser or Git history.
 
@@ -48,7 +48,7 @@ node tools/bench-classic-start.mjs
 ```
 
 <details>
-<summary><strong>Compare checkouts and verify the counts</strong></summary>
+<summary><strong>Benchmark options</strong></summary>
 
 Add `--json` for individual samples. To compare revisions, set `BASELINE` to a trusted checkout with compatible `GameFiles` and `buildCatalog` exports. The benchmark runs its JavaScript.
 
@@ -70,7 +70,7 @@ The timings exclude loose-file discovery for the full catalog, WebAssembly start
 
 </details>
 
-## Trace folder selection and catalog setup
+## Archive discovery
 
 **Selection** follows `client.cfg` and its local includes. The fixture’s 36-byte TOC header and 64 null-terminated names of 12 bytes each account for all 804 bytes. Direct TRE entries can require index searches. A missing TOC can trigger a search for the startup table in the remaining files.
 
@@ -79,7 +79,7 @@ The timings exclude loose-file discovery for the full catalog, WebAssembly start
 ![In the generated 64-archive folder, selection reads 804 of 1,628,409 TOC bytes. The 36-byte header is followed by 64 names of 12 bytes each. Selection opens no TRE files. Admission later checks all 64.](../assets/archive-prefix.svg)
 
 <details>
-<summary><strong>From folder checks to a sealed catalog</strong></summary>
+<summary><strong>Catalog initialization</strong></summary>
 
 1. [`GameFiles`](../../lib/game-files.js) remembers a successful native selection. An explicit recheck repeats discovery.
 2. [`playerArchives`](../../lib/player-archives.js) resolves the configured search entries and TRE names in each TOC. A full launch also checks for supported loose files.
@@ -90,7 +90,7 @@ The TRE hash covers only the header. Subsequent disk reads still check file iden
 
 </details>
 
-## Follow a read from the game to disk
+## Archive reads
 
 The C++ client resolves a virtual filename to an archive and byte offset. On Windows the file layer opens a handle, positions the file cursor as needed and calls `ReadFile`.
 
@@ -98,7 +98,7 @@ The Web Client retains the archive lookup and decoding code. Its browser file la
 
 ![A game or loader read copies cached bytes straight to the caller. On a miss, adjacent blocks form ranges. A browser worker requests a range, the gateway checks the file and reads at the offset, then the worker validates the reply and fills Wasm memory before the copy.](../assets/archive-range.svg)
 
-### Overlap reads without changing the caller
+### Concurrent reads
 
 A C++ caller waits for its bytes. A miss on the game thread can delay the next frame while the page continues to receive input. For long reads, helpers can fetch later ranges during that wait.
 
@@ -115,7 +115,7 @@ The **250 ms** timeout covers only the wait for the reader to claim a request. O
 
 </details>
 
-### Check the response and reuse the file handle
+### Range validation and handle reuse
 
 The gateway keeps up to **64 reusable file handles** so successive requests can share an open archive. Every disk read still checks the file’s identity.
 
@@ -134,7 +134,7 @@ On catalog replacement, the [gateway](../../lib/native-app.js) associates matchi
 
 </details>
 
-### Recover after a gateway restart
+### Gateway restarts
 
 An open tab can resume archive reads after a restart if the gateway retains its local key and the same folder and files remain available. You may still need to reconnect to the game.
 
@@ -151,7 +151,7 @@ The gateway derives stable IDs from a persistent local key, the path, file size 
 
 </details>
 
-## Account for memory and copies
+## Block cache
 
 Readers share **64 KiB blocks**. Sequential reads can fetch eight adjacent blocks in one request. Scattered reads usually fetch only the missing blocks. Read-ahead saves time when later requests use those bytes, but unused blocks can displace useful data.
 
@@ -170,18 +170,18 @@ The client starts with 256 MiB of shared WebAssembly memory and can grow to 16 G
 
 </details>
 
-### Where can the gateway avoid a copy?
+### Socket buffer reuse
 
 For socket responses of at least 16 KiB, the gateway can send the filled portion of a reusable buffer directly. Browser stream readers that accept a caller-supplied buffer can reuse a 64 KiB buffer across reads.
 
 JavaScript still copies each chunk into shared WebAssembly memory. C++ copies bytes into cached blocks and into the caller’s buffer.
 
-### Start loading a ship before it appears
+### Ship asset prefetch
 
 While an object creation message waits in the queue, a background thread can read the ship’s template name and request its mesh and textures. The game processes messages in order, so a short queue leaves little time to overlap this work.
 
 <details>
-<summary>How a message leads to a texture</summary>
+<summary>Template and texture dependencies</summary>
 
 The [desktop network queue](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp#L252-L263) stores the incoming bytes. The Web Client also runs a [queue observer](../../native/source/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp#L289-L300) that inspects object creation messages for a [template name or checksum](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L148-L212). It skips loaded templates and unknown checksums.
 
@@ -191,7 +191,7 @@ Message read-ahead requires both [`[ClientGame] messageReadAhead`](../../native/
 
 </details>
 
-### Check read-ahead defaults
+### Read-ahead settings
 
 Read-ahead can move some work to startup. During play, the default settings reserve one helper for requests with a waiting reader.
 
@@ -209,7 +209,7 @@ The [desktop loader](https://github.com/SWG-Source/client-tools/blob/ea41440e357
 
 </details>
 
-### Distinguish profiles from archive copies
+### Browser storage
 
 The Web Client identifies a profile by the selected folder and browser origin. Changing the port changes the origin, so check the address if your settings appear to have disappeared.
 
@@ -230,14 +230,14 @@ On an eligible setup, `?opfs=1` uses existing copies. Both `?opfs=import` and `?
 
 </details>
 
-## Diagnose a pause
+## Archive diagnostics
 
 **At launch**, inspect `globalThis.__swgBootTelemetry` in the browser console. Compare `configMs`, `manifestMs`, `archiveBindMs` and `profileMs` to distinguish configuration and catalog delays from file registration and profile restoration.
 
-**During a transfer**, use the [local transfer checks](../NATIVE.md#check-archive-transfers-locally) to isolate the gateway. The following benchmark times 4 KiB requests over the local connection.
+**During a transfer**, use the [local transfer checks](../NATIVE.md#local-transfer-tests) to isolate the gateway. The following benchmark times 4 KiB requests over the local connection.
 
 <details>
-<summary><strong>Repeat the 4 KiB transfer check</strong></summary>
+<summary><strong>4 KiB transfer test</strong></summary>
 
 ```sh
 npm run native:bench -- --iterations 500 --warmup 100 --archive-bytes 4096 --json
@@ -253,4 +253,4 @@ Neither benchmark measures frame time or time to a playable scene.
 
 ---
 
-[← World](world-streaming.md) · [The tour](README.md) · [Rendering →](rendering.md)
+[← World](world-streaming.md) · [Performance](README.md) · [Rendering →](rendering.md)

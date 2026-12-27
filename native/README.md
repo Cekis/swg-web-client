@@ -1,8 +1,8 @@
-# Build the Web Client
+# Web Client build
 
-[Toolchain](#toolchain) · [First build](#first-build) · [Run](#run-and-check) · [Rebuilds](#rebuilds) · [Troubleshooting](#if-the-build-stops)
+[Toolchain](#toolchain) · [First build](#first-build) · [Run](#launch-verification) · [Rebuilds](#rebuilds) · [Troubleshooting](#build-failures)
 
-On **Linux or WSL2**, build the C++ client and start the local gateway. You can check both before you choose an SWG installation. Already have `SwgClient.mjs` and `SwgClient.wasm`? [Start the gateway](#run-and-check).
+On **Linux or WSL2**, build the C++ client and start the local gateway. You can check both before you choose an SWG installation. Already have `SwgClient.mjs` and `SwgClient.wasm`? [Start the gateway](#launch-verification).
 
 ## Toolchain
 
@@ -11,7 +11,7 @@ Use Bash on a case-sensitive Linux filesystem that supports symbolic links. Keep
 > [!TIP]
 > On Windows, run the commands inside WSL2. Keep the checkout and SDK in your Linux home directory.
 
-### Install once
+### Required tools
 
 Install Git, curl, GNU build tools and **Python 3.10+** with matching libclang and `clang.cindex` bindings. On Ubuntu, use the system packages.
 
@@ -29,7 +29,7 @@ git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
 "$HOME/emsdk/emsdk" activate 7.0.5
 ```
 
-### Set up each new shell
+### Shell environment
 
 Adjust the first line for your SDK. The second puts its Node, npm and LLVM tools first on your path.
 
@@ -47,7 +47,7 @@ Check for Node 24 or newer, Emscripten 7.0.5 and an `llvm-nm` path under the SDK
 
 ## First build
 
-Use the same Bash window you used to [activate the SDK](#set-up-each-new-shell). Keep the source folder separate from the SWG installation you play with.
+Use the same Bash window you used to [activate the SDK](#shell-environment). Keep the source folder separate from the SWG installation you play with.
 
 ### 1. Open the checkout
 
@@ -88,9 +88,9 @@ The last two checksums identify the files you’ll use together.
 - `native-app/SwgClient.mjs` starts the runtime and loads the game.
 - `native-app/SwgClient.wasm` contains the compiled client and renderer.
 
-If the command stops before printing both checksums, [find the first failure](#if-the-build-stops). An earlier build may still be in `native-app/`.
+If the command stops before printing both checksums, [find the first failure](#build-failures). An earlier build may still be in `native-app/`.
 
-## Run and check
+## Launch verification
 
 Start the gateway in the repository root. Keep this terminal open.
 
@@ -101,22 +101,22 @@ npm run web
 In Chrome or Edge, open the link beside **SWG Web Client**, usually `http://127.0.0.1:8787/`. [Choose your game folder](../docs/PLAYING.md#game-files) and [sign in](../docs/PLAYING.md#server-and-sign-in). The second link, **Native client**, opens `/native/` with the current selection.
 
 <details>
-<summary><strong>Check the gateway without game files</strong></summary>
+<summary><strong>Gateway test without game files</strong></summary>
 
-Open a second terminal, [activate the SDK](#set-up-each-new-shell) and return to the repository root. Use the port printed beside **SWG Web Client**.
+Open a second terminal, [activate the SDK](#shell-environment) and return to the repository root. Use the port printed beside **SWG Web Client**.
 
 ```bash
 npm run native:diag -- --port 8787
 ```
 
-`result: ok` means the gateway answered both [diagnostic requests](../docs/TOOLS-CLI-REFERENCE.md#diagnose-a-running-gateway). Expect `ready=false` until you select an installation. This check can’t tell you whether the game renders or your account can sign in.
+`result: ok` means the gateway answered both [diagnostic requests](../docs/TOOLS-CLI-REFERENCE.md#gateway-diagnostics). Expect `ready=false` until you select an installation. This check can’t tell you whether the game renders or your account can sign in.
 
 Run `npm test` for repository checks. The build also [tests the Memory64 XML parser](third_party/check-libxml2-wasm64.sh). Both work without game files.
 
 </details>
 
 <details>
-<summary><strong>Use a build outside this checkout</strong></summary>
+<summary><strong>Custom build directory</strong></summary>
 
 Pass the directory containing the two output files directly to the gateway.
 
@@ -139,7 +139,7 @@ Use this command in place of `npm run web`, which already sets `--native-app`.
 
 To test [shader translation](graphics/webgl/README.md) separately, run `bash native/graphics/webgl/tests/classic_vertex_test.sh` with a host C++14 compiler. Installing `glslangValidator` adds GLSL checks.
 
-### Find which copy of a source file compiles
+### Source selection
 
 For matching paths, the [overlay script](overlay.sh) prefers `native/patches/`, then `native/platform/`, then `native/source/`.
 
@@ -151,11 +151,11 @@ readlink -f native/src/engine/shared/library/sharedMath/src/shared/Transform.cpp
 
 Edit the file this command identifies under `native/patches/`. The base copy in `native/source/` has no effect while the patch exists.
 
-### Compile just the WebGL renderer while editing it
+### Renderer-only build
 
-After a successful build, [compile the renderer archives](graphics/webgl/README.md#compile-the-wasm64-archives) with the same headers and flags. Expect two `OK` lines for the archives in `native/build64/renderer-check/`. The playable files stay untouched. Rebuild the Web Client to test in the browser.
+After a successful build, [compile the renderer archives](graphics/webgl/README.md#wasm64-libraries) with the same headers and flags. Expect two `OK` lines for the archives in `native/build64/renderer-check/`. The playable files stay untouched. Rebuild the Web Client to test in the browser.
 
-## What gets built
+## Build artifacts
 
 To reproduce a build, start from a fresh checkout of the same commit. The [build command](build-web.mjs) clears inherited `SWG_*` settings. Paths below are relative to `native/`.
 
@@ -164,7 +164,7 @@ To reproduce a build, start from a fresh checkout of the same commit. The [build
 3. The [library build](build-all.sh) checks source records and [64-bit formats](check-format64.sh). Inspect `build/current64/BUILDINFO` for the result. The library and [graphics](build-graphics-set.sh) checksums are in `build/current64/MANIFEST.sha256` and `build64/graphics/MANIFEST.sha256`.
 4. The [linker](app/build-app.sh) rejects unresolved symbols. The [build script](build-web.sh) checks the loader syntax and validates the shared Memory64 module in a staging directory before replacing the output files.
 
-## If the build stops
+## Build failures
 
 Look for the first error. Other libraries can keep compiling after one fails, and `native-app/` may still contain files from a previous build.
 
@@ -172,7 +172,7 @@ Look for the first error. Other libraries can keep compiling after one fails, an
 
 | Message or symptom | What to try |
 | --- | --- |
-| Wrong SDK or Node version | Repeat [the shell setup](#set-up-each-new-shell). Check `command -v emcc` and `command -v node`. |
+| Wrong SDK or Node version | Repeat [the shell setup](#shell-environment). Check `command -v emcc` and `command -v node`. |
 | Python or libclang error | Check `command -v python3`. Leave any virtual environment that hides the system bindings. |
 | `incomplete checkout` | Restore the named source file. |
 | `JOBS must be a positive integer` | Run `unset JOBS` to restore the default of eight. |
@@ -180,7 +180,7 @@ Look for the first error. Other libraries can keep compiling after one fails, an
 | `another SWG Web Client build is running here` | Wait for the other build in this checkout to finish. |
 | `freeze refused` | Move the listed `.orig`, `.rej` or `*~` files outside `native/platform/` and `native/patches/`. |
 
-### Retry a failed download or extraction
+### Download and extraction errors
 
 For `sha256 mismatch`, check the URL and hash in the [fetch script](third_party/fetch-third-party.sh). The next build downloads the file again. To retry PCRE alone, wait for the build to stop and run this command.
 

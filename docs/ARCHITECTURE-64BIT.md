@@ -2,16 +2,16 @@
 
 A browser worker runs the C++ game and draws frames with WebGL 2. A local Node.js gateway serves the program, reads game files and relays network traffic.
 
-[Build boundary](#build-boundary) · [Routes](#route-map) · [Profiles](#settings-files-and-profile-isolation) · [Isolation](#security-isolation-contract) · [Commands](#build-and-diagnostic-commands)
+[Build outputs](#build-outputs) · [Routes](#route-map) · [Profiles](#settings-files-and-profile-isolation) · [Isolation](#security-isolation-contract) · [Commands](#build-and-diagnostic-commands)
 
-## High-level topology
+## Components
 
 To load a texture, the worker requests a byte range over HTTP. To reach the game server, it opens a WebSocket to the gateway’s UDP relay.
 
 ![The page and game worker exchange events and display updates. The page uses HTTP and the worker uses byte ranges and WebSocket with the local gateway. The gateway reads program and game files and connects its relay to login and game servers over UDP.](assets/classic-runtime.svg)
 
 <details>
-<summary><strong>Find the source for each component</strong></summary>
+<summary><strong>Source files</strong></summary>
 
 | Component | Responsibility | Start here |
 | --- | --- | --- |
@@ -23,14 +23,14 @@ To load a texture, the worker requests a byte range over HTTP. To reach the game
 
 </details>
 
-## Build boundary
+## Build outputs
 
 Run `npm run build:web` from the repository root with the [Linux toolchain](../native/README.md). Keep **`native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` together**. The loader and compiled game must match.
 
 You need game files only at launch. Choose an installation patched for your server. Selecting a server leaves the files untouched.
 
 <details>
-<summary><strong>From C++ source to the two release files</strong></summary>
+<summary><strong>Compilation and linking</strong></summary>
 
 ![npm run build:web uses the C++ tree, frozen platform code, patches and compiler flags to build libraries and archives, then links and checks SwgClient.mjs and SwgClient.wasm. Run npm run web to serve both at /native/.](assets/classic-build.svg)
 
@@ -39,7 +39,7 @@ You need game files only at launch. Choose an installation patched for your serv
 **Memory64** gives the game 64-bit pointers. The build validates the WebAssembly binary. The gateway checks its memory declaration at launch.
 
 <details>
-<summary><strong>How the Web Client detects 64-bit memory and handles pointers</strong></summary>
+<summary><strong>Memory64 detection</strong></summary>
 
 For the default loader, the [width detector](../lib/native-width.js) scans up to 128 KiB of `SwgClient.wasm` for a shared 64-bit `env.memory` import with a maximum. It caches the result by file identity.
 
@@ -54,7 +54,7 @@ If `/native/` returns `404`, check how you started the gateway. `npm run web` pa
 [server.js](../server.js) registers the HTTP routes with `createNativeApp()` and the WebSocket relay with `attachUdpRelay()`.
 
 <details>
-<summary><strong>Which canvas receives input and which one shows the game</strong></summary>
+<summary><strong>Canvas ownership</strong></summary>
 
 On the ordinary gateway with the default `SWG_NATIVE_PRESENT=draw`, Emscripten transfers `#draw` to the worker. Boot omits `mainScriptUrlOrBlob`. [Direct presentation](../native/graphics/webgl/draw/PresentBridge.inc) displays `#draw` above `#canvas`, which retains focus and receives input.
 
@@ -125,7 +125,7 @@ A ready `/native/config.json` includes `edition`, `entry`, `present`, `cfgs`, `a
 </details>
 
 <details>
-<summary><strong>How the browser separates profiles by folder</strong></summary>
+<summary><strong>Profile keys</strong></summary>
 
 Profile names combine `swg-v1-source-` or `swg-v1-historical-` with the first 12 hex digits of the resolved folder path’s SHA-256 hash.
 
@@ -133,7 +133,7 @@ Shared clients use [temporary profiles](SECURITY-ISOLATION.md#shared-client-prof
 
 </details>
 
-### Node file-handling helper wiring
+### File access in Node.js
 
 For an unexpected texture, check loose resources first. The gateway searches the installation root, then eligible `searchPath` folders in descending priority. **The first match overrides the archive copy.**
 
@@ -237,7 +237,7 @@ Before editing native code, check whether a platform implementation or patch rep
 | `native/graphics/webgl/` | Renderer and shader translator compiled with `SWG_CLASSIC_ONLY`. |
 
 <details>
-<summary><strong>Follow a source change through the build</strong></summary>
+<summary><strong>Source selection</strong></summary>
 
 1. [freeze64.sh](../native/freeze64.sh) snapshots platform files, patches, STLport headers and compiler flags. Base sources stay linked to the checkout.
 2. [build-all.sh](../native/build-all.sh) builds the libraries and runs the 64-bit format checks. [build-graphics-set.sh](../native/build-graphics-set.sh) builds graphics from the same tree.
@@ -245,12 +245,12 @@ Before editing native code, check whether a platform implementation or patch rep
 
 </details>
 
-### Mirror normalization and parity contract
+### Source comparison rules
 
 Edit both copies of mirrored files together. The [mirror tests](../test/native-audio-mirror-parity.test.js) cover 21 audio and movie files. All 21 currently match byte for byte.
 
 <details>
-<summary><strong>Map replacement files to platform files</strong></summary>
+<summary><strong>Platform replacements</strong></summary>
 
 - `native/replacement/clientAudio/src/<path>` ↔ `native/platform/<path>`
 - `native/replacement/clientGraphics/<path>` ↔ `native/platform/engine/client/library/clientGraphics/<path>`
@@ -271,12 +271,12 @@ For a slow launch, [choose a check](TOOLS-CLI-REFERENCE.md) based on where the d
 
 - [`node tools/bench-classic-start.mjs`](../tools/bench-classic-start.mjs) times folder selection, rechecks and archive validation using generated files.
 - `npm run native:bench` measures synthetic HTTP requests and archive reads.
-- `--native-coverage <watch.json>` tracks reads for selected archive keys on a matching pinned manifest. The [coverage report](NATIVE.md#check-archive-transfers-locally) summarizes transfers at shutdown.
+- `--native-coverage <watch.json>` tracks reads for selected archive keys on a matching pinned manifest. The [coverage report](NATIVE.md#local-transfer-tests) summarizes transfers at shutdown.
 
 ### `package.json` scripts
 
 <details>
-<summary><strong>Build, run and inspect the Web Client with npm</strong></summary>
+<summary><strong>npm scripts</strong></summary>
 
 | Command | Script | Mode | Purpose |
 | --- | --- | --- | --- |

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 355" width="920" height="355" role="img" aria-labelledby="title description">
-<title id="title">How a packet reaches the server</title>
+<title id="title">UDP relay</title>
 <desc id="description">The C++ UDP manager and a network worker exchange packets through one shared send ring and a receive ring per socket. WebSockets run over loopback to the local gateway. UDP connects the gateway to the game server. Replies follow the reverse route.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">NETWORK TRANSPORT</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">GAME SOCKET  /  ROUND TRIP</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">How a packet reaches the server</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">UDP relay</text>
 <text x="100" y="137" text-anchor="middle" fill="#fff7ea" font-size="18" font-weight="630" letter-spacing="0">C++ game</text>
 <g transform="translate(100 194) scale(1.07)">
 <path d="M-14 -19v-5q0 -6 6 -6h8" fill="none" stroke="#507489" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />

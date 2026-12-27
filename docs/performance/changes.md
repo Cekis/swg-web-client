@@ -1,10 +1,10 @@
-# What changed in the Web Client
+# Changes by subsystem
 
-[Startup](#start-the-client) · [Files](#read-the-game-files) · [World](#enter-a-busy-town) · [Graphics](#draw-a-frame) · [Controls](#use-the-controls) · [Sound and network](#listen-and-stay-connected) · [Settings](#keep-your-settings)
+[Startup](#startup) · [Files](#file-access) · [World](#world-streaming) · [Graphics](#graphics) · [Controls](#input) · [Sound and network](#audio-and-networking) · [Settings](#profile-storage)
 
 SWG Web Client runs the C++ game on a browser worker. The Windows reference for this comparison is [SWG Source client-tools at ea41440](https://github.com/SWG-Source/client-tools/tree/ea41440e357b7f17531f77ddbf3d87c43703de73).
 
-## Start the client
+## Startup
 
 The Windows client defaults to **144 FPS** (6.94 ms per frame) and the Web Client to **60 FPS** (16.67 ms). Before comparing the same scene, set `[SharedFoundation] frameRateLimit` to the same value in both clients.
 
@@ -27,9 +27,9 @@ The worker pool can grow beyond its initial 23 workers. With eight processors, t
 
 </details>
 
-[Follow startup and memory use](runtime.md) · [Read the startup timings](../../public/native/boot.mjs#L509-L527)
+[Startup and memory](runtime.md) · [Read the startup timings](../../public/native/boot.mjs#L509-L527)
 
-## Read the game files
+## File access
 
 The Web Client records which files the game opens at startup and when you select a character. The next time you log in, it can request those files in advance.
 
@@ -52,9 +52,9 @@ Each list holds up to 8,192 names. Read ahead has a 48 MiB allowance. Enabling t
 
 </details>
 
-[Trace an archive read](asset-streaming.md#follow-a-read-from-the-game-to-disk) · [Recover after restarting the gateway](asset-streaming.md#recover-after-a-gateway-restart)
+[Archive reads](asset-streaming.md#archive-reads) · [Recover after restarting the gateway](asset-streaming.md#gateway-restarts)
 
-## Enter a busy town
+## World streaming
 
 A single turn can bring a whole street into view. Terrain tiles, models and completed file reads each have their own queue. The time targets below apply to one queue at a time. A single job can run past its target.
 
@@ -89,9 +89,9 @@ Both clients set `asynchronousLoaderCallbacksPerFrame=0`. With `frameBudget` ena
 
 </details>
 
-[Follow the world queues](world-streaming.md) · [Compare the detail algorithms](desktop-and-web.md#run-the-same-c-on-two-targets)
+[World streaming](world-streaming.md) · [Queue benchmarks](desktop-and-web.md#model-queue-benchmarks)
 
-## Draw a frame
+## Graphics
 
 Both clients use the same 119-slot graphics interface. The Windows client loads Direct3D 9. The Web Client supplies a WebGL 2 renderer and reports shader model 2.0 support.
 
@@ -116,7 +116,7 @@ Direct presentation requires a worker that can suspend. By default, it allows on
 
 With `?perf=1`, the engine keeps 1,024 frame intervals. Where available, the slow-frame buffer holds 64 entries. Each page read can collect up to 63 new entries and counts any others as missed.
 
-- **Graphics interface** · [Windows loader](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/win32/Graphics.cpp#L220-L241) · [Web Client loader](../../native/source/engine/client/library/clientGraphics/src/win32/Graphics.cpp#L248-L291) · [WebGL functions](../../native/graphics/webgl/draw/Api.inc#L19-L26) · [Shader translation](rendering.md#translate-and-reuse-shaders) · [Features that require shader model 3.0](../../native/source/engine/client/library/clientGraphics/src/shared/PostProcessingEffectsManager.cpp#L363-L374)
+- **Graphics interface** · [Windows loader](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/win32/Graphics.cpp#L220-L241) · [Web Client loader](../../native/source/engine/client/library/clientGraphics/src/win32/Graphics.cpp#L248-L291) · [WebGL functions](../../native/graphics/webgl/draw/Api.inc#L19-L26) · [Shader translation](rendering.md#shader-translation) · [Features that require shader model 3.0](../../native/source/engine/client/library/clientGraphics/src/shared/PostProcessingEffectsManager.cpp#L363-L374)
 - **Toolbar** · [Windows shader changes](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L170-L183) · [Overlap test](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L57-L73) · [`joinSheets`](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L221-L230) · [Shared uploads](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L153-L205)
 - **Lights and shadows** · [Windows light list](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1130-L1145) · [Light masks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1438-L1459) · [Windows edges](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L1077-L1097) · [Edge direction](../../native/source/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L1528-L1545) · [`closedOutlines`](../../native/source/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L324-L346)
 - **Shaders** · [Parallel linking](../../native/graphics/webgl/draw/Ahead.inc#L24-L43) · [Time and queue limits](../../native/graphics/webgl/draw/Ahead.inc#L69-L85) · [Separate WebGL object tables](../../native/app/number-gl-objects.py#L2-L26)
@@ -127,9 +127,9 @@ With `?perf=1`, the engine keeps 1,024 frame intervals. Where available, the slo
 
 </details>
 
-[Inspect the renderer](rendering.md) · [Follow the frame clock](frame-pacing.md) · [Measure slow frames](measurements.md#where-did-the-time-go)
+[WebGL renderer](rendering.md) · [Frame pacing](frame-pacing.md) · [Frame times](measurements.md#frame-timing-counters)
 
-## Use the controls
+## Input
 
 | Input | Behavior |
 | --- | --- |
@@ -144,16 +144,16 @@ With `?perf=1`, the engine keeps 1,024 frame intervals. Where available, the slo
 
 The trigger axis is left pressure minus right pressure. If no controller is present, the game checks once per second. `controllerVibration` defaults to off. Each pulse lasts 150 ms.
 
-- **Zoom** · [Windows easing](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L595-L603) · [Web Client easing](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L620-L630) · [Step length](../../native/source/engine/shared/library/sharedFoundation/src/shared/FrameRule.h#L40-L62) · [Zoom curves](desktop-and-web.md#keep-the-same-zoom-at-240-hz)
+- **Zoom** · [Windows easing](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L595-L603) · [Web Client easing](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L620-L630) · [Step length](../../native/source/engine/shared/library/sharedFoundation/src/shared/FrameRule.h#L40-L62) · [Zoom curves](desktop-and-web.md#zoom-speed-by-frame-rate)
 - **Focus and chat** · [Mouse capture](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiIoWin.cpp#L985-L997) · [Drag cancellation](../../native/source/external/3rd/library/ui/src/win32/UIManager.cpp#L2186-L2198) · [Key repeats](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiIoWin.cpp#L1088-L1111) · [Plain text paste](../../native/platform/wasm/win32/js/library_swg_win32.js#L851-L856) · [Clipboard permission](../../native/platform/wasm/win32/js/library_swg_win32.js#L258-L272)
 - **Controllers** · [Trigger axis](../../native/source/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L231-L243) · [Polling](../../native/source/engine/client/library/clientDirectInput/src/linux/library_swg_dinput.js#L542-L560) · [`controllerVibration`](../../native/source/engine/client/library/clientObject/src/linux/XInputHaptics.cpp#L60-L64) · [Pulse duration](../../native/source/engine/client/library/clientObject/src/linux/XInputHaptics.cpp#L16-L45)
 - **Screenshots** · [Browser download](../../public/native/screenshots.mjs#L211-L238) · [Saved files](../../public/native/user-files.mjs#L23-L34)
 
 </details>
 
-[Follow input from the page to the game](input-and-camera.md)
+[Input order](input-and-camera.md)
 
-## Listen and stay connected
+## Audio and networking
 
 | Sound and network | Behavior |
 | --- | --- |
@@ -177,9 +177,9 @@ Enable `[ClientGame] messageCost` to time handlers by message type. The report l
 
 </details>
 
-[Trace a packet or a sound](network-and-audio.md) · [Local diagnostic requests](../../tools/native-diag.mjs#L10-L20)
+[Networking and audio](network-and-audio.md) · [Local diagnostic requests](../../tools/native-diag.mjs#L10-L20)
 
-## Keep your settings
+## Profile storage
 
 Log out before closing the tab. The browser requests a checkpoint every minute, but the standard build omits the handler that collects unsaved changes. The browser can persist only the files the game has written.
 
@@ -204,8 +204,8 @@ A saved option can override a configuration change. The client can omit values t
 
 </details>
 
-[Find your profile](asset-streaming.md#distinguish-profiles-from-archive-copies)
+[Find your profile](asset-streaming.md#browser-storage)
 
 ---
 
-[← Desktop comparison](desktop-and-web.md) · [Inside the port](README.md) · [Measure a session →](measurements.md)
+[← Desktop comparison](desktop-and-web.md) · [Engine performance](README.md) · [Measure a session →](measurements.md)

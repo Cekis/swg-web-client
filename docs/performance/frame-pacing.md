@@ -1,8 +1,8 @@
-# Frame pacing in the Web Client
+# Frame pacing
 
 The Web Client’s default **60 FPS** cap allows **16.67 ms** per frame. Time spent waiting for the display or the GPU counts toward that interval. The limiter waits only for the time left.
 
-[Frame budget](#frame-budget) · [Presentation paths](#presentation-paths) · [Hidden tabs](#hidden-tabs) · [Measure a change](#measure-a-change)
+[Frame budget](#frame-budget) · [Presentation paths](#presentation-paths) · [Hidden tabs](#hidden-tabs) · [Frame timing tests](#frame-timing-tests)
 
 ## Frame budget
 
@@ -13,7 +13,7 @@ Raising the cap allows more frequent game updates. A 60 Hz display still refresh
 ![With 5 ms already spent, including presentation, the 60 FPS cap leaves about 11.67 ms. A 120 FPS cap leaves 3.33 ms. At 240 FPS the 4.17 ms deadline has already passed and there is no additional wait.](../assets/frame-budget.svg)
 
 <details>
-<summary><strong>Time remaining after 5 ms at three frame caps</strong></summary>
+<summary><strong>Remaining frame time</strong></summary>
 
 At `N` FPS the frame interval is `1000 / N` milliseconds. Here the previous wait ended on time and 5 ms have elapsed since the clock sample, including presentation.
 
@@ -27,7 +27,7 @@ The [Windows client](https://github.com/SWG-Source/client-tools/blob/ea41440e357
 
 </details>
 
-### What can run past a deadline?
+### Budget overruns
 
 The model detail queue checks the clock after each request. If the first model takes 5 ms to create, the queue has already exceeded its 4 ms target by the time it can defer the next request.
 
@@ -43,17 +43,17 @@ Terrain generation and shader linking have separate targets. Both allow an opera
 | [Early shader links](../../native/graphics/webgl/draw/Ahead.inc#L69-L85) | After each step with parallel compilation. The target is 6 ms if the previous frame had fewer than 400 draws, otherwise 1 ms. |
 | [Completed reads](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1784-L1827) | The [default configuration](../../native/source/engine/shared/library/sharedFile/src/shared/ConfigSharedFile.cpp#L39-L44) sets no limit on the number of callbacks during ordinary play. An [optional shared budget](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1129-L1164) can defer some of them. |
 
-The shared budget is off by default. When enabled, it [estimates the cost of the next task](../../native/source/engine/shared/library/sharedFoundation/src/shared/FrameBudget.h#L85-L123) from earlier work. A single call can still exceed the estimate. The [world streaming guide](world-streaming.md#finishing-background-work) lists the exceptions.
+The shared budget is off by default. When enabled, it [estimates the cost of the next task](../../native/source/engine/shared/library/sharedFoundation/src/shared/FrameBudget.h#L85-L123) from earlier work. A single call can still exceed the estimate. The [world streaming guide](world-streaming.md#loader-callbacks) lists the exceptions.
 
 </details>
 
-## Follow one frame
+## Frame sequence
 
 After processing window messages and sampling the clock, the game handles input, network traffic and world updates. It draws and presents the frame before the limiter checks the deadline.
 
 ![The game handles messages, samples the clock, updates and draws. Direct presentation yields for refresh and checks a GPU fence. Copy mode sends pixels only if the page is ready. Both paths finish the frame. The limiter waits only for spare time before the next loop.](../assets/frame-loop.svg)
 
-### Clock time and simulation time
+### Simulation time
 
 After a two-second pause the clock records the full interval. By default the simulation advances by at most one second in the next update.
 
@@ -72,7 +72,7 @@ In `[SharedFoundation]`, `frameRules=1` enables [frame scaling](../../native/sou
 
 </details>
 
-### How the limiter waits
+### Frame limiter
 
 The limiter measures how late the worker wakes and allows for that delay on subsequent waits. With **5 ms or less** remaining, the worker can trade CPU time for finer timing by checking the clock in a loop.
 
@@ -88,7 +88,7 @@ If two sleeps in that window run more than 4 ms late, the worker requests a [1 m
 </details>
 
 <details>
-<summary><strong>Removing or changing the cap</strong></summary>
+<summary><strong>Frame cap settings</strong></summary>
 
 Set `[SharedFoundation] frameRateLimit=0` to remove the cap. Direct presentation can still wait for the display and the GPU.
 
@@ -169,12 +169,12 @@ During a [background wait](../../native/platform/wasm/frame/library_swg_frame.js
 
 </details>
 
-## Measure a change
+## Frame timing tests
 
 Repeat the same camera turn with each presentation path. Check which path ran, since a session requesting direct presentation can fall back to copying.
 
 <details>
-<summary><strong>Compare two browser sessions</strong></summary>
+<summary><strong>Session comparison</strong></summary>
 
 1. Open `/native/?perf=1&present=direct` and `/native/?perf=1&present=copy` in separate sessions. The URL overrides the preference, subject to browser support. Keep the build, display refresh, cap, resolution, scene and camera path fixed.
 2. On loopback the [local recorder](../../lib/native-perf-log.js) writes to `runtime/perf/` by default. Keep [engine samples](../../public/native/perf.mjs#L260-L314) with `src=engine` and `vis=visible`. Read `present` to identify `direct` or `readback`. Discard `src=page` samples, which measure page callbacks, and exclude loading, resizing and tab changes.
@@ -183,7 +183,7 @@ Repeat the same camera turn with each presentation path. Check which path ran, s
 </details>
 
 <details>
-<summary><strong>Check the limiter and recorder without a browser</strong></summary>
+<summary><strong>Offline timing tests</strong></summary>
 
 Run these offline checks from the repository root with Node.js 24 or later and a host C++ compiler.
 
@@ -196,7 +196,7 @@ The [clock test](../../test/native-clock-frame-wait.test.js) simulates uncapped,
 
 </details>
 
-### Interpret the counters
+### Timing counters
 
 A presentation starts at 0 ms and ends at 6 ms. The next starts at 16 ms. The **16 ms frame interval** includes 6 ms of presentation and 10 ms of game work and waiting.
 
@@ -215,4 +215,4 @@ The [engine counters](../../native/graphics/webgl/draw/PerfBlock.inc#L63-L84) me
 
 ---
 
-[← Rendering](rendering.md) · [The tour](README.md) · [Network and audio →](network-and-audio.md)
+[← Rendering](rendering.md) · [Performance](README.md) · [Network and audio →](network-and-audio.md)

@@ -1,16 +1,16 @@
-# How the Web Client streams the world
+# World streaming
 
 When you cross a doorway, SWG Web Client may need to create every missing object in the room during a single update. Turning the camera can trigger requests for finer models of objects already in the scene. Both can delay a frame, but the work runs in different parts of the engine.
 
 | When the pause happens | Start here |
 | --- | --- |
-| Entering the world | [Snapshot preload and readiness](#entering-the-world) |
-| Crossing into a new area or room | [Object creation and lifetime](#moving-through-the-world) |
-| Waiting for the ground to fill in | [Terrain selection and insertion](#building-the-ground) |
-| Turning the camera | [Level of detail requests](#turning-the-camera) |
-| Many files finish at once | [Game thread callbacks](#finishing-background-work) |
+| Entering the world | [Snapshot preload and readiness](#initial-scene-load) |
+| Crossing into a new area or room | [Object creation and lifetime](#object-creation) |
+| Waiting for the ground to fill in | [Terrain selection and insertion](#terrain-tiles) |
+| Turning the camera | [Level of detail requests](#model-detail-selection) |
+| Many files finish at once | [Game thread callbacks](#loader-callbacks) |
 
-## Entering the world
+## Initial scene load
 
 The loading camera turns through **16 directions** from the player’s position. Each step requires a player object, terrain ready for play, an idle asynchronous loader and completion of the snapshot, space and file-cache preloaders.
 
@@ -21,7 +21,7 @@ The world snapshot records object positions, template names and room contents. T
 A single expensive template can stall the progress display. The preload loop checks elapsed time **between templates**, so one template can exceed the configured interval.
 
 <details>
-<summary>What controls the loading screen</summary>
+<summary>Loading screen requirements</summary>
 
 The [desktop transition](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/network/GameNetwork.cpp#L480-L497) closes the old ground scene first. The Web Client enables [`[ClientGame] loadingScreenFirst`](../../native/source/engine/client/library/clientGame/src/shared/network/GameNetwork.cpp#L694-L707) by default. The [preview](../../native/source/game/client/library/swgClientUserInterface/src/shared/core/SwgCuiManager.cpp#L185-L222) moves the destination page to the front unless the page is unavailable, a loading screen is already visible or the interface is changing modes.
 
@@ -43,7 +43,7 @@ Three other options are off by default.
 
 </details>
 
-## Moving through the world
+## Object creation
 
 By default, the main snapshot loop examines up to **1,000 pending creation entries per update**. Entries reserved for events count toward this limit even when no object is created.
 
@@ -52,7 +52,7 @@ Creating an object may require a template lookup and a building layout check. Bu
 A separate loop visits every child record of a newly visible room and tries to create any missing objects. The main loop’s 1,000-entry limit does not apply here.
 
 <details>
-<summary>When the game can reuse a search</summary>
+<summary>Snapshot search cache</summary>
 
 The world is divided into cells, including individual rooms. [`WorldSnapshot::update`](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1233-L1306) can skip a search if the cell is unchanged, no creations or deletions are pending and the reference position has moved [less than 4 m](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L470-L481) since the previous search.
 
@@ -64,7 +64,7 @@ The [main creation loop](../../native/source/engine/client/library/clientGame/sr
 
 </details>
 
-### What stays in memory
+### Object lifetime
 
 Snapshot objects usually stay in memory until the scene ends. Appearance templates have a separate lifetime. An eligible named template can remain available for 15 to 20 seconds after its last reference disappears.
 
@@ -81,7 +81,7 @@ The Web Client enables [timed caching](../../native/source/game/client/applicati
 
 </details>
 
-### Optional work ahead of the player
+### Distance-based prefetch
 
 The game can prioritize pending object creation by relative distance or fetch templates beyond the normal search radius. Both options are off by default.
 
@@ -94,7 +94,7 @@ The game can prioritize pending object creation by relative distance or fetch te
 
 </details>
 
-## Building the ground
+## Terrain tiles
 
 The game can split a terrain tile into four children. Workers can build them in parallel, but the game adds them in request order. A slow first child holds up its completed siblings.
 
@@ -110,7 +110,7 @@ During play, the game aims to spend **1 ms per frame** inserting terrain. It sto
 
 </details>
 
-## Turning the camera
+## Model detail selection
 
 A model can have several levels of detail (LOD). While the preferred level loads, the game searches outward for an available alternative, checking the coarser level first at each step. If none is ready, the object can disappear from that frame.
 
@@ -118,7 +118,7 @@ A model can have several levels of detail (LOD). While the preferred level loads
 
 The game prioritizes deferred requests by squared distance to the camera. During play, it checks the **4 ms** allowance after each request, so even one request can exceed it. Scene loading skips this time check.
 
-### Why the queue changes at 64
+### Queue indexing threshold
 
 The earlier browser queue scanned a list for duplicates, scanned again for the nearest request and shifted entries on removal. Draining 512 distinct requests required 511 comparisons, then 510, down to one. That totals **130,816 distance comparisons** for selection alone.
 
@@ -127,7 +127,7 @@ The Web Client keeps small batches in a linear list. With 64 entries waiting, th
 ![Three queued requests in order of squared distance from the camera. With these example distances, model B at 10 m comes first, C at 20 m second and A at 40 m third. Equal distances preserve first-request order.](../assets/model-priority.svg)
 
 <details>
-<summary>Which requests qualify, tie or get cancelled</summary>
+<summary>Request priority and cancellation</summary>
 
 The [distance selector](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L708-L752) looks for a loaded alternative. With the asynchronous loader active and [`readLevelsWhileDrawing`](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L88-L93) off, the [draw path](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L284-L290) queues a level the template has never created. The queue records the squared camera distance at request time.
 
@@ -143,12 +143,12 @@ The [game loop](../../native/source/engine/client/library/clientGame/src/shared/
 
 </details>
 
-### Pick a point on a model
+### Ray intersections
 
 To identify the triangle under the pointer, the game first rules out regions of the collision mesh that the ray misses.
 
 <details>
-<summary>How a collision mesh narrows the search</summary>
+<summary>Collision mesh traversal</summary>
 
 The [desktop collision code](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L525-L573) already divides some meshes into buckets. For larger buckets, the Web Client builds [bounding boxes on first use](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L584-L620) for [groups of 16 blocks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L76-L82), each block holding up to 16 faces. Missing a full group eliminates 256 faces.
 
@@ -156,7 +156,7 @@ The [desktop collision code](https://github.com/SWG-Source/client-tools/blob/ea4
 
 </details>
 
-## Finishing background work
+## Loader callbacks
 
 The game thread runs callbacks for completed reads. When several workers finish together, the burst of callbacks can delay the next frame.
 
@@ -177,12 +177,12 @@ The [scheduler](../../native/source/engine/shared/library/sharedFoundation/src/s
 
 </details>
 
-## Check ordering and cancellation
+## Queue tests
 
 If an object reuses a memory address, it must never inherit the previous object’s requests. The checks also cover terrain insertion when workers finish out of order.
 
 <details>
-<summary>Test model and terrain order without a browser</summary>
+<summary>Offline queue tests</summary>
 
 From the repository root on Linux, use Bash, GNU C++14, `sed` and `timeout`. Neither check needs game files.
 
@@ -197,14 +197,14 @@ The [terrain test](../../native/app/tests/terrain_chunk_lookup_test.cpp) compare
 
 </details>
 
-## Measure a queue burst
+## Model queue benchmarks
 
 With the game’s STLport headers, median time to fill and drain a Memory64 queue of 512 requests fell from **372.03 to 35.03 µs**. For four requests it rose from **0.046 to 0.065 µs**.
 
 This test isolates queue operations. The number of requests during a turn and the cost of creating and drawing models depend on the scene.
 
 <details>
-<summary>All seven batch sizes with the game’s STLport headers</summary>
+<summary>STLport results by batch size</summary>
 
 A standalone Memory64 program gave both queues the same squared distances for distinct objects. It alternated which queue ran first, timed each batch from the first request to the final removal and checked that both returned the same results.
 
@@ -224,12 +224,12 @@ The test used Emscripten 7.0.5 at `-O2`, the project’s STLport headers and ord
 
 </details>
 
-### Replay both compiler targets
+### Linux and Wasm64 timings
 
 A second experiment ran both queues on Linux x86-64 and in Memory64 under Node.js. Each build used its toolchain’s default standard library. Compare the queues **within each target**.
 
 <details>
-<summary>Replay all eight batch sizes</summary>
+<summary>Compiler results by batch size</summary>
 
 On Linux x86-64, activate the [Emscripten SDK](../../native/README.md#toolchain). Use Node.js 24 or newer, Python 3 and a host C++ toolchain. Run the benchmark from the repository root.
 
@@ -258,7 +258,7 @@ A fresh queue stays linear through 64 distinct requests. The 65th normally trigg
 </details>
 
 <details>
-<summary>Build flags, repetitions and a second run</summary>
+<summary>Benchmark configuration</summary>
 
 Both targets used the Clang 24 frontend from Emscripten 7.0.5 on a Ryzen 9 7950X under Linux, with `-O2`, 64-bit pointers and 16-byte entries. The WebAssembly module ran under Node.js 26.13.1. The test alternated target order over four runs. Each batch had two warm-ups and seven measured pairs per run. The driver also alternated which queue ran first.
 
@@ -266,12 +266,12 @@ At 512 requests, a separate rebuild measured 111.94 → 35.18 µs on x86-64 and 
 
 </details>
 
-[512-request chart and desktop comparison](desktop-and-web.md#run-the-same-c-on-two-targets)
+[512-request chart and desktop comparison](desktop-and-web.md#model-queue-benchmarks)
 
-For a frame-time comparison, repeat a [playable session](../TESTING-AND-BENCH.md#confirm-a-playable-session) along the same camera path at the same display rate and graphics settings. Record typical and slow frames separately for the first visit and the return trip.
+For a frame-time comparison, repeat a [playable session](../TESTING-AND-BENCH.md#in-game-tests) along the same camera path at the same display rate and graphics settings. Record typical and slow frames separately for the first visit and the return trip.
 
 A 60 Hz display allows about 16.7 ms per refresh. At 120 Hz the interval falls to 8.3 ms. A 4 ms callback alone consumes nearly a quarter of the first interval and almost half of the second.
 
 ---
 
-[← Camera](input-and-camera.md) · [The tour](README.md) · [Archives →](asset-streaming.md)
+[← Camera](input-and-camera.md) · [Performance](README.md) · [Archives →](asset-streaming.md)

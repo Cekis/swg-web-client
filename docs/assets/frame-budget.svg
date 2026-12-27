@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 426" width="920" height="426" role="img" aria-labelledby="title description">
-<title id="title">How much time is left after 5 ms?</title>
+<title id="title">Time left after 5 ms</title>
 <desc id="description">With 5 ms already spent, including presentation, the 60 FPS cap leaves about 11.67 ms. A 120 FPS cap leaves 3.33 ms. At 240 FPS the 4.17 ms deadline has already passed and there is no additional wait.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">FRAME BUDGET</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">EXAMPLE  /  NO PRIOR OVERSLEEP</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">How much time is left after 5 ms?</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Time left after 5 ms</text>
 <text x="32" y="117" text-anchor="start" fill="#c5c8ce" font-size="18" font-weight="450" letter-spacing="0">The first 5 ms include any wait for presentation.</text>
 <rect x="32" y="144" width="17.00" height="10" rx="3" fill="#72ccff" stroke="none"/>
 <text x="58" y="155" text-anchor="start" fill="#fff7ea" font-size="18" font-weight="540" letter-spacing="0">Elapsed</text>

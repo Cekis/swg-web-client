@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 524" width="920" height="524" role="img" aria-labelledby="title description">
-<title id="title">How the game reaches files and servers</title>
+<title id="title">Gateway connections</title>
 <desc id="description">The page and game worker exchange events and display updates. The page uses HTTP and the worker uses byte ranges and WebSocket with the local gateway. The gateway reads program and game files and connects its relay to login and game servers over UDP.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -10,8 +10,8 @@
 <g font-family="system-ui,-apple-system,Segoe UI,sans-serif">
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">RUNTIME</text>
-<text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">ON YOUR COMPUTER AND ONLINE</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">How the game reaches files and servers</text>
+<text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">WEB CLIENT  /  NETWORK</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Gateway connections</text>
 <path d="M218 143H702" fill="none" stroke="#13171b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
 <path d="M218 143H702" fill="none" stroke="#72ccff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
 <g transform="translate(218 143) rotate(180) scale(1)">

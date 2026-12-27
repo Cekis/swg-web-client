@@ -1,10 +1,10 @@
-# Network and audio performance
+# Networking and audio
 
 A long file read can delay a movement update even if the server has already replied. The browser’s network worker can queue the reply, and its audio thread can keep playing music, while the game thread waits for the file.
 
-[Trace a packet](#trace-a-packet) · [Check loading delays](#check-loading-delays) · [Trace a sound](#trace-a-sound) · [Check silent playback](#check-silent-playback) · [Run the checks](#run-the-checks)
+[UDP relay](#udp-relay) · [Acknowledgements during file reads](#acknowledgements-during-file-reads) · [Audio mixing](#audio-mixing) · [No sound](#no-sound) · [Network and audio tests](#network-and-audio-tests)
 
-## Trace a packet
+## UDP relay
 
 On Windows, the C++ client sends a datagram directly to a UDP socket. In the browser, the same call writes to shared memory and wakes a worker. The worker sends the datagram over a WebSocket to the local gateway, which owns the UDP socket.
 
@@ -13,7 +13,7 @@ On Windows, the C++ client sends a datagram directly to a UDP socket. In the bro
 Replies follow the reverse route. The worker queues each reply for its socket, where it may wait until the game finishes the current frame.
 
 <details>
-<summary><strong>Windows socket calls in the browser</strong></summary>
+<summary><strong>Socket API mapping</strong></summary>
 
 The [UDP library](../../native/source/external/3rd/library/udplibrary/UdpLibrary.cpp) uses `sendto` and `recvfrom` on nonblocking sockets. [WasmWinsock](../../native/platform/wasm/winsock/WasmWinsock.cpp) implements these calls with circular queues, also called rings, in shared memory.
 
@@ -21,14 +21,14 @@ By default, the [network worker](../../native/platform/wasm/winsock/library_swg_
 
 </details>
 
-### Count the bytes
+### Packet overhead
 
 A **496-byte** game packet fits in a **510-byte WebSocket frame**. The extra 14 bytes carry the address, port and WebSocket framing. The local gateway removes them and forwards the original **496 bytes** as the UDP payload.
 
 ![A 496-byte UDP payload becomes a 502-byte message. One WebSocket frame takes 510 bytes outbound or 506 inbound. The send ring uses 528 bytes in memory.](../assets/relay.svg)
 
 <details>
-<summary><strong>Check the packet arithmetic</strong></summary>
+<summary><strong>WebSocket header sizes</strong></summary>
 
 The [client defaults](../../native/source/engine/shared/library/sharedNetwork/src/shared/ConfigSharedNetwork.cpp) set `maxRawPacketSize` and `fragmentSize` to 496 bytes, though a connection can negotiate a smaller size. The example assumes equal payloads in both directions and one unfragmented [WebSocket frame](../../lib/udp-relay.js) each way.
 
@@ -45,7 +45,7 @@ The **528-byte record** in the send ring includes 16 bytes of bookkeeping and 10
 
 </details>
 
-### Find the source of a delay
+### Socket queues
 
 One busy socket can delay all the others. If the oldest message won’t fit in its WebSocket buffer, the worker leaves it at the front of the shared send ring, blocking later messages until space opens up.
 
@@ -68,14 +68,14 @@ The gateway pauses WebSocket reads at 64 pending and in-flight sends combined an
 
 </details>
 
-## Check loading delays
+## Acknowledgements during file reads
 
 The server needs acknowledgements from the C++ client to keep sending data. A long file read can delay the game update that sends them.
 
 After **250 ms** without a regular network update, the file reader can call the UDP manager to send acknowledgements. It can repeat the call at intervals of at least **50 ms** while waiting. The game handles queued events when normal updates resume.
 
 <details>
-<summary><strong>When the file reader helps the network</strong></summary>
+<summary><strong>UDP service interval</strong></summary>
 
 [Game startup](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp) enables `pumpTransportWhileLoading` by default. [FileStreamer](../../native/source/engine/shared/library/sharedFile/src/shared/FileStreamer.cpp) schedules the extra calls, and [NetworkHandler](../../native/source/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp) services the UDP managers while deferring game callbacks.
 
@@ -88,9 +88,9 @@ After a dropped WebSocket connection, the worker normally retries after 100 ms a
 To check where a delay begins, compare the counters at `GET /native/udp-stats.json` before and after the same action.
 
 - `packetsOut` counts replies the gateway queues for the browser. It cannot tell you when a reply reached the browser or affected the picture.
-- `droppedPackets` can increase when a queue fills, a policy rejects a packet or the peer is unknown. Check [server selection](../SECURITY-ISOLATION.md#where-game-traffic-can-go) before attributing a drop to load.
+- `droppedPackets` can increase when a queue fills, a policy rejects a packet or the peer is unknown. Check [server selection](../SECURITY-ISOLATION.md#allowed-server-addresses) before attributing a drop to load.
 
-## Trace a sound
+## Audio mixing
 
 The game thread selects the sounds to play. Once playback starts, the browser’s audio thread can keep mixing while the game works on the next frame.
 
@@ -99,7 +99,7 @@ The Web Client mixes voices and reverb at the original **22,050 Hz**, then resam
 ![The game thread reads files and picks voices. An AudioWorklet mixes voices, reverb and queued movie audio at 22,050 Hz. The mixer resamples the combined channels to 48,000 Hz for Web Audio. The same millisecond contains more output samples.](../assets/audio-mix.svg)
 
 <details>
-<summary><strong>From the original sound driver to the browser’s audio thread</strong></summary>
+<summary><strong>Audio thread scheduling</strong></summary>
 
 The [original client](../../native/source/engine/client/library/clientAudio/src/win32/Audio.cpp) opens a 16-bit Miles driver at 22,050 Hz. The Web Client retains the game’s rules for selecting and prioritizing sounds and uses miniaudio to decode samples.
 
@@ -109,7 +109,7 @@ The worklet runs the [GameAudio mixer](../../native/source/engine/client/library
 
 </details>
 
-### Separate block size from playback time
+### Audio buffer duration
 
 A browser request for 128 frames at 48,000 Hz covers **2.67 ms** of playback. The decoder can read 512 source frames at once and keep unused samples for a later request.
 
@@ -132,25 +132,25 @@ The Web Client estimates device latency by adding one 128-frame interval to the 
 
 </details>
 
-## Check silent playback
+## No sound
 
 1. **Click the game or press a key.** The browser can suspend playback until you interact with the page. If playback pauses again, the page listens for another gesture.
-2. **Check the selected audio device** and the [page isolation headers](../SECURITY-ISOLATION.md#verify-isolation-headers). The worklet needs a 48 kHz context. The mixer can downmix surround sound to a layout the device supports. If opening the requested device configuration fails, the game tries stereo before disabling sound.
+2. **Check the selected audio device** and the [page isolation headers](../SECURITY-ISOLATION.md#isolation-headers). The worklet needs a 48 kHz context. The mixer can downmix surround sound to a layout the device supports. If opening the requested device configuration fails, the game tries stereo before disabling sound.
 3. **Trigger the sound again.** A short effect can finish while playback is suspended.
 
 <details>
-<summary><strong>How the game keeps time during silence</strong></summary>
+<summary><strong>Audio clock</strong></summary>
 
 After 200 ms without audio rendering on an open device, the game thread can advance the mix silently by up to one second per service call. It discards the output while updating playback positions and firing completion events. This keeps old effects from playing together when sound returns.
 
 </details>
 
-## Run the checks
+## Network and audio tests
 
 The offline checks cover packet handling and the sound clock. Live server latency and the delay to your speakers require separate measurements.
 
 <details>
-<summary><strong>Check the relay, counters and audio response headers</strong></summary>
+<summary><strong>Relay and audio tests</strong></summary>
 
 From the repository root, use Node.js 24 or later to check queue handling, counter direction and worklet response headers with synthetic inputs.
 
@@ -162,7 +162,7 @@ node --test test/udp-relay-hotpath-fixes.test.js \
 </details>
 
 <details>
-<summary><strong>Check the sound clock without a sound device</strong></summary>
+<summary><strong>Offline clock test</strong></summary>
 
 After [building the Web Client](../../native/README.md) on Linux, activate Emscripten and set `EMSDK` to its SDK directory. Run the [offline clock test](../../native/app/tests/audio_suspended_clock_test.sh) from the repository root to check suspended playback on the host and in Memory64 under Node.js.
 
@@ -176,4 +176,4 @@ bash native/app/tests/audio_suspended_clock_test.sh
 
 ---
 
-[← Frame pacing](frame-pacing.md) · [The tour](README.md) · [Measurements →](measurements.md)
+[← Frame pacing](frame-pacing.md) · [Performance](README.md) · [Measurements →](measurements.md)

@@ -169,7 +169,7 @@ test('TOOLS-CLI-REFERENCE.md, SECURITY-ISOLATION.md and TESTING-AND-BENCH.md ref
 
   const cli = readUtf8('docs/TOOLS-CLI-REFERENCE.md');
   const validators = /\b(?:calls|runs) `validateGraphV3\(\)` (?:and|\/) `validateGraphV4\(\)` when (?:exported|a module exports them)\b/;
-  const moduleOptions = cli.split('### Audit native browser modules')[1]?.split(/^#/m)[0];
+  const moduleOptions = cli.split('### Browser module audit')[1]?.split(/^#/m)[0];
   assert.ok(moduleOptions, 'expected module audit instructions');
   assert.match(moduleOptions, validators);
   assert.match(cli, /`--base-indices <file>`/);
