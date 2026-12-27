@@ -22,8 +22,8 @@ namespace ConfigClientAudioNamespace
 	int s_idleSoundsMegabytes = 32;
 	int s_shortSoundsLateMs = 0;            // 0 = off; meant: 150
 	bool s_backgroundMusicWaitsForFile = false;
-	bool s_soundsWaitForFiles = false;      // meant: true
-	int s_ownSoundsMegabytes = 0;           // 0 = off; meant: 6. Only with soundsWaitForFiles
+	bool s_soundsWaitForFiles = true;       // false: the old ways (backgroundMusicWaitsForFile, game thread reads)
+	int s_ownSoundsMegabytes = 6;           // 0 = off. Only with soundsWaitForFiles
 	bool s_readLongSoundsAhead = true;
 	bool s_soundPositionOncePerFrame = true;
 	bool s_quickMixerCalls = true;
