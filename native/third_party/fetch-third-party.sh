@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fetch the unmodified upstream third-party releases the port builds against, pinned by version and sha256,
 # into native/third_party/dl/ and unpack them beside it (the layout build3rd.sh and build-ffmpeg*.sh expect).
-# None of these sources is vendored in this repository; none is patched by the port.
+# No fetched source is vendored or edited in place. build3rd.sh generates a build-local
+# copy of libxml2 xmlIO.c with the WebAssembly callback signature required by xmlParseMemory.
 #   ./third_party/fetch-third-party.sh            (all)
 #   ./third_party/fetch-third-party.sh pcre ffmpeg8   (some)
 set -euo pipefail

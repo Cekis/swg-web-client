@@ -47,9 +47,16 @@ libxml2)
   sed -e '/^#if 1$/{N;/#define LIBXML_DEBUG_ENABLED/s/^#if 1/#if 0/;/#define DEBUG_MEMORY_LOCATION/s/^#if 1/#if 0/}' $N \
     | diff -q $g/include/libxml/xmlversion.h - > /dev/null \
     || { echo "xmlversion.h differs from native beyond LIBXML_DEBUG_ENABLED/DEBUG_MEMORY_LOCATION"; exit 1; }
+  # libxml2 2.6.7 casts int xmlNop(void) to a three-argument read callback.
+  # WebAssembly checks this indirect call, so xmlParseMemory traps on the first read.
+  # Generate a correctly typed copy in the build directory. Leave the pinned source intact.
+  sed -e 's/^xmlNop(void) {/xmlNop(void *ctx ATTRIBUTE_UNUSED, char *buf ATTRIBUTE_UNUSED, int len ATTRIBUTE_UNUSED) {/' \
+      -e 's/(xmlInputReadCallback) xmlNop;/xmlNop;/' "$d/xmlIO.c" > "$g/xmlIO.c"
+  grep -q '^xmlNop(void \*ctx ' "$g/xmlIO.c" && grep -q 'readcallback = xmlNop;' "$g/xmlIO.c" \
+    || { echo "libxml2: unexpected xmlNop declaration or callback" >&2; exit 1; }
   ( cd $g && emmake make -j8 libxml2.la > make.log 2>&1 )
   cp $g/.libs/libxml2.a $SWG_BLD/lib/libxml2.a
-  SWG_RECORD_FLAGS="configure CFLAGS=-O2 -DNDEBUG $WASMFLAGS --without-debug" bash $M/record-src.sh libxml2.a $N $d/configure $d/*.c   # all top-level C units of the source dir (configure picks the set)
+  SWG_RECORD_FLAGS="configure CFLAGS=-O2 -DNDEBUG $WASMFLAGS --without-debug" bash $M/record-src.sh libxml2.a $N $d/configure $d/*.c "$g/xmlIO.c"   # all top-level C units of the source dir (configure picks the set)
   echo "libxml2.a objects=$(emar t $SWG_BLD/lib/libxml2.a | wc -l) (release config; xmlversion.h = native except the 2 debug switches)";;
 udplibrary)
   # SOE udplibrary (nextgen external/3rd/library/udplibrary, unchanged): the file list and Release defines of its
