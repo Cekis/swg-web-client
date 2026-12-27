@@ -103,9 +103,9 @@ The Web Client mixes voices and reverb at the original **22,050 Hz**, then resam
 
 The [original client](../../native/source/engine/client/library/clientAudio/src/win32/Audio.cpp) opens a 16-bit Miles driver at 22,050 Hz. The Web Client retains the game’s rules for selecting and prioritizing sounds and uses miniaudio to decode samples.
 
-The [browser build](../../native/app/build-app.sh) runs the game on a pthread that handles files and game callbacks. The browser’s main thread creates the audio context and an AudioWorklet.
+The [browser build](../../native/app/build-app.sh) runs the game on a pthread that handles game callbacks. Two reader threads fetch sounds that are not in memory. The browser’s main thread creates the audio context and an AudioWorklet.
 
-The worklet runs the [GameAudio mixer](../../native/source/engine/client/library/clientAudio/src/win32/GameAudio.cpp) in WebAssembly on the audio rendering thread and copies interleaved samples into separate Web Audio channel buffers. An audio callback may still wait for the mixer lock.
+The worklet runs the [GameAudio mixer](../../native/source/engine/client/library/clientAudio/src/win32/GameAudio.cpp) in WebAssembly on the audio rendering thread and copies interleaved samples into separate Web Audio channel buffers. Decoding runs outside the mixer lock, though an audio callback may still wait briefly for it.
 
 </details>
 
@@ -129,6 +129,32 @@ An audio frame holds one sample per channel. The mixer generates enough frames a
 The output request spans `128 / 48000 × 1000 ≈ 2.67 ms`. The filter looks ahead by 24 frames at the mix rate, or `24 / 22050 × 1000 ≈ 1.09 ms`.
 
 The Web Client estimates device latency by adding one 128-frame interval to the audio context’s `baseLatency` and rounding to milliseconds. The delay from a click to an audible sound also includes the wait for the next mix and the hardware output delay.
+
+</details>
+
+### When a sound file arrives late
+
+The picture keeps moving while a sound file loads. Music and loops start when their file arrives. A sound that belongs to a moment is dropped once it would be too late.
+
+<details>
+<summary><strong>Waiting times and settings</strong></summary>
+
+| Sound | How long it waits |
+| --- | --- |
+| Loops and music | Until the file arrives |
+| Speech | 10 seconds |
+| Interface | 0.5 seconds |
+| Other effects | 0.15 seconds |
+
+These [settings](../../native/source/engine/client/library/clientAudio/src/win32/ConfigClientAudio.cpp) belong in the `[ClientAudio]` section. The game reads them once at startup.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `soundsWaitForFiles` | `true` | `false` lets the game thread read late files, which can stop the picture |
+| `ownSoundsMB` | `6` | Keeps your steps, blows and weapon sounds in memory. `0` turns it off |
+| `idleSoundsMegabytes` | `32` | Keeps short sounds for their next use. `0` turns it off |
+| `readLongSoundsAhead` | `true` | Fetches delayed long sounds and nearby ambience early |
+| `startSoundsTogether` | `true` | Starts the sounds of one frame in the same mixing step |
 
 </details>
 

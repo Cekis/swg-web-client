@@ -78,7 +78,7 @@ At [presentation](../../native/graphics/webgl/draw/SharedPresent.inc#L15-L35), t
 | --- | --- |
 | Input arrives in bursts | [`PeekMessageA`](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32User.cpp#L1848-L1863) services pending calls before checking the message queue. Compare [input order](input-and-camera.md#input-order) with [thread waits](runtime.md#thread-waits). |
 | A file has arrived but the object is absent | Check the [loader callbacks](world-streaming.md#loader-callbacks) and scene insertion work. More unpack threads cannot drain a queue owned by the game thread. |
-| Movement pauses while sound continues | The [audio callback](../../native/platform/engine/client/library/clientAudio/src/win32/GameAudio.cpp#L1239-L1247) can keep mixing during a game-thread wait. Compare [socket queues](network-and-audio.md#socket-queues) and the frame interval. |
+| Movement pauses while sound continues | The [audio callback](../../native/platform/engine/client/library/clientAudio/src/win32/GameAudio.cpp#L1359-L1367) can keep mixing during a game-thread wait. Compare [socket queues](network-and-audio.md#socket-queues) and the frame interval. |
 | Several clients slow down together | Compare the host’s [activity counters](../MULTI.md#activity-counters) with each game’s [presentation time](frame-pacing.md#timing-counters). All clients submit graphics work to the same page. |
 
 ---

@@ -65,7 +65,7 @@ With occlusion enabled, a **160 × 90 depth grid** can reject objects behind sol
 
 Several faces can cover a cell together. The visibility test uses the farthest depth needed to cover the entire cell. A single near corner therefore cannot hide an object behind the rest of that cell. If coverage is uncertain, the object stays visible as the camera moves.
 
-[Camera flags in RenderWorld](../../native/source/engine/client/library/clientGraphics/src/shared/RenderWorld.cpp#L907-L922) · [Visibility through openings](../../native/platform/sdk-replacements/visibility/src/SwgVisibility.cpp#L1073-L1168) · [Depth grid](../../native/platform/sdk-replacements/visibility/src/DepthTiles.h) · [Space scenes](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L716)
+[Camera flags in RenderWorld](../../native/source/engine/client/library/clientGraphics/src/shared/RenderWorld.cpp#L907-L922) · [Visibility through openings](../../native/platform/sdk-replacements/visibility/src/SwgVisibility.cpp#L1073-L1168) · [Depth grid](../../native/platform/sdk-replacements/visibility/src/DepthTiles.h) · [Space scenes](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L717)
 
 </details>
 

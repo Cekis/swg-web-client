@@ -6,9 +6,9 @@
 | --- | ---: |
 | [Excluded SDK directories](#third-party-sdk-directories) | 41 |
 | [Individual files outside the repository](#files-held-669) | 669 |
-| [Source history](#source-history-33) | 33 |
+| [Source history](#source-history-5) | 5 |
 
-The 33 history records cover 23 earlier files still in the checkout, seven proposed audio files and three paths also listed among the 669 held files.
+The five history records cover one earlier file still in the checkout, one proposed audio file and three paths also listed among the 669 held files.
 
 To look up a filename, search from the repository root. Check the **whole path** for each match.
 
@@ -924,63 +924,19 @@ The Web Client builds the game, scene, options, graphics and terrain code from `
 
 </details>
 
-## Source history (33)
+## Source history (5)
 
-The state column records conditions on **December 22, 2026**. Any mention of pending repairs or “the current build” applies to that date.
+The state column records conditions on **December 22, 2026**, except for the room echo. Any mention of “the current build” applies to that date.
 
-The Web Client uses the [published audio implementation](replacement/clientAudio/) and its matching combat and music code. The tables distinguish earlier source still in the checkout from proposed audio files that stayed out. The last three rows identify test copies of game and graphics code. Their published counterparts are in `source/`.
+The Web Client uses the [published audio implementation](replacement/clientAudio/) and its matching combat and music code. Only the optional room echo stayed out. The last three rows identify test copies of game and graphics code. Their published counterparts are in `source/`.
 
 <details>
-<summary>Audio interfaces, configuration and playback (12)</summary>
+<summary>Room echo (2)</summary>
 
 | Path | State |
 | --- | --- |
-| `patches/engine/client/library/clientAudio/src/win32/Audio.h` | Earlier audio source published |
-| `platform/engine/client/library/clientAudio/src/win32/Audio.cpp` | Earlier audio source published |
-| `platform/engine/client/library/clientAudio/src/win32/GameAudio.cpp` | Earlier audio source published |
-| `platform/engine/client/library/clientAudio/src/win32/GameAudio.h` | Earlier audio source published |
-| `platform/engine/client/library/clientAudio/src/win32/GameAudioWebAudio.cpp` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/Audio.cpp` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/Audio.h` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/ConfigClientAudio.cpp` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/ConfigClientAudio.h` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/GameAudio.cpp` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/GameAudio.h` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/GameAudioWebAudio.cpp` | Earlier audio source published |
-
-</details>
-
-<details>
-<summary>Sound lifetimes, sample caching and templates (15)</summary>
-
-| Path | State |
-| --- | --- |
-| `source/engine/client/library/clientAudio/src/win32/KeptSounds.h` | Proposed audio file excluded |
-| `source/engine/client/library/clientAudio/src/win32/KeptSounds.inl` | Proposed audio file excluded |
-| `source/engine/client/library/clientAudio/src/win32/LongSounds.h` | Proposed audio file excluded |
-| `source/engine/client/library/clientAudio/src/win32/LongSounds.inl` | Proposed audio file excluded |
 | `source/engine/client/library/clientAudio/src/win32/RoomEcho.h` | Proposed audio file excluded |
-| `source/engine/client/library/clientAudio/src/win32/SampleCacheEntry.cpp` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/SampleCacheEntry.h` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/ShortSounds.h` | Proposed audio file excluded |
-| `source/engine/client/library/clientAudio/src/win32/ShortSounds.inl` | Proposed audio file excluded |
-| `source/engine/client/library/clientAudio/src/win32/Sound2.cpp` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/Sound2.h` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/Sound2d.cpp` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/Sound2d.h` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/SoundTemplateList.cpp` | Earlier audio source published |
-| `source/engine/client/library/clientAudio/src/win32/SoundTemplateList.h` | Earlier audio source published |
-
-</details>
-
-<details>
-<summary>Combat effects and music (3)</summary>
-
-| Path | State |
-| --- | --- |
-| `source/engine/client/library/clientGame/src/shared/combat/CombatEffectsManager.cpp` | needs the sound repairs, earlier version published |
-| `source/engine/client/library/clientGame/src/shared/combat/CombatEffectsManager.h` | needs the sound repairs, earlier version published |
-| `source/engine/client/library/clientGame/src/shared/scene/GameMusicManager.cpp` | needs the sound repairs, earlier version published |
+| `source/engine/client/library/clientGame/src/shared/scene/GameMusicManager.cpp` | Published without the room echo |
 
 </details>
 
