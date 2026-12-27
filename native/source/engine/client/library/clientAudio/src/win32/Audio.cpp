@@ -148,6 +148,8 @@ namespace AudioNamespace
 	float                        s_soundCategoryVolumes[Audio::SC_count];
 	float                        s_streamVolume = 1.0f;
 	bool                         s_audioEnabled = true;
+	// No device opened in this session. Sound counts as off, but the saved options stay as the player set them.
+	bool                         s_deviceMissing = false;
 	float                        s_masterVolume = 1.0f;
 	int                          s_requestedMaxNumberOfSamples = 32;
 	int                          s_maxCached2dSampleSize = 0;
@@ -1347,9 +1349,11 @@ bool Audio::install()
 	s_maxDigitalMixerChannels = 64;
 	// The speaker setting picks the configuration as it does for Miles (getProviderSpec); GameAudio opens
 	// the device with that layout or folds it down, and falls back to stereo for configurations it lacks.
+	s_deviceMissing = false;
 	s_digitalDevice2d = GameAudio::start(false, getProviderSpec(getCurrent3dProvider()));
 	if (!s_digitalDevice2d)
 	{
+		std::string const savedProvider = s_soundProvider;
 		// AV-23: as native, retry a generic stereo device before giving up, and record the provider it fell back to.
 		WARNING(true, ("Audio:  Digital Audio - Attempting to use a generic stereo seting, user option failed. Miles Error (%s)", "unable to open the playback device"));
 		s_digitalDevice2d = GameAudio::start(false, MSS_MC_STEREO);
@@ -1358,7 +1362,9 @@ bool Audio::install()
 		{
 			WARNING(true, ("Audio: Digital Audio - Shutting down the audio system. Miles Error (%s)", "unable to open the default playback device"));
 			remove();
-			setEnabled(false);
+			// The browser may allow sound next time, so don't save "off" or stereo for the player.
+			s_soundProvider = savedProvider;
+			s_deviceMissing = true;
 			return false;
 		}
 	}
@@ -1642,13 +1648,15 @@ void ClientMilesDevelopment::removeAudioCache()
 //-----------------------------------------------------------------------------
 bool Audio::isEnabled()
 {
-	return s_audioEnabled;
+	return s_audioEnabled && !s_deviceMissing;
 }
 
 //-----------------------------------------------------------------------------
 void Audio::setEnabled(bool const enabled)
 {
-	s_audioEnabled = enabled;
+	// The options page reads isEnabled() and writes it back, which must not save the missing device as "off".
+	if (!s_deviceMissing)
+		s_audioEnabled = enabled;
 }
 
 //-----------------------------------------------------------------------------
@@ -5673,7 +5681,7 @@ bool Audio::queueSample(Sound2 & sound, bool const soundIsAlreadyPlaying)
 //-----------------------------------------------------------------------------
 void Audio::playBufferedSound(char const * buffer, uint32 bufferLength, char const * const extension)
 {
-	if (!s_audioEnabled)
+	if (!isEnabled())
 		return;
 
 	if (!s_bufferedSoundSample)
@@ -5693,7 +5701,7 @@ void Audio::playBufferedSound(char const * buffer, uint32 bufferLength, char con
 //-----------------------------------------------------------------------------
 void Audio::playBufferedMusic(char const * buffer, uint32 bufferLength, char const * const extension)
 {
-	if (!s_audioEnabled)
+	if (!isEnabled())
 		return;
 
 	if (!s_bufferedMusicSample)
