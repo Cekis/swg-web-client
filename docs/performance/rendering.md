@@ -120,7 +120,7 @@ The pass records the program and its sampler types. A missing stage, unsupported
 <details>
 <summary>Supported programs and translation checks</summary>
 
-[Material passes](../../native/graphics/webgl/draw/Shaders.inc#L383-L448) · [Blending, depth and stencil](../../native/graphics/webgl/draw/Shaders.inc#L155-L185)
+[Material passes](../../native/graphics/webgl/draw/Shaders.inc#L390-L455) · [Blending, depth and stencil](../../native/graphics/webgl/draw/Shaders.inc#L155-L185)
 
 - **Vertex programs.** The [vertex translator](../../native/graphics/webgl/translator/Vertex.cpp) recognizes twelve [terrain programs](../../native/graphics/webgl/translator/Terrain.inc) by size and content fingerprint. For other programs it parses a subset of [assembly and HLSL](../../native/graphics/webgl/translator/VertexSource.inc), follows supported includes and resolves constant branches. It caches successful translations and failures by source fingerprint, so a repeated failure needs no second parse.
 - **Pixel programs.** The [pixel translator](../../native/graphics/webgl/translator/Pixel.cpp) reads instructions for supported `ps_1_1`, `ps_1_4` and `ps_2_0` programs. It checks instruction lengths, registers and outputs, then emits GLSL ES that incorporates the pass’s alpha test and fog.
@@ -190,7 +190,7 @@ Two consecutive draws can use the same texture without binding it twice. The des
 - **Lights.** The [desktop sorter](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1130-L1145) rebuilds the active light list for each call. The Web Client [compares light masks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1438-L1459) and reuses the list for objects under the same lights. [`skipEqualLights`](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L241-L258) is on by default. The comparison resets at each phase boundary.
 - **Bindings.** Like the [desktop state cache](../../native/source/engine/client/application/Direct3d9/src/win32/Direct3d9_StateCache.cpp), the [WebGL state cache](../../native/graphics/webgl/draw/GlState.h) tracks bindings, the viewport, masks and other state. It skips duplicate changes and queries WebGL only for unknown values. Context loss invalidates the cache.
 - **Targets.** [Framebuffer attachments](../../native/graphics/webgl/draw/State.inc#L164-L185) normally stay in place until the selected cube face, mip level or size changes.
-- **Programs.** A [1,024-slot table](../../native/graphics/webgl/program/SwgProgram.cpp#L32-L54) checks the full program ID. On a collision the renderer searches a linked list. For a changed uniform array it skips matching registers at both ends and uploads the remaining span in one call.
+- **Programs.** A [1,024-slot table](../../native/graphics/webgl/program/SwgProgram.cpp#L33-L55) checks the full program ID. On a collision the renderer searches a linked list. For a changed uniform array it skips matching registers at both ends and uploads the remaining span in one call.
 - **Errors.** [Setup checks](../../native/graphics/webgl/draw/Common.h#L59-L96) remain strict. During rendering, `[Direct3d9] lazyGlChecks` is on by default and skips queries after individual groups of calls. Direct presentation favors checks when the GPU has caught up. An error can restore detailed checks.
 
 </details>

@@ -62,7 +62,7 @@ The cockpit camera scales joystick input to keep the turn rate consistent. Compa
 <details>
 <summary><strong>Clock samples and camera movement</strong></summary>
 
-The [Windows message pump](../../native/source/engine/shared/library/sharedFoundation/src/win32/Os.cpp#L721-L755) updates the clock after draining the message queue. The [browser adapter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp) runs the same code using the Web Client’s Win32 functions. After presentation the [game loop](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1122-L1358) handles remaining work, including video playback, and calls `Clock::limitFrameRate()`.
+The [Windows message pump](../../native/source/engine/shared/library/sharedFoundation/src/win32/Os.cpp#L721-L755) updates the clock after draining the message queue. The [browser adapter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp) runs the same code using the Web Client’s Win32 functions. After presentation the [game loop](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1122-L1362) handles remaining work, including video playback, and calls `Clock::limitFrameRate()`.
 
 The [engine clock](../../native/source/engine/shared/library/sharedFoundation/src/shared/Clock.cpp#L288-L349) divides the difference between successive `QueryPerformanceCounter` (QPC) samples by the counter frequency. The [browser’s monotonic counter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32Kernel.cpp#L93-L166) reports 10 MHz, so each tick represents 100 ns. Browser timestamps can have coarser resolution.
 
@@ -109,11 +109,11 @@ The GPU may still be drawing. By default, the renderer permits **one unfinished 
 <details>
 <summary><strong>Canvas ownership, refresh callbacks and GPU fences</strong></summary>
 
-The Windows [graphics layer](../../native/source/engine/client/library/clientGraphics/src/win32/Graphics.cpp#L1092-L1096) delegates presentation to the graphics API. The Direct3D renderer [disables tearing by default](../../native/source/engine/client/application/Direct3d9/src/win32/ConfigDirect3d9.cpp#L65-L70). The [browser bridge](../../native/platform/wasm/frame/library_swg_frame.js#L1-L24) approximates that behavior by waiting for a refresh.
+The Windows [graphics layer](../../native/source/engine/client/library/clientGraphics/src/win32/Graphics.cpp#L1092-L1096) delegates presentation to the graphics API. The Direct3D renderer [disables tearing by default](../../native/source/engine/client/application/Direct3d9/src/win32/ConfigDirect3d9.cpp#L65-L70). The [browser bridge](../../native/platform/wasm/frame/library_swg_frame.js#L1-L23) approximates that behavior by waiting for a refresh.
 
 The [Emscripten build](../../native/app/build-app.sh#L43-L48) enables JavaScript Promise Integration (JSPI), [runs the game on a pthread](../../native/app/build-app.sh#L89-L91) and transfers `#draw` to that worker. The [presentation code](../../native/graphics/webgl/draw/PresentBridge.inc#L38-L105) positions `#draw` above `#canvas`, which retains input and focus.
 
-The [renderer](../../native/graphics/webgl/draw/State.inc#L327-L356) inserts a GPU fence after the draw commands, flushes them and [yields through JSPI](../../native/platform/wasm/frame/FrameYield.cpp#L16-L22). The WebAssembly stack stays suspended in place. The [worker callback](../../native/platform/wasm/frame/library_swg_frame.js#L44-L82) requests the next refresh and schedules C++ to resume once the callback returns.
+The [renderer](../../native/graphics/webgl/draw/State.inc#L327-L356) inserts a GPU fence after the draw commands, flushes them and [yields through JSPI](../../native/platform/wasm/frame/FrameYield.cpp#L16-L22). The WebAssembly stack stays suspended in place. The [worker callback](../../native/platform/wasm/frame/library_swg_frame.js#L45-L83) requests the next refresh and schedules C++ to resume once the callback returns.
 
 By default the [fence check](../../native/graphics/webgl/draw/FrameGate.h#L12-L39) waits for the frame immediately preceding the latest submission. The worker yields between checks so the browser can update the fence status. It stops polling after about one second if the GPU never signals completion.
 
