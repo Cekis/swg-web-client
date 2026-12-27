@@ -387,7 +387,7 @@ void Sound2d::alter(float const deltaTime)
 				{
 					m_waitForFile -= deltaTime;
 				}
-				else if (m_stoppedOutOfRange || !isLate(deltaTime))
+				else if (m_stoppedOutOfRange || !(ConfigClientAudio::getSoundsWaitForFiles() ? waitsForFile(deltaTime) : isLate(deltaTime)))
 				{
 					startSample();
 				}
@@ -867,7 +867,8 @@ void Sound2d::reset()
 		{
 			readAhead();
 		}
-		else if (ConfigClientAudio::getBackgroundMusicWaitsForFile() &&
+		else if (!ConfigClientAudio::getSoundsWaitForFiles() &&
+				 ConfigClientAudio::getBackgroundMusicWaitsForFile() &&
 				 (m_currentLoop <= 0) &&
 				 (getTemplate()->getSoundCategory() == Audio::SC_backGroundMusic))
 		{
@@ -1018,6 +1019,112 @@ bool Sound2d::isLate(float const deltaTime)
 }
 
 //-----------------------------------------------------------------------------
+// True: the sound does not start in this frame, its file is still being read beside the game (or the sound is over).
+// Loops and music wait as long as it takes. Any other sound belongs to a moment: if that has passed, it is dropped like
+// a sound that found no free voice.
+
+bool Sound2d::waitsForFile(float const deltaTime)
+{
+#ifdef SWG_MINIAUDIO
+	float const interfaceSeconds = 0.5f;   // it answers the player or tells him something
+	float const speechSeconds = 10.0f;     // the other sounds are turned down until it is over
+
+	Audio::FileState state = Audio::askForFile(*this);
+
+	if ((state == Audio::FS_ready) && Audio::isBandWaiting() && (getTemplate()->getSoundCategory() == Audio::SC_playerMusic))
+	{
+		// The instruments of a band start in the same frame
+
+		state = Audio::FS_pending;
+	}
+
+	// The time before the first frame does not count, nor does the frame in which a quick disk reads it
+
+	bool const inTime = (m_late <= 0.0001f);
+
+	if ((state == Audio::FS_ready) && inTime)
+	{
+		m_late = 0.0f;
+		return false;
+	}
+
+	m_late += (m_late > 0.0f) ? deltaTime : 0.0001f;
+
+	Audio::SoundCategory const category = getTemplate()->getSoundCategory();
+	bool const loops = isInfiniteLooping() || (m_loopCount > 1);
+	bool const music = (category == Audio::SC_backGroundMusic) || (category == Audio::SC_playerMusic) ||
+		(category == Audio::SC_combatMusic) || (category == Audio::SC_bufferedMusic);
+
+	float patience = static_cast<float>(ConfigClientAudio::getShortSoundsLateMilliseconds()) / 1000.0f;
+
+	if ((category == Audio::SC_userInterface) && (patience < interfaceSeconds))
+	{
+		patience = interfaceSeconds;
+	}
+	else if (category == Audio::SC_voiceover)
+	{
+		patience = speechSeconds;
+	}
+
+	if (!loops && (state == Audio::FS_failed))
+	{
+		// As a sound that got no sample. A loop goes on asking
+
+		m_late = 0.0f;
+		stop(0.0f);
+		return true;
+	}
+
+	if (!loops && !music && (m_late > patience))
+	{
+		ShortSounds::count(ShortSounds::C_dropped);
+		m_late = 0.0f;
+		endOfSample();
+		return true;
+	}
+
+	return state != Audio::FS_ready;
+#else
+	UNREF(deltaTime);
+	return false;
+#endif
+}
+
+//-----------------------------------------------------------------------------
+void Sound2d::startAgain()
+{
+	m_sampleStarted = false;
+}
+
+//-----------------------------------------------------------------------------
+bool Sound2d::holdsUpBand() const
+{
+	if ((getTemplate()->getSoundCategory() != Audio::SC_playerMusic) || m_sampleStarted || !isStillLooping() ||
+		m_stoppedOutOfRange || m_manualFadeOutStarted ||
+		(m_currentStartDelay > 0.0f) || (getTemplate()->getSampleCount() != 1) ||
+		(getDistanceSquaredFromListener() > sqr(getDistanceAtVolumeCutOff())))
+	{
+		return false;
+	}
+
+	return Audio::getFileState(*getTemplate()->getSampleList()[0], is2d(), false) == Audio::FS_pending;
+}
+
+//-----------------------------------------------------------------------------
+// The sample is drawn in the first frame. If there is only one, a quick disk has it by then.
+
+void Sound2d::askEarly()
+{
+	if (ConfigClientAudio::getSoundsWaitForFiles() &&
+		is2d() &&
+		(getTemplate()->getSampleCount() == 1) &&
+		(!isInfiniteLooping() || (getDistanceSquaredFromListener() <= sqr(getDistanceAtVolumeCutOff()))))
+	{
+		Audio::readAhead(getTemplate()->getSampleList()[0]);
+	}
+}
+
+//-----------------------------------------------------------------------------
 void Sound2d::startedLate()
 {
 #ifdef SWG_MINIAUDIO
@@ -1056,7 +1163,7 @@ void Sound2d::startSample()
 	{
 		reset();
 
-		if (isLate(0.0f))
+		if (ConfigClientAudio::getSoundsWaitForFiles() ? waitsForFile(0.0f) : isLate(0.0f))
 		{
 			// From the next time on it waits like a new sound, without a delay as here
 

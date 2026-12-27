@@ -25,13 +25,13 @@ public:
 		C_late,           // one-off sounds that started late
 		C_dropped,        // one-off sounds that came too late
 		C_joined,         // loops that joined in
-		C_interface,      // interface sounds the picture did stop for
+		C_interface,      // interface sounds the picture did stop for (never with soundsWaitForFiles)
 		C_longest,        // milliseconds a sound that was played was late
 
 		C_count
 	};
 
-	static void install(bool enabled);
+	static void install(bool enabled, bool anyFile);        // anyFile: also one that is not in an archive
 	static void remove();
 
 	// True: it is being read or will be. False: read it now; it takes no request, or this is off.

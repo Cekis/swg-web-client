@@ -62,6 +62,8 @@ public:
 
 	virtual void                     setCurrentTime(int const milliSeconds) = 0;
 	virtual void                     startedLate() {}   // its sample has just been started
+	virtual void                     startAgain() {}    // its file was not there: it tries again in the next frame
+	virtual bool                     holdsUpBand() const { return false; }   // player music that is due and whose file is not there
 	virtual void                     setPlayBackRate(int const playBackRate) = 0;
 
 	virtual int                      getCurrentTime() const = 0;

@@ -44,6 +44,9 @@ public:
 
 	virtual void            setCurrentTime(int const milliSeconds);
 	virtual void            startedLate();
+	virtual void            startAgain();
+	virtual bool            holdsUpBand() const;
+	void                    askEarly();        // it was just created
 	virtual int             getCurrentTime() const;
 	virtual int             getTotalTime() const;
 
@@ -83,6 +86,7 @@ private:
 
 	void  startSample();
 	bool  isLate(float const deltaTime);
+	bool  waitsForFile(float const deltaTime);
 	void  setPlayBackRate();
 	void  setupNextSample();
 	void  readAhead();

@@ -18,6 +18,7 @@ public:
 	SampleCacheEntry();
 
 	unsigned char * m_sampleRawData;
+	float           m_readAgainAt;     // the last read beside the game brought nothing: when to try again, 0 = it did not fail
 	int             m_fileSize;
 	float           m_time;
 	int             m_referenceCount;

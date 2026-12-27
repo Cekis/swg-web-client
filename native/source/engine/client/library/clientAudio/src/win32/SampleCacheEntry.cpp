@@ -19,6 +19,7 @@
 //-----------------------------------------------------------------------------
 SampleCacheEntry::SampleCacheEntry()
  : m_sampleRawData(NULL)
+ , m_readAgainAt(0.0f)
  , m_fileSize(0)
  , m_time(0.0f)
  , m_referenceCount(0)

@@ -325,6 +325,17 @@ public:
 	static bool                   isShortSoundPending(CrcString const *path);
 	static void                   readShortSoundNow(CrcString const &path);
 
+	// The file of a sound that is due. Reads nothing in the game thread; asked again every frame until it is ready.
+	enum FileState
+	{
+		FS_ready,
+		FS_pending,
+		FS_failed     // could not be read; it is tried again after some seconds
+	};
+	static FileState              askForFile(Sound2 const &sound);
+	static FileState              getFileState(CrcString const &path, bool is2d, bool ask);
+	static bool                   isBandWaiting();   // see Sound2::holdsUpBand()
+
 	static void                   setDebugEnabled(bool const enabled);
 	static bool                   isDebugEnabled();
 

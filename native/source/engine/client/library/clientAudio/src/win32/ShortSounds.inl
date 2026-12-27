@@ -39,6 +39,7 @@ namespace ShortSoundsNamespace
 	typedef std::list<ShortEntry *> ShortEntries;
 
 	bool                       s_shortEnabled = false;
+	bool                       s_shortAnyFile = false;
 	bool                       s_shortStop = false;
 	ShortEntries                  s_shortEntries;        // the first queued one is read next
 	Mutex *                    s_shortMutex = NULL;
@@ -115,9 +116,10 @@ ShortEntries::iterator ShortSoundsNamespace::findShort(char const *path)
 
 // ============================================================================
 
-void ShortSounds::install(bool const enabled)
+void ShortSounds::install(bool const enabled, bool const anyFile)
 {
 	s_shortEnabled = enabled;
+	s_shortAnyFile = anyFile;
 }
 
 // ----------------------------------------------------------------------------
@@ -167,7 +169,7 @@ bool ShortSounds::request(char const * const path)
 			return true;
 	}
 
-	if (!SmallFiles::isInArchive(path) || SmallFiles::isInMemory(path))
+	if ((!s_shortAnyFile && !SmallFiles::isInArchive(path)) || SmallFiles::isInMemory(path))
 		return false;
 
 	if (s_shortMutex == NULL)

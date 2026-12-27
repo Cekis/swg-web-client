@@ -2043,6 +2043,14 @@ bool GameAudio::attachStream(HDIGDRIVER driver, HSTREAM s)
 
 void GameAudio::discardStream(HSTREAM s) { delete s; }
 
+HSTREAM GameAudio::copyStream(HSTREAM s)
+{
+    if (!s || !s->source || !s->source->encoded) return nullptr;
+    unsigned char *data = new unsigned char[s->source->bytes];
+    memcpy(data, s->source->encoded, s->source->bytes);
+    return prepareStream(data, s->source->bytes);
+}
+
 void AIL_release_sample_handle(HSAMPLE s)
 {
     if (!mixer || !s) return;

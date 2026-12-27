@@ -21,21 +21,23 @@
 
 namespace LongSoundsNamespace
 {
-	enum State
+	enum EntryState
 	{
-		S_queued,
-		S_reading,
-		S_ready
+		ES_queued,
+		ES_reading,
+		ES_ready
 	};
 
 	struct Entry
 	{
 		std::string path;
 		int         bytes;
-		State       state;
+		EntryState  state;
 		bool        dropped;   // nobody wants it any more; the thread deletes it
 		HSTREAM     stream;
 		float       age;
+		int         unasked;   // frames since a sound that is due asked for it
+		int         unused;    // frames it was asked for although it is ready
 	};
 
 	typedef std::list<Entry *> EntryList;
@@ -43,6 +45,14 @@ namespace LongSoundsNamespace
 	int const   s_maxEntries = 8;
 	int const   s_maxBytes = 32 * 1024 * 1024;
 	float const s_maxAge = 120.0f;
+
+	// For sounds that are due and wait
+
+	int const   s_maxWaitingEntries = 32;
+	int const   s_maxWaitingBytes = 64 * 1024 * 1024;
+	int const   s_waitingFrames = 30;      // not asked for longer than that: its sound is gone
+	int const   s_unusedFrames = 60;       // ready so long and not taken: its sound finds no voice
+	float const s_retrySeconds = 5.0f;     // a file that could not be read
 
 	bool                       s_enabled = false;
 	bool                       s_stop = false;
@@ -56,6 +66,9 @@ namespace LongSoundsNamespace
 	void                threadRoutine();
 	EntryList::iterator find(char const *path);
 	void                drop(EntryList::iterator it);
+	bool                isWaitedFor(Entry const *entry);
+	LongSounds::State   getState(Entry const *entry);
+	bool                add(char const *path, int bytes, bool due);
 }
 
 using namespace LongSoundsNamespace;
@@ -69,6 +82,7 @@ void LongSoundsNamespace::threadRoutine()
 		s_work->wait();
 
 		Entry *entry = NULL;
+		bool due = false;
 		{
 			s_mutex->enter();
 			if (s_stop)
@@ -78,9 +92,15 @@ void LongSoundsNamespace::threadRoutine()
 			}
 			if (!s_queue.empty())
 			{
-				entry = s_queue.front();
-				s_queue.pop_front();
-				entry->state = S_reading;
+				EntryList::iterator next = s_queue.begin();
+				while (next != s_queue.end() && !isWaitedFor(*next))
+					++next;
+				due = (next != s_queue.end());
+				if (!due)
+					next = s_queue.begin();
+				entry = *next;
+				s_queue.erase(next);
+				entry->state = ES_reading;
 			}
 			s_mutex->leave();
 		}
@@ -89,7 +109,7 @@ void LongSoundsNamespace::threadRoutine()
 			continue;
 
 		HSTREAM stream = NULL;
-		AbstractFile *file = TreeFile::open(entry->path.c_str(), AbstractFile::PriorityLow, true);
+		AbstractFile *file = TreeFile::open(entry->path.c_str(), due ? AbstractFile::PriorityAudioVideo : AbstractFile::PriorityLow, true);
 
 		if (file != NULL)
 		{
@@ -101,7 +121,7 @@ void LongSoundsNamespace::threadRoutine()
 
 		s_mutex->enter();
 		entry->stream = stream;
-		entry->state = S_ready;
+		entry->state = ES_ready;
 		bool const dropped = entry->dropped;
 		s_mutex->leave();
 
@@ -126,19 +146,82 @@ EntryList::iterator LongSoundsNamespace::find(char const *path)
 // ----------------------------------------------------------------------------
 // The mutex is held.
 
+bool LongSoundsNamespace::isWaitedFor(Entry const * const entry)
+{
+	return entry->unasked <= s_waitingFrames;
+}
+
+// ----------------------------------------------------------------------------
+// The mutex is held.
+
+LongSounds::State LongSoundsNamespace::getState(Entry const * const entry)
+{
+	if (entry->state != ES_ready)
+		return LongSounds::S_pending;
+
+	return (entry->stream != NULL) ? LongSounds::S_ready : LongSounds::S_failed;
+}
+
+// ----------------------------------------------------------------------------
+// The mutex is held. False: there is no room now.
+
+bool LongSoundsNamespace::add(char const * const path, int const bytes, bool const due)
+{
+	int const maxEntries = due ? s_maxWaitingEntries : s_maxEntries;
+	int const maxBytes = due ? s_maxWaitingBytes : s_maxBytes;
+
+	while (!s_entries.empty() && (static_cast<int>(s_entries.size()) >= maxEntries || s_bytes + bytes > maxBytes))
+	{
+		// The oldest that nobody waits for. If there is none, one whose sound finds no voice
+
+		EntryList::iterator victim = s_entries.begin();
+		while (victim != s_entries.end() && isWaitedFor(*victim))
+			++victim;
+
+		if (victim == s_entries.end() && due)
+		{
+			victim = s_entries.begin();
+			while (victim != s_entries.end() && (*victim)->unused <= s_unusedFrames)
+				++victim;
+		}
+
+		if (victim == s_entries.end())
+			return false;
+
+		drop(victim);
+	}
+
+	Entry * const entry = new Entry;
+	entry->path = path;
+	entry->bytes = bytes;
+	entry->state = ES_queued;
+	entry->dropped = false;
+	entry->stream = NULL;
+	entry->age = 0.0f;
+	entry->unasked = due ? 0 : s_waitingFrames + 1;
+	entry->unused = 0;
+	s_entries.push_back(entry);
+	s_queue.push_back(entry);
+	s_bytes += bytes;
+	return true;
+}
+
+// ----------------------------------------------------------------------------
+// The mutex is held.
+
 void LongSoundsNamespace::drop(EntryList::iterator it)
 {
 	Entry * const entry = *it;
 	s_entries.erase(it);
 	s_bytes -= entry->bytes;
 
-	if (entry->state == S_reading)
+	if (entry->state == ES_reading)
 	{
 		entry->dropped = true;
 		return;
 	}
 
-	if (entry->state == S_queued)
+	if (entry->state == ES_queued)
 		s_queue.remove(entry);
 
 	GameAudio::discardStream(entry->stream);
@@ -185,9 +268,35 @@ void LongSounds::remove()
 
 void LongSounds::request(char const * const path, int const bytes)
 {
-	if (!s_enabled || bytes > s_maxBytes)
-		return;
+	if (s_enabled && bytes <= s_maxBytes)
+		IGNORE_RETURN(wants(path, bytes, false));
+}
 
+// ----------------------------------------------------------------------------
+
+LongSounds::State LongSounds::ask(char const * const path, int const bytes)
+{
+	return wants(path, bytes, true);
+}
+
+// ----------------------------------------------------------------------------
+
+LongSounds::State LongSounds::look(char const * const path)
+{
+	if (s_mutex == NULL)
+		return S_pending;
+
+	s_mutex->enter();
+	EntryList::iterator const it = find(path);
+	State const result = (it != s_entries.end()) ? getState(*it) : S_pending;
+	s_mutex->leave();
+	return result;
+}
+
+// ----------------------------------------------------------------------------
+
+LongSounds::State LongSounds::wants(char const * const path, int const bytes, bool const due)
+{
 	if (s_mutex == NULL)
 	{
 		// The thread starts with the first long sound that can be asked for early
@@ -199,29 +308,32 @@ void LongSounds::request(char const * const path, int const bytes)
 
 	s_mutex->enter();
 
-	bool wanted = (find(path) == s_entries.end());
+	State result = S_pending;
+	bool added = false;
+	EntryList::iterator const it = find(path);
 
-	if (wanted)
+	if (it == s_entries.end())
 	{
-		while (!s_entries.empty() && (static_cast<int>(s_entries.size()) >= s_maxEntries || s_bytes + bytes > s_maxBytes))
-			drop(s_entries.begin());
+		added = add(path, bytes, due);
+	}
+	else if (due)
+	{
+		(*it)->unasked = 0;
+		result = getState(*it);
 
-		Entry * const entry = new Entry;
-		entry->path = path;
-		entry->bytes = bytes;
-		entry->state = S_queued;
-		entry->dropped = false;
-		entry->stream = NULL;
-		entry->age = 0.0f;
-		s_entries.push_back(entry);
-		s_queue.push_back(entry);
-		s_bytes += bytes;
+		if (result != S_failed)
+			(*it)->age = 0.0f;
+
+		if (result == S_ready)
+			++(*it)->unused;
 	}
 
 	s_mutex->leave();
 
-	if (wanted)
+	if (added)
 		s_work->signal();
+
+	return result;
 }
 
 // ----------------------------------------------------------------------------
@@ -233,14 +345,14 @@ bool LongSounds::isPending(char const * const path)
 
 	s_mutex->enter();
 	EntryList::iterator const it = find(path);
-	bool const result = (it != s_entries.end()) && ((*it)->state != S_ready);
+	bool const result = (it != s_entries.end()) && ((*it)->state != ES_ready);
 	s_mutex->leave();
 	return result;
 }
 
 // ----------------------------------------------------------------------------
 
-HSTREAM LongSounds::take(char const * const path)
+HSTREAM LongSounds::take(char const * const path, bool const keep)
 {
 	if (s_mutex == NULL)
 		return NULL;
@@ -252,13 +364,23 @@ HSTREAM LongSounds::take(char const * const path)
 
 	if (it != s_entries.end())
 	{
-		if ((*it)->state == S_ready)
+		if (keep && (getState(*it) == S_ready))
 		{
-			result = (*it)->stream;
-			(*it)->stream = NULL;
+			result = GameAudio::copyStream((*it)->stream);
+			(*it)->age = 0.0f;
+			(*it)->unused = 0;
+			s_entries.splice(s_entries.end(), s_entries, it);   // the last to go
 		}
+		else
+		{
+			if ((*it)->state == ES_ready)
+			{
+				result = (*it)->stream;
+				(*it)->stream = NULL;
+			}
 
-		drop(it);
+			drop(it);
+		}
 	}
 
 	s_mutex->leave();
@@ -278,7 +400,8 @@ void LongSounds::alter(float const deltaTime)
 	{
 		EntryList::iterator const current = it++;
 		(*current)->age += deltaTime;
-		if ((*current)->age > s_maxAge)
+		++(*current)->unasked;
+		if ((*current)->age > ((getState(*current) == S_failed) ? s_retrySeconds : s_maxAge))
 			drop(current);
 	}
 

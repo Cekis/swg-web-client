@@ -94,6 +94,7 @@ namespace GameAudio
     HSTREAM prepareStream(unsigned char *data, unsigned bytes);
     bool attachStream(HDIGDRIVER driver, HSTREAM stream);
     void discardStream(HSTREAM stream);
+    HSTREAM copyStream(HSTREAM stream);   // of a prepared stream that is not attached
 }
 
 // Shared operations for resident samples and incrementally decoded music.

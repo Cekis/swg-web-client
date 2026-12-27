@@ -25,6 +25,7 @@ public:
 	static int getIdleSoundsMegabytes();
 	static int getShortSoundsLateMilliseconds();
 	static bool getBackgroundMusicWaitsForFile();
+	static bool getSoundsWaitForFiles();
 	static bool getReadLongSoundsAhead();
 	static bool getSoundPositionOncePerFrame();
 	static bool getQuickMixerCalls();

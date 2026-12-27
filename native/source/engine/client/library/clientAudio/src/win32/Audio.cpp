@@ -203,6 +203,9 @@ namespace AudioNamespace
 
 	bool s_silenceNonBufferedMusic = false;
 
+	bool  s_bandWaiting = false;
+	float s_waitSeconds = 1.0f;     // counts the frames' time, for files that could not be read
+
 #ifndef SWG_MINIAUDIO
 	HPROVIDER s_audioFilterProvider = 0;
 	HDRIVERSTATE s_audioFilter = 0;
@@ -654,8 +657,11 @@ SampleId AudioNamespace::createSampleId(Sound2 &sound)
 #ifdef SWG_MINIAUDIO
 				// Keep archive I/O off the audio callback. Only the encoded bytes
 				// are retained, PCM is decoded incrementally by the mixer.
-				HSTREAM ready = LongSounds::take(sound.getSamplePath()->getString());
-				if (ready != NULL)
+				// Two players of a band may have the same part, and it is played again and again: its file stays
+
+				bool const keep = ConfigClientAudio::getSoundsWaitForFiles() && (sound.getTemplate()->getSoundCategory() == Audio::SC_playerMusic);
+				HSTREAM ready = LongSounds::take(sound.getSamplePath()->getString(), keep);
+				if ((ready != NULL) || ConfigClientAudio::getSoundsWaitForFiles())
 				{
 					if (GameAudio::attachStream(s_digitalDevice2d, ready))
 						sampleStream.m_stream = ready;
@@ -1359,7 +1365,7 @@ bool Audio::install()
 #ifdef SWG_MINIAUDIO
 	GameAudio::setQuickCalls(ConfigClientAudio::getQuickMixerCalls());
 	LongSounds::install(ConfigClientAudio::getReadLongSoundsAhead());
-	ShortSounds::install(ConfigClientAudio::getShortSoundsLateMilliseconds() > 0);
+	ShortSounds::install(ConfigClientAudio::getShortSoundsLateMilliseconds() > 0, ConfigClientAudio::getSoundsWaitForFiles());
 
 	s_maxDigitalMixerChannels = 64;
 	// The speaker setting picks the configuration as it does for Miles (getProviderSpec); GameAudio opens
@@ -1749,11 +1755,11 @@ CrcString const *AudioNamespace::cacheSound(TemporaryCrcString const &path, Samp
 	{
 		bool const cached = isCached(path, iterSampleCache);
 #ifdef SWG_MINIAUDIO
-		// The sample of a short sound can come later. Those of the interface are never late.
+		// The sample of a short sound can come later. Those of the interface only with soundsWaitForFiles.
 
 		bool const comesLater = needToCacheSample &&
 			(!cached || (iterSampleCache->second.m_sampleRawData == NULL)) &&
-			(strncmp(path.getString(), "sample/ui_", 10) != 0) &&
+			(ConfigClientAudio::getSoundsWaitForFiles() || (strncmp(path.getString(), "sample/ui_", 10) != 0)) &&
 			ShortSounds::request(path.getString());
 #else
 		bool const comesLater = false;
@@ -1765,7 +1771,8 @@ CrcString const *AudioNamespace::cacheSound(TemporaryCrcString const &path, Samp
 		{
 			// A sound that isn't kept in memory only has to exist: opening a packed file reads and unpacks all of it
 
-			bool const onlyCount = comesLater || (!needToCacheSample && ConfigClientAudio::getCountSoundsWithoutReading());
+			bool const onlyCount = comesLater ||
+				(!needToCacheSample && (ConfigClientAudio::getCountSoundsWithoutReading() || ConfigClientAudio::getSoundsWaitForFiles()));
 			AbstractFile *file = onlyCount ? NULL : TreeFile::open(path.getString(), AbstractFile::PriorityData, true);
 
 			if ((file != NULL) || (onlyCount && TreeFile::exists(path.getString())))
@@ -1993,6 +2000,7 @@ SoundId playSound2d(SoundTemplate const *soundTemplate, Vector const * const pos
 				sound2d->setParentCell(parentCell);
 
 				s_soundIdToSoundMap.insert(std::make_pair(result, sound2d));
+				sound2d->askEarly();
 
 				if (soundTemplate->getSoundCategory() == Audio::SC_voiceover)
 				{
@@ -2119,6 +2127,7 @@ SoundId attachSound(SoundTemplate const * soundTemplate, Object const * object, 
 								sound2d->setHardPointName(hardPointName);
 
 								s_soundIdToSoundMap.insert(std::make_pair(result, sound2d));
+								sound2d->askEarly();
 
 								if (soundTemplate->getSoundCategory() == Audio::SC_voiceover)
 								{
@@ -2204,6 +2213,16 @@ void Audio::alter(float const deltaTime, Object const *listener)
 #ifdef SWG_MINIAUDIO
 	LongSounds::alter(deltaTime);
 	takeShortSounds();
+	s_waitSeconds += deltaTime;
+	s_bandWaiting = false;
+
+	if (ConfigClientAudio::getSoundsWaitForFiles())
+	{
+		for (SoundIdToSoundMap::const_iterator it = s_soundIdToSoundMap.begin(); !s_bandWaiting && (it != s_soundIdToSoundMap.end()); ++it)
+		{
+			s_bandWaiting = (it->second != NULL) && it->second->holdsUpBand();
+		}
+	}
 #endif
 
 	// The listener is placed and no object moves until the end of this function
@@ -3086,6 +3105,16 @@ void Audio::startSample(Sound2 &sound)
 {
 	NP_PROFILER_AUTO_BLOCK_DEFINE("Audio::startSample");
 	bool result = true;
+
+#ifdef SWG_MINIAUDIO
+	// It was there when the sound was queued, but another sound of this frame may have taken it
+
+	if (ConfigClientAudio::getSoundsWaitForFiles() && (askForFile(sound) != FS_ready))
+	{
+		sound.startAgain();
+		return;
+	}
+#endif
 
 	SampleId const sampleId(createSampleId(sound));
 
@@ -5051,9 +5080,78 @@ void Audio::takeShortSounds()
 		}
 		else
 		{
+			if ((data == NULL) && (iterSampleCache != s_sampleCache.end()))
+			{
+				iterSampleCache->second.m_readAgainAt = s_waitSeconds + 5.0f;
+			}
+
 			delete [] data;
 		}
 	}
+#endif
+}
+
+//-----------------------------------------------------------------------------
+bool Audio::isBandWaiting()
+{
+	return s_bandWaiting;
+}
+
+//-----------------------------------------------------------------------------
+Audio::FileState Audio::askForFile(Sound2 const &sound)
+{
+	return (sound.getSamplePath() != NULL) ? getFileState(*sound.getSamplePath(), sound.is2d(), true) : FS_ready;
+}
+
+//-----------------------------------------------------------------------------
+Audio::FileState Audio::getFileState(CrcString const &path, bool const is2d, bool const ask)
+{
+#ifdef SWG_MINIAUDIO
+	if (!s_installed)
+	{
+		return FS_ready;
+	}
+
+	SampleCache::iterator const iterSampleCache = s_sampleCache.find(&path);
+
+	if (is2d)
+	{
+		// As in createSampleId()
+
+		int const cachedSize = (iterSampleCache != s_sampleCache.end()) ? static_cast<int>(iterSampleCache->second.m_fileSize) : 0;
+		int const size = (cachedSize != 0) ? cachedSize : getSampleSize(path.getString());
+
+		if (size > getMaxCached2dSampleSize())
+		{
+			LongSounds::State const state = ask ? LongSounds::ask(path.getString(), size) : LongSounds::look(path.getString());
+			return (state == LongSounds::S_ready) ? FS_ready : ((state == LongSounds::S_failed) ? FS_failed : FS_pending);
+		}
+	}
+
+	if ((iterSampleCache == s_sampleCache.end()) || (iterSampleCache->second.m_sampleRawData != NULL))
+	{
+		return FS_ready;
+	}
+
+	if (iterSampleCache->second.m_readAgainAt > s_waitSeconds)
+	{
+		return FS_failed;
+	}
+
+	if (!ask || ShortSounds::isPending(path.getString(), true) || ShortSounds::request(path.getString()))
+	{
+		return FS_pending;
+	}
+
+	// It is in memory, as stored in its archive
+
+	readShortSoundNow(path);
+	return (iterSampleCache->second.m_sampleRawData != NULL) ? FS_ready : FS_failed;
+#else
+	UNREF(path);
+	UNREF(is2d);
+	UNREF(ask);
+	return FS_ready;
 #endif
 }
 

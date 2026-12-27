@@ -22,6 +22,7 @@ namespace ConfigClientAudioNamespace
 	int s_idleSoundsMegabytes = 32;
 	int s_shortSoundsLateMs = 0;            // 0 = off; meant: 150
 	bool s_backgroundMusicWaitsForFile = false;
+	bool s_soundsWaitForFiles = false;      // meant: true
 	bool s_readLongSoundsAhead = true;
 	bool s_soundPositionOncePerFrame = true;
 	bool s_quickMixerCalls = true;
@@ -56,6 +57,12 @@ void ConfigClientAudio::install()
 	s_backgroundMusicWaitsForFile = ConfigFile::getKeyBool("ClientAudio", "backgroundMusicWaitsForFile", s_backgroundMusicWaitsForFile);
 
 	s_shortSoundsLateMs = clamp(0, ConfigFile::getKeyInt("ClientAudio", "shortSoundsLateMs", s_shortSoundsLateMs), 1000);
+	s_soundsWaitForFiles = ConfigFile::getKeyBool("ClientAudio", "soundsWaitForFiles", s_soundsWaitForFiles);
+	if (s_soundsWaitForFiles && (s_shortSoundsLateMs == 0))
+	{
+		s_shortSoundsLateMs = 150;
+	}
+
 	s_idleSoundsMegabytes = clamp(0, ConfigFile::getKeyInt("ClientAudio", "idleSoundsMegabytes", s_idleSoundsMegabytes), 256);
 
 	s_countSoundsWithoutReading = ConfigFile::getKeyBool("ClientAudio", "countSoundsWithoutReading", s_countSoundsWithoutReading);
@@ -108,6 +115,14 @@ int ConfigClientAudio::getShortSoundsLateMilliseconds()
 bool ConfigClientAudio::getBackgroundMusicWaitsForFile()
 {
 	return s_backgroundMusicWaitsForFile;
+}
+
+//-----------------------------------------------------------------------------
+// No sound file is read by the game thread: the sound waits, the game does not. This covers backgroundMusicWaitsForFile,
+// readLongSoundsAhead and shortSoundsLateMs, and the interface sounds.
+bool ConfigClientAudio::getSoundsWaitForFiles()
+{
+	return s_soundsWaitForFiles;
 }
 
 //-----------------------------------------------------------------------------
