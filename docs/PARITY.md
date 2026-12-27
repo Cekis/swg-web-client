@@ -2,35 +2,39 @@
 
 [Play](#what-you-can-try) · [Known limits](#where-to-expect-limits) · [Test coverage](#what-automated-tests-cover) · [Desktop comparison](#compare-with-desktop) · [JavaScript client](#why-older-feature-lists-differ)
 
-Classic runs the original C++ client in the browser. You’ll need a complete SWG installation patched for your server and an account you have permission to use.
+Classic runs the C++ game client in your browser. On a compatible server you can choose a character, enter the world, move around and use the in-game menus. The browser saves your controls and window layouts separately for each installation.
 
 ![A patched SWG installation supplies the game data. The C++ build produces SwgClient.mjs and SwgClient.wasm. An authorized account connects you to a compatible server.](assets/classic-requirements.svg)
 
 ## What you can try
 
-[Build Classic](../native/README.md), then run `npm run classic` from the repository root. In Chrome or Edge, open the link beside **SWG Web Client** in the terminal. Classic requires shared 64-bit WebAssembly memory (Memory64) and WebGL 2.
+You’ll need a complete SWG installation patched for your server and an account you have permission to use. [Build Classic](../native/README.md) and run `npm run classic` from the repository root. In Chrome or Edge, open the link beside **SWG Web Client** in the terminal. Classic requires WebGL 2 and shared 64-bit WebAssembly memory (Memory64).
 
-1. Select **Choose client folder**, open the folder containing `client.cfg` and select **Use folder**. Your settings can reference [patches with server-specific filenames](NATIVE.md) through local includes.
-2. For a public server, enter its address and UDP login port even if `login.cfg` lists them. Blank fields on a fresh gateway use the installation’s settings under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
-3. Select **Sign in** to open `/native/`. Choose a character. Once the world appears, open your inventory and walk a few steps to check that the interface and movement respond.
+Classic follows `client.cfg` to find [patches with server-specific filenames](NATIVE.md). Enter the public server’s address and UDP login port even if your files list them. Blank fields on a fresh gateway use the installation’s settings under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
 
-The [player guide](PLAYING.md) covers controls, graphics and [3840 × 2160 displays](PLAYING.md#set-up-4k). If you switch installations with **Change folder**, the browser loads that installation’s settings.
+The [player guide](PLAYING.md) covers sign-in, controls and [3840 × 2160 displays](PLAYING.md#set-up-4k). Once you enter the world, try these checks.
+
+1. Find your bindings in the [in-game keymap](PLAYING.md#controls-and-settings). Walk a few steps, turn the camera and open your inventory.
+2. Move a window, log out and return at the same resolution. Check that the window stayed where you left it.
+3. Test combat, crafting and space flight separately on your server. Each depends on the server’s protocol and patch set.
 
 ## Where to expect limits
 
-| Last step that worked | What it confirms | If you can’t continue |
+**Voice** and **Card Game** are unavailable in the browser even if you see their menu entries.
+
+| Last step that worked | What it confirms | What to check next |
 | --- | --- | --- |
-| **Game files ready** | The folder passed its initial check. | [Look up the launch message](NATIVE.md#troubleshooting). |
-| **Server online** after **Check connection** | The login service replied without checking your account. | [Sign in](PLAYING.md#server-and-sign-in) to request your characters. |
-| Character selection | The server returned the character list. | Check for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
+| **Game files ready** | The initial folder check passed. | [Look up the launch message](NATIVE.md#troubleshooting). |
+| **Server online** | The login service answered **Check connection**. | [Sign in](PLAYING.md#server-and-sign-in) to request your characters. |
+| Character selection | The login service returned your roster. | Check galaxy status and look for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
 
-The galaxy can use a different address from the login service. World entry depends on that connection, your patches and the server’s protocol. Test **combat, crafting and space flight** separately on your server.
+The galaxy can have a different address from the login service. If the gateway can’t reach that address, you may see your characters but be unable to enter the world.
 
-**Voice** and **Card Game** are disabled even if their menu entries appear. For missing surfaces or effects, look for `VERTEX PROGRAM NOT UNDERSTOOD` in the browser console. Classic skips the affected draw when [shader translation](../native/graphics/webgl/README.md) fails.
+For missing surfaces or effects, look for `VERTEX PROGRAM NOT UNDERSTOOD` in the browser console. When [shader translation](../native/graphics/webgl/README.md) fails, Classic skips the affected draw.
 
 ## What automated tests cover
 
-These checks use synthetic data and local substitutes for the browser or game. They run without an SWG installation or a game server.
+These checks use synthetic files and local substitutes for the game or browser. They run without an SWG installation or a game server. For a live scene, [compare the two clients](#compare-with-desktop).
 
 | Area | What the tests exercise |
 | --- | --- |
@@ -42,15 +46,15 @@ These checks use synthetic data and local substitutes for the browser or game. T
 
 ### Compare with desktop
 
-1. Use the same server, game files, character, location, camera and settings in both clients. Log out between sessions.
-2. Repeat one action, such as walking through a doorway or opening the inventory. Record the first difference. For connection problems, say whether you reached character selection and whether you entered the world.
+1. Use the same server, game files and character. Match the location, camera and settings. Log out between sessions.
+2. Repeat a single action, such as walking through a doorway or opening inventory. Note where the results first differ. For a connection problem, say whether you reached character selection or entered the world.
 3. Include the revision, browser, operating system, window size, browser zoom and display resolution. Omit account details and game files. [Review screenshots and logs before sharing](SECURITY-ISOLATION.md#protect-sign-in-details).
 
-For a fix, add a [regression test](TESTING-AND-BENCH.md#run-a-focused-test) that reproduces the failure and a second case that already works.
+If you’re fixing the problem, add a [regression test](TESTING-AND-BENCH.md#run-a-focused-test) for that action and a second case that already works.
 
 ## Why older feature lists differ
 
-Older feature lists and message counts describe the separate **JavaScript client**. It supports a subset of gameplay and requires a blank password. Running `node server.js` without `--native-app` or `SWG_NATIVE_APP` opens that client.
+Older feature lists and message counts describe the separate [JavaScript client](PLAYING.md#web-client-controls). It supports a subset of gameplay and requires a blank password. Plain `node server.js` opens it when `SWG_NATIVE_APP` is unset. Use `npm run classic` to open Classic.
 
 <details>
 <summary><strong>How to read the JavaScript coverage counts</strong></summary>

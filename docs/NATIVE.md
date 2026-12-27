@@ -35,40 +35,40 @@ Open **SWG Web Client** in Chrome or Edge, usually at `http://127.0.0.1:8787/`. 
 
 ## Choose the client for your server
 
-1. Patch your installation with the server’s launcher, then close the launcher.
-2. Select **Choose client folder**. Open the [folder containing `client.cfg`](PLAYING.md#game-files) and select **Use folder**.
-3. Verify the path under **Game files ready**. If the page lists missing files, repair the installation and select **Check again**.
+1. Update SWG with your server’s launcher, then close it. Keep each server’s patch set in its own folder.
+2. On the start page, select **Choose client folder** or **Change folder**. Open the [folder containing `client.cfg`](PLAYING.md#game-files) and select **Use folder**.
+3. Check the path under **Game files ready**. If any required files are missing, repair the installation with the launcher, close it and select **Check again**.
 
-If the folder has no usable archives, the gateway looks one level down for a single installation, then tries the parent if it finds none. A failed switch can leave the previous folder active.
+Check that the folder name matches the one you chose. If the gateway finds no usable archives, it looks for a single installation one level down, then tries the parent if it finds none. A failed switch can leave the old folder active.
 
-Keep different patch sets in separate folders. The gateway normally saves your choice in `game-folders.json`. Use **Change folder** to switch without rebuilding. Incompatible archive formats or network protocols may require a different build.
+The gateway normally saves the path in `game-folders.json`. Switching folders doesn’t require a rebuild. An incompatible archive format or network protocol may need a different build.
 
 ### How Classic finds game files
 
-Classic loads only archives referenced by `client.cfg` and its local `.cfg` and `.inc` includes. Keep your server’s filenames and priorities.
+**Game files ready** confirms the initial folder check. At launch, Classic opens archives named by `client.cfg` and its local `.cfg` and `.inc` includes. The gateway checks archive headers when Classic requests the list.
 
-To trace a missing patch, start with its include in `client.cfg`.
+To trace a patch that hasn’t appeared in the game, start with its include in `client.cfg`.
 
 ```ini
 .include "patches.inc"
 ```
 
-In this example, `patches.inc` contains a `searchTree` entry for `server_patch.tre` at priority 8.
+Open `patches.inc`. In this example, the last number in `searchTree_00_8` gives `server_patch.tre` a priority of 8.
 
 ```ini
 [SharedFile]
 searchTree_00_8=server_patch.tre
 ```
 
-Check for `patches.inc` in [the gateway’s settings list](#checks). Within `[SharedFile]`, the last `maxSearchPriority` in include order sets the limit. A limit of 7 skips this patch. The default of 20 allows it.
+Look for `patches.inc` in [the gateway’s settings list](#checks). Then check the last `maxSearchPriority` under `[SharedFile]` in include order. A limit of 7 skips the patch. The default of 20 allows it.
 
-A `searchTOC` entry opens a table of contents (TOC) and the TRE archives it lists. **Game files ready** confirms the folder check. The gateway checks archive headers later, when Classic requests the file list.
+A `searchTOC` entry opens a table of contents (TOC) and the TRE archives it lists. Keep your server’s filenames and priorities.
 
 | Symptom | What to check |
 | --- | --- |
-| A TRE is missing | Classic can skip a missing optional mount. Every TRE listed in a mounted TOC is required. |
+| A TRE is missing | Classic can skip a missing `searchTree` file. It needs every TRE listed in a TOC it opens. |
 | A TOC is missing | Startup can stop if no other file supplies `datatables/manifest/skufree.iff`. |
-| An old texture still appears | Check `texture/` for a loose copy. The first matching loose file takes precedence over the archives. |
+| An old texture still appears | Check `texture/` for a loose copy. The first matching loose file wins over an archived copy. |
 
 <details>
 <summary><strong>File limits and search order</strong></summary>
@@ -87,31 +87,41 @@ The gateway checks resource folders such as `texture/` first, then relative `sea
 
 ## Connect to a server
 
-Enter a public server’s address and UDP login port even if `login.cfg` lists them. On a fresh gateway, blank fields use `client.cfg` and its includes under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
+Enter the public server’s address and UDP login port even if `login.cfg` lists them. On a fresh gateway, blank fields use `client.cfg` and its includes under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
 
-A manual selection overrides `login.cfg` in memory for every tab on this gateway. Clearing the fields keeps that selection active. To use the installation’s settings again, [restart the gateway](PLAYING.md#switch-servers) and leave both fields blank.
+| Start page action | What it does |
+| --- | --- |
+| **Use server for play** | Selects the destination and shows its IP and port. |
+| [**Check connection**](PLAYING.md#the-server-doesnt-respond) | Tests the login service without sending account details. |
+| **Sign in** | Applies any server details in the form and opens Classic. |
 
-Enter your credentials or leave both account fields blank for in-game sign-in. Select **Sign in**. Classic can retrieve start-page credentials once, within five minutes.
+You can go straight to **Sign in**. Enter your credentials or leave both account fields blank for in-game login. Classic can retrieve start-page credentials once, within five minutes.
 
-Log out before closing the game tab. Stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal. See [Playing and settings](PLAYING.md) for connection checks and controls.
+**All tabs share the server selection.** It overrides `login.cfg` in memory and stays active if you clear the fields. To use your installation’s settings again, [restart the gateway](PLAYING.md#switch-servers) and leave both fields blank.
+
+Log out before closing the game tab. Stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal. See [Playing and settings](PLAYING.md) for controls.
 
 ## Troubleshooting
 
-Read the last message before reloading. Choose **Start page** to change the folder or server, or **Reload the page** to retry. You may need to sign in again.
+Read the last message before you reload. **Start page** lets you change the game folder or server. **Reload the page** retries the current selection and may ask you to sign in again.
 
-| Message or symptom | First step |
+| Gateway message or symptom | First step |
 | --- | --- |
-| `Three.js is missing` | Run `npm ci --ignore-scripts` from the repository root, then start the gateway again. |
+| The terminal asks for `npm ci --ignore-scripts` | Run that command from the repository root and restart the gateway. |
 | `Invalid --native-app directory` | Point the gateway to the folder containing [both build files](#turning-it-on). |
-| The JavaScript client opens | Run `npm run classic`. Plain `node server.js` needs `SWG_NATIVE_APP` to enable Classic. |
-| Invalid `indices.json` | Move the optional list out of the build folder and restart the gateway. |
+| The JavaScript client opens | Stop the gateway and run `npm run classic`. Plain `node server.js` needs `SWG_NATIVE_APP` to enable Classic. |
+| `indices.json is invalid` | Move the optional list out of the build folder and restart the gateway. |
+
+| Game message or symptom | First step |
+| --- | --- |
 | **Choose a game folder** | Open **SWG Web Client** and [choose the installation](#choose-the-client-for-your-server). |
-| Isolation or Memory64 error | Open the printed `127.0.0.1` address in an up-to-date Chrome or Edge. |
+| Isolation or Memory64 error | Open the printed `127.0.0.1` address in an up-to-date version of Chrome or Edge. |
 | **The game selection changed** | Finish changing the folder or server in other tabs, then reload. |
-| Missing or damaged archive | Check the [patch list](#how-classic-finds-game-files) and repair the named file. |
-| **The game is still loading** | Wait for startup to finish. If you see **The game did not finish starting**, select **Reload the page**. |
-| **Server online** but no world | The login service replied. Check the game tab for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
+| A game file is missing or unreadable | Check the [patch list](#how-classic-finds-game-files) and repair the named file with the launcher. |
+| **The game is still loading** | Keep the tab open. If the message changes to **The game did not finish starting**, select **Reload the page**. |
+| **Server online** but the world won’t load | Check whether the galaxy is available. Look in the game tab for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
 | The picture freezes during play | [Check whether the frame counters advance](#diagnose-a-screen-that-stops-updating). |
+| The browser lost the graphics card | [Follow the restart prompt](PLAYING.md#the-browser-lost-the-graphics-card). |
 
 Margins preserve the game’s aspect ratio as you resize the browser. To change rendering resolution, [edit the display settings](PLAYING.md#set-up-4k) and relaunch.
 
@@ -119,23 +129,23 @@ Margins preserve the game’s aspect ratio as you resize the browser. To change 
 
 ## Profile layout and launch arguments
 
-Classic stores settings and layouts in IndexedDB. Each resolved installation path gets a profile named `swg-v1-source-` followed by 12 hexadecimal digits.
+If a layout is missing, check the browser profile, gateway address and port, then the installation path. Switching only the login server keeps the same saves. Layouts also depend on the account, galaxy and character ID.
 
 ![Two installations on one gateway have separate IndexedDB profiles. Each name ends with the first 12 hexadecimal digits of the resolved path’s SHA-256 hash.](assets/profile-paths.svg)
 
-For missing settings, check the installation path, gateway address and port, and browser profile. Changing only the login server keeps the same saves. Layouts also depend on the account, galaxy and character ID.
+Each resolved installation path gets an IndexedDB profile named `swg-v1-source-` followed by 12 hexadecimal digits. Compare `profile=` in [the gateway diagnostics](#checks) before and after switching folders.
 
-To [restore a backup](PLAYING.md#back-up-or-import-settings), log out, select the destination installation and open `/native/#files` on the same gateway. Choose **Import profile folder** and select `profiles`. A loose `.uis` file lacks the required folders.
+To [restore a backup](PLAYING.md#back-up-or-import-settings), log out and close the game tab. Select the destination installation and open `/native/#files` in a new tab on the same gateway. Choose **Import profile folder** and select `profiles`. A single `.uis` file lacks the folders that identify its owner.
 
 To include `local_machine_options.iff` or its `.bak` backup, select the parent of `profiles/`.
 
 | Count | Meaning |
 | --- | --- |
-| **Ready to import** | Eligible files. The import button stays disabled at zero. |
-| **skipped** | Classic keeps an existing browser copy if it’s at least as recent or the dates can’t be compared. |
-| **rejected** | Check the folder structure and file types. Limits are 2,048 files, 16 MiB each and 128 MiB total, including supported mail. |
+| **Ready to import** | Files eligible to copy. At zero, check the next two counts. |
+| **skipped** | The browser copy has an equal or later timestamp, or Classic can’t compare the dates. |
+| **rejected** | Check the folder structure, file types and limits. |
 
-Choose **Import selected folder**. Check the **Imported** and **failed** counts, then select **Continue to game**.
+Limits are 2,048 files, 16 MiB per file and 128 MiB total, including supported mail. Choose **Import selected folder**. Check the **Imported** and **failed** counts before selecting **Continue to game**.
 
 At startup, Classic reads the installation’s settings into `/swg` and ignores root `.cfg` and `.inc` files from saved profiles. The gateway supplies `["--"]` as the base arguments. The page adds `@start_page_sign_in.cfg` for a one-time sign-in.
 
@@ -153,7 +163,7 @@ The local Node.js gateway serves the build, reads the game files and relays game
 
 ## Boot sequence
 
-Classic reports the `source` edition. The page checks browser isolation and Memory64 support, then fetches the manifest and settings for one `bootId`. It attaches the profile, registers the files and verifies the selection again before `callMain`. If the selection changed, reload the page.
+Classic reports the `source` edition. The page checks browser isolation and Memory64 support, then uses one `bootId` to request the manifest and settings. After attaching the profile and registering the files, it checks the selection again before `callMain`. If another tab changed the selection, reload the page.
 
 Keep `SWG_NATIVE_PRESENT` at its default, `draw`. The game thread renders to `#draw` and `#canvas` handles input in both display paths.
 
@@ -172,15 +182,15 @@ The gateway listens on `127.0.0.1` and checks the host and origin. By default th
 
 ## Checks
 
-With the gateway running, use a second terminal to run `npm run native:diag` from the repository root. For port 8788, run `npm run native:diag -- --port 8788`.
+With the gateway running, open a second terminal in the repository root and run `npm run native:diag`. For port 8788, use `npm run native:diag -- --port 8788`.
+
+**A final `ok` means the gateway answered both requests.** You can still get `ok` with `ready=false` or an offline game server.
 
 | Output | How to use it |
 | --- | --- |
 | `ready=false` | Return to the start page and check the selected game folder. |
-| `cfgs=` | Look for the settings file that names your patch. Its archives still need to pass their own checks. |
+| `cfgs=` | Look for the settings file that names your patch. The archives still have to pass their own checks. |
 | `profile=` | Compare the value before and after switching folders on the same gateway. |
-
-A final `ok` confirms that the gateway answered both requests, even with `ready=false` or an offline game server.
 
 Set `CHROMIUM` to the browser’s absolute executable path and run `node tools/check-native-viewport.mjs --chromium "$CHROMIUM"` to check the 4K layout with synthetic files and no game scene.
 
@@ -188,10 +198,10 @@ Set `CHROMIUM` to the browser’s absolute executable path and run `node tools/c
 
 Check for `present=draw` in `npm run native:diag`. Only `draw` exposes the frame counters, in both direct and copy presentation.
 
-After the game loads, run `globalThis.__swgScreenSnapshot?.()` twice in the game tab’s console a few seconds apart. A `null` result means the counters are unavailable. It doesn’t establish that the picture froze. Wait for the display bridge to attach and try again. Compare samples with `active` set to `true` and the same `id`.
+With the game running, enter `globalThis.__swgScreenSnapshot?.()` in the game tab’s console twice, a few seconds apart. Compare samples with `active` set to `true` and the same `id`. If you get `null`, the counters are unavailable. Wait for the display bridge to attach and try again.
 
-- A rising `shown` count means frames reached the bridge. It can’t tell you what appeared on screen.
-- A rising `failed` count indicates presentation errors.
+- If `shown` rises, frames reached the bridge. Those frames can still contain the same picture.
+- If `failed` rises, the bridge is reporting presentation errors.
 
 To record a pause, run this in the console and play at one resolution for 20 seconds. The checker needs at least 15 seconds from one active display.
 
@@ -216,7 +226,7 @@ Read `reason` in the result. If `shown` stays flat for ten seconds, the checker 
 
 ## Create the archive list
 
-Use an optional `indices.json` to compare installations or measure archive transfers. Before starting the gateway, set `GAME_DIR` to your installation path and run the [pin generator](TOOLS-CLI-REFERENCE.md#toolsgenerate-native-pinsmjs) from the repository root.
+Normal play doesn’t require `indices.json`. To compare installations or measure archive transfers, set `GAME_DIR` to your installation path and run the [pin generator](TOOLS-CLI-REFERENCE.md#toolsgenerate-native-pinsmjs) from the repository root before starting the gateway.
 
 ```sh
 GAME_DIR="/Games/SWG"

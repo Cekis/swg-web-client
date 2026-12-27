@@ -4,25 +4,23 @@
 
 ## Start Classic
 
-[Build Classic from source](../native/README.md) once. To play, start the local gateway from the folder containing `server.js`.
+[Build Classic from source](../native/README.md) once. To play, open a terminal in the folder containing `server.js` and start the local gateway.
 
 ```sh
 npm run classic
 ```
 
-Leave the terminal open. In Chrome or Edge, open the link beside **SWG Web Client**, usually `http://127.0.0.1:8787/`.
+Leave the terminal open. In Chrome or Edge, open the address beside **SWG Web Client**, usually `http://127.0.0.1:8787/`.
 
-On your first visit, [choose an installation](#game-files) to reveal the account fields. If you see **Game files ready**, check the path and [sign in](#server-and-sign-in).
-
-Log out in the game before stopping the gateway. Once logout finishes, press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal.
+On your first visit, [choose an installation](#game-files) to reveal the account fields. If the page says **Game files ready**, check the folder path and [sign in](#server-and-sign-in).
 
 ## Game files
 
-Run your server’s launcher to patch SWG, then close it. Keep different patch sets in separate folders.
+Update SWG with your server’s launcher, then close it. Keep different patch sets in separate folders.
 
 ![The start page shows Choose client folder under Locate your game files, below the server address and login port.](assets/launcher.webp)
 
-Select **Choose client folder** and find the folder containing `client.cfg` and the game archives. To browse by path, paste the address into **Folder path** and press <kbd>Enter</kbd>.
+Select **Choose client folder** and find the folder containing `client.cfg` and the game archives. To browse by path, paste it into **Folder path** and press <kbd>Enter</kbd>.
 
 | Where the gateway runs | How to find the folder |
 | --- | --- |
@@ -30,43 +28,45 @@ Select **Choose client folder** and find the folder containing `client.cfg` and 
 | WSL2 | Run `wslpath -u 'C:\Games\SWG'` in WSL2 with your Windows path. Paste the result. |
 | Linux or macOS | Paste a path such as `/Games/SWG`. |
 
-Select **Use folder** and verify the path under **Game files ready**. A failed switch can leave the previous folder active.
+Select **Use folder**. Check the path under **Game files ready**. A failed switch can leave the previous folder active.
 
 The gateway normally saves the path in `game-folders.json`. Use **Change folder** to switch without rebuilding.
 
 <details>
 <summary><strong>Which files does Classic read?</strong></summary>
 
-Classic starts with `client.cfg`, follows its local `.cfg` and `.inc` includes and opens the `.tre` and `.toc` archives they name. Keep the filenames your server supplies. Changing the address won’t install patches.
+Classic follows local `.cfg` and `.inc` includes from `client.cfg` and opens the `.tre` and `.toc` archives they name. Keep your server’s filenames. Changing the address won’t install patches.
 
 </details>
 
 ## Server and sign-in
 
-Get the **Server address** and **Login port** from the operator. The port in the browser’s address bar belongs to the gateway.
+Ask the server operator for the address and UDP login port. The port in your browser’s address bar belongs to the gateway.
 
-- **Public server** — Enter the hostname or IPv4 address and UDP login port, even if your installation already lists them. Select **Use server for play** to check the IP and port, or let **Sign in** apply them.
-- **Local server** — On a fresh gateway, leave both fields blank to use the settings in `client.cfg` and its includes, usually `login.cfg`. The [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go) apply.
+- **Public server** — Enter the hostname or IPv4 address in **Server address** and the port in **Login port**, even if `login.cfg` lists them.
+- **Local server** — On a fresh gateway, leave both server fields blank to use `client.cfg` and its includes, usually `login.cfg`. The [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go) apply.
 
 > [!IMPORTANT]
-> **Clearing the fields keeps the previous server active.** All tabs on the gateway share that selection. [Restart the gateway](#switch-servers) to use the installation’s settings again.
+> **All tabs share your server selection.** Clearing the fields leaves it active. [Restart the gateway](#switch-servers) to use the installation’s settings again.
 
-Enter your **Account name** and **Password**. For a password-free server, enter only your account name. To use the game’s login screen, leave both fields blank.
+1. Enter your **Account name** and **Password**. For a password-free server, enter only the name. To use the game’s login screen, leave both account fields blank.
+2. Select **Sign in**. Classic applies the server details and opens at `/native/`. Complete any login prompt there.
+3. Choose your character. With an empty roster, Classic may open character creation. If you expected to see a character, check the server and account before creating another.
 
-Select **Sign in** to open Classic at `/native/`. Complete any sign-in prompt, then choose your character.
+If you can see your characters but the world won’t load, [check the galaxy connection](#the-server-doesnt-respond).
 
 ### Switch servers
 
 Log out and return to the start page. For a different patch set, choose **Change folder** first.
 
-- For a **new server**, enter its address and login port, then sign in.
-- For the **installation’s settings**, stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> and run `npm run classic` again. Reopen the start page, clear both server fields and sign in. The gateway leaves your `login.cfg` file unchanged.
+- For a **new server**, enter its address and login port and sign in.
+- To use the **installation’s settings**, press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal, then run `npm run classic` again. Reopen the start page, clear both server fields and sign in. The gateway leaves `login.cfg` unchanged.
 
 ## Controls and settings
 
-Click in the game for keyboard focus. Press <kbd>Esc</kbd> to release the pointer. Click again to resume.
+When the world appears, click the chat box, type `/ui action options` and press <kbd>Enter</kbd>. In **Options**, open **Keymap** and look up the keys for moving forward and opening inventory.
 
-Open **Options** or type `/ui action options` in chat. Classic uses the key bindings from your installation and profile.
+Ground and space have separate keymaps. Classic uses your installation’s bindings and any changes saved for your character.
 
 | Options page | Settings |
 | --- | --- |
@@ -76,17 +76,24 @@ Open **Options** or type `/ui action options` in chat. Classic uses the key bind
 | **Terrain** | Grass and shrub distance |
 | **Sound** | Master volume, music, ambient sounds and effects |
 
-In **Keymap**, double-click an action, press the new key and select **OK**. If a conflict appears, check which shortcut you’d replace.
+To change a shortcut, double-click its action, press the new key and select **OK**. Review any conflict before replacing another shortcut. In **Options**, choose **OK** to save or **Cancel** to undo your changes.
 
-Choose **OK** in **Options** to save or **Cancel** to undo your changes. If crowded areas feel slow, try lowering view distance in **Graphics**.
+Click in the world and try your movement and inventory keys. If letters appear in chat, press <kbd>Esc</kbd> to leave the chat box. If typing still goes to chat, check the chat mode in **Keymap**.
+
+- **Camera** — In chase view, scroll over the world to zoom. A list under the pointer can scroll instead. Hold <kbd>Ctrl</kbd> alone while scrolling to zoom the radar.
+- **Pointer** — Press <kbd>Esc</kbd> to release the mouse. This can also close an in-game menu. Click in the game to resume.
+- **Sound** — If the game starts silently, click in the game or press a key, then [check playback](performance/network-and-audio.md#check-silent-playback).
+- **Crowded areas** — If movement looks choppy, try reducing view distance in **Graphics**.
+
+To return to character selection, enter `/ui action gameMenuActivate` in chat and choose **Disconnect**. When you finish playing, log out before closing the tab. Stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal.
 
 ### Set up 4K
 
-Resizing the browser scales the picture. Set the rendering resolution in your installation.
+Resizing the browser scales the picture. Classic still draws each frame at the resolution set in your game files.
 
 ![A 3840 × 2160 game image scales to half its width and height in a 1920 × 1080 browser area. The game still renders at 4K.](assets/render-size.svg)
 
-Log out and close the game tab. Back up a file that `client.cfg` already includes, such as `user.cfg`. Update these values in the matching sections.
+Log out and close the game tab. Back up a file that `client.cfg` already includes, such as `user.cfg` or `options.cfg`. Update these values in the matching sections.
 
 ```ini
 [ClientGraphics]
@@ -97,19 +104,19 @@ screenHeight=2160
 uiScalingFactor=2.0
 ```
 
-Save the file and relaunch Classic. If nothing changes, check for overrides in later files.
+Save and relaunch. If nothing changes, check for overrides in later files.
 
-At **3840 × 2160**, a scale of `2.0` keeps menus roughly the same relative size as `1.0` at 1920 × 1080. Changing resolution can reset window positions. To revert, restore the backup and relaunch.
+At **3840 × 2160**, `2.0` keeps menus roughly the same relative size as `1.0` at 1920 × 1080. Changing resolution can move [windows off screen](#a-window-is-off-screen). To revert, restore your backup and relaunch.
 
 ## Saved profiles
 
-Each installation has its own browser saves. If a layout is missing, check your browser profile, gateway address and port, game folder, account, galaxy and character.
+Each installation has its own browser saves. For a missing layout, check the browser profile, gateway address and port, game folder, account, galaxy and character.
 
 ### Back up or import settings
 
-Log out and leave the gateway running. Check the selected installation, then open `/native/#files` in a new tab on the same gateway, for example `http://127.0.0.1:8787/native/#files`. Look for **Profile & user files**.
+Log out and close the game tab. Leave the gateway running. Check the selected folder, then open `/native/#files` in a new tab on the same gateway, usually `http://127.0.0.1:8787/native/#files`. Look for **Profile & user files**.
 
-**Before clearing site data**, find each character’s layout (`.uis`) under **Other**. Select a file, note its path and choose **Download**.
+**Before clearing site data**, look under **Other** for window layouts (`.uis`), chat windows (`.cht`) and key bindings (`.inp` for ground and `_space.inp` for space). Select each file you want to keep, note its path and choose **Download**.
 
 Recreate the path in your backup. For example, `profiles/player/galaxy/123.uis` downloads as `123.uis`. Save it under `profiles/player/galaxy/`, using your own folder names.
 
@@ -120,9 +127,9 @@ Recreate the path in your backup. For example, `profiles/player/galaxy/123.uis` 
 | Character settings | The `profiles` folder |
 | Character and machine settings | The folder containing both `profiles/` and `local_machine_options.iff` or its `.bak` backup |
 
-If **Ready to import** shows zero, [check the folder and skipped files](NATIVE.md#profile-layout-and-launch-arguments). Otherwise, choose **Import selected folder** and check the **Imported** count. Classic keeps newer browser copies.
+If **Ready to import** shows zero, [check the folder and skipped files](NATIVE.md#profile-layout-and-launch-arguments). Otherwise, select **Import selected folder** and check the **Imported** count. Classic replaces an existing file only when the backup has a later timestamp.
 
-Select **Continue to game** when you’re done. Classic reads startup settings from the selected installation.
+Select **Continue to game**. Startup settings still come from the installation you chose on the start page.
 
 ## Troubleshooting
 
@@ -136,29 +143,31 @@ Select **Continue to game** when you’re done. Classic reads startup settings f
 
 ### The server doesn’t respond
 
-Enter the server address and UDP login port. Select **Check server** or **No response** at the top of the page, then **Check connection**. The check sends no account details.
+Enter the server address and UDP login port. **Use server for play** selects the destination and shows its IP and port. To test the login service, select **Check server** or **No response** at the top, then **Check connection**. This sends no account details.
 
-**Server online** means the login service replied. The galaxy may still be starting.
+If there’s no reply, confirm the address and port with the operator. **Server online** means the login service answered. If you reached character selection, check whether the galaxy is loading, locked or full. If the game reports a blocked address, keep the game open.
 
 ### The gateway blocked a game server address
 
-1. Leave the game open and visit the start page in a second tab.
+1. Open the **SWG Web Client** start page in a second tab on the same gateway.
 2. Confirm the **Blocked game server address** with the server operator. If it matches, select **Allow game server**.
-3. Reconnect in the game tab. Selecting the login server again clears the approval.
+3. Retry in the original game tab. Selecting the login server again clears the approval.
 
 If the approval button is missing, [check the connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go) with the operator.
 
 ### Classic asks you to sign in again
 
-The gateway passes your credentials to Classic once, within five minutes. Use the game’s login screen after a reload or failed attempt, or if your name or password contains a double quote or non-ASCII character.
+The gateway passes credentials to Classic once, within five minutes. Use the game’s login screen after a reload or failed attempt, or if your name or password contains a double quote or a non-ASCII character.
 
 ### A window is off screen
 
-Try the previous resolution first. To reset window positions and sizes, enter `/ui hudReset` in chat, then disconnect and reconnect. This clears the character’s saved layout, so [back it up](#back-up-or-import-settings) first.
+Restore your previous resolution and relaunch. If a window is still missing, [back up the character’s layout](#back-up-or-import-settings) before trying a reset.
+
+**`/ui hudReset` clears the saved layout immediately.** Enter the command in chat, then disconnect and reconnect to restore default window positions and sizes.
 
 ### The browser reports a Memory64 or isolation error
 
-Open the exact address printed by the gateway in an up-to-date version of Chrome or Edge.
+Open the exact **SWG Web Client** address printed by the gateway in an up-to-date version of Chrome or Edge.
 
 ### The browser lost the graphics card
 
@@ -176,7 +185,9 @@ A disabled **Password** field with a blank-password hint identifies the JavaScri
 
 ### Web client controls
 
-The JavaScript client requires `sku0_client.toc`, its archives and a password-free account. Select a character, choose **Enter world** and use **Leave world** before closing the tab.
+The shortcuts below apply only to the JavaScript client. For Classic, [check your keymap](#controls-and-settings).
+
+The JavaScript client needs `sku0_client.toc`, its archives and a password-free account. Select a character, choose **Enter world** and use **Leave world** before closing the tab.
 
 | Key | Action |
 | --- | --- |
