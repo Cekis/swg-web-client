@@ -10,23 +10,21 @@
 
 # Classic WebGL renderer and shader translator
 
-The **host test** checks vertex translation without game files or a GPU.
-The **wasm64 build** checks both archives without relinking the game.
-Start each example at the repository root.
+[Test vertex translation](#test-vertex-translation) to isolate a parser or cache failure. After changing the renderer or linker, [compile the wasm64 archives](#compile-the-wasm64-archives) to catch build errors before relinking the game.
+
+Run each command from the repository root.
 
 ## Test vertex translation
 
-Use Bash and a host compiler that accepts `-std=gnu++14`. Set `CXX` to
-override `c++`.
+You need Bash and a C++ compiler that accepts `-std=gnu++14`. Set `CXX` to override `c++`. This check runs without game files, a GPU or the Emscripten SDK.
 
 ```bash
 bash native/graphics/webgl/tests/classic_vertex_test.sh
 ```
 
-Look for **Classic vertex translation passed**. The test translates
-synthetic assembly and HLSL, reads an include once and checks that a
-repeat translation produces identical output. If installed,
-`glslangValidator` also checks both generated GLSL shaders.
+Look for **Classic vertex translation passed**. The test translates synthetic assembly and HLSL to GLSL, then verifies that an empty program returns an error. If `glslangValidator` is installed, it also checks both generated shaders.
+
+Translating the assembly twice must read the include once and produce identical bytes.
 
 <picture>
   <source media="(max-width: 650px)" srcset="../../../docs/assets/shader-cache-compact.svg">
@@ -36,15 +34,9 @@ repeat translation produces identical output. If installed,
 <details>
 <summary>What to check when a draw disappears</summary>
 
-Search the client log for `VERTEX PROGRAM NOT UNDERSTOOD`. The message
-gives the program fingerprint, source length and reason for a parse failure.
-
-At startup the first vertex shader triggers [background translation](draw/Ahead.inc)
-of assembly and HLSL from the player’s files. If translation fails, the
-client skips the affected draw.
-
-The host test covers synthetic inputs and an empty-input error. It cannot
-verify a particular material from a game installation.
+1. **Capture the first error.** Search the client log for `VERTEX PROGRAM NOT UNDERSTOOD`. Save the fingerprint, byte count and parse error together. The [translator caches failures](translator/Vertex.cpp#L119-L130) and reports each one only once.
+2. **Check when it appeared.** The first vertex shader starts [background translation](draw/Ahead.inc) of assembly and HLSL from the player’s files. An error can appear during startup, well before the client skips the affected draw.
+3. **Narrow the case.** If the host test passes, compare the failing program’s syntax and includes with the synthetic cases. The host test never opens the player’s material.
 
 [Test script](tests/classic_vertex_test.sh) · [Test cases](tests/classic_vertex_test.cpp) · [Vertex translator](translator/Vertex.cpp) · [Material passes](draw/Shaders.inc)
 
@@ -52,10 +44,7 @@ verify a particular material from a game installation.
 
 ## Compile the wasm64 archives
 
-Complete the [first Classic build](../../README.md#first-build) and use
-the [same SDK environment](../../README.md#set-up-each-new-shell).
-This check reuses the frozen headers and compiler flags. It leaves
-the playable client untouched.
+After the [first Classic build](../../README.md#first-build), open a shell with the [same SDK environment](../../README.md#set-up-each-new-shell). This check reuses the frozen headers and compiler flags. It writes fresh archives under `native/build64/renderer-check/` and leaves the playable client untouched.
 
 ```bash
 (
@@ -71,7 +60,7 @@ the playable client untouched.
 )
 ```
 
-Expect an `OK` for each archive under `native/build64/renderer-check/`.
+Expect an `OK` beside each archive. The build checks that all four object files target wasm64. The checksum command verifies both archives against the list the script just wrote.
 
 | Archive | Contents |
 | --- | --- |
@@ -81,22 +70,15 @@ Expect an `OK` for each archive under `native/build64/renderer-check/`.
 <details>
 <summary>How the archives reach the client</summary>
 
-The [renderer build](build.sh) compiles all four translation units with
-`SWG_CLASSIC_ONLY` and checks that each object targets wasm64. If
-`SWG_SRC_TREE` lacks `FLAGS.sh`, rerun the full Classic build to refresh
-the [source snapshot](../../freeze64.sh).
+The [renderer build](build.sh) compiles all four translation units with `SWG_CLASSIC_ONLY`. If the script asks for a frozen tree, check that `SWG_SRC_TREE` points to a directory containing `FLAGS.sh`. A full Classic build refreshes the [source snapshot](../../freeze64.sh) and records its path in `native/build64/classic-freeze.log`.
 
-Keep `SWG_JSPI` identical for the renderer and [app link](../../app/build-app.sh).
-The default of `1` enables direct presentation and links `FrameYield.cpp`
-so the game worker can suspend.
+Keep `SWG_JSPI` identical for the renderer and [app link](../../app/build-app.sh). The default of `1` enables direct presentation. It also tells the linker to include `FrameYield.cpp` so the game worker can suspend between frames.
 
-During a full build, the [graphics script](../../build-graphics-set.sh)
-copies the renderer archive from `screen2/` to `screen1/` and keeps
-the shader archive in `shader1/`. The app links those copies.
+During a full build, the [graphics script](../../build-graphics-set.sh) copies the renderer archive from `screen2/` to `screen1/` and keeps the shader archive in `shader1/`. The app links those copies. Files in `renderer-check/` stay outside that link.
 
 </details>
 
-To try the changes in a browser, rebuild the client.
+**To see the change in play**, rebuild the client so the app links your new code.
 
 ```bash
 npm run build:classic
