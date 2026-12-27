@@ -4,6 +4,10 @@
 
 Walking into a town can bring new buildings into the world. Turning around can request more detailed models for buildings already there. Both actions can delay a frame, even when workers read the files.
 
+![Illustration of terrain triangles following an open valley from a wireframe hillside to a forest and tower](../assets/landscape.webp)
+
+*Terrain and buildings have different jobs. The ground needs a continuous surface. The tower needs a model at a useful level of detail.*
+
 | When the pause happens | Start here |
 | --- | --- |
 | Entering the world | [Snapshot preload and readiness](#entering-the-world) |

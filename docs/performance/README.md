@@ -4,11 +4,15 @@
 
 **Turn around in a crowded starport.** The mouse moves a few millimetres. The camera swings past a wall. A group of buildings enters view. Some models are already in memory. Others are still in an archive on your drive. At 60 FPS the client has about **16.67 ms** until the next frame.
 
-How much of that work has to happen now? Follow the frame from a mouse event to the screen.
+![Concept illustration of a wireframe passage opening onto a sunlit starport market](../assets/starport.webp)
 
-![Pointer events reach the C++ worker. WebGL draws into the canvas. Only a cache miss makes a round trip to the local gateway.](../assets/frame-path.svg)
+*The market is an illustration. The work it suggests is real. Turning the camera can reveal dozens of objects in a single frame.*
 
 ## Follow the work
+
+What has to happen before you see the market? The top row follows a frame. The lower path shows the extra trip for data missing from memory.
+
+![Pointer events reach the C++ worker. WebGL draws into the canvas. Only a cache miss makes a round trip to the local gateway.](../assets/frame-path.svg)
 
 | Topic | What the port does |
 | --- | --- |

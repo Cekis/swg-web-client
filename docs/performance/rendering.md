@@ -7,6 +7,10 @@ The browser renderer replaces the Direct3D 9 device. It avoids sending unchanged
 state, prepares shaders before first use and can show a frame without reading
 its pixels back to the CPU.
 
+![Material study of an industrial fan, from a wireframe mesh to painted metal in sunlight](../assets/materials.webp)
+
+*In this illustration the mesh gives the fan its shape. The material describes the painted steel. The draw combines geometry, textures, shader code and lighting.*
+
 At **3840 × 2160**, a single RGBA8 image occupies **33,177,600 bytes**.
 At 60 frames per second, reading back every frame would move about **1.85 GiB/s**
 before the page copied any rows. This is a calculation for one transfer.

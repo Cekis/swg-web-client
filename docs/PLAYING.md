@@ -20,6 +20,10 @@ Use Chrome or Edge to open the address the terminal prints. It’s usually `http
 
 ## Game files
 
+![First launch in the browser. Choose client folder sits under Locate your game files, below the address and port.](assets/launcher.webp)
+
+*Classic start page before you choose an installation. The server fields can stay empty if your folder supplies the settings.*
+
 1. Select **Choose client folder**. Choose the installation folder containing `client.cfg` and the game archives.
 2. On Windows, browse from **This PC** or paste the full path into **Folder path**. On Linux or macOS, paste an absolute path such as `/Games/SWG`.
 3. Select **Use folder**. Wait for **Game files ready** and check the path shown underneath.
