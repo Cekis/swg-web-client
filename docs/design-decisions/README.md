@@ -1,6 +1,12 @@
-# Design decisions
+<a href="../README.md"><picture>
+  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
+  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
+</picture></a><br>
+<img src="../assets/decisions.webp" width="100%" alt="A lamp illuminates a maker’s model of a city with a domed building.">
 
-[Documentation](../README.md) · [Inside the port](../performance/README.md)
+[Field guide](../README.md)  /  Reference
+
+# Design decisions
 
 Why does an old texture survive a patch, or a cooldown vanish right after a click? Follow these examples from what you see in Classic to the code that decides what happens.
 
@@ -59,3 +65,7 @@ Even with a current file, the [resolution check](../../native/source/engine/clie
 A tab can disappear before the usual shutdown code runs. The browser [requests a save](../../native/platform/wasm/win32/js/library_swg_win32.js#L773-L809) once a minute, when the page becomes hidden and before the leave prompt.
 
 The game [checks that the character and interface are ready](../../native/app/src/SaveCheckpoint.cpp#L49-L93) before collecting settings. During loading, the interface can be empty or still hold another character’s windows. Skipping that save protects the current character’s layout.
+
+---
+
+[← Measurements](../performance/measurements.md)  ·  [Contents](../README.md)  ·  [Architecture →](../ARCHITECTURE-64BIT.md)

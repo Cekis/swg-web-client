@@ -1,12 +1,20 @@
+<a href="README.md"><picture>
+  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
+  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
+</picture></a><br>
+<img src="assets/architecture.webp" width="100%" alt="Bridges connect a suspended observatory to a cliffside city.">
+
+[Field guide](README.md)  /  Reference
+
 # Classic 64-bit architecture
 
-[Documentation](README.md) · [Modules](NATIVE-MODULES.md) · [Inside the port](performance/README.md)
-
-Classic runs the original C++ game in the browser and renders it with WebGL 2. A local Node.js gateway serves the compiled program, reads the selected installation and relays datagrams. Building needs the source and toolchain. Playing also needs a client folder prepared for the chosen server.
+Turn the camera and the original C++ game draws a new view in your browser with WebGL 2. If it needs a texture, a local Node.js gateway reads the requested bytes from your game folder. When the game sends a packet, the same gateway relays it over UDP.
 
 [Build boundary](#build-boundary) · [Routes](#route-map) · [Profiles](#settings-files-and-profile-isolation) · [Isolation](#security-isolation-contract) · [Commands](#flywheel-and-cli-commands)
 
 ## High-level topology
+
+The browser page handles input and startup. A worker runs the game loop. The gateway connects both to the files and sockets on your computer.
 
 ```mermaid
 flowchart TD
@@ -24,6 +32,9 @@ flowchart TD
     Relay <-->|"UDP"| Server
 ```
 
+<details>
+<summary><strong>Find the source for each component</strong></summary>
+
 | Component | Owns | Start here |
 | --- | --- | --- |
 | Browser page | Module startup, input, browser storage and diagnostics | [boot.mjs](../public/native/boot.mjs) |
@@ -32,7 +43,16 @@ flowchart TD
 | Client folder | Settings, archive mounts and eligible loose resources | [player-archives.js](../lib/player-archives.js) |
 | Network relay | Destination policy and UDP sockets | [udp-relay.js](../lib/udp-relay.js) |
 
+</details>
+
 ## Build boundary
+
+You can [build Classic](../native/README.md) with the source and toolchain alone. Run `npm run build:classic`. Keep **`native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` together**. The loader and the compiled game come from the same build.
+
+The build never opens your game folder. You need that folder to play. Choosing a different server changes the network destination, so use an installation already patched for that server.
+
+<details>
+<summary><strong>From C++ source to the two release files</strong></summary>
 
 ```mermaid
 flowchart TD
@@ -45,19 +65,44 @@ flowchart TD
     Pair -->|"npm run classic"| App["Gateway at /native/"]
 ```
 
-[Build Classic](../native/README.md) with `npm run build:classic`. Keep `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` together. The build never opens the game folder. Choosing a server changes the network target. Use an installation already patched for that server.
+</details>
 
-**Memory64** describes the guest's address space. The [width detector](../lib/native-width.js) inspects up to 128 KiB of the default Wasm file for a shared 64-bit `env.memory` import with a maximum. The gateway caches the result by file identity. A `memory64: true` hint triggers a capability check before instantiation. Boot checks the running module too and preserves the allocator's pointer type when calling archive functions.
+**Memory64** gives the compiled game a 64-bit address space. The gateway checks the Wasm file before startup. The browser then checks whether it can run the program.
+
+<details>
+<summary><strong>How Classic detects 64-bit memory and handles pointers</strong></summary>
+
+The [width detector](../lib/native-width.js) inspects up to 128 KiB of the default Wasm file. It looks for a shared 64-bit `env.memory` import with a maximum. The gateway caches the result by file identity.
+
+A `memory64: true` hint triggers a browser capability check before instantiation. Boot also checks the running module and preserves the allocator’s pointer type when calling archive functions.
+
+</details>
 
 ## Browser client gateway
 
-[server.js](../server.js) mounts `createNativeApp()` and `attachUdpRelay()`. `npm run classic` selects `--native-app native-app`. Without `--native-app <dir>` or `SWG_NATIVE_APP`, `/native/` returns `404`.
+Run `npm run classic` to start the gateway with `--native-app native-app`. If `/native/` returns `404`, check how you started the server. It needs either `--native-app <dir>` or `SWG_NATIVE_APP` to serve Classic.
 
-The default `SWG_NATIVE_PRESENT=draw` transfers `#draw` to the game worker and omits `mainScriptUrlOrBlob`. In [direct presentation](../native/graphics/webgl/draw/PresentBridge.inc), the browser displays it over the input canvas `#canvas`. Browsers without JavaScript Promise Integration (JSPI) use the copy path, which paints pixels onto `#canvas`. For the boot harness, `SWG_NATIVE_PRESENT=canvas` passes `#canvas` and `mainScriptUrlOrBlob` to Emscripten. Both use `:root` for fullscreen.
+[server.js](../server.js) connects the HTTP routes through `createNativeApp()` and the UDP relay through `attachUdpRelay()`.
+
+<details>
+<summary><strong>Which canvas receives input and which one shows the game</strong></summary>
+
+By default, `SWG_NATIVE_PRESENT=draw` transfers `#draw` to the game worker and omits `mainScriptUrlOrBlob`. In [direct presentation](../native/graphics/webgl/draw/PresentBridge.inc), the browser shows that canvas above `#canvas`, which receives input.
+
+Browsers without JavaScript Promise Integration (JSPI) use the copy path. It paints pixels onto `#canvas`. For the boot harness, `SWG_NATIVE_PRESENT=canvas` passes `#canvas` and `mainScriptUrlOrBlob` to Emscripten. Both modes use `:root` for fullscreen.
+
+</details>
 
 ### Route map
 
-The start page selects the folder and server through `/api/game-files` and `/api/select-server`. Its optional sign-in handoff uses `/api/native-sign-in`. The table uses GET unless marked otherwise. See the [HTTP and WebSocket reference](NATIVE-HTTP-API.md) for request formats and errors.
+The start page sends the folder choice to `/api/game-files` and the server choice to `/api/select-server`. A one-time sign-in uses `/api/native-sign-in`.
+
+For a live check, read `/native/status.json`. Requesting `/native/config.json` without a launch ID can commit a new launch. The [HTTP and WebSocket reference](NATIVE-HTTP-API.md) covers request formats and errors.
+
+<details>
+<summary><strong>Routes, handlers and response codes</strong></summary>
+
+The table uses GET unless marked otherwise.
 
 | Route | Source | Contract |
 | --- | --- | --- |
@@ -78,18 +123,48 @@ The start page selects the folder and server through `/api/game-files` and `/api
 
 The built-in routes take precedence over app files. `/native/THIRD-PARTY-NOTICES.txt` and `/native/COPYING.LGPLv2.1` serve notices from the app directory with a repository fallback.
 
+</details>
+
 ### Settings files and profile isolation
 
-A fresh, ready `/native/config.json` response provides `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace`, `udp`, `archives` and `bootId`. Optional fields include `memory64`, `udpAllow`, `selectedServer` and `historicalNotUsed`. Both settings policies run the same Classic program.
+One launch needs a consistent set of settings, archive names and program files. Classic gives that set a `bootId`. The browser sends it in `X-SWG-Boot` when it requests settings and the archive manifest. If another selection makes the ID stale, either request returns `409`.
 
-- **Selected client** (`source`). The local gateway sets `followGame: true`. It follows flat, case-insensitive `.cfg` and `.inc` includes from `client.cfg`, up to 32 files of 1 MiB each. The last `maxSearchPriority` in include order wins, default 20. Active `[SharedFile]` entries can use server-specific TRE and TOC names.
-- **Embedded stock configuration** (`historical`). The [settings filter](../lib/native-historical.js) reads `client.cfg`, `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`. Validated display values from `custom.cfg` can contribute to generated `historical.cfg`. This path needs archive pins and returns `503` when `indices.json` is absent and no pins were supplied.
-- **Launch identity.** The gateway combines profile namespace, arguments, Wasm identity, selected target and settings hashes. A changed snapshot gets a new `bootId`. Boot uses `X-SWG-Boot` to bind settings and manifest requests to it. A stale identifier on either returns `409`.
-- **Sign-in.** Selecting a server overrides `login.cfg` and its include order in memory. Arguments start with `--` and include `@historical.cfg` only when generated. Boot appends `@start_page_sign_in.cfg` for a one-time sign-in and excludes that file from profile saves.
+The **game folder** determines which browser saves to load. The **server choice** changes the launch copy of `login.cfg` and its include order in memory. Two servers using the same folder can share a profile.
 
-Browser saves use `swg-v1-source-` or `swg-v1-historical-` plus the first 12 hex digits of the SHA-256 hash of the resolved folder path. `SWGUSERFS` mounts at `/swg` and ignores restored root settings. IDBFS uses `/profile-<profileNamespace>` with a `/profile` link, falling back to `/profile` where necessary. Browser storage keeps character layouts and options separate from the installation. The [launch guide](NATIVE.md) covers profile import and layout recovery.
+<details>
+<summary><strong>Launch fields, configuration policies and sign-in</strong></summary>
+
+A fresh, ready `/native/config.json` response includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace`, `udp`, `archives` and `bootId`. Optional fields include `memory64`, `udpAllow`, `selectedServer` and `historicalNotUsed`. Both settings policies run the same Classic program.
+
+**Selected client (`source`).** The local gateway sets `followGame: true`. It starts at `client.cfg` and follows flat, case-insensitive `.cfg` and `.inc` includes, up to 32 files of 1 MiB each. The last `maxSearchPriority` in include order wins. Its default is 20. Active `[SharedFile]` entries can name server-specific TRE and TOC files.
+
+**Embedded stock configuration (`historical`).** The [settings filter](../lib/native-historical.js) reads `client.cfg`, `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`. Validated display values from `custom.cfg` can contribute to a generated `historical.cfg`. This path needs archive pins and returns `503` when `indices.json` is absent and no pins were supplied.
+
+**Launch identity.** A change to the profile namespace, arguments, Wasm identity, selected target or settings hashes gives the launch a new ID.
+
+**Sign-in.** Arguments start with `--` and include `@historical.cfg` only when generated. Boot adds `@start_page_sign_in.cfg` for a one-time sign-in and excludes that file from profile saves.
+
+</details>
+
+<details>
+<summary><strong>How the browser separates profiles by folder</strong></summary>
+
+The profile name starts with `swg-v1-source-` or `swg-v1-historical-`. The suffix is the first 12 hex digits of the SHA-256 hash of the resolved folder path.
+
+`SWGUSERFS` mounts at `/swg` and ignores restored root settings. IDBFS uses `/profile-<profileNamespace>` with a `/profile` link, falling back to `/profile` where necessary. Character layouts and options live in browser storage, separate from the installation. See the [launch guide](NATIVE.md) for profile import and layout recovery.
+
+</details>
 
 ### Node file-handling helper wiring
+
+A loose file can override an archive member with the same name. Classic checks the selected folder first, then eligible `searchPath` roots in descending priority. **The first loose match wins.**
+
+<details>
+<summary><strong>File discovery, search priority and catalog limits</strong></summary>
+
+The version 1 manifest allows 512 archives in `files` and 3,584 loose resources in `playerFiles`. A search root’s priority must reach the highest active archive priority and stay within `maxSearchPriority`.
+
+A missing required TOC member prevents admission. The gateway skips missing optional declarations and mounts above the priority limit.
 
 | Module | Runtime | Current wiring status |
 | --- | --- | --- |
@@ -99,18 +174,42 @@ Browser saves use `swg-v1-source-` or `swg-v1-historical-` plus the first 12 hex
 | `lib/native-cfg-includes.js` | Node | Finds local includes. Stock discovery reads its fixed inputs with `maxDepth: 0`. |
 | `lib/native-archive-handles.js` | Node | Pools handles, verifies path identity and releases retired handles. |
 
-The version 1 manifest allows **512 archives** in `files` and **3,584 loose resources** in `playerFiles`. Search starts in the selected folder, then visits eligible `searchPath` roots in descending priority. Their priority must fall between the highest active archive priority and `maxSearchPriority`. The first loose match wins over archive content. Missing required TOC members prevent admission. Optional missing declarations and out-of-range mounts are skipped.
+</details>
 
 ## Security isolation contract
 
-- **Request origin.** The native handler checks both socket addresses for `127.0.0.1` and requires `Host: 127.0.0.1:<port>`. A supplied `Origin` must match `http://127.0.0.1:<port>`. Cross-site fetches are rejected apart from the host page's navigation exceptions. The [isolation guide](SECURITY-ISOLATION.md) covers COOP, COEP, CORP and the content security policy.
-- **File access.** The local launch follows filesystem links, so select a trusted installation. Both archive routes require `X-SWG-Archive: range-v1`. The gateway [derives opaque IDs](../lib/native-app.js#L390-L396) from file identity using a local key, falling back to random IDs. It checks regular-file identity before and after reads. A changed file returns `409`. Retired IDs can still refer to an unchanged file version.
-- **Reference pins.** The local catalog measures installed files. An optional `indices.json` supplies comparisons and stays outside public routes. It must be a regular, singly linked file of at most 512 KiB. Each of its 1–512 unique rows specifies a `stock` or `source` role and a size of 36 to 2,147,483,647 bytes. In pinned catalogs, `sha256` covers the specified prefix and optional `fileSha256` covers the whole file. Only a validated whole-file digest becomes `files[].sha256`. Browser archive caching also needs compatible native exports and browser storage.
-- **Relay.** The default policy allows loopback and RFC 1918 IPv4 destinations plus configured `SWG_UDP_ALLOW` entries. Selecting a login server restricts traffic to that target and eligible learned or approved game addresses. The relay checks each datagram and limits its payload to 65,507 bytes. Client WebSocket frames must be masked.
+The gateway checks where a request came from, which file it can read and where a packet can go. It follows filesystem links in the local installation. **Choose a folder you trust.** The [isolation guide](SECURITY-ISOLATION.md) covers COOP, COEP, CORP and the content security policy.
+
+<details>
+<summary><strong>Request origin, archive identity and relay limits</strong></summary>
+
+**Origin.** The native handler checks both socket addresses for `127.0.0.1` and requires `Host: 127.0.0.1:<port>`. A supplied `Origin` must match `http://127.0.0.1:<port>`. It rejects cross-site fetches apart from navigation exceptions for the host page.
+
+**Files.** Both archive routes require `X-SWG-Archive: range-v1`. The gateway [derives opaque IDs](../lib/native-app.js#L390-L396) from file identity using a local key. It falls back to random IDs. It checks regular-file identity before and after reads. A changed file returns `409`. Retired IDs can still refer to an unchanged file version.
+
+**Relay.** The default policy permits loopback and RFC 1918 IPv4 destinations plus configured `SWG_UDP_ALLOW` entries. Selecting a login server restricts traffic to that target and eligible learned or approved game addresses. The relay checks each datagram and limits its payload to 65,507 bytes. The client must mask WebSocket frames.
+
+</details>
+
+<details>
+<summary><strong>Archive pins and whole-file digests</strong></summary>
+
+The local catalog measures installed files. An optional `indices.json` supplies comparisons and stays outside public routes. It must be a regular, singly linked file of at most 512 KiB. Each of its 1–512 unique rows specifies a `stock` or `source` role and a size of 36 to 2,147,483,647 bytes.
+
+In pinned catalogs, `sha256` covers the specified prefix and optional `fileSha256` covers the whole file. Only a validated whole-file digest becomes `files[].sha256`. Browser archive caching also needs compatible native exports and browser storage.
+
+</details>
 
 ## Browser-safe native modules (`public/native/*.mjs`)
 
-All **13** `.mjs` modules have dedicated routes in [the gateway](../lib/native-app.js). The map also reserves `native.css` (14 `OWN` entries total). The [module reference](NATIVE-MODULES.md) lists exports and tests. Registration makes a module available without requiring boot to load it.
+All **13** `.mjs` modules have dedicated routes in [the gateway](../lib/native-app.js). The map also reserves `native.css` (14 `OWN` entries total). Registration makes a module available. Boot decides when to load it.
+
+For example, [boot preloads the performance module](../public/native/boot.mjs#L1743) so crash summaries remain available after a gateway outage. The [files panel](../public/native/boot.mjs#L1103-L1104) waits until you open it to import the two profile helpers.
+
+<details>
+<summary><strong>Module paths, routes, byte counts and exports</strong></summary>
+
+The [module reference](NATIVE-MODULES.md) lists exports and tests. Passive diagnostics are available through `globalThis.__swgBootTelemetry` and `globalThis.__swgScreenSnapshot`. Only frame recording needs `?perf=1`.
 
 | Source file | Route | Size | Exports | Role & wiring |
 | --- | --- | ---: | ---: | --- |
@@ -128,17 +227,24 @@ All **13** `.mjs` modules have dedicated routes in [the gateway](../lib/native-a
 | `public/native/screenshots.mjs` | `/native/native-screenshots.mjs` | 11,835 B | 5 | Exports screenshots from `/swg/screenshots/`. |
 | `public/native/user-files.mjs` | `/native/native-user-files.mjs` | 38,335 B | 21 | Browser saves panel for `/native/#files`. |
 
-[Boot preloads the performance module](../public/native/boot.mjs#L1743) so crash summaries remain available after a gateway outage. Only frame recording requires `?perf=1`. The [files panel](../public/native/boot.mjs#L1103-L1104) imports both profile helpers on demand. Passive diagnostics are available through `globalThis.__swgBootTelemetry` and `globalThis.__swgScreenSnapshot`.
+</details>
 
 ### Render Graph v4 (`public/native/render-graph-v4.mjs`)
 
-The [C++ WebGL renderer](../native/graphics/webgl/README.md) draws Classic. The JavaScript graphs are standalone design references. `npm run native:graph` checks v4 in memory. V3 reports one `resource-alias` warning. V4 resolves it and checks with zero errors or warnings.
+The [C++ WebGL renderer](../native/graphics/webgl/README.md) draws the game. The JavaScript render graphs describe the design. Use `npm run native:graph` to check v4 in memory. V3 reports one `resource-alias` warning. V4 resolves it and checks with zero errors or warnings.
+
+<details>
+<summary><strong>Shader inventory, binding limits and estimated GPU memory</strong></summary>
 
 - **Recorded shader data** spans 20 modules, 83 files (1,397,738 B) and 237 checks.
 - **Bindings** span 16 texture units and 36 uniform blocks (8,016 B) across 24 slots.
 - **Design budgets** cover 32 targets and 23 passes. The full estimates are 299.40 MiB at 1080p, 448.06 MiB at 1440p and 872.80 MiB at 4K. Actual GPU usage depends on the renderer and scene.
 
+</details>
+
 ## Native source, overlay, and mirror parity (`native/`)
+
+A native build combines the base source with browser implementations and patches. When changing a file, check which layer supplies the compiled copy.
 
 | Layer | Responsibility |
 | --- | --- |
@@ -147,11 +253,21 @@ The [C++ WebGL renderer](../native/graphics/webgl/README.md) draws Classic. The 
 | `native/patches/` | Source overrides for this build. |
 | `native/graphics/webgl/` | Renderer and shader translator compiled with `SWG_CLASSIC_ONLY`. |
 
-[freeze64.sh](../native/freeze64.sh) snapshots platform files, patches, headers and flags. Base sources remain linked to the checkout. [build-all.sh](../native/build-all.sh) verifies library inputs and 64-bit format checks. [build-graphics-set.sh](../native/build-graphics-set.sh) uses the same tree. [build-app.sh](../native/app/build-app.sh) links the program, then [build-classic.sh](../native/build-classic.sh) validates the pair before installing it.
+<details>
+<summary><strong>Follow a source change through the build</strong></summary>
+
+1. [freeze64.sh](../native/freeze64.sh) snapshots platform files, patches, headers and flags. Base sources stay linked to the checkout.
+2. [build-all.sh](../native/build-all.sh) verifies library inputs and 64-bit format checks. [build-graphics-set.sh](../native/build-graphics-set.sh) uses the same tree.
+3. [build-app.sh](../native/app/build-app.sh) links the program. [build-classic.sh](../native/build-classic.sh) validates the pair before installing it.
+
+</details>
 
 ### Mirror normalization and parity contract
 
-[Mirror tests](../test/native-audio-mirror-parity.test.js) compare 21 audio and movie files. All 21 currently match byte for byte. These paths identify corresponding files.
+Keep both copies of a mirrored file in sync. The [mirror tests](../test/native-audio-mirror-parity.test.js) cover 21 audio and movie files. All 21 currently match byte for byte.
+
+<details>
+<summary><strong>Map replacement files to platform files</strong></summary>
 
 - `native/replacement/clientAudio/src/<path>` ↔ `native/platform/<path>`
 - `native/replacement/clientGraphics/<path>` ↔ `native/platform/engine/client/library/clientGraphics/<path>`
@@ -164,15 +280,22 @@ The [C++ WebGL renderer](../native/graphics/webgl/README.md) draws Classic. The 
 | Functional (`clientGraphics/src/shared/`) | 1 | `VideoList.cpp` | Byte-identical. |
 | Comment-allowlisted (`clientAudio/src/win32/`) | 1 | `AudioNextGenFallback.h` | Only comments may differ. Line counts must match. |
 
+</details>
+
 ## Flywheel and CLI commands
 
-The [CLI reference](TOOLS-CLI-REFERENCE.md) covers all 19 scripts in `tools/`. Use Node.js 24 or newer.
+Use Node.js 24 or newer. The [CLI reference](TOOLS-CLI-REFERENCE.md) covers all 19 scripts in `tools/`.
 
 - [`node tools/bench-classic-start.mjs`](../tools/bench-classic-start.mjs) measures folder selection, rechecks and archive admission with generated files.
 - `npm run native:bench` measures synthetic HTTP requests and archive reads.
 - `--native-coverage <watch.json>` tracks reads for selected archive keys on a matching pinned manifest. The [coverage report](NATIVE.md#check-archive-transfers-locally) summarizes transfers at shutdown.
 
 ### `package.json` scripts
+
+<details>
+<summary><strong>All npm commands and the scripts they run</strong></summary>
+
+The maintainer command `npm run flywheel:ship` can commit and publish staged changes.
 
 | Command | Script | Mode | Purpose |
 | --- | --- | --- | --- |
@@ -191,9 +314,15 @@ The [CLI reference](TOOLS-CLI-REFERENCE.md) covers all 19 scripts in `tools/`. U
 | `npm run native:graph` | `node tools/native-render-graph-summary.mjs --check` | Read-only | Check the v4 registry. |
 | `npm run native:summary` | `node tools/native-repo-summary.mjs --check` | Read-only | Count files and check routes, links and mirrors. |
 
+</details>
+
 ## Contributor checklist
 
 1. Keep generated modules, game data, credentials and local settings out of commits.
 2. Register new browser modules in `OWN` and update route tests and both module tables. Run `npm run native:modules`.
 3. Change both copies of mirrored sources together and run `node --test test/native-audio-mirror-parity.test.js`.
 4. Run `npm test`. After native changes rebuild with `npm run build:classic` and check generated callback signatures with `npm run native:modules -- --glue native-app/SwgClient.mjs`. Use the [testing guide](TESTING-AND-BENCH.md) for runtime checks.
+
+---
+
+[← Design choices](design-decisions/README.md)  ·  [Contents](README.md)  ·  [Browser modules →](NATIVE-MODULES.md)

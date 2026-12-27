@@ -1,33 +1,43 @@
+<a href="README.md"><picture>
+  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
+  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
+</picture></a><br>
+<img src="assets/tools.webp" width="100%" alt="A hand tool with a sapphire lens rests beside a brass work lamp.">
+
+[Field guide](README.md)  /  Reference
+
 # Command-line tools
 
-[Documentation](README.md) · [Project home](../README.md) · [Inside the port](performance/README.md)
+Use **Node.js 24 or newer**. From the repository root, install dependencies once with `npm ci --ignore-scripts`. See [Testing and benchmarking](TESTING-AND-BENCH.md) for checks after a change.
 
-Run commands from the repository root with **Node.js 24 or newer**. Install dependencies once with `npm ci --ignore-scripts`. For examples of what to verify after a change, see [Testing and benchmarking](TESTING-AND-BENCH.md).
+[Build](#build-or-start-classic) · [Archive lists](#create-an-optional-archive-list) · [Windows](#windows-shortcuts) · [Maintainers](#maintainer-tools) · [All tools](#quick-reference-matrix) · [Exit codes](#exit-code-conventions)
 
 ## Common contributor workflows
 
 | Task | Command |
 | --- | --- |
-| Test without game files | `npm test` |
-| Check documentation links and source files | `npm run native:summary` |
-| Audit browser modules | `npm run native:modules` |
-| Check the 4K render graph estimate | `npm run native:graph -- --preset 4k` |
-| Probe a running Classic gateway | `npm run native:diag` |
-| Compare client folder checks | `node tools/bench-classic-start.mjs` |
-| Measure local transfers with generated data | `npm run native:bench` |
+| [Test without game files](TESTING-AND-BENCH.md) | `npm test` |
+| [Check links and source files](#check-repository-links-and-routes) | `npm run native:summary` |
+| [Audit browser modules](#audit-native-browser-modules) | `npm run native:modules` |
+| [Check the 4K render graph estimate](#inspect-the-render-graph) | `npm run native:graph -- --preset 4k` |
+| [Probe a running gateway](#diagnose-a-running-gateway) | `npm run native:diag` |
+| [Compare client folder checks](#compare-client-folder-checks) | `node tools/bench-classic-start.mjs` |
+| [Measure local transfers](#benchmark-local-transfers) | `npm run native:bench` |
 
-With npm, put script options after `--`. For clean JSON on standard output, use `npm --silent run` or invoke the Node script directly.
+For display issues, [check frame delivery](#check-frame-delivery) from a recording or [check browser layout](#check-browser-layout) in Chromium.
+
+Pass npm script options after `--`. For clean JSON on standard output, use `npm --silent run` or invoke Node directly.
 
 ```sh
 npm --silent run native:summary -- --json
 node tools/native-repo-summary.mjs --check --json
 ```
 
-Both commands run the same check. The npm shortcuts for `native:summary`, `native:graph` and `native:modules` already supply their check flags. Include those flags when invoking Node directly.
+These commands are equivalent. The `native:summary` and `native:graph` shortcuts include `--check`. `native:modules` includes `--strict`. Supply these flags yourself with Node.
 
 ## Build or start Classic
 
-Use the [native toolchain guide](../native/README.md#toolchain) to prepare a case-sensitive Linux checkout. The first command checks prerequisites without downloading or compiling.
+Prepare a case-sensitive Linux checkout with the [native toolchain guide](../native/README.md#toolchain). The first command checks prerequisites without downloading or compiling.
 
 ```sh
 npm run build:classic -- --check
@@ -35,13 +45,13 @@ npm run build:classic
 npm run classic
 ```
 
-The build writes `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm`. On later starts, run `npm run classic`. It passes `--native-app native-app` to `server.js`. Use `node server.js --native-app "build-output"` for an existing pair in a directory named `build-output`.
+Keep `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` together. To play again, run `npm run classic`. It passes `--native-app native-app` to `server.js`. For a build in `build-output`, use `node server.js --native-app "build-output"`.
 
-`npm start` runs `node server.js`. With no native app configured, that opens the separate JavaScript client. See [startup and game files](NATIVE.md) for choosing your installation.
+`npm start` runs `node server.js`. With no native app configured, it serves the separate JavaScript client. See [startup and game files](NATIVE.md) to choose an installation.
 
 ## Inspect a checkout
 
-These commands read the checkout and print their results. Each accepts `--json` and `--root <dir>`. Use a trusted checkout because the module and graph tools import JavaScript from it.
+Each tool reads the checkout and accepts `--json` and `--root <dir>`. Use a trusted checkout because the module and graph tools import its JavaScript.
 
 ### Check repository links and routes
 
@@ -49,7 +59,7 @@ These commands read the checkout and print their results. Each accepts `--json` 
 npm run native:summary
 ```
 
-The summary counts source files, checks documentation links, compares mirrored files and checks the `OWN` map in `lib/native-app.js`. That map connects browser URLs to files in `public/`.
+The summary counts files, checks documentation links, compares mirrors and checks `OWN` in `lib/native-app.js`. That map connects browser URLs to files in `public/`.
 
 | Direct Node option | Effect |
 | --- | --- |
@@ -57,7 +67,7 @@ The summary counts source files, checks documentation links, compares mirrored f
 | `--json` | The report includes `checkOk` and lists affected paths. |
 | `--root <dir>` | The report describes the selected directory. |
 
-Read `checkOk` in the JSON report. Without `--check` the script can print a report and exit successfully even when `checkOk` is false.
+Read `checkOk` in the JSON report. Without `--check`, the script can exit successfully when `checkOk` is false.
 
 ### Audit native browser modules
 
@@ -66,9 +76,9 @@ npm run native:modules
 npm run native:modules -- --glue native-app/SwgClient.mjs
 ```
 
-The first command audits `public/native/*.mjs` for route registration, Node-only code and import failures. It calls `validateGraphV3()` and `validateGraphV4()` when exported. The second command also inspects the generated loader’s `EM_ASM` arguments without starting the game.
+The first command checks `public/native/*.mjs` for registration, Node-only code and import failures. It calls `validateGraphV3()` and `validateGraphV4()` when exported. The second also checks the generated loader’s `EM_ASM` arguments without starting the game.
 
-Use `--strict` when running `tools/native-modules-check.mjs` directly. It makes an empty module directory, missing route targets, duplicate registrations and wrong MIME types fail the audit. A graph warning can still appear on a passing module.
+Use `--strict` with `tools/native-modules-check.mjs` to fail on an empty module directory, missing route targets, duplicate registrations or wrong MIME types. A module can pass with a graph warning.
 
 ### Inspect the render graph
 
@@ -76,20 +86,20 @@ Use `--strict` when running `tools/native-modules-check.mjs` directly. It makes 
 node tools/native-render-graph-summary.mjs --check --preset 4k --json
 ```
 
-`--preset` accepts `1080p`, `1440p` or `4k`. Omit it to include all memory tiers. The report covers passes, texture units, uniform buffer slots and estimated memory. `--check` requires the v4 validator to pass without warnings. This command does no rendering.
+Choose `1080p`, `1440p` or `4k` with `--preset`. Omit it for all tiers. The report lists passes, texture units, uniform buffer slots and estimated memory without rendering. `--check` requires v4 validation with zero warnings.
 
 ## Diagnose a running gateway
 
-Leave the gateway running and open another terminal. Substitute its printed port if it differs from the default.
+In a second terminal, substitute the gateway’s printed port for `8787` if needed.
 
 ```sh
 npm run native:diag -- --port 8787
 node tools/native-diag.mjs --url http://127.0.0.1:8787 --timeout 3000 --json
 ```
 
-Choose `--port` or `--url`. The latter accepts only an HTTP origin on `127.0.0.1` with an explicit port. It rejects credentials, extra paths, query strings and redirects. `--timeout` sets the per-request limit from 100 to 60,000 ms, default 3,000 ms.
+**Check readiness separately.** The tool requests `/native/status.json` and `/native/udp-stats.json` in parallel. In JSON, `ok` describes both replies, `status.data.ready` reports client readiness and `udpStats.data` holds packet counters. See the [gateway API](NATIVE-HTTP-API.md) for field definitions.
 
-The tool reads `/native/status.json` and `/native/udp-stats.json` in parallel. In JSON, `ok` describes the two replies. Check `status.data.ready` for client readiness and `udpStats.data` for packet counters. See the [gateway API](NATIVE-HTTP-API.md) for the fields.
+Choose `--port` or `--url`. The URL must be an HTTP origin on `127.0.0.1` with an explicit port. The tool rejects credentials, extra paths, query strings and redirects. `--timeout` allows 100–60,000 ms per request, default 3,000 ms.
 
 ## Compare client folder checks
 
@@ -98,11 +108,18 @@ node tools/bench-classic-start.mjs
 node tools/bench-classic-start.mjs --iterations 25 --json
 ```
 
-The tool creates 64 temporary archives and a table of contents, then removes the folder after the run. It needs no installation, running gateway or browser.
+The tool generates 64 temporary archives and a table of contents, then removes them. It needs no game installation, gateway or browser.
 
-Compare the median and p95 in milliseconds for folder selection, recheck and archive catalog creation. File operation counts come from a separate pass on the Node main thread. JSON also includes individual timings. The default is 15 timed rounds per checkout. Use `--iterations` for 1–50 rounds.
+Compare median and p95 times in milliseconds for `selection`, `recheck` and `admission` (archive catalog creation). The tool counts file operations on the Node main thread separately.
 
-For an alternating comparison, add `--baseline <checkout>`. Use only a trusted checkout because the tool executes its `lib/game-files.js` and `lib/native-app.js`. Both versions must export compatible `GameFiles` and `buildCatalog` interfaces. Invalid options or a failed run return exit code `1`.
+Use `--json` for individual timings. `--iterations` accepts 1–50 timed rounds per checkout, default 15. Invalid options or a failed run return exit code `1`.
+
+<details>
+<summary><strong>Alternate runs between two checkouts</strong></summary>
+
+Add `--baseline <checkout>` to alternate the order. Use a trusted checkout because the tool runs its `lib/game-files.js` and `lib/native-app.js`. Both versions must provide compatible `GameFiles` and `buildCatalog` interfaces.
+
+</details>
 
 ## Benchmark local transfers
 
@@ -110,7 +127,7 @@ For an alternating comparison, add `--baseline <checkout>`. Use only a trusted c
 npm run native:bench -- --iterations 200 --warmup 10 --archive-bytes 524288 --json
 ```
 
-This starts a temporary loopback gateway, generates the data and cleans up after the run. It needs no player files or running service.
+The benchmark generates data, starts a temporary loopback gateway and cleans up afterward. It needs no player files or running service.
 
 | Option | Default | Accepted values |
 | --- | --- | --- |
@@ -119,57 +136,64 @@ This starts a temporary loopback gateway, generates the data and cleans up after
 | `--archive-bytes` | 524,288 | 1–524,288 bytes per range |
 | `--format` | `table` | `table` or `json` |
 
-`--json` is shorthand for `--format json`. See [how to compare two runs](TESTING-AND-BENCH.md#compare-loopback-timings) for latency and throughput interpretation.
+`--json` is shorthand for `--format json`. See [how to compare two runs](TESTING-AND-BENCH.md#compare-loopback-timings) for latency and throughput.
 
 ## Create an optional archive list
 
 ### `tools/generate-native-pins.mjs`
 
-**You can play without an archive list.** Normal startup follows your selected folder’s `client.cfg` and local includes. The pin generator writes a reference list for archive checks and uses a narrower set of configuration files.
+**You can play without an archive list.** Startup follows your folder’s `client.cfg` and local includes. The pin generator scans a narrower set of settings to create a reference list for archive checks.
 
-Set `GAME_DIR` to your installation in a POSIX shell. Run this example after building Classic so the output directory exists. Choose a new output name if you need to keep an existing list.
+Set `GAME_DIR` to your installation in a POSIX shell. Build Classic first to create the output directory. Use a new filename to preserve an existing list.
 
 ```sh
 npm run pins -- --stock-dir "$GAME_DIR" --out-indices native-app/indices.json
 ```
 
-Choose one input and supply `--out-indices <file>`. The tool validates the list before replacing the output and prints the number of rows written.
+Choose one input and supply `--out-indices <file>`. The tool validates the list before replacing the output and prints the row count.
 
-- `--stock-dir <game-dir>` scans the installation. It follows stock include paths starting at `client.cfg` through `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`. Mounts in custom includes can work in play while absent from this scan.
-- `--base-indices <file>` validates a saved list and preserves its supplied roles. It needs no game files unless you request whole-file hashes.
-- `--hash-dir <game-dir>` adds `fileSha256` by reading the complete archives. Allow time for a full pass over the files.
+- `--stock-dir <game-dir>` follows stock include paths from `client.cfg` through `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`. The game can use mounts in custom includes that this scan skips.
+- `--base-indices <file>` validates a saved list and preserves its roles. Only whole-file hashes need game files.
 
-For example, to validate a saved list and add full hashes, keep the result separate from the original.
+<details>
+<summary><strong>Validate a saved list and add whole-file hashes</strong></summary>
+
+`--hash-dir <game-dir>` adds `fileSha256` with a full read of each archive. Allow time for this pass. This example writes a separate list.
 
 ```sh
 npm run pins -- --base-indices native-app/indices.json --hash-dir "$GAME_DIR" --out-indices native-app/checked-indices.json
 ```
 
-The scanner needs at least one `searchTOC` mount and all referenced archives at the folder root. Use lowercase archive filenames on non-Windows systems. The last `maxSearchPriority` in stock include order applies, with a default of 20. Duplicate direct mounts and direct mounts above the limit fail the scan. Normal play skips mounts above the client’s limit.
+</details>
 
-The output allows 1–512 distinct archives and at most 512 KiB of JSON. Check [the archive rules](NATIVE.md) for names, file sizes and how tables refer to archives.
+The **stock scan** requires at least one `searchTOC` mount and all referenced archives at the folder root. Use lowercase archive filenames on non-Windows systems. The last `maxSearchPriority` in stock include order applies, default 20. Duplicate direct mounts and direct mounts above the limit fail the scan. Normal play skips mounts above the limit.
+
+The list allows 1–512 distinct archives and up to 512 KiB of JSON. See [the archive rules](NATIVE.md) for names, sizes and table references.
 
 ## Check frame delivery
 
-When you already have display counters from a continuous gameplay window, use the offline checker. Exclude loading, resizing and restarts.
+Use the offline checker for one active display during continuous gameplay. Exclude loading, resizing and restarts.
+
+1. Collect `[Date.now(), globalThis.__swgScreenSnapshot?.()]` on the client page every five seconds for at least 15 seconds.
+2. Save the pairs as one JSON array in `samples.json`. Timestamps must increase. Use integer milliseconds or UTC timestamps with millisecond precision.
 
 ```sh
 node tools/check-native-presentation.mjs < samples.json
 ```
 
-Collect `[Date.now(), globalThis.__swgScreenSnapshot?.()]` on the running client page. Save the pairs as a single JSON array in `samples.json`. Use one active display. Use increasing integer milliseconds or UTC timestamps with millisecond precision. Sample every five seconds for at least 15 seconds. The input limit is 1 MiB and 10,000 samples, with a 15-second input timeout.
+The checker accepts up to 1 MiB and 10,000 samples, with a 15-second input timeout.
 
-A pass reports `advancing`. Check `reason` if the window is too short, samples are over 7.5 seconds apart, the display reports an error or the shown counter stays flat for ten seconds. The tool checks frame delivery. It cannot assess visual quality.
+**`advancing` means the display counter progressed.** Check `reason` for short windows, gaps over 7.5 seconds, display errors or a counter flat for ten seconds. The checker measures frame delivery. Assess image quality in the client.
 
 ### Check browser layout
 
-Set `CHROMIUM` to the absolute path of a Chromium executable. This optional check creates a temporary profile and a synthetic gateway. It requires no game installation.
+Set `CHROMIUM` to the absolute path of a Chromium executable. This optional check uses a temporary profile and synthetic gateway. It needs no game installation.
 
 ```sh
 node tools/check-native-viewport.mjs --chromium "$CHROMIUM"
 ```
 
-Look for `PASS` lines across both presentation modes and four display scale factors. A failure can identify a problem with layout, resize, focus, input handling or browser startup. The tool removes its temporary files on exit.
+Look for `PASS` in both presentation modes at display scales of 1, 1.25, 1.5 and 2. Failures can point to layout, resize, focus, input or browser startup. The tool removes temporary files on exit.
 
 ## Windows shortcuts
 
@@ -181,7 +205,7 @@ The Windows launchers use `tools/launcher.mjs`. They read `SWG_WEB_PORT` or the 
 
 ## Maintainer tools
 
-Routine builds and tests require no special Git remotes. These commands check a specific maintainer workflow. Remote configuration failures can be expected in other checkouts.
+These commands expect specific Git remotes. Routine builds and tests work without them.
 
 ### Check the checkout and read reports
 
@@ -191,17 +215,22 @@ Routine builds and tests require no special Git remotes. These commands check a 
 
 ### Run the evaluator
 
-`npm run flywheel` runs tests, probes a temporary gateway and checks remotes. It requests `--test-concurrency=12` for twelve or more test files and uses the file count for smaller suites. The regular `npm test` limit is six. An optional `--indices <file>` checks archive pins. `--counts <file>` and `--reports <dir>` add local data to the report.
+`npm run flywheel` runs tests, probes a temporary gateway and checks remotes. For twelve or more test files, it requests `--test-concurrency=12`. Smaller suites use the file count. Regular `npm test` caps concurrency at six.
 
-Each completed run writes `.local/flywheel/latest.json` and appends a row to `history.jsonl` beside it. Use `--report <file>` to choose another output path. Read the failed item under `gates` before rerunning.
+Use `--indices <file>` to check archive pins. `--counts <file>` and `--reports <dir>` add local data to the report.
+
+The evaluator writes `.local/flywheel/latest.json` and appends a row to `history.jsonl` beside it. Set `--report <file>` for another output path. Read the failed item under `gates` before rerunning.
 
 ### Publish changes
 
-**`npm run flywheel:ship` can commit staged files, fetch, rebase and push to the configured fork.** It requires a clean checkout or only staged changes with a commit message supplied by `-m` or `--message`. It runs the evaluator before pushing. Use this tool only when intending to publish.
+> [!WARNING]
+> **`npm run flywheel:ship` can commit staged files, fetch, rebase and push to the configured fork.** Use it only to publish.
+
+Start with a clean checkout or only staged changes. For staged changes, supply a commit message with `-m` or `--message`. The evaluator runs before the push.
 
 ## Quick-reference matrix
 
-This index covers all 19 scripts in `tools/`. Rows marked **Library** are imported by other code. They have no standalone command.
+This index covers all 19 scripts in `tools/`. Other code imports the **Library** entries. They have no standalone command.
 
 | Script | npm shortcut | Effect |
 | --- | --- | --- |
@@ -227,6 +256,13 @@ This index covers all 19 scripts in `tools/`. Rows marked **Library** are import
 
 ### Exit code conventions
 
-The five `native:` commands return `0` for success, `1` for a failed check or runtime error and `2` for invalid arguments. Each supports `--help`.
+The five `native:` commands support `--help` and return `0` for success, `1` for a failed check or runtime error and `2` for invalid arguments.
 
-The presentation checker uses `1` for an unsuccessful measurement and `2` for invalid input. The Windows launcher uses `2` for an unknown command or unsupported platform. The pin generator uses `1` for invalid input or a failed write. A benchmark or evaluator interrupted by SIGINT or SIGTERM can exit with `130` or `143`.
+- The presentation checker returns `1` for an unsuccessful measurement and `2` for invalid input.
+- The Windows launcher returns `2` for an unknown command or unsupported platform.
+- The pin generator returns `1` for invalid input or a failed write.
+- A benchmark or evaluator interrupted by SIGINT or SIGTERM can exit with `130` or `143`.
+
+---
+
+[← Source inventory](../native/HELD.md)  ·  [Contents](README.md)  ·  [Tests →](TESTING-AND-BENCH.md)

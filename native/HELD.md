@@ -1,10 +1,46 @@
-# Held and excluded
+<a href="../docs/README.md"><picture>
+  <source media="(max-width: 650px)" srcset="../docs/assets/field-guide-compact.svg">
+  <img src="../docs/assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
+</picture></a><br>
+<img src="../docs/assets/held.webp" width="100%" alt="A sealed equipment chest beside a viewport overlooking volcanic terrain.">
 
-The original inventory came from `wasm64-20261222-123702`. Classic includes the game, scene, options, graphics and terrain sources with their original notices and the internal test controls removed. The corresponding unpublished variants under `platform/` and `patches/` remain excluded. The Classic build uses `source/` for those files.
+[Field guide](../docs/README.md)  /  Reference
 
-## Third-party SDK directories (not staged)
+# Held files and excluded SDKs
 
-Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-party SDKs and their replacements".
+You can [build Classic](README.md#first-build) without restoring anything
+on this list. A missing filename can appear in several directories.
+Check the **whole path**, including its first directory.
+
+| Look up | Entries |
+| --- | ---: |
+| [Excluded SDK directories](#third-party-sdk-directories) | 41 |
+| [Individual files outside the repository](#files-held-669) | 669 |
+| [Source history](#source-history-33) | 33 |
+
+The history section records 23 earlier files still in the checkout, seven
+proposed audio files and three paths already counted as held.
+
+To search every group at once, run this from the repository root with
+the filename you need.
+
+```sh
+grep -nF 'ShaderPrimitiveSorter.cpp' native/HELD.md
+```
+
+## Third-party SDK directories
+
+Classic omits proprietary SDKs and vendor code without redistribution
+rights. See the [platform replacements](README.md#platform-replacements)
+for the libraries and services the client uses.
+
+The [source check](../test/native-source-held-hygiene.test.js) looks
+for each directory under both `native/` and `native/source/`. The
+exclusion for `external/3rd/library/dpvs` covers four files changed for
+the port. They have no separate rows in the file inventory.
+
+<details>
+<summary>Libraries from Alienbrain through Mozilla (17)</summary>
 
 - `external/3rd/library/alienbrain110`
 - `external/3rd/library/alienbrain122`
@@ -23,6 +59,12 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 - `external/3rd/library/lcdui_src`
 - `external/3rd/library/libjpeg`
 - `external/3rd/library/libMozilla`
+
+</details>
+
+<details>
+<summary>Libraries from Maya through VTune (20)</summary>
+
 - `external/3rd/library/maya4`
 - `external/3rd/library/maya5`
 - `external/3rd/library/maya7`
@@ -43,723 +85,940 @@ Proprietary or unlicensed vendor SDKs are not published; see README.md "Third-pa
 - `external/3rd/library/videocapture`
 - `external/3rd/library/vivox`
 - `external/3rd/library/vtune`
+
+</details>
+
+<details>
+<summary>Applications and build tools (4)</summary>
+
 - `external/3rd/application/DXTex`
 - `external/3rd/application/UiBuilder`
 - `external/3rd/application/UiFontBuilder`
 - `external/3rd/application/UnicodeTester`
 
+</details>
+
 ## Files held (669)
 
+Paths in these tables start at `native/`. The [library build](build-all.sh)
+and [graphics build](build-graphics-set.sh) read the C++ rows to check
+for missing source files before compilation.
+
+Classic uses the published game, scene, options, graphics and terrain
+code in `source/`. Those files retain their original notices and omit
+internal test controls. A held copy in `platform/` or `patches/` does
+not exclude the corresponding published source.
+
+<details>
+<summary>Windows SDK header, test data and client source copies (8)</summary>
+
 | Path | Why held |
-|---|---|
-| `source/engine/shared/application/AddressToLine/Dbghelp.h` | Microsoft SDK header (Debugging Tools for Windows); SDK files are not published |
-| `app/tests/skin_abyssin_m_body_l0.bin` | asset/data/binary type .bin |
-| `app/tests/skin_hum_f_body_l0.bin` | asset/data/binary type .bin |
-| `app/tests/skin_hum_m_body_l0.bin` | asset/data/binary type .bin |
+| --- | --- |
+| `source/engine/shared/application/AddressToLine/Dbghelp.h` | Microsoft SDK header for Debugging Tools for Windows |
+| `app/tests/skin_abyssin_m_body_l0.bin` | Binary test data |
+| `app/tests/skin_hum_f_body_l0.bin` | Binary test data |
+| `app/tests/skin_hum_m_body_l0.bin` | Binary test data |
 | `patches/engine/client/library/clientGame/src/shared/core/Game.cpp` | undecided QA control |
 | `platform/engine/client/library/clientGraphics/src/shared/RenderWorld.cpp` | undecided QA control |
 | `platform/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp` | undecided QA control |
 | `platform/engine/client/library/clientGraphics/src/win32/Graphics.cpp` | undecided QA control |
-| `source/engine/client/application/AnimationEditor/ui/images/action_generator_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/action_weight.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/animation_action.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/bullet_grey.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/bullet_orange.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/directional_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/directional_choice_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_blue_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_blue.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_green_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_green.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_grey_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_grey.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_orange_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_orange.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_red_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_red.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_yellow_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/folder_yellow.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/idle_logical_animation_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/letter_s_dark_red.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/locomotion_logical_animation_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/logical_animation_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/max_time.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/min_time.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/priority_blend_animation_choice.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/priority_blend_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/proxy_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/selection_value.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/speed_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/speed_choice_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/state_link.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/string_selector_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/track_choice.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/variable_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/yaw_animation_choice.png` | asset/data/binary type .png |
-| `source/engine/client/application/AnimationEditor/ui/images/yaw_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/action_generator_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/action_weight.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/animation_action.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/bullet_grey.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/bullet_orange.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/directional_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/directional_choice_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_blue_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_blue.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_green_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_green.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_grey_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_grey.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_orange_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_orange.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_red_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_red.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_yellow_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/folder_yellow.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/idle_logical_animation_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/letter_s_dark_red.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/locomotion_logical_animation_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/logical_animation_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/max_time.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/min_time.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/proxy_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/selection_value.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/speed_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/speed_choice_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/state_link.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/string_selector_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/track_choice.png` | asset/data/binary type .png |
-| `source/engine/client/application/BugTool/ui/images/variable_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/CharacterInfoTool/bin/CharacterInfoTool.jar` | binary content |
-| `source/engine/client/application/CharacterInfoTool/bin/CharacterInfoToolUI.jar` | binary content |
-| `source/engine/client/application/CharacterInfoTool/bin/ojdbc14_g.jar` | binary content |
-| `source/engine/client/application/CharacterInfoTool/bin/ojdbc14.jar` | binary content |
-| `source/engine/client/application/CharacterInfoTool/SWODB.jpg` | asset/data/binary type .jpg |
-| `source/engine/client/application/ClientEffectEditor/src/win32/icon1.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/ClientEffectEditor/ui/images/action_generator_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/action_weight.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/animation_action.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/bullet_grey.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/bullet_orange.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/ClientEffectEditor.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/directional_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/directional_choice_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_blue_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_blue.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_green_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_green.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_grey_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_grey.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_orange_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_orange.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_red_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_red.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_yellow_open.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/folder_yellow.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_1downarrow.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_align_to_terrain.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_apply_transform.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_back.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_add.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_folder.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_red_add.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_red_folder.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_red.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_red_toolbar.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_toolbar.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bottom.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_center_ghosts.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_center_selection.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_console.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_down.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_drop_to_terrain.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_editcopy.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_editcut.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_editdelete.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_editpaste.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_edit.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_fileopen.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_finish.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_fit_ghosts.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_fit_selection.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_forward.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_gear.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_hud.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_random_rotate.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_redo.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_reload.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_revert.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotate_decrement45.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotate_increment45.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotatemode_pitch.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotatemode_roll.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotatemode_yaw.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotate_reset.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_start.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_top.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_undo.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_up.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_window_new.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_filesys_network.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_mime_document2.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_mime_document.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/idle_logical_animation_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/letter_s_dark_red.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/locomotion_logical_animation_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/logical_animation_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/max_time.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/min_time.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/proxy_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/selection_value.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/speed_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/speed_choice_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/state_link.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/string_selector_animation.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/track_choice.png` | asset/data/binary type .png |
-| `source/engine/client/application/ClientEffectEditor/ui/images/variable_name.png` | asset/data/binary type .png |
-| `source/engine/client/application/DatabaseObjectViewer/res/DatabaseObjectViewerDoc.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/DatabaseObjectViewer/res/DatabaseObjectViewer.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/DatabaseObjectViewer/res/Toolbar.bmp` | asset/data/binary type .bmp |
+
+</details>
+
+### Engine applications
+
+<details>
+<summary>Animation editor (37)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/engine/client/application/AnimationEditor/ui/images/action_generator_animation.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/action_weight.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/animation_action.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/bullet_grey.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/bullet_orange.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/directional_animation.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/directional_choice_animation.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_blue_open.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_blue.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_green_open.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_green.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_grey_open.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_grey.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_orange_open.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_orange.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_red_open.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_red.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_yellow_open.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/folder_yellow.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/idle_logical_animation_name.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/letter_s_dark_red.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/locomotion_logical_animation_name.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/logical_animation_name.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/max_time.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/min_time.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/priority_blend_animation_choice.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/priority_blend_animation.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/proxy_animation.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/selection_value.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/speed_animation.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/speed_choice_animation.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/state_link.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/string_selector_animation.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/track_choice.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/variable_name.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/yaw_animation_choice.png` | PNG image |
+| `source/engine/client/application/AnimationEditor/ui/images/yaw_animation.png` | PNG image |
+
+</details>
+
+<details>
+<summary>Bug reports and character information (38)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/engine/client/application/BugTool/ui/images/action_generator_animation.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/action_weight.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/animation_action.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/bullet_grey.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/bullet_orange.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/directional_animation.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/directional_choice_animation.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_blue_open.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_blue.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_green_open.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_green.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_grey_open.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_grey.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_orange_open.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_orange.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_red_open.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_red.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_yellow_open.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/folder_yellow.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/idle_logical_animation_name.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/letter_s_dark_red.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/locomotion_logical_animation_name.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/logical_animation_name.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/max_time.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/min_time.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/proxy_animation.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/selection_value.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/speed_animation.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/speed_choice_animation.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/state_link.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/string_selector_animation.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/track_choice.png` | PNG image |
+| `source/engine/client/application/BugTool/ui/images/variable_name.png` | PNG image |
+| `source/engine/client/application/CharacterInfoTool/bin/CharacterInfoTool.jar` | Binary content |
+| `source/engine/client/application/CharacterInfoTool/bin/CharacterInfoToolUI.jar` | Binary content |
+| `source/engine/client/application/CharacterInfoTool/bin/ojdbc14_g.jar` | Binary content |
+| `source/engine/client/application/CharacterInfoTool/bin/ojdbc14.jar` | Binary content |
+| `source/engine/client/application/CharacterInfoTool/SWODB.jpg` | JPEG image |
+
+</details>
+
+<details>
+<summary>Client effects editor (83)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/engine/client/application/ClientEffectEditor/src/win32/icon1.ico` | Windows icon |
+| `source/engine/client/application/ClientEffectEditor/ui/images/action_generator_animation.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/action_weight.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/animation_action.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/bullet_grey.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/bullet_orange.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/ClientEffectEditor.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/directional_animation.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/directional_choice_animation.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_blue_open.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_blue.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_green_open.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_green.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_grey_open.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_grey.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_orange_open.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_orange.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_red_open.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_red.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_yellow_open.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/folder_yellow.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_1downarrow.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_align_to_terrain.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_apply_transform.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_back.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_add.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_folder.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_red_add.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_red_folder.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_red.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_red_toolbar.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bookmark_toolbar.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_bottom.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_center_ghosts.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_center_selection.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_console.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_down.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_drop_to_terrain.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_editcopy.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_editcut.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_editdelete.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_editpaste.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_edit.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_fileopen.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_finish.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_fit_ghosts.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_fit_selection.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_forward.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_gear.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_hud.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_random_rotate.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_redo.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_reload.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_revert.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotate_decrement45.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotate_increment45.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotatemode_pitch.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotatemode_roll.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotatemode_yaw.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_rotate_reset.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_start.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_top.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_undo.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_up.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_action_window_new.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_filesys_network.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_mime_document2.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/hi16_mime_document.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/idle_logical_animation_name.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/letter_s_dark_red.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/locomotion_logical_animation_name.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/logical_animation_name.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/max_time.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/min_time.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/proxy_animation.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/selection_value.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/speed_animation.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/speed_choice_animation.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/state_link.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/string_selector_animation.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/track_choice.png` | PNG image |
+| `source/engine/client/application/ClientEffectEditor/ui/images/variable_name.png` | PNG image |
+
+</details>
+
+<details>
+<summary>Database viewer, Direct3D 9, Miff and NPC editor (21)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/engine/client/application/DatabaseObjectViewer/res/DatabaseObjectViewerDoc.ico` | Windows icon |
+| `source/engine/client/application/DatabaseObjectViewer/res/DatabaseObjectViewer.ico` | Windows icon |
+| `source/engine/client/application/DatabaseObjectViewer/res/Toolbar.bmp` | Bitmap image |
 | `source/engine/client/application/Direct3d9/src/win32/Direct3d9.cpp` | undecided QA control |
-| `source/engine/client/application/Miff/sample.mif` | asset/data/binary type .mif |
-| `source/engine/client/application/NpcEditor/src/win32/NpcEditor.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/NpcEditor/ui/images/compile.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/console.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/exit.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/new.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/open.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/p4.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/random.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/saveas.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/save.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/templates.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/wearable_add.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/wearable_remove.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/wearable_search.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/zoomhead.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/NpcEditor/ui/images/zoomroot.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/ParticleEditor/src/win32/ParticleEditor.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/ParticleEditor/ui/images/button_faster.png` | asset/data/binary type .png |
-| `source/engine/client/application/ParticleEditor/ui/images/button_pause.png` | asset/data/binary type .png |
-| `source/engine/client/application/ParticleEditor/ui/images/button_play.png` | asset/data/binary type .png |
-| `source/engine/client/application/ParticleEditor/ui/images/button_restart.png` | asset/data/binary type .png |
-| `source/engine/client/application/ParticleEditor/ui/images/button_slower.png` | asset/data/binary type .png |
-| `source/engine/client/application/ParticleEditor/ui/images/button_stop.png` | asset/data/binary type .png |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_1downarrow` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_align_to_terrain` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_apply_transform` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_back` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_add` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_folder` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_red` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_red_add` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_red_folder` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_red_toolbar` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_toolbar` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bottom` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_center_ghosts` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_center_selection` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_console` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_down` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_drop_to_terrain` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_edit` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_editcopy` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_editcut` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_editdelete` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_editpaste` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_fileopen` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_finish` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_fit_ghosts` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_fit_selection` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_forward` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_gear` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_hud` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_random_rotate` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_redo` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_reload` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_revert` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotate_decrement45` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotate_increment45` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotatemode_pitch` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotatemode_roll` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotatemode_yaw` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotate_reset` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_start` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_top` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_undo` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_up` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_window_new` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_blue` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_blue_open` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_cyan` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_cyan_open` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_green` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_green_open` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_grey` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_grey_open` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_orange` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_orange_open` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_red` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_red_open` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_violet` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_violet_open` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_yellow` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_yellow_open` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_network` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_mime_document` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/hi16_mime_document2` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/sb_splash` | binary content |
-| `source/engine/client/application/ParticleEditor/ui/images/splash` | binary content |
-| `source/engine/client/application/QuestEditor/src/win32/QuestEditor.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/QuestEditor/ui/images/about.png` | asset/data/binary type .png |
-| `source/engine/client/application/QuestEditor/ui/images/cascade.png` | asset/data/binary type .png |
-| `source/engine/client/application/QuestEditor/ui/images/close.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/compile.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/console.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/exit.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/export.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/new.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/open.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/p4.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/random.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/saveas.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/save.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/table.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/QuestEditor/ui/images/tile_horizontal.png` | asset/data/binary type .png |
-| `source/engine/client/application/QuestEditor/ui/images/tile.png` | asset/data/binary type .png |
-| `source/engine/client/application/SetBrightnessContrastGamma/res/SetBrightnessContrastGamma.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/ShaderBuilder/src/win32/res/arrowcop.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/ShaderBuilder/src/win32/res/arrow.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/ShaderBuilder/src/win32/res/cur00001.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/ShaderBuilder/src/win32/res/cursor1.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/ShaderBuilder/src/win32/res/pointer_.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/ShaderBuilder/src/win32/res/ShaderBuilderDoc.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/ShaderBuilder/src/win32/res/ShaderBuilder.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/ShaderBuilder/src/win32/res/toolbar1.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/ShaderBuilder/src/win32/res/Toolbar.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/ShaderBuilder/src/win32/res/treeimag.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_1downarrow` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_align_to_terrain` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_apply_transform` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_back` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_add` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_folder` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_red` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_red_add` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_red_folder` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_red_toolbar` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_toolbar` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bottom` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_center_ghosts` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_center_selection` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_console` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_down` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_drop_to_terrain` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_edit` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_editcopy` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_editcut` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_editdelete` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_editpaste` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_fileopen` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_finish` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_fit_ghosts` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_fit_selection` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_forward` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_gear` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_hud` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_random_rotate` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_redo` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_reload` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_revert` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotate_decrement45` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotate_increment45` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotatemode_pitch` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotatemode_roll` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotatemode_yaw` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotate_reset` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_start` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_top` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_undo` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_up` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_window_new` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_blue` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_blue_open` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_cyan` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_cyan_open` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_green` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_green_open` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_grey` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_grey_open` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_orange` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_orange_open` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_red` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_red_open` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_violet` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_violet_open` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_yellow` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_yellow_open` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_network` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_mime_document` | binary content |
-| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_mime_document2` | binary content |
-| `source/engine/client/application/TerrainEditor/src/win32/res/arrow.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bitmap1.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bitmap2.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bitmap_d.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bitmapgroup.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bitmap_l.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00001.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00002.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00003.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00004.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00005.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00006.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/bookmark.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/copypoin.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/TerrainEditor/src/win32/res/cur00001.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/TerrainEditor/src/win32/res/cursor1.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/TerrainEditor/src/win32/res/cursor_c.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/TerrainEditor/src/win32/res/cursor_e.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/TerrainEditor/src/win32/res/cursor_r.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/TerrainEditor/src/win32/res/cursor_z.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/TerrainEditor/src/win32/res/environm.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/floragro.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/fractalgroup.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/litebulb.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/mapview2.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/mapview.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/newname.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/propToolbar.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/shadergr.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/Splsh16.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/temp.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/TerrainEditorDoc.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/TerrainEditor/src/win32/res/terrainEditor.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/TerrainEditor/src/win32/res/toolbar1.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/src/win32/res/Toolbar.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TerrainEditor/terrainEditor.doc` | binary content |
-| `source/engine/client/application/TextureBuilder/src/win32/res/construc.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/TextureBuilder/src/win32/res/drop_no.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/TextureBuilder/src/win32/res/standard.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/TextureBuilder/src/win32/res/TextureBuilderDoc.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/TextureBuilder/src/win32/res/TextureBuilder.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/TextureBuilder/src/win32/res/Toolbar.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/AppExit.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/Bullet.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/CurArw2.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/CurArw4.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/CurHelp.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/EditCopy.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/EditCut.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/EditPast.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/EditUndo.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/FileNew.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/FileOpen.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/FilePrnt.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/FileSave.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/HlpSBar.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/HlpTBar.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/RecFirst.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/RecLast.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/RecNext.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/RecPrev.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/Scmax.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/ScMenu.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/hlp/Scmin.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/res/addprop.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/addsel.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/UiBuilder/res/alignbot.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/alignhc.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/alignlft.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/alignrt.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/aligntop.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/alignvc.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/app.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/arrow.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/UiBuilder/res/bottom.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/buttons.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/res/cursor.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/down.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/drawgrid.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/drawsel.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/folder.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/grabhand.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/UiBuilder/res/icon1.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/lock.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/p4.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/play.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/refresh.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/remprop.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/remsel.cur` | asset/data/binary type .cur |
-| `source/engine/client/application/UiBuilder/res/reset.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/sizehigh.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/sizewide.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/snapgrid.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/Toolbar.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/UiBuilder/res/tooltip.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/top.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/UiBuilder.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/up.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/viewimag.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/zoomin.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/UiBuilder/res/zoomout.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/Viewer/src/win32/res/bitmap1.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/Viewer/src/win32/res/bitmap_l.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/Viewer/src/win32/res/fixbar.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/Viewer/src/win32/res/hardpoint.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/Viewer/src/win32/res/mainfram.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/Viewer/src/win32/res/object.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/Viewer/src/win32/res/viewerDoc.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/Viewer/src/win32/res/viewer.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/ViewIff/src/win32/res/bitmap1.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/ViewIff/src/win32/res/IffDoc.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/ViewIff/src/win32/res/Toolbar.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/ViewIff/src/win32/res/viewiff.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/WorldSnapshotViewer/src/win32/res/bitmap1.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/WorldSnapshotViewer/src/win32/res/Toolbar.bmp` | asset/data/binary type .bmp |
-| `source/engine/client/application/WorldSnapshotViewer/src/win32/res/WorldSnapshotDoc.ico` | asset/data/binary type .ico |
-| `source/engine/client/application/WorldSnapshotViewer/src/win32/res/WorldSnapshotViewer.ico` | asset/data/binary type .ico |
-| `source/engine/shared/application/AddressToLine/DbgHelp.Lib` | asset/data/binary type .lib |
-| `source/engine/shared/application/CoreWeaponExporterTool/build/win32/VTune/WeaponExporterTool.vpj` | binary content |
-| `source/engine/shared/application/hash_plugin/hash_plugin.aps` | binary content |
-| `source/engine/shared/application/hash_plugin/res/TBarLrge.bmp` | asset/data/binary type .bmp |
-| `source/engine/shared/application/hash_plugin/res/TBarMedm.bmp` | asset/data/binary type .bmp |
-| `source/engine/shared/application/StringFileTool/src/win32/res/bitmap1.bmp` | asset/data/binary type .bmp |
-| `source/engine/shared/application/StringFileTool/src/win32/res/StringFileTool.ico` | asset/data/binary type .ico |
-| `source/external/3rd/library/libxml2-2.6.7.win32/lib/libxml2-win32-debug.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/libxml2-2.6.7.win32/lib/libxml2-win32-release.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/libxml/c14n.lo` | binary content |
-| `source/external/3rd/library/libxml/catalog.lo` | binary content |
-| `source/external/3rd/library/libxml/debugXML.lo` | binary content |
-| `source/external/3rd/library/libxml/DOCBparser.lo` | binary content |
-| `source/external/3rd/library/libxml/encoding.lo` | binary content |
-| `source/external/3rd/library/libxml/entities.lo` | binary content |
-| `source/external/3rd/library/libxml/error.lo` | binary content |
-| `source/external/3rd/library/libxml/globals.lo` | binary content |
-| `source/external/3rd/library/libxml/hash.lo` | binary content |
-| `source/external/3rd/library/libxml/HTMLparser.lo` | binary content |
-| `source/external/3rd/library/libxml/HTMLtree.lo` | binary content |
-| `source/external/3rd/library/libxml/.libs/libxml2.a` | asset/data/binary type .a |
-| `source/external/3rd/library/libxml/.libs/libxml2.so` | asset/data/binary type .so |
-| `source/external/3rd/library/libxml/.libs/libxml2.so.2` | binary content |
-| `source/external/3rd/library/libxml/.libs/libxml2.so.2.4.28` | binary content |
-| `source/external/3rd/library/libxml/list.lo` | binary content |
-| `source/external/3rd/library/libxml/nanoftp.lo` | binary content |
-| `source/external/3rd/library/libxml/nanohttp.lo` | binary content |
-| `source/external/3rd/library/libxml/parserInternals.lo` | binary content |
-| `source/external/3rd/library/libxml/parser.lo` | binary content |
-| `source/external/3rd/library/libxml/SAX.lo` | binary content |
-| `source/external/3rd/library/libxml/testAutomata` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/testC14N` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/testDocbook` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/testHTML` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/testRegexp` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/testSAX` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/testSchemas` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/testThreads` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/testURI` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/testXPath` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/threads.lo` | binary content |
-| `source/external/3rd/library/libxml/tree.lo` | binary content |
-| `source/external/3rd/library/libxml/uri.lo` | binary content |
-| `source/external/3rd/library/libxml/valid.lo` | binary content |
-| `source/external/3rd/library/libxml/xinclude.lo` | binary content |
-| `source/external/3rd/library/libxml/xlink.lo` | binary content |
-| `source/external/3rd/library/libxml/xmlcatalog` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/xmlIO.lo` | binary content |
-| `source/external/3rd/library/libxml/xmllint` | generated build wrapper with a foreign build path |
-| `source/external/3rd/library/libxml/xmlmemory.lo` | binary content |
-| `source/external/3rd/library/libxml/xmlregexp.lo` | binary content |
-| `source/external/3rd/library/libxml/xmlschemas.lo` | binary content |
-| `source/external/3rd/library/libxml/xmlschemastypes.lo` | binary content |
-| `source/external/3rd/library/libxml/xmlunicode.lo` | binary content |
-| `source/external/3rd/library/libxml/xpath.lo` | binary content |
-| `source/external/3rd/library/libxml/xpointer.lo` | binary content |
-| `source/external/3rd/library/pcre/4.1/win32/lib/libpcre.a` | asset/data/binary type .a |
-| `source/external/3rd/library/stlport453/lib/win32/stlport_vc6_static.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/stlport453/lib/win32/stlport_vc6_stldebug_static.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/stlport453/lib/win32/stlport_vc71_static.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/stlport453/lib/win32/stlport_vc71_stldebug_static.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/stlport453/lib/win32/stlport_vc7_static.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/stlport453/lib/win32/stlport_vc7_stldebug_static.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/stlport453/src/mwerks_prj/libstlport_Data/CWSettingsWindows.stg` | binary content |
-| `source/external/3rd/library/tinyxml/build/win32/tinyxml_STL.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlAttribute.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlBase.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlComment.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlDeclaration.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlDocument.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlElement.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlNode.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlPrinter.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlText.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlUnknown.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/classTiXmlVisitor.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/doxygen.png` | asset/data/binary type .png |
-| `source/external/3rd/library/tinyxml/docs/tab_b.gif` | asset/data/binary type .gif |
-| `source/external/3rd/library/tinyxml/docs/tab_l.gif` | asset/data/binary type .gif |
-| `source/external/3rd/library/tinyxml/docs/tab_r.gif` | asset/data/binary type .gif |
-| `source/external/3rd/library/tinyxml/lib/tinyxmld.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/tinyxml/lib/tinyxmld_STL.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/tinyxml/lib/tinyxml.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/tinyxml/lib/tinyxml_STL.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/tinyxml/src/utf8test.gif` | asset/data/binary type .gif |
-| `source/external/3rd/library/udplibrary/UdpLibrary.doc` | binary content |
-| `source/external/3rd/library/vivoxSharedWrapper/lib/vivoxSharedWrapper_Debug.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/vivoxSharedWrapper/lib/vivoxSharedWrapper_Release.lib` | asset/data/binary type .lib |
-| `source/external/3rd/library/zlib/lib/win32/zlib.lib` | asset/data/binary type .lib |
-| `source/external/ours/application/LagOMatic/LagUI/App.ico` | asset/data/binary type .ico |
-| `source/external/ours/application/LocalizationTool/src/win32/LocalizationTool.ico` | asset/data/binary type .ico |
-| `source/game/client/application/LaunchMeFirst/res/LaunchMeFirst.ico` | asset/data/binary type .ico |
-| `source/game/client/application/SwgClientSetup/src/win32/res/SwgClientSetup.ico` | asset/data/binary type .ico |
-| `source/game/client/application/SwgClient/src/win32/swg.ico` | asset/data/binary type .ico |
-| `source/game/client/application/SwgCsTool/src/win32/App.ico` | asset/data/binary type .ico |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_1downarrow` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_align_to_terrain` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_apply_transform` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_back` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_add` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_folder` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_red` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_red_add` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_red_folder` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_red_toolbar` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_toolbar` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bottom` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_center_ghosts` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_center_selection` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_console` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_down` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_drop_to_terrain` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_edit` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_editcopy` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_editcut` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_editdelete` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_editpaste` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_fileopen` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_finish` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_fit_ghosts` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_fit_selection` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_forward` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_gear` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_hud` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_random_rotate` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_redo` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_reload` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_revert` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotate_decrement45` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotate_increment45` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotatemode_pitch` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotatemode_roll` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotatemode_yaw` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotate_reset` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_start` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_top` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_undo` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_up` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_window_new` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_blue` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_blue_open` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_cyan` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_cyan_open` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_green` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_green_open` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_grey` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_grey_open` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_orange` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_orange_open` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_red` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_red_open` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_violet` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_violet_open` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_yellow` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_yellow_open` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_network` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_mime_document` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_mime_document2` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/sb_splash` | binary content |
-| `source/game/client/application/SwgGodClient/src/shared/ui/images/splash` | binary content |
-| `source/game/client/application/SwgGodClient/src/SwgGodClient.ico` | asset/data/binary type .ico |
-| `source/game/client/application/SwgHeadlessClient/src/win32/icon1.ico` | asset/data/binary type .ico |
-| `source/game/client/application/SwgHeadlessClient/src/win32/icon2.ico` | asset/data/binary type .ico |
-| `source/game/server/application/SwgContentBuilder/src/win32/res/SwgContentBuilder.ico` | asset/data/binary type .ico |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/arrow.cur` | asset/data/binary type .cur |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/bitmap1.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/bitmap_c.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/bmp00004.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/childfra.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/conversa.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/copypoin.cur` | asset/data/binary type .cur |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/mg_cur.cur` | asset/data/binary type .cur |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/mg_icons.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/SwgConversationEditorDoc.ico` | asset/data/binary type .ico |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/SwgConversationEditor.ico` | asset/data/binary type .ico |
-| `source/game/server/application/SwgConversationEditor/src/win32/res/Toolbar.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgDraftSchematicEditor/src/win32/res/bitmap1.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgDraftSchematicEditor/src/win32/res/bitmap_d.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgDraftSchematicEditor/src/win32/res/SwgDraftSchematicEditorDoc.ico` | asset/data/binary type .ico |
-| `source/game/server/application/SwgDraftSchematicEditor/src/win32/res/SwgDraftSchematicEditor.ico` | asset/data/binary type .ico |
-| `source/game/server/application/SwgDraftSchematicEditor/src/win32/res/Toolbar.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgSchematicXmlParser/docs/Crafting Schematics.vsd` | binary content |
-| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/bitmap1.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/bitmap_d.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/SwgSpaceQuestEditorDoc.ico` | asset/data/binary type .ico |
-| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/SwgSpaceQuestEditor.ico` | asset/data/binary type .ico |
-| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/toolbar1.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/Toolbar.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgSpaceZoneEditor/src/win32/res/bitmap1.bmp` | asset/data/binary type .bmp |
-| `source/game/server/application/SwgSpaceZoneEditor/src/win32/res/SwgSpaceZoneEditorDoc.ico` | asset/data/binary type .ico |
-| `source/game/server/application/SwgSpaceZoneEditor/src/win32/res/SwgSpaceZoneEditor.ico` | asset/data/binary type .ico |
-| `source/game/server/application/SwgSpaceZoneEditor/src/win32/res/Toolbar.bmp` | asset/data/binary type .bmp |
-| `source/nextgen/AnimationNextGen/tests/compile_shaders_d3dx.exe` | asset/data/binary type .exe |
-| `source/nextgen/AnimationNextGen/tests/test_animation_nextgen` | binary content |
-| `source/nextgen/AudioNextGen/catalog/test_audio_catalog` | binary content |
-| `source/nextgen/AudioNextGen/catalog/test_audio_catalog.exe` | asset/data/binary type .exe |
-| `source/nextgen/AudioNextGen/tests/libmock_openal.so` | asset/data/binary type .so |
-| `source/nextgen/AudioNextGen/tests/test_audio_nextgen` | binary content |
-| `source/nextgen/AudioNextGen/tests/test_audio_nextgen.exe` | asset/data/binary type .exe |
+| `source/engine/client/application/Miff/sample.mif` | MIF sample |
+| `source/engine/client/application/NpcEditor/src/win32/NpcEditor.ico` | Windows icon |
+| `source/engine/client/application/NpcEditor/ui/images/compile.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/console.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/exit.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/new.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/open.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/p4.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/random.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/saveas.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/save.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/templates.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/wearable_add.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/wearable_remove.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/wearable_search.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/zoomhead.bmp` | Bitmap image |
+| `source/engine/client/application/NpcEditor/ui/images/zoomroot.bmp` | Bitmap image |
 
-Not named one by one: four files of the excluded `external/3rd/library/dpvs` that were changed for this port.
+</details>
 
-## Other source variants outside the Classic build (33)
+<details>
+<summary>Particle editor (73)</summary>
 
-The build uses the published sound implementation and its matching combat and music code. The table records earlier versions that remain in the checkout and separate changes that remain excluded. The entries for game, terrain and graphics refer only to the original test variants. No extra checkout is required.
+| Path | Why held |
+| --- | --- |
+| `source/engine/client/application/ParticleEditor/src/win32/ParticleEditor.ico` | Windows icon |
+| `source/engine/client/application/ParticleEditor/ui/images/button_faster.png` | PNG image |
+| `source/engine/client/application/ParticleEditor/ui/images/button_pause.png` | PNG image |
+| `source/engine/client/application/ParticleEditor/ui/images/button_play.png` | PNG image |
+| `source/engine/client/application/ParticleEditor/ui/images/button_restart.png` | PNG image |
+| `source/engine/client/application/ParticleEditor/ui/images/button_slower.png` | PNG image |
+| `source/engine/client/application/ParticleEditor/ui/images/button_stop.png` | PNG image |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_1downarrow` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_align_to_terrain` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_apply_transform` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_back` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_add` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_folder` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_red` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_red_add` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_red_folder` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_red_toolbar` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bookmark_toolbar` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_bottom` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_center_ghosts` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_center_selection` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_console` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_down` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_drop_to_terrain` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_edit` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_editcopy` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_editcut` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_editdelete` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_editpaste` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_fileopen` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_finish` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_fit_ghosts` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_fit_selection` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_forward` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_gear` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_hud` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_random_rotate` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_redo` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_reload` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_revert` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotate_decrement45` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotate_increment45` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotatemode_pitch` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotatemode_roll` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotatemode_yaw` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_rotate_reset` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_start` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_top` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_undo` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_up` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_action_window_new` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_blue` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_blue_open` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_cyan` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_cyan_open` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_green` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_green_open` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_grey` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_grey_open` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_orange` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_orange_open` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_red` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_red_open` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_violet` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_violet_open` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_yellow` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_folder_yellow_open` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_filesys_network` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_mime_document` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/hi16_mime_document2` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/sb_splash` | Binary content |
+| `source/engine/client/application/ParticleEditor/ui/images/splash` | Binary content |
+
+</details>
+
+<details>
+<summary>Quest editor, display settings and shader builder (28)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/engine/client/application/QuestEditor/src/win32/QuestEditor.ico` | Windows icon |
+| `source/engine/client/application/QuestEditor/ui/images/about.png` | PNG image |
+| `source/engine/client/application/QuestEditor/ui/images/cascade.png` | PNG image |
+| `source/engine/client/application/QuestEditor/ui/images/close.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/compile.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/console.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/exit.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/export.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/new.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/open.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/p4.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/random.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/saveas.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/save.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/table.bmp` | Bitmap image |
+| `source/engine/client/application/QuestEditor/ui/images/tile_horizontal.png` | PNG image |
+| `source/engine/client/application/QuestEditor/ui/images/tile.png` | PNG image |
+| `source/engine/client/application/SetBrightnessContrastGamma/res/SetBrightnessContrastGamma.ico` | Windows icon |
+| `source/engine/client/application/ShaderBuilder/src/win32/res/arrowcop.cur` | Windows cursor |
+| `source/engine/client/application/ShaderBuilder/src/win32/res/arrow.cur` | Windows cursor |
+| `source/engine/client/application/ShaderBuilder/src/win32/res/cur00001.cur` | Windows cursor |
+| `source/engine/client/application/ShaderBuilder/src/win32/res/cursor1.cur` | Windows cursor |
+| `source/engine/client/application/ShaderBuilder/src/win32/res/pointer_.cur` | Windows cursor |
+| `source/engine/client/application/ShaderBuilder/src/win32/res/ShaderBuilderDoc.ico` | Windows icon |
+| `source/engine/client/application/ShaderBuilder/src/win32/res/ShaderBuilder.ico` | Windows icon |
+| `source/engine/client/application/ShaderBuilder/src/win32/res/toolbar1.bmp` | Bitmap image |
+| `source/engine/client/application/ShaderBuilder/src/win32/res/Toolbar.bmp` | Bitmap image |
+| `source/engine/client/application/ShaderBuilder/src/win32/res/treeimag.bmp` | Bitmap image |
+
+</details>
+
+<details>
+<summary>Template editor (64)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_1downarrow` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_align_to_terrain` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_apply_transform` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_back` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_add` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_folder` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_red` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_red_add` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_red_folder` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_red_toolbar` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bookmark_toolbar` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_bottom` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_center_ghosts` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_center_selection` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_console` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_down` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_drop_to_terrain` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_edit` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_editcopy` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_editcut` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_editdelete` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_editpaste` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_fileopen` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_finish` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_fit_ghosts` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_fit_selection` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_forward` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_gear` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_hud` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_random_rotate` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_redo` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_reload` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_revert` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotate_decrement45` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotate_increment45` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotatemode_pitch` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotatemode_roll` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotatemode_yaw` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_rotate_reset` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_start` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_top` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_undo` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_up` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_action_window_new` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_blue` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_blue_open` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_cyan` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_cyan_open` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_green` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_green_open` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_grey` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_grey_open` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_orange` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_orange_open` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_red` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_red_open` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_violet` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_violet_open` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_yellow` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_folder_yellow_open` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_filesys_network` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_mime_document` | Binary content |
+| `source/engine/client/application/TemplateEditor/src/shared/ui/images/hi16_mime_document2` | Binary content |
+
+</details>
+
+<details>
+<summary>Terrain editor and texture builder (42)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/engine/client/application/TerrainEditor/src/win32/res/arrow.cur` | Windows cursor |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bitmap1.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bitmap2.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bitmap_d.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bitmapgroup.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bitmap_l.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00001.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00002.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00003.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00004.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00005.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bmp00006.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/bookmark.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/copypoin.cur` | Windows cursor |
+| `source/engine/client/application/TerrainEditor/src/win32/res/cur00001.cur` | Windows cursor |
+| `source/engine/client/application/TerrainEditor/src/win32/res/cursor1.cur` | Windows cursor |
+| `source/engine/client/application/TerrainEditor/src/win32/res/cursor_c.cur` | Windows cursor |
+| `source/engine/client/application/TerrainEditor/src/win32/res/cursor_e.cur` | Windows cursor |
+| `source/engine/client/application/TerrainEditor/src/win32/res/cursor_r.cur` | Windows cursor |
+| `source/engine/client/application/TerrainEditor/src/win32/res/cursor_z.cur` | Windows cursor |
+| `source/engine/client/application/TerrainEditor/src/win32/res/environm.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/floragro.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/fractalgroup.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/litebulb.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/mapview2.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/mapview.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/newname.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/propToolbar.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/shadergr.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/Splsh16.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/temp.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/TerrainEditorDoc.ico` | Windows icon |
+| `source/engine/client/application/TerrainEditor/src/win32/res/terrainEditor.ico` | Windows icon |
+| `source/engine/client/application/TerrainEditor/src/win32/res/toolbar1.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/src/win32/res/Toolbar.bmp` | Bitmap image |
+| `source/engine/client/application/TerrainEditor/terrainEditor.doc` | Binary content |
+| `source/engine/client/application/TextureBuilder/src/win32/res/construc.bmp` | Bitmap image |
+| `source/engine/client/application/TextureBuilder/src/win32/res/drop_no.cur` | Windows cursor |
+| `source/engine/client/application/TextureBuilder/src/win32/res/standard.cur` | Windows cursor |
+| `source/engine/client/application/TextureBuilder/src/win32/res/TextureBuilderDoc.ico` | Windows icon |
+| `source/engine/client/application/TextureBuilder/src/win32/res/TextureBuilder.ico` | Windows icon |
+| `source/engine/client/application/TextureBuilder/src/win32/res/Toolbar.bmp` | Bitmap image |
+
+</details>
+
+<details>
+<summary>Interface builder (59)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/engine/client/application/UiBuilder/hlp/AppExit.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/Bullet.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/CurArw2.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/CurArw4.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/CurHelp.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/EditCopy.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/EditCut.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/EditPast.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/EditUndo.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/FileNew.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/FileOpen.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/FilePrnt.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/FileSave.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/HlpSBar.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/HlpTBar.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/RecFirst.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/RecLast.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/RecNext.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/RecPrev.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/Scmax.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/ScMenu.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/hlp/Scmin.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/res/addprop.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/addsel.cur` | Windows cursor |
+| `source/engine/client/application/UiBuilder/res/alignbot.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/alignhc.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/alignlft.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/alignrt.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/aligntop.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/alignvc.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/app.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/arrow.cur` | Windows cursor |
+| `source/engine/client/application/UiBuilder/res/bottom.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/buttons.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/res/cursor.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/down.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/drawgrid.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/drawsel.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/folder.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/grabhand.cur` | Windows cursor |
+| `source/engine/client/application/UiBuilder/res/icon1.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/lock.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/p4.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/play.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/refresh.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/remprop.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/remsel.cur` | Windows cursor |
+| `source/engine/client/application/UiBuilder/res/reset.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/sizehigh.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/sizewide.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/snapgrid.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/Toolbar.bmp` | Bitmap image |
+| `source/engine/client/application/UiBuilder/res/tooltip.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/top.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/UiBuilder.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/up.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/viewimag.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/zoomin.ico` | Windows icon |
+| `source/engine/client/application/UiBuilder/res/zoomout.ico` | Windows icon |
+
+</details>
+
+<details>
+<summary>Model, IFF and world snapshot viewers (16)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/engine/client/application/Viewer/src/win32/res/bitmap1.bmp` | Bitmap image |
+| `source/engine/client/application/Viewer/src/win32/res/bitmap_l.bmp` | Bitmap image |
+| `source/engine/client/application/Viewer/src/win32/res/fixbar.bmp` | Bitmap image |
+| `source/engine/client/application/Viewer/src/win32/res/hardpoint.bmp` | Bitmap image |
+| `source/engine/client/application/Viewer/src/win32/res/mainfram.bmp` | Bitmap image |
+| `source/engine/client/application/Viewer/src/win32/res/object.bmp` | Bitmap image |
+| `source/engine/client/application/Viewer/src/win32/res/viewerDoc.ico` | Windows icon |
+| `source/engine/client/application/Viewer/src/win32/res/viewer.ico` | Windows icon |
+| `source/engine/client/application/ViewIff/src/win32/res/bitmap1.bmp` | Bitmap image |
+| `source/engine/client/application/ViewIff/src/win32/res/IffDoc.ico` | Windows icon |
+| `source/engine/client/application/ViewIff/src/win32/res/Toolbar.bmp` | Bitmap image |
+| `source/engine/client/application/ViewIff/src/win32/res/viewiff.ico` | Windows icon |
+| `source/engine/client/application/WorldSnapshotViewer/src/win32/res/bitmap1.bmp` | Bitmap image |
+| `source/engine/client/application/WorldSnapshotViewer/src/win32/res/Toolbar.bmp` | Bitmap image |
+| `source/engine/client/application/WorldSnapshotViewer/src/win32/res/WorldSnapshotDoc.ico` | Windows icon |
+| `source/engine/client/application/WorldSnapshotViewer/src/win32/res/WorldSnapshotViewer.ico` | Windows icon |
+
+</details>
+
+<details>
+<summary>Shared debugging, export, hashing and string tools (7)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/engine/shared/application/AddressToLine/DbgHelp.Lib` | Compiled library |
+| `source/engine/shared/application/CoreWeaponExporterTool/build/win32/VTune/WeaponExporterTool.vpj` | Binary content |
+| `source/engine/shared/application/hash_plugin/hash_plugin.aps` | Binary content |
+| `source/engine/shared/application/hash_plugin/res/TBarLrge.bmp` | Bitmap image |
+| `source/engine/shared/application/hash_plugin/res/TBarMedm.bmp` | Bitmap image |
+| `source/engine/shared/application/StringFileTool/src/win32/res/bitmap1.bmp` | Bitmap image |
+| `source/engine/shared/application/StringFileTool/src/win32/res/StringFileTool.ico` | Windows icon |
+
+</details>
+
+### Libraries and utilities
+
+<details>
+<summary>libxml and libxml2 (49)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/external/3rd/library/libxml2-2.6.7.win32/lib/libxml2-win32-debug.lib` | Compiled library |
+| `source/external/3rd/library/libxml2-2.6.7.win32/lib/libxml2-win32-release.lib` | Compiled library |
+| `source/external/3rd/library/libxml/c14n.lo` | Binary content |
+| `source/external/3rd/library/libxml/catalog.lo` | Binary content |
+| `source/external/3rd/library/libxml/debugXML.lo` | Binary content |
+| `source/external/3rd/library/libxml/DOCBparser.lo` | Binary content |
+| `source/external/3rd/library/libxml/encoding.lo` | Binary content |
+| `source/external/3rd/library/libxml/entities.lo` | Binary content |
+| `source/external/3rd/library/libxml/error.lo` | Binary content |
+| `source/external/3rd/library/libxml/globals.lo` | Binary content |
+| `source/external/3rd/library/libxml/hash.lo` | Binary content |
+| `source/external/3rd/library/libxml/HTMLparser.lo` | Binary content |
+| `source/external/3rd/library/libxml/HTMLtree.lo` | Binary content |
+| `source/external/3rd/library/libxml/.libs/libxml2.a` | Static library |
+| `source/external/3rd/library/libxml/.libs/libxml2.so` | Shared library |
+| `source/external/3rd/library/libxml/.libs/libxml2.so.2` | Binary content |
+| `source/external/3rd/library/libxml/.libs/libxml2.so.2.4.28` | Binary content |
+| `source/external/3rd/library/libxml/list.lo` | Binary content |
+| `source/external/3rd/library/libxml/nanoftp.lo` | Binary content |
+| `source/external/3rd/library/libxml/nanohttp.lo` | Binary content |
+| `source/external/3rd/library/libxml/parserInternals.lo` | Binary content |
+| `source/external/3rd/library/libxml/parser.lo` | Binary content |
+| `source/external/3rd/library/libxml/SAX.lo` | Binary content |
+| `source/external/3rd/library/libxml/testAutomata` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/testC14N` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/testDocbook` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/testHTML` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/testRegexp` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/testSAX` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/testSchemas` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/testThreads` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/testURI` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/testXPath` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/threads.lo` | Binary content |
+| `source/external/3rd/library/libxml/tree.lo` | Binary content |
+| `source/external/3rd/library/libxml/uri.lo` | Binary content |
+| `source/external/3rd/library/libxml/valid.lo` | Binary content |
+| `source/external/3rd/library/libxml/xinclude.lo` | Binary content |
+| `source/external/3rd/library/libxml/xlink.lo` | Binary content |
+| `source/external/3rd/library/libxml/xmlcatalog` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/xmlIO.lo` | Binary content |
+| `source/external/3rd/library/libxml/xmllint` | Generated wrapper with a machine-specific build path |
+| `source/external/3rd/library/libxml/xmlmemory.lo` | Binary content |
+| `source/external/3rd/library/libxml/xmlregexp.lo` | Binary content |
+| `source/external/3rd/library/libxml/xmlschemas.lo` | Binary content |
+| `source/external/3rd/library/libxml/xmlschemastypes.lo` | Binary content |
+| `source/external/3rd/library/libxml/xmlunicode.lo` | Binary content |
+| `source/external/3rd/library/libxml/xpath.lo` | Binary content |
+| `source/external/3rd/library/libxml/xpointer.lo` | Binary content |
+
+</details>
+
+<details>
+<summary>PCRE, STLport and TinyXML (29)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/external/3rd/library/pcre/4.1/win32/lib/libpcre.a` | Static library |
+| `source/external/3rd/library/stlport453/lib/win32/stlport_vc6_static.lib` | Compiled library |
+| `source/external/3rd/library/stlport453/lib/win32/stlport_vc6_stldebug_static.lib` | Compiled library |
+| `source/external/3rd/library/stlport453/lib/win32/stlport_vc71_static.lib` | Compiled library |
+| `source/external/3rd/library/stlport453/lib/win32/stlport_vc71_stldebug_static.lib` | Compiled library |
+| `source/external/3rd/library/stlport453/lib/win32/stlport_vc7_static.lib` | Compiled library |
+| `source/external/3rd/library/stlport453/lib/win32/stlport_vc7_stldebug_static.lib` | Compiled library |
+| `source/external/3rd/library/stlport453/src/mwerks_prj/libstlport_Data/CWSettingsWindows.stg` | Binary content |
+| `source/external/3rd/library/tinyxml/build/win32/tinyxml_STL.lib` | Compiled library |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlAttribute.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlBase.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlComment.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlDeclaration.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlDocument.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlElement.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlNode.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlPrinter.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlText.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlUnknown.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/classTiXmlVisitor.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/doxygen.png` | PNG image |
+| `source/external/3rd/library/tinyxml/docs/tab_b.gif` | GIF image |
+| `source/external/3rd/library/tinyxml/docs/tab_l.gif` | GIF image |
+| `source/external/3rd/library/tinyxml/docs/tab_r.gif` | GIF image |
+| `source/external/3rd/library/tinyxml/lib/tinyxmld.lib` | Compiled library |
+| `source/external/3rd/library/tinyxml/lib/tinyxmld_STL.lib` | Compiled library |
+| `source/external/3rd/library/tinyxml/lib/tinyxml.lib` | Compiled library |
+| `source/external/3rd/library/tinyxml/lib/tinyxml_STL.lib` | Compiled library |
+| `source/external/3rd/library/tinyxml/src/utf8test.gif` | GIF image |
+
+</details>
+
+<details>
+<summary>UDP, Vivox, zlib, network simulation and localization (6)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/external/3rd/library/udplibrary/UdpLibrary.doc` | Binary content |
+| `source/external/3rd/library/vivoxSharedWrapper/lib/vivoxSharedWrapper_Debug.lib` | Compiled library |
+| `source/external/3rd/library/vivoxSharedWrapper/lib/vivoxSharedWrapper_Release.lib` | Compiled library |
+| `source/external/3rd/library/zlib/lib/win32/zlib.lib` | Compiled library |
+| `source/external/ours/application/LagOMatic/LagUI/App.ico` | Windows icon |
+| `source/external/ours/application/LocalizationTool/src/win32/LocalizationTool.ico` | Windows icon |
+
+</details>
+
+### Game applications and tests
+
+<details>
+<summary>Launcher, setup, client and support tools (4)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/game/client/application/LaunchMeFirst/res/LaunchMeFirst.ico` | Windows icon |
+| `source/game/client/application/SwgClientSetup/src/win32/res/SwgClientSetup.ico` | Windows icon |
+| `source/game/client/application/SwgClient/src/win32/swg.ico` | Windows icon |
+| `source/game/client/application/SwgCsTool/src/win32/App.ico` | Windows icon |
+
+</details>
+
+<details>
+<summary>SwgGodClient (67)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_1downarrow` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_align_to_terrain` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_apply_transform` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_back` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_add` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_folder` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_red` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_red_add` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_red_folder` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_red_toolbar` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bookmark_toolbar` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_bottom` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_center_ghosts` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_center_selection` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_console` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_down` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_drop_to_terrain` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_edit` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_editcopy` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_editcut` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_editdelete` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_editpaste` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_fileopen` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_finish` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_fit_ghosts` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_fit_selection` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_forward` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_gear` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_hud` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_random_rotate` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_redo` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_reload` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_revert` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotate_decrement45` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotate_increment45` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotatemode_pitch` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotatemode_roll` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotatemode_yaw` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_rotate_reset` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_start` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_top` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_undo` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_up` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_action_window_new` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_blue` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_blue_open` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_cyan` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_cyan_open` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_green` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_green_open` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_grey` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_grey_open` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_orange` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_orange_open` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_red` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_red_open` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_violet` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_violet_open` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_yellow` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_folder_yellow_open` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_filesys_network` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_mime_document` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/hi16_mime_document2` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/sb_splash` | Binary content |
+| `source/game/client/application/SwgGodClient/src/shared/ui/images/splash` | Binary content |
+| `source/game/client/application/SwgGodClient/src/SwgGodClient.ico` | Windows icon |
+
+</details>
+
+<details>
+<summary>Headless client (2)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/game/client/application/SwgHeadlessClient/src/win32/icon1.ico` | Windows icon |
+| `source/game/client/application/SwgHeadlessClient/src/win32/icon2.ico` | Windows icon |
+
+</details>
+
+<details>
+<summary>Server tools for content, conversations, crafting and space (29)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/game/server/application/SwgContentBuilder/src/win32/res/SwgContentBuilder.ico` | Windows icon |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/arrow.cur` | Windows cursor |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/bitmap1.bmp` | Bitmap image |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/bitmap_c.bmp` | Bitmap image |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/bmp00004.bmp` | Bitmap image |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/childfra.bmp` | Bitmap image |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/conversa.bmp` | Bitmap image |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/copypoin.cur` | Windows cursor |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/mg_cur.cur` | Windows cursor |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/mg_icons.bmp` | Bitmap image |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/SwgConversationEditorDoc.ico` | Windows icon |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/SwgConversationEditor.ico` | Windows icon |
+| `source/game/server/application/SwgConversationEditor/src/win32/res/Toolbar.bmp` | Bitmap image |
+| `source/game/server/application/SwgDraftSchematicEditor/src/win32/res/bitmap1.bmp` | Bitmap image |
+| `source/game/server/application/SwgDraftSchematicEditor/src/win32/res/bitmap_d.bmp` | Bitmap image |
+| `source/game/server/application/SwgDraftSchematicEditor/src/win32/res/SwgDraftSchematicEditorDoc.ico` | Windows icon |
+| `source/game/server/application/SwgDraftSchematicEditor/src/win32/res/SwgDraftSchematicEditor.ico` | Windows icon |
+| `source/game/server/application/SwgDraftSchematicEditor/src/win32/res/Toolbar.bmp` | Bitmap image |
+| `source/game/server/application/SwgSchematicXmlParser/docs/Crafting Schematics.vsd` | Binary content |
+| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/bitmap1.bmp` | Bitmap image |
+| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/bitmap_d.bmp` | Bitmap image |
+| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/SwgSpaceQuestEditorDoc.ico` | Windows icon |
+| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/SwgSpaceQuestEditor.ico` | Windows icon |
+| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/toolbar1.bmp` | Bitmap image |
+| `source/game/server/application/SwgSpaceQuestEditor/src/win32/res/Toolbar.bmp` | Bitmap image |
+| `source/game/server/application/SwgSpaceZoneEditor/src/win32/res/bitmap1.bmp` | Bitmap image |
+| `source/game/server/application/SwgSpaceZoneEditor/src/win32/res/SwgSpaceZoneEditorDoc.ico` | Windows icon |
+| `source/game/server/application/SwgSpaceZoneEditor/src/win32/res/SwgSpaceZoneEditor.ico` | Windows icon |
+| `source/game/server/application/SwgSpaceZoneEditor/src/win32/res/Toolbar.bmp` | Bitmap image |
+
+</details>
+
+<details>
+<summary>Animation and audio test binaries (7)</summary>
+
+| Path | Why held |
+| --- | --- |
+| `source/nextgen/AnimationNextGen/tests/compile_shaders_d3dx.exe` | Executable |
+| `source/nextgen/AnimationNextGen/tests/test_animation_nextgen` | Binary content |
+| `source/nextgen/AudioNextGen/catalog/test_audio_catalog` | Binary content |
+| `source/nextgen/AudioNextGen/catalog/test_audio_catalog.exe` | Executable |
+| `source/nextgen/AudioNextGen/tests/libmock_openal.so` | Shared library |
+| `source/nextgen/AudioNextGen/tests/test_audio_nextgen` | Binary content |
+| `source/nextgen/AudioNextGen/tests/test_audio_nextgen.exe` | Executable |
+
+</details>
+
+## Source history (33)
+
+The original inventory dates to December 22, 2026. Classic builds with
+the [published audio implementation](replacement/clientAudio/) and its
+matching combat and music code. The records below distinguish earlier
+source that remains in the checkout from proposed files that stayed out.
+
+The final three paths refer to test copies of the game and graphics
+code. Their published counterparts live in `source/`.
+
+<details>
+<summary>Audio interfaces, configuration and playback (12)</summary>
 
 | Path | State |
-|---|---|
-| `patches/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |
-| `platform/engine/client/library/clientAudio/src/win32/Audio.cpp` | sound repairs: earlier version published |
-| `platform/engine/client/library/clientAudio/src/win32/GameAudio.cpp` | sound repairs: earlier version published |
-| `platform/engine/client/library/clientAudio/src/win32/GameAudio.h` | sound repairs: earlier version published |
-| `platform/engine/client/library/clientAudio/src/win32/GameAudioWebAudio.cpp` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/Audio.cpp` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/Audio.h` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/ConfigClientAudio.cpp` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/ConfigClientAudio.h` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/GameAudio.cpp` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/GameAudio.h` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/GameAudioWebAudio.cpp` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/KeptSounds.h` | sound repairs: new file, not added |
-| `source/engine/client/library/clientAudio/src/win32/KeptSounds.inl` | sound repairs: new file, not added |
-| `source/engine/client/library/clientAudio/src/win32/LongSounds.h` | sound repairs: new file, not added |
-| `source/engine/client/library/clientAudio/src/win32/LongSounds.inl` | sound repairs: new file, not added |
-| `source/engine/client/library/clientAudio/src/win32/RoomEcho.h` | sound repairs: new file, not added |
-| `source/engine/client/library/clientAudio/src/win32/SampleCacheEntry.cpp` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/SampleCacheEntry.h` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/ShortSounds.h` | sound repairs: new file, not added |
-| `source/engine/client/library/clientAudio/src/win32/ShortSounds.inl` | sound repairs: new file, not added |
-| `source/engine/client/library/clientAudio/src/win32/Sound2.cpp` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/Sound2.h` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/Sound2d.cpp` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/Sound2d.h` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/SoundTemplateList.cpp` | sound repairs: earlier version published |
-| `source/engine/client/library/clientAudio/src/win32/SoundTemplateList.h` | sound repairs: earlier version published |
-| `source/engine/client/library/clientGame/src/shared/combat/CombatEffectsManager.cpp` | needs the sound repairs: earlier version published |
-| `source/engine/client/library/clientGame/src/shared/combat/CombatEffectsManager.h` | needs the sound repairs: earlier version published |
-| `source/engine/client/library/clientGame/src/shared/scene/GameMusicManager.cpp` | needs the sound repairs: earlier version published |
-| `patches/engine/client/library/clientGame/src/shared/core/Game.cpp` | held (undecided QA control); changed in the current build |
-| `platform/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp` | held (undecided QA control); changed in the current build |
-| `platform/engine/client/library/clientGraphics/src/win32/Graphics.cpp` | held (undecided QA control); changed in the current build |
+| --- | --- |
+| `patches/engine/client/library/clientAudio/src/win32/Audio.h` | Earlier audio source published |
+| `platform/engine/client/library/clientAudio/src/win32/Audio.cpp` | Earlier audio source published |
+| `platform/engine/client/library/clientAudio/src/win32/GameAudio.cpp` | Earlier audio source published |
+| `platform/engine/client/library/clientAudio/src/win32/GameAudio.h` | Earlier audio source published |
+| `platform/engine/client/library/clientAudio/src/win32/GameAudioWebAudio.cpp` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/Audio.cpp` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/Audio.h` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/ConfigClientAudio.cpp` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/ConfigClientAudio.h` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/GameAudio.cpp` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/GameAudio.h` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/GameAudioWebAudio.cpp` | Earlier audio source published |
+
+</details>
+
+<details>
+<summary>Sound lifetimes, sample caching and templates (15)</summary>
+
+| Path | State |
+| --- | --- |
+| `source/engine/client/library/clientAudio/src/win32/KeptSounds.h` | Proposed audio file excluded |
+| `source/engine/client/library/clientAudio/src/win32/KeptSounds.inl` | Proposed audio file excluded |
+| `source/engine/client/library/clientAudio/src/win32/LongSounds.h` | Proposed audio file excluded |
+| `source/engine/client/library/clientAudio/src/win32/LongSounds.inl` | Proposed audio file excluded |
+| `source/engine/client/library/clientAudio/src/win32/RoomEcho.h` | Proposed audio file excluded |
+| `source/engine/client/library/clientAudio/src/win32/SampleCacheEntry.cpp` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/SampleCacheEntry.h` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/ShortSounds.h` | Proposed audio file excluded |
+| `source/engine/client/library/clientAudio/src/win32/ShortSounds.inl` | Proposed audio file excluded |
+| `source/engine/client/library/clientAudio/src/win32/Sound2.cpp` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/Sound2.h` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/Sound2d.cpp` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/Sound2d.h` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/SoundTemplateList.cpp` | Earlier audio source published |
+| `source/engine/client/library/clientAudio/src/win32/SoundTemplateList.h` | Earlier audio source published |
+
+</details>
+
+<details>
+<summary>Combat effects and music (3)</summary>
+
+| Path | State |
+| --- | --- |
+| `source/engine/client/library/clientGame/src/shared/combat/CombatEffectsManager.cpp` | needs the sound repairs, earlier version published |
+| `source/engine/client/library/clientGame/src/shared/combat/CombatEffectsManager.h` | needs the sound repairs, earlier version published |
+| `source/engine/client/library/clientGame/src/shared/scene/GameMusicManager.cpp` | needs the sound repairs, earlier version published |
+
+</details>
+
+<details>
+<summary>Game and graphics test copies (3)</summary>
+
+| Path | State |
+| --- | --- |
+| `patches/engine/client/library/clientGame/src/shared/core/Game.cpp` | held (undecided QA control), changed in the current build |
+| `platform/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp` | held (undecided QA control), changed in the current build |
+| `platform/engine/client/library/clientGraphics/src/win32/Graphics.cpp` | held (undecided QA control), changed in the current build |
+
+</details>
+
+---
+
+[← Shaders](graphics/webgl/README.md)  ·  [Contents](../docs/README.md)  ·  [Commands →](../docs/TOOLS-CLI-REFERENCE.md)

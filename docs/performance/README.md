@@ -1,10 +1,14 @@
+<a href="../README.md"><picture>
+  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
+  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
+</picture></a><br>
+<img src="../assets/starport.webp" width="100%" alt="A passage drawn in fine blue lines opens onto a crowded, sunlit starport.">
+
+[Field guide](../README.md)  /  Eight chapters
+
 # Inside the port
 
-[Project home](../../README.md) · [Documentation](../README.md) · [Native vs. web](desktop-and-web.md) · [Measure a session](measurements.md)
-
 **A frame at 60 FPS has a 16.67 ms budget.** Turn toward a crowded starport and the client must draw what’s ready while requesting missing models from disk.
-
-![Concept illustration of a wireframe passage opening onto a sunlit starport market](../assets/starport.webp)
 
 ## From input to display
 
@@ -53,4 +57,6 @@ One 3840 × 2160 image with four bytes per pixel occupies **31.64 MiB**. Read it
 | The average FPS looks fine but motion catches | [Frame intervals and slow frames](measurements.md) |
 | Sound starts late or a reply lags | [Packet timing](network-and-audio.md#find-the-source-of-a-delay) and [audio buffering](network-and-audio.md#separate-block-size-from-playback-time) |
 
-**Next** · [From desktop C++ to a browser tab →](runtime.md)
+---
+
+[← Support](../PARITY.md)  ·  [Contents](../README.md)  ·  [Native and web →](desktop-and-web.md)

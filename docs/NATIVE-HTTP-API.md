@@ -1,96 +1,124 @@
+<a href="README.md"><picture>
+  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
+  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
+</picture></a><br>
+<img src="assets/gateway.webp" width="100%" alt="A ring-shaped hatch opens onto a planet at sunrise.">
+
+[Field guide](README.md)  /  Reference
+
 # Classic gateway API
 
-[Documentation](README.md) · [Project home](../README.md) · [Inside the port](performance/README.md)
+**Poll `GET /native/status.json` to [check readiness](#check-readiness).** Calling `GET /native/config.json` without a launch ID can change the active launch.
 
-The local gateway serves the Classic WebAssembly client, reads your installation and relays game traffic. To play, follow [Build Classic](../README.md) and [Playing and settings](PLAYING.md). Use this page to inspect a launch or work on the gateway.
-
-[Check readiness](#check-readiness) · [Start a session](#start-a-session) · [Read game files](#archive-protocol-nativearchive) · [Diagnose a failure](#diagnose-a-failure) · [Relay](#websocket-udp-relay-udp) · [Optional diagnostics](#optional-diagnostics)
+[Start a session](#start-a-session) · [Inspect a launch](#read-the-launch-snapshot) · [Read game files](#archive-protocol-nativearchive) · [Look up an error](#diagnose-a-failure) · [Relay](#websocket-udp-relay-udp) · [Diagnostics](#optional-diagnostics)
 
 ## Check readiness
 
-After building, run `npm run classic` from the repository root. Open the printed address, normally `http://127.0.0.1:8787/`. If you set `SWG_WEB_PORT`, use that port throughout.
-
-The command loads `SwgClient.mjs` and `SwgClient.wasm` from `native-app/`. For another build, use `node server.js --native-app <dir>`. With no flag, `node server.js` reads `SWG_NATIVE_APP`. Choose the installation containing `client.cfg` separately on the start page.
-
-These two reads leave the active launch unchanged.
+After [building Classic](../README.md), run `npm run classic` from the repository root. Use the printed address, normally `http://127.0.0.1:8787/`. Replace `8787` below if you set `SWG_WEB_PORT`. Both requests leave the launch unchanged.
 
 ```sh
 curl -fsS http://127.0.0.1:8787/api/target
 curl -fsS http://127.0.0.1:8787/native/status.json
 ```
 
-- **`GET /api/target`** returns the gateway defaults. Look for `"native": "/native/"`. Without a configured build, `/native/` and its subroutes return `404`.
-- **`GET /native/status.json`** returns `ready`, `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace`, `archivesConfigured` and `udp`. If `ready` is false, check the installation. `archivesConfigured` indicates the archive service is configured. The manifest request checks the files.
-- Use status for polling. **`GET /native/config.json` can change the active launch.** Avoid copying local addresses, file names or raw responses into public reports.
+1. In `GET /api/target`, look for `"native": "/native/"` alongside the gateway defaults. Without a configured build, `/native/` and its subroutes return `404`.
+2. In `GET /native/status.json`, check `ready`. If false, choose the installation containing `client.cfg` on the [start page](PLAYING.md).
+3. Check `archivesConfigured`. It confirms the service is configured. The [manifest request](#get-nativearchivemanifest) checks the actual files.
+
+Status also returns `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace` and `udp`. Keep local paths, addresses and raw responses out of public reports.
+
+<details>
+<summary>Point the gateway at a different build</summary>
+
+`npm run classic` serves `SwgClient.mjs` and `SwgClient.wasm` from `native-app/`. Use `node server.js --native-app <dir>` for another build. Without that flag, `node server.js` reads `SWG_NATIVE_APP`. The [build directory](#load-the-compiled-client-nativeapp-file) is separate from the installation you choose on the start page.
+
+</details>
 
 ## Start a session
 
-`GET /` serves the setup page. Its JSON POSTs require the exact loopback origin, `Content-Type: application/json` and at most 2 KiB for the requests below. Use the page for account and server changes. See [request checks](SECURITY-ISOLATION.md#request-checks).
-
-| Request | Purpose |
-| --- | --- |
-| `POST /api/game-files` | Inspect, choose or recheck the installation |
-| `GET /api/select-server` | Read `selected`, `blocked` and any `refused` reason |
-| `POST /api/select-server` | Set or clear the login override |
-| `POST /api/allow-server` | Approve one eligible game server address |
-| `POST /api/native-sign-in` | Pass the account details to Classic once |
+`GET /` serves the start page. Use it to change the folder, server or account. Its POST requests below require the exact loopback origin, `Content-Type: application/json` and a body of at most 2 KiB. See [request checks](SECURITY-ISOLATION.md#request-checks).
 
 ### Choose a folder
 
-Send an `action` of `status`, `choose` or `recheck`. With `browse` or `use`, also supply `folder`. Inspect `ready`, `issue` and `missing` even on `200`. Responses can contain local paths.
+`POST /api/game-files` accepts one `action`. A `200` response can still report a problem. Check `ready`, `issue` and `missing` before starting the game.
+
+| Action | Request |
+| --- | --- |
+| `status`, `choose` or `recheck` | Send only `action`. |
+| `browse` or `use` | Also send `folder`. Only Windows accepts an empty `folder` for the drive list with `browse`. |
 
 ### Choose a server
 
-With no override, Classic uses the installation’s login settings. To change the choice, leave the game first. Send `token` with either `target` containing `host` and UDP `port` (1–65,535), or `clear` set to true. A change invalidates the launch snapshot.
+`GET /api/select-server` returns `selected`, `blocked` and any `refused` reason. With no override, Classic reads the installation’s login settings. Leave the game before switching servers. A change invalidates the launch snapshot.
 
-`selected` can be null or contain `host`, `ip`, `port` and optional `named` or `connectionIp`. For approval, send `token` and `host` matching `blocked.ip`. This replaces the single `connectionIp` and updates the relay.
+<details>
+<summary>Set, clear or approve an address</summary>
 
-The start page supplies a single-use token valid for ten minutes. Use `nextToken` for the next server change. After `403 token`, reload `/`.
+The start page supplies a single-use `token` valid for ten minutes. Send it with each change and use the returned `nextToken` for the next request. After `403 token`, reload `/`.
+
+- To **set an override**, send `POST /api/select-server` with `token` and a `target` containing `host` and UDP `port` (1–65,535).
+- To **clear the override**, send the same request with `token` and `clear` set to `true`. Clearing the input boxes alone leaves a previous selection active.
+- To **approve an address**, send `POST /api/allow-server` with `token` and `host` matching `blocked.ip`. Approval replaces the single `connectionIp` and updates the relay.
+
+`selected` is either `null` or an object with `host`, `ip`, `port` and optional `named` or `connectionIp`. The relay also checks [server replies](SECURITY-ISOLATION.md#where-game-traffic-can-go) during play.
+
+</details>
 
 ### Sign in
 
-With an account name, the start page sends `username` and `password` to the gateway, then opens `/native/#sign-in`. The gateway holds one pending sign-in in memory. The game page can collect it once within five minutes. A missing or expired sign-in returns `{}`. Leave account details out of URLs and logs.
+With an account name, the start page sends `username` and `password` to `POST /api/native-sign-in` and opens `/native/#sign-in`. The gateway holds **one pending sign-in for five minutes**. The game page can collect it once. Missing or expired details return `{}`. Keep account details out of URLs and logs.
 
 ## Read the launch snapshot
 
-`GET /native` redirects to `/native/` with `308`. The [boot module](../public/native/boot.mjs) keeps reads for one launch together.
+`GET /native` redirects to `/native/` with `308`. The [boot module](../public/native/boot.mjs) uses one `bootId` to keep these requests together.
 
-1. Send `GET /native/config.json`. Before folder selection the response is `{"ready":false,"edition":null,"profileNamespace":null}`.
-2. Keep the returned `bootId`. Send it as `X-SWG-Boot` on the manifest and configuration reads. Load the entry script and its WebAssembly companion.
-3. Probe `GET /native/config.json` with that same header before starting the game. A probe never commits a new launch. If `bootId` is missing or changed, discard the partial launch and reload.
+1. **Start the launch** with `GET /native/config.json` and no `X-SWG-Boot` header. Before folder selection the response is `{"ready":false,"edition":null,"profileNamespace":null}`.
+2. **Load the manifest and settings** with the returned `bootId` in `X-SWG-Boot`. Load the entry script and its WebAssembly companion.
+3. **Confirm the selection** by repeating `GET /native/config.json` with `X-SWG-Boot` before launching. This probe never commits a new launch. Even a `200` can omit `bootId`. If it is missing or changed, discard the partial launch and reload.
 
-| Ready response field | Type | Meaning |
+<details>
+<summary>Read the fields of a ready launch</summary>
+
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `ready`, `archives` | booleans | Folder readiness and archive service availability. |
-| `edition`, `profileNamespace` | strings | `source` and a [folder-specific profile](SECURITY-ISOLATION.md#classic-startup-files-and-browser-profiles). |
-| `entry`, `present` | strings | `SwgClient.mjs` and `draw` by default. |
-| `cfgs`, `args` | string arrays | Settings names and arguments, normally `["--"]`. |
+| `ready`, `archives` | booleans | Folder ready and archive service configured |
+| `edition`, `profileNamespace` | strings | `source` and the [folder profile](SECURITY-ISOLATION.md#classic-startup-files-and-browser-profiles) |
+| `entry`, `present` | strings | `SwgClient.mjs` and `draw` by default |
+| `cfgs`, `args` | string arrays | Settings names and launch arguments, normally `["--"]` |
 | `udp` | URL | `ws://127.0.0.1:<port>/udp` |
-| `bootId` | 32 lowercase hex digits | Identifies the committed settings for this launch. |
-| `memory64` | optional `true` | The gateway detected shared 64-bit memory. |
-| `selectedServer` | optional object | Resolved IPv4 address in `host` and a UDP `port`. |
-| `udpAllow` | optional list | Configured ranges or selected and approved `/32` addresses. |
+| `bootId` | 32 lowercase hex digits | Committed launch ID |
+| `memory64` | optional `true` | Shared 64-bit memory detected |
+| `selectedServer` | optional object | Resolved IPv4 address in `host` and UDP `port` |
+| `udpAllow` | optional list | Configured ranges or selected and approved `/32` addresses |
 
-The relay also checks [server replies](SECURITY-ISOLATION.md#where-game-traffic-can-go) while the game runs.
+The [launch fingerprint](../lib/native-app.js#L936-L941) includes `[profileNamespace, args, wasmStamp, …]`, any server choice and the settings names and hashes. A change produces a new `bootId` on the next launch. The initial response can also include `X-SWG-Entry-Tag` for the entry script.
 
-The gateway compares `[profileNamespace, args, wasmStamp, …]`, any server choice and the names and hashes of the settings. A change produces a new `bootId` on the next launch. `X-SWG-Entry-Tag` identifies the entry script when available.
+</details>
 
 ### Read settings
 
-`GET /native/cfg/<name>` returns a listed file as text. Use the exact name from `cfgs`. A chosen server overrides login settings in memory and can add `login.cfg`. The gateway leaves your installation unchanged.
+`GET /native/cfg/<name>` returns text. Use the exact name in `cfgs`. A selected server can add or override `login.cfg` in memory. The installation stays unchanged.
 
 | Request | Result |
 | --- | --- |
 | No `Range` | `200` with the whole file |
 | `bytes=a-b`, `bytes=a-` or `bytes=-n` | `206` with `Content-Range` |
-| Unlisted file or stale launch | `404` for missing, `409` for a selection mismatch |
+| Missing file | `404` |
+| Selection mismatch | `409` |
 | Invalid or unsatisfiable range | `416` with `Content-Range: bytes */<length>` |
 
 ## Archive protocol (`/native/archive/*`)
 
+Send `X-SWG-Archive: range-v1` on **both** requests. The manifest lists file IDs. Each subsequent read returns one slice of one file.
+
 ### `GET /native/archive/manifest`
 
-Send `X-SWG-Archive: range-v1` without `Range`. Include `X-SWG-Boot` to check the current launch. Here is a sample `200` response with invented names and IDs.
+Send `X-SWG-Boot` to check the launch. Omit `Range`. In the `200` response, find the archive in `files` or a [loose resource](SECURITY-ISOLATION.md#loose-game-resources) in `playerFiles`. A loose file takes precedence over an archive member with the same name.
+
+<details>
+<summary>Inspect a sample manifest and check the limits</summary>
+
+This example uses invented names and IDs.
 
 ```json
 {
@@ -114,14 +142,16 @@ Send `X-SWG-Archive: range-v1` without `Range`. Include `X-SWG-Boot` to check th
 }
 ```
 
-- `files` contains 1–512 archives. Each entry has a `priority` of null or 0–99 and a size of 36 to 2,147,483,647 bytes. Classic reads whole tables of contents up to 16 MiB.
-- Archive names are flat and lowercase. A `.tre` or `.toc` stem starts with a letter, digit or underscore. It can contain up to 91 letters, digits, underscores, dots or hyphens. Consecutive dots are forbidden.
-- `playerFiles` appears only for eligible [loose resources](SECURITY-ISOLATION.md#loose-game-resources). Those resources take precedence over archive members. Each ID is unique across both lists.
-- Optional `X-SWG-Game-Files` carries URI-encoded JSON with diagnostic notes, up to 20 names per list. Treat the header as local data.
+- `files` contains 1–512 archives of 36–2,147,483,647 bytes each. A direct mount has `priority` 0–99. An indirect entry has `null`. Classic reads whole tables of contents up to 16 MiB.
+- Each `.tre` or `.toc` has a flat lowercase name. Its stem may contain up to 91 letters, digits, underscores, dots or hyphens. Start with a letter, digit or underscore. Consecutive dots are invalid.
+- `playerFiles` appears only for eligible loose resources. IDs are unique across both lists.
+- The optional `X-SWG-Game-Files` header carries URI-encoded JSON with local diagnostics, up to 20 names per list.
+
+</details>
 
 ### `GET /native/archive/<id>`
 
-Use the **opaque ID** from the manifest. Request one inclusive range of 1–524,288 bytes. Both offsets must fall within the file. This request reads the first 36 bytes of the sample archive.
+Use the **opaque ID** from the manifest. Provide both offsets in a single inclusive `Range` of 1–524,288 bytes. Both offsets must fall inside the file. For example, the first 36 bytes of the sample archive use offsets 0 through 35.
 
 ```http
 GET /native/archive/0123456789abcdef0123456789abcdef HTTP/1.1
@@ -130,7 +160,7 @@ X-SWG-Archive: range-v1
 Range: bytes=0-35
 ```
 
-The gateway returns the bytes after these response headers.
+Expect these headers followed by the 36 bytes.
 
 ```http
 HTTP/1.1 206 Partial Content
@@ -140,36 +170,38 @@ Content-Range: bytes 0-35/4096
 Content-Length: 36
 ```
 
-`X-SWG-Boot` checks apply to the manifest and settings. Byte reads identify the file version by ID.
+`X-SWG-Boot` applies to the manifest and settings. The file ID identifies the version for byte reads. [Asset streaming](performance/asset-streaming.md#recover-after-a-gateway-restart) explains when old IDs can still resolve.
 
 ## Diagnose a failure
 
-| Symptom | What to check |
+Check the route and the response body together. Archive errors can have an empty body.
+
+| Response | Next step |
 | --- | --- |
 | `400 invalid` | Check the body and remove duplicate headers. |
-| `405 method` | Use GET on native routes except for `POST /native/perf`. |
 | `403 origin` | Open `/` at the printed address and port. |
-| Empty `403` on an archive request | Check the spelling and value of `X-SWG-Archive`. |
-| `404` for an ID | Refresh the manifest to get the current IDs. |
+| Empty `403` on an archive request | Set `X-SWG-Archive` to `range-v1`. |
+| `404` for an ID | Fetch the manifest again for current IDs. |
+| `405 method` | Use GET on native routes except `POST /native/perf`. |
 | `409 gameFiles` or `409 selection` | Confirm the folder, select **Check again** and reload. |
 | `409 archives`, `damaged` or `noMounts` | Inspect `missing`, local includes and server patches. |
-| Empty `409` | Reload after any folder change or file update. |
-| `416` | Omit `Range` on the manifest or fix the byte range. |
-| `409 busy` or `409 inWorld` | Let a pending operation finish or leave the game before changing the server. |
+| `409 busy` or `409 inWorld` | Wait for the pending operation or leave the game before switching servers. |
+| Empty `409` | Reload after a folder change or file update. |
+| `416` | Remove `Range` from the manifest or correct the byte offsets. |
 
 ## WebSocket UDP relay (`/udp`)
 
 ### Upgrade handshake
 
-The browser opens the `udp` URL supplied by the launch. The gateway requires the exact `/udp` path, a loopback peer, matching `Host` and `Origin`, and same-origin Fetch Metadata when sent. The upgrade uses GET, HTTP/1.1 or later and `Sec-WebSocket-Version: 13`. Duplicate raw `Host` header fields fail with `400`.
+Open the `udp` URL from the launch. A valid upgrade returns `101`. The [relay](../lib/udp-relay.js) checks the exact `/udp` path, loopback peer, matching `Host` and `Origin`, and same-origin Fetch Metadata when supplied.
 
-A valid upgrade returns `101`. Invalid requests return `400 Bad Request`, `403 Forbidden`, `404 Not Found` or, when all 64 sessions are occupied, `503 Service Unavailable`.
+Use GET over HTTP/1.1 or later with the WebSocket upgrade headers and `Sec-WebSocket-Version: 13`. Duplicate raw `Host` header fields fail with `400`. Other failures include `400 Bad Request`, `403 Forbidden`, `404 Not Found` and, when all 64 default sessions are occupied, `503 Service Unavailable`.
 
 ### Binary frame format
 
-Each binary message carries one UDP datagram. The browser masks client frames. The address is the destination on send and the source on receive.
+Each binary data message carries one UDP datagram. The browser masks client frames. The six-byte header describes the destination on send and source on receive.
 
-| Bytes | Value |
+| Byte offsets | Value |
 | --- | --- |
 | 0–3 | IPv4 address in network order |
 | 4–5 | Unsigned 16-bit port in network order |
@@ -177,24 +209,39 @@ Each binary message carries one UDP datagram. The browser masks client frames. T
 
 ### Bounds, opcodes and error semantics
 
-- A session tracks up to 64 peers. Unknown senders, disallowed destinations and malformed datagrams are dropped. The outbound queue holds up to 4,096 datagrams or 4 MiB. The WebSocket write limit is 4 MiB.
-- The relay closes the socket with `1002` for invalid framing or `> 128` fragments. An invalid UTF-8 close reason yields `1007`. A message over 65,513 bytes yields `1009`. Idle sessions close after five minutes.
-- The shim reserves `0.0.0.0:0` for local control messages. `SWG-LIVE/1` and `SWG-ASK/1` request policy verdicts. `SWG-VERDICT/1` reports decisions and `SWG-ICMP/1` reports unreachable ports.
-- `SWG-TERM/1` registers a termination datagram of at most 512 bytes. After an abnormal disconnect, `SWG-RESUME/1` can recover the same socket within two seconds. Log out in game for a normal shutdown.
+The relay drops malformed datagrams, disallowed destinations and replies from unknown senders. Idle sessions close after five minutes.
+
+| Close code | Cause |
+| --- | --- |
+| `1002` | Invalid framing or `> 128` fragments |
+| `1007` | Invalid UTF-8 close reason |
+| `1009` | Message over 65,513 bytes including the header |
+
+<details>
+<summary>Check queue limits, policy replies and reconnects</summary>
+
+A session tracks up to 64 peers. The outbound UDP queue holds up to 4,096 datagrams or 4 MiB. The WebSocket write limit is 4 MiB.
+
+The shim reserves `0.0.0.0:0` for local control messages.
+
+- `SWG-LIVE/1` enables policy replies. `SWG-ASK/1` requests a verdict.
+- `SWG-VERDICT/1` reports the decision. `SWG-ICMP/1` reports an unreachable port.
+- `SWG-TERM/1` registers a termination datagram of at most 512 bytes.
+- After an abnormal disconnect, `SWG-RESUME/1` can recover the same socket within two seconds. Log out in game for a normal shutdown.
+
+</details>
 
 ## Optional diagnostics
 
 ### Inspect the connection
 
-**Check connection** uses `POST /api/check` to contact the login server without sending an account name. The response includes `latencyMs` on success. World entry can still fail.
-
-`GET /native/udp-stats.json` returns seven counters. `packetsIn` and `bytesIn` count traffic from the browser. `packetsOut` and `bytesOut` count replies. Byte totals exclude the six-byte header. Check `activeSessions`, `droppedPackets` and `rejectedOrigins` before and after a connection attempt.
-
-`GET /native/resolve?name=<host>` accepts one DNS name up to 253 characters and returns up to eight allowed IPv4 addresses. Lookups time out after three seconds. A `400` indicates invalid input, `404` no usable answer and `429` a busy resolver.
+1. Use **Check connection** (`POST /api/check`) to contact the login server without an account name. A successful response includes `latencyMs`. World entry can still fail.
+2. Read `GET /native/udp-stats.json` before and after the attempt. Compare `activeSessions`, `droppedPackets` and `rejectedOrigins`. The other four counters track traffic from the browser (`packetsIn`, `bytesIn`) and replies (`packetsOut`, `bytesOut`). Byte totals exclude the six-byte header.
+3. For name lookup failures, check `GET /native/resolve?name=<host>`. Supply one DNS name of up to 253 characters. It returns up to eight allowed IPv4 addresses and times out after three seconds. A `400` means invalid input, `404` no usable answer and `429` a busy resolver.
 
 ### Record performance
 
-Open `/native/?perf=1` to enable the frame recorder. It sends `POST /native/perf` with JSON fields `id` and `lines`. The limits are 600 records and 256 KiB per request. Success returns `204`. A full log returns `507`.
+Open `/native/?perf=1` to start [frame recording](NATIVE-MODULES.md#diagnose-a-slow-or-stalled-frame). The page sends `POST /native/perf` with a 16-digit lowercase hexadecimal `id` and a `lines` array. Each JSON request can contain up to 600 records and 256 KiB. Success returns `204`. A full log returns `507`.
 
 `--native-coverage <watch.json>` enables local coverage reporting without adding routes. See [local data handling](SECURITY-ISOLATION.md#what-stays-on-this-computer).
 
@@ -204,11 +251,16 @@ Open `/native/?perf=1` to enable the frame recorder. It sends `POST /native/perf
 | --- | --- | --- |
 | `GET /native/<app-file>` | `200`, `403`, `404`, `405`, `409` or `304` | JavaScript or WebAssembly with an `ETag` |
 
-The gateway scans the build directory once at startup. A file that changes while opening or hashing can return `409 { "error": "changed" }`. Restart after replacing the build. Matching `If-None-Match` returns `304`. A request for the entry script with its exact `?v=<tag>` can reuse a private cached copy for five minutes.
+The gateway scans the build directory at startup. Restart after replacing a build. A file that changes during opening or hashing can return `409 { "error": "changed" }`.
+
+Matching `If-None-Match` returns `304`. With the exact `?v=<tag>` on the entry script, the browser can reuse a private cached copy for five minutes.
 
 ## Built-in Assets (`OWN` Allow-List)
 
-The gateway serves these names from [the built-in modules directory](../public/native/) before checking the build directory. See [module exports](NATIVE-MODULES.md).
+The gateway serves files from [the built-in modules directory](../public/native/) before checking the build directory. See [module exports](NATIVE-MODULES.md).
+
+<details>
+<summary>Look up a built-in URL, source file or content type</summary>
 
 | Route | Source | `Content-Type` |
 |---|---|---|
@@ -227,19 +279,32 @@ The gateway serves these names from [the built-in modules directory](../public/n
 | `/native/native-user-files.mjs` | [user-files.mjs](../public/native/user-files.mjs) | `text/javascript` |
 | `/native/native.css` | [native.css](../public/native/native.css) | `text/css` |
 
-The fixed notice routes `/native/THIRD-PARTY-NOTICES.txt` and `/native/COPYING.LGPLv2.1` read from the build directory with repository fallback when absent.
+</details>
+
+The notice routes `/native/THIRD-PARTY-NOTICES.txt` and `/native/COPYING.LGPLv2.1` use the build directory first and fall back to the repository if the files are absent.
 
 ## Check optional reference files
 
-Ordinary Classic play needs no `indices.json`. When present, this private sidecar must be a valid 1–524,288 byte file. The gateway uses it to report differences from reference files. It does not restrict the names in your installation.
+Classic can play without `indices.json`. If present, this private file must contain valid reference entries and occupy 1–524,288 bytes. The gateway uses it to report differences and still follows your installation’s archive names.
 
-Each pin specifies a name, size, priority, `stock` or `source` role, `head` length up to 16 MiB and `sha256` of those bytes. Additional fields include `indexHash` for an index up to 8 MiB and optional `fileSha256` 64 lowercase hex digits long. For a pinned catalog, the optional `sha256` field on a manifest entry comes from `fileSha256`. The local folder scan does not add that field.
+<details>
+<summary>Check a reference entry and its hashes</summary>
+
+Each pin specifies a name, byte count, priority, `stock` or `source` role, `head` length up to 16 MiB and `sha256` of those bytes. Additional fields include `indexHash` for an index up to 8 MiB and optional `fileSha256` 64 lowercase hex digits long.
+
+In a pinned catalog, the optional `sha256` on a manifest entry comes from `fileSha256`. The live folder scan omits that field.
+
+</details>
 
 ## Verify API changes
 
-The [gateway](../server.js), [native routes](../lib/native-app.js) and [relay](../lib/udp-relay.js) define the wire format. Check the status, schema and range contracts with synthetic fixtures.
+Check the [gateway](../server.js), [native routes](../lib/native-app.js) and [relay](../lib/udp-relay.js) against synthetic status, schema and range fixtures.
 
 ```sh
 node --test test/native-status.test.js \
   test/native-api-schemas.test.js test/native-archive-ranges.test.js
 ```
+
+---
+
+[← Browser modules](NATIVE-MODULES.md)  ·  [Contents](README.md)  ·  [Isolation →](SECURITY-ISOLATION.md)

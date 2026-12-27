@@ -1,51 +1,53 @@
-# Classic field guide
+<a href="../README.md"><picture>
+  <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
+  <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
+</picture></a><br>
+<img src="assets/atlas.webp" width="100%" alt="A brass model of orbiting planets overlooks a river valley and a distant city.">
 
-[Project home](../README.md) · [Build](../native/README.md) · [Play](PLAYING.md) · [Inside the port](performance/README.md) · [Support limits](PARITY.md)
+# Contents
 
-**First run?** [Set up the toolchain](../native/README.md#toolchain), [build Classic](../README.md#build-classic), then [choose your SWG folder](PLAYING.md#game-files). If you already have the build, run `npm run classic` in the checkout.
+[**Build Classic**](../native/README.md#toolchain)  ·  [Start the game](PLAYING.md)  ·  [Fix a launch](NATIVE.md#troubleshooting)  ·  [Inside the port](performance/README.md)
 
-## Play and troubleshoot
+## Getting started
 
-| What you’re trying to do | Start here |
+**First time here?** [Build the web client](../README.md#build-classic) and [choose the folder](PLAYING.md#game-files) your server’s launcher keeps up to date. On later visits, run `npm run classic`.
+
+| I want to… | Open |
 | --- | --- |
-| Use files patched for a different server | [Choose a folder](PLAYING.md#game-files) · [Check the archive list](NATIVE.md#how-classic-finds-game-files) |
-| Pick the login endpoint | [Server and sign-in](PLAYING.md#server-and-sign-in) · [Switch servers](PLAYING.md#switch-servers) |
-| Change the camera, controls or display | [In-game options](PLAYING.md#controls-and-settings) · [4K](PLAYING.md#set-up-4k) |
-| Import settings or recover a missing window | [Profiles](PLAYING.md#saved-profiles) · [Window recovery](PLAYING.md#a-window-is-off-screen) |
-| Get past a failed launch | [Build issues](../native/README.md#if-the-build-stops) · [Start page](PLAYING.md#troubleshooting) · [Frozen frame](NATIVE.md#diagnose-a-screen-that-stops-updating) |
+| Sign in or change servers | [Login settings](PLAYING.md#server-and-sign-in) · [Switch servers](PLAYING.md#switch-servers) |
+| Choose a different installation | [Game files](PLAYING.md#game-files) · [Archive order](NATIVE.md#how-classic-finds-game-files) |
+| Set up a display or camera | [Controls](PLAYING.md#controls-and-settings) · [4K](PLAYING.md#set-up-4k) |
+| Recover a layout | [Saved profiles](PLAYING.md#saved-profiles) · [Missing windows](PLAYING.md#a-window-is-off-screen) |
+| Find where a launch stopped | [Build](../native/README.md#if-the-build-stops) · [Sign-in](PLAYING.md#troubleshooting) · [Frozen frame](NATIVE.md#diagnose-a-screen-that-stops-updating) |
+| Check current support | [Capabilities and limits](PARITY.md) · [Legacy JavaScript client](PLAYING.md#legacy-javascript-client) |
 
-## Follow a frame
+## Inside the port
 
-[**Take the illustrated tour →**](performance/README.md) · [Compare native and web](performance/desktop-and-web.md)
+[**Follow a frame through a crowded starport →**](performance/README.md)
 
-Follow a camera turn through a crowded starport. Each chapter pairs the design choice with source links, tradeoffs and a way to check it.
+| [![Two towers across a canyon](assets/comparison.webp)](performance/desktop-and-web.md) | [![Stars above a desert observatory](assets/timing.webp)](performance/measurements.md) |
+| :--- | :--- |
+| [**Native and web**](performance/desktop-and-web.md)<br>Why a faster computer used to change the feel of a zoom. | [**One walk at 4K**](performance/measurements.md)<br>What happened to the slowest two frames out of 470. |
 
-1. [From desktop C++ to a browser tab](performance/runtime.md)
-2. [From the mouse to the camera](performance/input-and-camera.md)
-3. [From the camera to a list of objects](performance/world-streaming.md)
-4. [From an archive to a mesh](performance/asset-streaming.md)
-5. [From a material to a WebGL draw](performance/rendering.md)
-6. [From a completed frame to the screen](performance/frame-pacing.md)
-7. [Packets and sound while the frame runs](performance/network-and-audio.md)
-8. [Interpreting the measurements](performance/measurements.md)
+01  [Run the C++ engine in a tab](performance/runtime.md)<br>
+02  [Turn a mouse movement into a camera turn](performance/input-and-camera.md)<br>
+03  [Choose which buildings to load](performance/world-streaming.md)<br>
+04  [Read just enough of an archive](performance/asset-streaming.md)<br>
+05  [Draw a material with WebGL 2](performance/rendering.md)<br>
+06  [Put the frame on screen](performance/frame-pacing.md)<br>
+07  [Keep packets and audio moving](performance/network-and-audio.md)<br>
+08  [Read a frame timing trace](performance/measurements.md)
 
-## Build and investigate
+## Reference
 
-- [Design decisions](design-decisions/README.md) explains archive priority, movement across rooms, combat feedback and saved layouts.
-- [Build guide](../native/README.md) covers the SDK, compiler, generated files and rebuilds.
-- [Classic launch guide](NATIVE.md) explains folder checks, profile storage, startup and recovery.
-- [Testing and benchmarks](TESTING-AND-BENCH.md) separates checks you can run offline from tests that need a build or an installation.
-- [Command reference](TOOLS-CLI-REFERENCE.md) lists the scripts, their inputs and what to expect.
-
-## Look up an interface
-
-| Question | Reference |
+| Work area | Guides |
 | --- | --- |
-| Which process owns this work? | [Architecture](ARCHITECTURE-64BIT.md) |
-| Which browser module handles it? | [Module map](NATIVE-MODULES.md) |
-| What does the gateway accept and return? | [HTTP and WebSocket routes](NATIVE-HTTP-API.md) |
-| What can cross the local gateway? | [Isolation and file access](SECURITY-ISOLATION.md) |
+| Game behavior | [Design decisions](design-decisions/README.md) · [Support limits](PARITY.md) |
+| Browser and engine | [Architecture](ARCHITECTURE-64BIT.md) · [Module map](NATIVE-MODULES.md) |
+| Local gateway | [HTTP and WebSockets](NATIVE-HTTP-API.md) · [Data isolation](SECURITY-ISOLATION.md) |
+| Native build | [Compiler and SDK](../native/README.md) · [Shader translator](../native/graphics/webgl/README.md) · [Excluded files](../native/HELD.md) |
+| Development | [Commands](TOOLS-CLI-REFERENCE.md) · [Tests and benchmarks](TESTING-AND-BENCH.md) |
 
-## Other client
+---
 
-The [JavaScript client](PLAYING.md#legacy-javascript-client) has its own controls and limits. Check [what Classic supports](PARITY.md) before using an older feature list.
+[← Project](../README.md)  ·  [Build Classic →](../native/README.md)

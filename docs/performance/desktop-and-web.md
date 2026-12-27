@@ -1,6 +1,12 @@
-# Native and web, side by side
+<a href="../README.md"><picture>
+  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
+  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
+</picture></a><br>
+<img src="../assets/comparison.webp" width="100%" alt="Two towers face each other across a canyon, one partly drawn in wireframe.">
 
-[Project home](../../README.md) · [Inside the port](README.md) · [4K measurements](measurements.md) · [Support limits](../PARITY.md)
+[Inside the port](README.md)  /  Desktop comparison
+
+# Native and web, side by side
 
 **Classic keeps the familiar 60 Hz zoom at higher frame rates.** It also remembers toolbar positions for different display sizes and checks for missing archives before starting the engine.
 
@@ -82,4 +88,6 @@ Both algorithms belong to the **browser port**. The original Windows client had 
 > [!NOTE]
 > A whole-client FPS comparison needs the same character, scene, camera path, display size, graphics settings and frame limit in both clients. The [4K recordings](measurements.md) are browser runs. They establish frame timing in those sessions only.
 
-[Follow the frame from startup →](runtime.md) · [Run the display checks](../TESTING-AND-BENCH.md#verify-a-classic-build)
+---
+
+[← Field guide](../README.md)  ·  [The tour](README.md)  ·  [Runtime →](runtime.md)

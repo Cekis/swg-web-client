@@ -1,6 +1,12 @@
-# Reading the performance numbers
+<a href="../README.md"><picture>
+  <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
+  <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
+</picture></a><br>
+<img src="../assets/timing.webp" width="100%" alt="Stars trace arcs above a domed observatory in the desert.">
 
-[Inside the port](README.md) · [Frame pacing](frame-pacing.md) · [Testing guide](../TESTING-AND-BENCH.md)
+[Inside the port](README.md)  /  **08** of 08
+
+# Reading the performance numbers
 
 At 60 Hz, a frame every **16.67 ms** fills each refresh. A **33.33 ms** gap spans two refresh intervals, even if the average stays close to 60 FPS.
 
@@ -47,4 +53,6 @@ Each dot measures the time between two calls to present a frame in the engine. T
 4. Log out and [read the recording](frame-pacing.md#measure-a-change). Compare each activity separately. Watch the slow end of the distribution and count long frames as well as comparing averages.
 5. Repeat the runs in reverse order. Discard a comparison if the scene, route or actual presentation mode changed. Keep account names, private server addresses and raw client files out of reports.
 
-[Back to the tour](README.md) · [All performance checks](../TESTING-AND-BENCH.md)
+---
+
+[← Network and audio](network-and-audio.md)  ·  [The tour](README.md)  ·  [Design choices →](../design-decisions/README.md)

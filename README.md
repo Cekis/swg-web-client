@@ -1,18 +1,23 @@
-# SWG Source Web Client
+<a href="docs/README.md"><picture>
+  <source media="(max-width: 650px)" srcset="docs/assets/field-guide-compact.svg">
+  <img src="docs/assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
+</picture></a><br>
+<img src="docs/assets/spaceport.webp" width="100%" alt="A desert spaceport under twin suns, its leftmost cliffs traced in cyan wireframe.">
 
-[Build Classic](#build-classic) · [Play](docs/PLAYING.md) · [Set up 4K](docs/PLAYING.md#set-up-4k) · [Troubleshoot](docs/PLAYING.md#troubleshooting) · [Inside the port](docs/performance/README.md)
+# SWG Web Client
 
-![Cover illustration of a desert spaceport at dusk, from a wireframe canyon to sunlit buildings](docs/assets/spaceport.webp)
+**Play Star Wars Galaxies in your browser.** Classic runs the C++ game in 64-bit WebAssembly and draws the scene with WebGL 2.
 
-**Run the Star Wars Galaxies C++ client in a browser.** Classic compiles the game to 64-bit WebAssembly and draws it with WebGL 2. A local gateway reads your game files and connects you to your server.
+[**Build Classic**](#build-classic)  ·  [Play](docs/PLAYING.md)  ·  [Set up 4K](docs/PLAYING.md#set-up-4k)  ·  [Field guide](docs/README.md)
 
-**You bring** a complete SWG installation patched for the server you play on. **This repository supplies** the source and build scripts. You can build and run the automated tests before choosing any game files.
+Bring a complete SWG installation patched for your server. When the start page opens, select that folder. A local gateway reads the archives and connects to the server. You can build and test the source before you have game files.
 
 ## Build Classic
 
-Use Linux or WSL2 on a case-sensitive filesystem. Keep spaces out of the checkout and SDK paths. Start with [toolchain setup](native/README.md#toolchain) for Emscripten 7.0.5, Node.js 24+, Python 3.10+ and libclang.
+Use **Linux or WSL2** with a case-sensitive filesystem. Keep spaces out of the checkout and SDK paths.
 
-Run these commands in a shell with the SDK active.
+1. [Set up the toolchain](native/README.md#toolchain) with Emscripten 7.0.5, Node.js 24+, Python 3.10+ and libclang.
+2. Activate the SDK in your shell, then clone, build and start Classic.
 
 ```bash
 git clone https://github.com/Cekis/swg-web-client.git
@@ -22,10 +27,10 @@ npm run build:classic
 npm run classic
 ```
 
-The build writes `SwgClient.mjs` and `SwgClient.wasm` to `native-app/`. The last command starts the gateway and prints the address to open. Keep that terminal running.
+The build creates `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm`. The gateway prints the address to open. Leave that terminal running.
 
 > [!TIP]
-> **Coming back to play?** Run `npm run classic` from the checkout. You can switch game folders or servers without rebuilding. See [when to rebuild](native/README.md#rebuilds) after a source change.
+> **Already built it?** Run `npm run classic` from the checkout. Switching servers or game folders takes effect on the next launch. [When to rebuild](native/README.md#rebuilds)
 
 ## Connect to a server
 
@@ -36,7 +41,7 @@ The build writes `SwgClient.mjs` and `SwgClient.wasm` to `native-app/`. The last
 
 Log out in the game before stopping the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd>.
 
-| If you want to… | Go to |
+| Change or fix | Guide |
 | --- | --- |
 | Change controls, resolution or graphics | [Playing and settings](docs/PLAYING.md#controls-and-settings) |
 | Use a different server’s patched client | [Game folders and archives](docs/NATIVE.md#how-classic-finds-game-files) |
@@ -46,9 +51,12 @@ Log out in the game before stopping the gateway with <kbd>Ctrl</kbd> + <kbd>C</k
 
 ## How a frame reaches the browser
 
-Turn toward a city. C++ chooses which buildings appear, the gateway reads missing data from local archives and WebGL 2 draws the scene. Even the camera timing matters. [See why 240 updates per second can change a zoom](docs/performance/desktop-and-web.md#keep-the-same-zoom-at-240-hz).
+Turn toward a city. C++ picks the buildings, the gateway reads any missing data and WebGL draws the street. At 60 FPS the whole frame has **16.67 milliseconds**.
 
-[**Follow a frame through the port →**](docs/performance/README.md) · [Native vs. web](docs/performance/desktop-and-web.md) · [How to measure it](docs/performance/measurements.md)
+[**Follow a frame through the port →**](docs/performance/README.md)
+
+- [Native and web, side by side](docs/performance/desktop-and-web.md) shows why a camera zoom used to change speed on faster machines.
+- [A 4K session on Tatooine](docs/performance/measurements.md) shows the pauses an average frame rate can hide.
 
 <details>
 <summary><strong>Other ways to start</strong></summary>
@@ -63,8 +71,12 @@ Running `node server.js` without a configured native build starts the [separate 
 
 Run `npm test` from the checkout root before sending changes. The default suite runs without a game installation or a live server.
 
-[All documentation](docs/README.md) · [Architecture](docs/ARCHITECTURE-64BIT.md) · [Tests and benchmarks](docs/TESTING-AND-BENCH.md) · [Gateway isolation](docs/SECURITY-ISOLATION.md)
+[Architecture](docs/ARCHITECTURE-64BIT.md) · [Tests and benchmarks](docs/TESTING-AND-BENCH.md) · [Gateway isolation](docs/SECURITY-ISOLATION.md)
 
 ## Third-party licenses and notices
 
 [Third-party notices](THIRD-PARTY-NOTICES.txt) cover the native libraries, runtime and JavaScript dependencies. [GNU LGPL 2.1](COPYING.LGPLv2.1) applies to FFmpeg. The Three.js license ships in `node_modules/three/LICENSE` after `npm ci`. The Windows portable package includes that license and Node.js’s `runtime/LICENSE`.
+
+---
+
+[Explore the field guide →](docs/README.md)
