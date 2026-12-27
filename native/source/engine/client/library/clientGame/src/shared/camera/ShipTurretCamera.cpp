@@ -8,6 +8,7 @@
 
 #include "clientGame/FirstClientGame.h"
 #include "clientGame/ShipTurretCamera.h"
+#include "CameraZoom.h"
 
 #include "clientGame/ContainerInterface.h"
 #include "clientGame/CreatureObject.h"
@@ -159,10 +160,7 @@ float ShipTurretCamera::alter(float const elapsedTime)
 			{
 				if (m_zoomSettingList)
 				{
-					if (value > 0)
-						m_zoomSetting = std::max (m_zoomSetting - 1, 0);
-					else
-						m_zoomSetting = std::min (m_zoomSetting + 1, static_cast<int>(m_zoomSettingList->size()) - 1);
+					m_zoomSetting = CameraZoom::nextSetting(m_zoomSetting, static_cast<int>(m_zoomSettingList->size()) - 1, value, message == CM_mouseWheel);
 				}
 			}
 			break;

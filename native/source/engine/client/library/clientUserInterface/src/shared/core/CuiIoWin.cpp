@@ -979,8 +979,21 @@ IoResult CuiIoWin::processEvent (IoEvent * event)
 	case IOET_WindowClose:
 	case IOET_WindowKill:
 	case IOET_Prepare:
-	case IOET_InputReset:
 	case IOET_Count:
+		return IOR_Pass;
+
+	case IOET_InputReset:
+		// The input map has reset its buttons. A lost device may never send a matching mouse-up.
+		if (getMouseLookState () != MouseLookState_Disabled)
+		{
+			setMouseLookState (MouseLookState_Disabled);
+			if (!getPointerInputActive ())
+				uiManager->DrawCursor (false);
+		}
+		ms_lastMouseLookState = MouseLookState_Disabled;
+		CuiManager::InputManager::setPointerMotionCapturedByUiX (false);
+		CuiManager::InputManager::setPointerMotionCapturedByUiY (false);
+		uiManager->CancelMouseInput ();
 		return IOR_Pass;
 
 	case IOET_KeyDown:
@@ -1072,10 +1085,14 @@ IoResult CuiIoWin::processEvent (IoEvent * event)
 
 	bool shouldResetInput = false;
 
-	if (const int num = m_messageQueue->getNumberOfMessages () > 0) //lint !e111 //assignment to const object
+	int const num = m_messageQueue->getNumberOfMessages ();
+	if (num > 0)
 	{
+		// Several keys can repeat together. Each command starts with the original event state.
+		UIMessage const eventMessage = msg;
 		for (int i = 0; i < num; ++i)
 		{
+			msg = eventMessage;
 			int message;
 			real value;
 

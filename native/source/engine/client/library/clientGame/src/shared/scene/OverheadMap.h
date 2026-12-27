@@ -45,7 +45,7 @@ public:
 
 	bool getRenderMap () const;
 	void toggle ();
-	void zoom (bool in);
+	void zoom (float value);
 	void update (float elapsedTime);
 	void setClientPath (PointList const & clientPath);
 	void clearClientPath ();

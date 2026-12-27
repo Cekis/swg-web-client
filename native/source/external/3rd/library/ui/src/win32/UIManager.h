@@ -192,6 +192,7 @@ public:
 
 	const UIWidget *  GetMouseDownControl         () const;
 	void              ClearMouseDownControl       ();
+	void              CancelMouseInput            ();
 
 	void              SetKeystrokePopsContext     (bool b);
 

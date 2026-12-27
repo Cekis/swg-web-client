@@ -1592,7 +1592,7 @@ void GroundScene::scanInputMapForSceneMessages (InputMap * inputMap)
 			break;
 
 		case CM_radarZoom:
-			m_overheadMap->zoom (value > 0);
+			m_overheadMap->zoom (value);
 			break;
 
 #if PRODUCTION == 0

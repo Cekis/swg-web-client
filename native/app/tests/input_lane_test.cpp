@@ -12,6 +12,7 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #include "swg_input.h"
+#include "camera/CameraZoom.h"
 
 #include <emscripten.h>
 #include <emscripten/threading.h>
@@ -79,7 +80,7 @@ static DWORD WINAPI driveBox(LPVOID p)
 	for (int i = 0; i < 400 && !MAIN_THREAD_EM_ASM_INT({ return typeof SWGWIN32 != 'undefined' && SWGWIN32.messageBoxOpen ? 1 : 0; }); ++i)
 		sleepMs(5);
 	d->state = MAIN_THREAD_EM_ASM_INT({
-		var b = SWGWIN32.messageBoxOpen, s = 0, doc = swgTest.doc;
+		var b = SWGWIN32.messageBoxOpen; var s = 0; var doc = swgTest.doc;
 		if (!b) return -1;
 		if (doc.pointerLockElement === null) s |= 1;                          // the pointer is free
 		if (b.shade && b.shade.tagName === 'DIALOG' && doc.top[doc.top.length - 1] === b.shade) s |= 2;   // on top, also of fullscreen
@@ -132,6 +133,8 @@ static DWORD drain(IDirectInputDevice8A *d, DIDEVICEOBJECTDATA *out, DWORD max)
 
 int main()
 {
+	// INP-34 tests animation frame polling even though this fixture has no connected gamepad.
+	MAIN_THREAD_EM_ASM({ globalThis.SWG_GAMEPAD_POLL = 'raf'; });
 	HINSTANCE const hinst = reinterpret_cast<HINSTANCE>(0x400000);
 	IDirectInput8 *di = NULL;
 	DirectInput8Create(hinst, DIRECTINPUT_VERSION, IID_IDirectInput8A, reinterpret_cast<void **>(&di), 0);
@@ -459,6 +462,53 @@ int main()
 	}
 	// ---- INP-15: F12 is a game key; the browser's DevTools default is prevented (page opt-in SWG_F12_DEVTOOLS)
 	CHECK(MAIN_THREAD_EM_ASM_INT({ var r = swgTest.keyp('F12', 123, 1); swgTest.keyp('F12', 123, 0); return r; }) == 1, "INP-15 F12 default prevented");
+	// DirectInput reports complete wheel notches. UI scroll and camera zoom share the same signed units.
+	{
+		ms->Acquire();
+		drain(ms, buf, 64);
+		auto wheel = [](double units) { MAIN_THREAD_EM_ASM({ swgTest.wheel({ wheelDeltaY: $0 }); }, units); };
+		auto expectWheel = [&](int units) {
+			DWORD const count = drain(ms, buf, 64);
+			CHECK(units == 0 ? count == 0 : count == 1 && buf[0].dwOfs == DIMOFS_Z && static_cast<LONG>(buf[0].dwData) == units,
+				"wheel expected %d units, got %lu events (first %d)", units, (unsigned long)count, count ? (int)buf[0].dwData : 0);
+		};
+		CHECK(CameraZoom::nextSetting(4, 10, 240.f, true) == 2 && CameraZoom::nextSetting(4, 10, -360.f, true) == 7,
+			"wheel batches apply the same signed notch count to camera and radar");
+		CHECK(CameraZoom::nextSetting(1, 10, 240.f, true) == 0 && CameraZoom::nextSetting(9, 10, -240.f, true) == 10,
+			"wheel batches stop at either zoom limit");
+		CHECK(CameraZoom::nextSetting(4, 10, -1.f, true) == 5 && CameraZoom::nextSetting(4, 10, 240.f, false) == 3,
+			"scripted wheel and zoom commands still move one stop");
+		wheel(30); wheel(30); wheel(30); expectWheel(0);
+		wheel(30); expectWheel(120);
+		wheel(-60); wheel(-60); expectWheel(-120);
+		wheel(240); expectWheel(240);
+		CHECK(static_cast<short>(static_cast<LONG>(buf[0].dwData) * (1.0f / 120.0f)) == 2,
+			"UI wheel conversion retains two complete notches");
+		wheel(-300); expectWheel(-240);
+		wheel(60); expectWheel(0);
+		wheel(-120); expectWheel(-120);
+		MAIN_THREAD_EM_ASM({ for (var i = 0; i < 400; ++i) swgTest.wheel({ deltaMode: 0, deltaY: -0.25 }); });
+		expectWheel(120);
+		MAIN_THREAD_EM_ASM({ swgTest.wheel({ deltaMode: 1, deltaY: 1 }); swgTest.wheel({ deltaMode: 1, deltaY: 2 }); });
+		expectWheel(-120);
+		MAIN_THREAD_EM_ASM({ swgTest.wheel({ deltaMode: 2, deltaY: -2 }); });
+		expectWheel(240);
+		wheel(90); expectWheel(0);
+		focus(0); wheel(90); focus(1);
+		ms->Acquire(); kb->Acquire();
+		wheel(30); expectWheel(0);
+		grant(1);
+		ClipCursor(&r); settle();
+		CHECK(isLocked(), "wheel reset on pointer lock");
+		wheel(90); expectWheel(0);
+		ClipCursor(NULL); settle();
+		CHECK(!isLocked(), "wheel reset on pointer release");
+		wheel(30); expectWheel(0);
+		wheel(90); expectWheel(120);
+		wheel(1.e12); expectWheel(32767 * 120);
+		wheel(-1.e12); expectWheel(-32767 * 120);
+	}
+
 	// ---- INP-10: horizontal wheel honours deltaMode and wheelDeltaX like the vertical one
 	{
 		SetCursorPos(origin.x + 100, origin.y + 100);

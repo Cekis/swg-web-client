@@ -9,6 +9,7 @@
 
 #include "clientGame/FirstClientGame.h"
 #include "clientGame/OverheadMap.h"
+#include "../camera/CameraZoom.h"
 
 #include "clientAudio/Audio.h"
 #include "clientGame/CellObject.h"
@@ -281,7 +282,7 @@ void OverheadMap::toggle ()
 
 // ---------------------------------------------------------------------
 
-void OverheadMap::zoom (const bool in)
+void OverheadMap::zoom (float const value)
 {
 	//-- don't zoom when invisible
 	if (!m_renderMap)
@@ -289,10 +290,7 @@ void OverheadMap::zoom (const bool in)
 
 	const int lastRadarZoomSetting = m_radarZoomSetting;
 
-	if (in)
-		m_radarZoomSetting = std::max (m_radarZoomSetting - 1, 0);
-	else
-		m_radarZoomSetting = std::min (m_radarZoomSetting + 1, cms_maximumRadarZoomSetting);
+	m_radarZoomSetting = CameraZoom::nextSetting(m_radarZoomSetting, cms_maximumRadarZoomSetting, value, true);
 
 	if (m_radarZoomSetting != lastRadarZoomSetting)
 	{

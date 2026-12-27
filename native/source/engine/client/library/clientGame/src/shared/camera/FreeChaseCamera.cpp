@@ -9,6 +9,7 @@
 
 #include "clientGame/FirstClientGame.h"
 #include "clientGame/FreeChaseCamera.h"
+#include "CameraZoom.h"
 
 #include "UnicodeUtils.h"
 #include "clientGame/ConfigClientGame.h"
@@ -46,6 +47,7 @@
 #include "sharedUtility/LocalMachineOptionManager.h"
 
 #include "CameraEase.h"
+#include "CameraTransition.h"
 
 #include <cmath>
 #include <map>
@@ -411,12 +413,6 @@ float FreeChaseCamera::alter (float elapsedTime)
 		ms_cameraMode = CM_chase;
 	}
 
-	if ( ms_cameraMode != CM_chase )
-	{
-		m_yaw_w += m_offsetYaw_w;
-		m_offsetYaw_w = 0.f;
-	}
-
 	alterCheckPostureOffsets ();
 	
 	//-- handle camera specific messages
@@ -493,10 +489,7 @@ float FreeChaseCamera::alter (float elapsedTime)
 		case CM_cameraZoom:
 		case CM_mouseWheel:
 			{
-				if (value > 0)
-					ms_currentSetting = std::max (ms_currentSetting - 1, 0);
-				else
-					ms_currentSetting = std::min (ms_currentSetting + 1, m_numberOfSettings - 1);
+				ms_currentSetting = CameraZoom::nextSetting(ms_currentSetting, m_numberOfSettings - 1, value, message == CM_mouseWheel);
 				
 				if (m_settings)
 					m_zoom = m_settings [ms_currentSetting];
@@ -595,7 +588,13 @@ float FreeChaseCamera::alter (float elapsedTime)
 		{
 			m_offsetYaw_w -= turnTotal;
 		}
+	}
 
+	// A queued camera switch, lock or turn can still change the offset this frame.
+	CameraTransition::resolveYaw(ms_cameraMode == CM_chase, m_yaw_w, m_offsetYaw_w);
+
+	if (playerCreatureController)
+	{
 		playerCreatureController->setDesiredYaw_w(
 			m_yaw_w,
 			ms_cameraMode == CM_chase && mouseLookState != CuiIoWin::MouseLookState_Camera  );
@@ -696,28 +695,18 @@ float FreeChaseCamera::alter (float elapsedTime)
 	}
 			
 	
-	if (m_currentZoom < scaledFirstPersonDistance)
+	// Test the position this frame will render, including the simple camera's near-plane margin.
+	if (m_currentZoom >= scaledFirstPersonDistance && m_currentZoom > 0.f)
 	{
-		setFirstPerson (true);
-	}
-	else
-	{
-		setFirstPerson (false);
+		CameraTransition::ZoomLimit zoom(m_currentZoom, ms_cameraSimpleCollision);
+		const Vector start_w = getPosition_w ();
+		const Vector end_w = start_w + rotate_o2w (Vector::negativeUnitZ * zoom.rayLength ());
 
 		if (ms_cameraSimpleCollision)
 		{
-			const Vector cameraZ_p = Vector::negativeUnitZ * m_zoom;
-			const Vector start_w   = getPosition_w ();
-			const Vector end_w     = start_w + rotate_o2w (cameraZ_p);
-
 			CollisionInfo result;
 			if (ClientWorld::collide (getParentCell (), start_w, end_w, CollideParameters::cms_default, result, ClientWorld::CF_allCamera))
-			{
-				const float lineDistance = start_w.magnitudeBetween (end_w);
-				const float t = clamp (0.f, (start_w.magnitudeBetween (result.getPoint ()) / lineDistance) - (0.25f / lineDistance), 1.f);
-				m_currentZoom = Vector::linearInterpolate (start_w, end_w, t).magnitudeBetween (start_w);
-				m_colliding = true;
-			}
+				zoom.hit (start_w.magnitudeBetween (result.getPoint ()));
 		}
 		else
 		{
@@ -730,48 +719,24 @@ float FreeChaseCamera::alter (float elapsedTime)
 				Vector::negativeUnitY * 0.25f
 			};
 
-			const Vector cameraZ_p = Vector::negativeUnitZ * m_zoom;
-			const Vector start_w   = getPosition_w ();
-			const Vector end_w     = start_w + rotate_o2w (cameraZ_p);
-
-			bool hit = false;
-			CollisionInfo result;
-			float minimumT = 1.f;
-
-			int i;
-			for (i = 0; i < 4; ++i)
+			for (int i = 0; i < 4; ++i)
 			{
-				const Vector interimStart_w = start_w + rotate_o2w (offsets [i]);
-				const Vector interimEnd_w = end_w + rotate_o2w (offsets [i]);
+				const Vector offset_w = rotate_o2w (offsets [i]);
+				const Vector interimStart_w = start_w + offset_w;
+				const Vector interimEnd_w = end_w + offset_w;
 
-				CollisionInfo interimResult;
-				if (ClientWorld::collide (getParentCell (), interimStart_w, interimEnd_w, CollideParameters::cms_default, interimResult, ClientWorld::CF_allCamera))
-				{
-					const float t = clamp (0.f, interimStart_w.magnitudeBetween (interimResult.getPoint ()) / interimStart_w.magnitudeBetween (interimEnd_w), 1.f);
-
-					if (t < minimumT)
-					{
-						hit = true;
-						minimumT = t;
-						result = interimResult;
-						m_colliding = true;
-					}
-				}
-			}
-
-			//SPACEHACK don't pull camera in when flying in a ship
-			if(!shipObject)
-			{
-				if (hit)
-					m_currentZoom = Vector::linearInterpolate (start_w, end_w, minimumT).magnitudeBetween (start_w);
+				CollisionInfo result;
+				if (ClientWorld::collide (getParentCell (), interimStart_w, interimEnd_w, CollideParameters::cms_default, result, ClientWorld::CF_allCamera))
+					zoom.hit (interimStart_w.magnitudeBetween (result.getPoint ()));
 			}
 		}
-
-		if (m_currentZoom < scaledFirstPersonDistance)
-			setFirstPerson (true);
-		else
-			move_o (Vector::negativeUnitZ * m_currentZoom);
+		m_colliding = zoom.colliding ();
+		m_currentZoom = zoom.distance (shipObject != 0);
 	}
+
+	setFirstPerson (m_currentZoom < scaledFirstPersonDistance);
+	if (!m_firstPerson)
+		move_o (Vector::negativeUnitZ * m_currentZoom);
 
 	//-- handle the mode callback
 	if (m_modeCallback)

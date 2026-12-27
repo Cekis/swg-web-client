@@ -462,7 +462,7 @@ void UIManager::SendHeartbeats ()
 		{
 			ResetTooltipCountdown ();
 			ResetHoverPressCountdown ();
-			mRootPage->ReleaseMouseLock (mContextInfo.requestPoint);
+			mRootPage->ReleaseMouseLock (mContextInfoAlternate.requestPoint);
 		}
 		else
 		{
@@ -2179,6 +2179,22 @@ void UIManager::AbortDragAndDrop (UIWidget * DragTarget)
 void UIManager::SetKeystrokePopsContext     (bool b)
 {
 	mKeystrokePopsContext = b;
+}
+
+//----------------------------------------------------------------------
+
+void UIManager::CancelMouseInput ()
+{
+	mContextInfo.reset ();
+	mContextInfoAlternate.reset ();
+	mAttemptToDrag = false;
+	ClearMouseDownControl ();
+	if (mDraggedControl || mDraggedSource)
+		AbortDragAndDrop (0);
+
+	// Release outside the page so a pressed widget gets MouseExit without a click.
+	if (mRootPage)
+		mRootPage->ReleaseMouseLock (UIPoint (-1, -1));
 }
 
 //----------------------------------------------------------------------

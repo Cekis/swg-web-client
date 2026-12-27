@@ -288,11 +288,11 @@ var LibrarySwgDInput = {
     // the user): lines * 40 (3 lines per notch), pixels * 120 / 100 (Chromium's
     // 100 px per notch), pages * 120.
     wheelDelta: function(e) {
-      if (typeof e.wheelDeltaY == 'number' && e.wheelDeltaY !== 0) return e.wheelDeltaY | 0;
+      if (typeof e.wheelDeltaY == 'number' && e.wheelDeltaY !== 0) return e.wheelDeltaY;
       var d = e.deltaY || 0;
-      if (e.deltaMode === 1) return Math.round(-d * 40);
-      if (e.deltaMode === 2) return Math.round(-d * 120);
-      return Math.round(-d * 120 / 100);
+      if (e.deltaMode === 1) return -d * 40;
+      if (e.deltaMode === 2) return -d * 120;
+      return -d * 120 / 100;
     }
   },
 
@@ -397,7 +397,9 @@ var LibrarySwgDInput = {
       if (lastAnswer && !close) pressTimer = setTimeout(pressEscape, 120);
       return lastAnswer;
     };
+    var wheelRemainder = 0;
     on(document, 'pointerlockchange', function() {
+      wheelRemainder = 0;
       if (SWGDI.locked()) {
         wasLocked = true; lockEndAt = -1e9;
         cancelEscape();
@@ -504,9 +506,19 @@ var LibrarySwgDInput = {
       if (b !== undefined) _swg_dinput_web_mouse_button(b, 0, SWGDI.time(e));
     }, true);
     on(target, 'wheel', function(e) {
-      var dz = SWGDI.wheelDelta(e);
-      if (dz) _swg_dinput_web_mouse_wheel(dz, SWGDI.time(e));
       e.preventDefault(); // the page must not scroll under the game
+      if (!SWGDI.foreground()) return;
+      // CuiIoWin scrolls in 120-unit steps. Keep signed fractions across reports and send
+      // all completed steps in this event, so the camera and the UI see the same travel.
+      var delta = SWGDI.wheelDelta(e);
+      if (!Number.isFinite(delta) || !delta) return;
+      var total = wheelRemainder + delta;
+      var nearest = Math.round(total / 120) * 120;
+      if (Math.abs(total - nearest) < 1e-7) total = nearest; // floating point noise at a notch
+      var steps = Math.trunc(total / 120);
+      wheelRemainder = total % 120;
+      // UIMessage::Data is a signed short. A large batch still occupies one DirectInput slot.
+      if (steps) _swg_dinput_web_mouse_wheel(Math.max(-32767, Math.min(32767, steps)) * 120, SWGDI.time(e));
     }, { capture: true, passive: false });
     if (canvas) on(canvas, 'contextmenu', function(e) { e.preventDefault(); }, true);
 
@@ -516,6 +528,7 @@ var LibrarySwgDInput = {
       var fg = SWGDI.foreground() ? 1 : 0;
       if (fg === lastFg) return;
       lastFg = fg;
+      wheelRemainder = 0;
       if (!fg) { held = {}; cancelEscape(); if (pressTimer) { clearTimeout(pressTimer); pressTimer = 0; } SWGDI.cancelRelock(); }   // keys are released elsewhere; no Escape on Alt+Tab
       _swg_dinput_web_focus(fg);
     }
