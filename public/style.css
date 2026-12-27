@@ -45,9 +45,12 @@ button {
   border: 0;
   background: none;
   cursor: pointer;
-  transition: background .2s, color .2s, border-color .2s, filter .2s;
+  transition: background-color .12s, color .12s, border-color .12s, filter .12s;
 }
 button:disabled { opacity: .65; cursor: wait }
+#submit[aria-busy="true"] { opacity: 1; cursor: progress }
+#submit[aria-busy="true"] svg { visibility: hidden }
+.primary:enabled:active { filter: brightness(.94) }
 button:focus-visible, summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 5px }
 button:hover { color: var(--ivory) }
 header, footer, nav, .brand, .location, .field, .kicker, .row, summary { display: flex; align-items: center }

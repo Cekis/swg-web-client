@@ -44,10 +44,21 @@ test('status leaves layout before focus and startup, returns on exit and abort',
     const config = { ready: true, entry, present, bootId: 'a'.repeat(32), edition: 'historical', cfgs: [], args: ['--'],
       profileNamespace: 'swg-v1-historical-123456789abc' };
     const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(config));
-    const { options } = await boot({ getElementById: id => ({ canvas, draw, status })[id] });
+    const label = {};
+    const startup = { hidden: true, querySelector: selector => selector === '[role="status"]' ? label : null };
+    const client = await boot({ getElementById: id => ({ canvas, draw, status, startup })[id] });
+    const { options } = client;
     fetch.mock.restore();
     assert.ok(canvas.focused && draw.hidden && status.hidden);
     assert.equal(options.canvas, present === 'draw' ? draw : canvas);
+    if (present === 'draw') {
+      assert.equal(startup.hidden, false);
+      assert.equal(label.textContent, 'Preparing the first frame…');
+      client.swgScreen = { active: true, displayMs: 0, id: 1, shown: 0, failed: 0, width: 3840, height: 2160 };
+      // Direct presentation posts dimensions before the periodic shown count.
+      await new Promise(resolve => setTimeout(resolve, 75));
+    }
+    assert.equal(startup.hidden, true);
     options.onExit(0);
     assert.ok(!status.hidden && !status.error);
     status.hidden = true;

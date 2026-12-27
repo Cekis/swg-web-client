@@ -130,7 +130,7 @@ All **13** `.mjs` modules under `public/native/` can be imported in modern brows
 | Source file | Route | Size | Exports | Role & wiring |
 | --- | --- | ---: | ---: | --- |
 | `public/native/audio-zones.mjs` | `/native/native-audio-zones.mjs` | 13,275 B | 6 | OpenAL EFX → WebAudio parameter mapper & footstep surface resolver (standalone helper). |
-| `public/native/boot.mjs` | `/native/native-boot.mjs` | 104,577 B | 10 | Entry point from `public/native/index.html`. Checks Memory64 support, loads the module and launch snapshot, mounts profiles, binds archives, configures input and relay hooks and calls `callMain()`. Exposes `globalThis.__swgBootTelemetry` and passive `globalThis.__swgScreenSnapshot` diagnostics. |
+| `public/native/boot.mjs` | `/native/native-boot.mjs` | 106,168 B | 10 | Entry point from `public/native/index.html`. Checks Memory64 support, loads the module and launch snapshot, mounts profiles, binds archives, configures input and relay hooks and calls `callMain()`. Exposes `globalThis.__swgBootTelemetry` and passive `globalThis.__swgScreenSnapshot` diagnostics. |
 | `public/native/frustum-hiz-cull.mjs` | `/native/native-frustum-hiz-cull.mjs` | 55,724 B | 39 | Float64 WebGL2 frustum culling, conservative `HiZPyramid`, and 64-bit `BigInt` sort keys (standalone helper). |
 | `public/native/haptics.mjs` | `/native/native-haptics.mjs` | 11,167 B | 2 | Web Gamepad `dual-rumble` controller attached to `Module.SWGHAPTICS` before `callMain()` (imported by `boot.mjs`). |
 | `public/native/stock.mjs` | `/native/native-stock.mjs` | 19,111 B | 3 | Shared Historical settings policy (`stockLines`, `filterStockConfig`, `mapStockRestore`) imported by `lib/native-historical.js` and `public/native/boot.mjs`. |

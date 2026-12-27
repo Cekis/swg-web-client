@@ -650,6 +650,39 @@ export function createBootTelemetry(now = defaultTelemetryNow) {
   };
 }
 
+// The native launcher has no DOM renderer of its own. Keep a small, non-interactive
+// progress cue until the first submitted picture. Never delay the game to show it.
+function startupIndicator(doc, current) {
+  const cue = doc.getElementById('startup');
+  const label = cue?.querySelector?.('[role="status"]');
+  if (!label) return null;
+  let timer;
+  const finish = () => {
+    clearTimeout(timer);
+    if (current()) cue.hidden = true;
+  };
+  cue.hidden = false;
+  return {
+    phase(text) {
+      if (current()) label.textContent = text;
+    },
+    running(read) {
+      // In direct mode the bridge posts dimensions with the first frame, before
+      // the periodic counter sample. Copy mode increments shown after putImageData.
+      let attempts = 0;
+      const check = () => {
+        if (!current()) return;
+        const screen = read();
+        if (screen?.active && (screen.shown > 0 || (screen.width > 0 && screen.height > 0))) return finish();
+        if (++attempts >= 200) return finish(); // older clients may not expose counters
+        timer = setTimeout(check, 50);
+      };
+      check();
+    },
+    finish,
+  };
+}
+
 // The status row must leave the layout before the client measures its window.
 function setNativeStatus(status, text, state) {
   status.textContent = text;
@@ -1737,9 +1770,16 @@ export async function boot(doc = document) {
   if (!isCurrent()) return null;
   activeBootAbort = bootAbort;
   const status = doc.getElementById('status');
+  const startup = startupIndicator(doc, isCurrent);
+  const phase = text => {
+    if (startup) startup.phase(text);
+    else say(text);
+  };
   let notice = '', gameFiles = { start: '', stop: '' };
   const say = (text, state) => {
-    if (isCurrent()) setNativeStatus(status, text + notice, state);
+    if (!isCurrent()) return;
+    if (state === 'error') startup?.finish();
+    setNativeStatus(status, text + notice, state);
   };
   if (!globalThis.crossOriginIsolated) throw Error('This page is not cross-origin isolated. Open it at the address the web client prints when it starts, in Chrome or Edge.');
   let entryTag;
@@ -1774,7 +1814,7 @@ export async function boot(doc = document) {
   const klidPromise = keyboardLayout({
     search: typeof doc?.location?.search === 'string' ? doc.location.search : globalThis.location?.search,
   });
-  say('Reading the archive catalog…');
+  phase('Reading the archive catalog…');
   const catalog = config.archives
     ? await telemetry.measure('manifestMs', () =>
         getJson(BASE + 'archive/manifest', { 'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': config.bootId },
@@ -1788,21 +1828,20 @@ export async function boot(doc = document) {
   if (config.archives && !catalog) throw Error('The requested game archive catalog is empty. Check the game folder in the web client, then reload the page.');
   if (catalog && catalog.edition !== config.edition) throw Error('The game edition changed. Reload the page.');
   const input = doc.getElementById('canvas'), draw = doc.getElementById('draw');
-  // #canvas is the HWND: the only visible, focusable element. In present=draw the
-  // module's renderer owns its context; #draw stays hidden and is moved to the
-  // pthread by the build (-sOFFSCREENCANVASES_TO_PTHREAD=#draw). The page never
-  // creates a context on either canvas or transfers one itself.
+  // #canvas is the input window. In direct mode the renderer shows #draw
+  // in the same rectangle after it has moved to the drawing thread.
   draw.hidden = true;
   // Direct present needs JSPI. The same build runs without it (its pre-js stubs the API and the
   // renderer keeps the readback copy); say why once, before the stubs make the test pass.
   const jspi = hasJspi();
   if (!jspi) console.info('native client: JSPI not available in this browser; the client uses the copy present path');
-  say('Starting the native client…');
+  phase('Starting the native client…');
   // The same address for the page and all helper threads, good for one start: the threads take it from the browser's store.
   const version = /^[\w-]{43}$/.test(entryTag ?? '') ? '?v=' + entryTag : '';
   const { default: SwgClient } = await telemetry.measure('wasmImportMs', () => import(BASE + config.entry + version));
   assertCurrent();
   status.hidden = true;
+  startup?.phase('Loading the game engine…');
   input.focus({ preventScroll: true });
   let userProfile, haptics, frameDetach;
   const onFullscreenChange = () => {
@@ -1924,6 +1963,7 @@ export async function boot(doc = document) {
       unwatchCrash();
       stopHaptics();
       save();
+      startup?.finish();
       say('The native client exited (' + safeText(code) + ').');
       const off = perfPage?.graphicsOff?.();
       if (off) say(GRAPHICS_OFF, 'error');
@@ -1943,6 +1983,7 @@ export async function boot(doc = document) {
       ['_swg_archive_add', '_swg_archive_seal', '_swg_archive_count'].some(key => typeof Module[key] === 'function'))
     throw Error('The native archive adapter is incomplete. Use a matching client build.');
   const FS = Module.FS;
+  startup?.phase('Reading game settings…');
   FS.mkdir('/swg');
   const inputs = {};
   await telemetry.measure('cfgsMs', async () => {
@@ -2002,6 +2043,7 @@ export async function boot(doc = document) {
     assertCurrent();
     if (mod?.createScreenshotExporter) screenshots = mod.createScreenshotExporter({ revokeDelayMs: 60_000 });
   }
+  startup?.phase('Restoring your profile…');
   userProfile = await telemetry.measure('profileMs', () => attachUserProfile(Module, config, inputs, { screenshots, stockPromise }));
   let onPagehide;
   const detachProfile = () => {
@@ -2126,7 +2168,12 @@ export async function boot(doc = document) {
       unwatchCrash();
       return Module;
     }
+    startup?.phase('Preparing the first frame…');
     const ran = Module.callMain(launchArgs);
+    if (startup) {
+      if (config.present === 'draw' && !crashed && !runtimeEnded) startup.running(() => screenSnapshot(Module));
+      else startup.finish();
+    }
     if (!runtimeEnded) perf?.mark('running');
     if (ran && typeof ran.then === 'function') {
       ran.then(undefined, error => crash(Module, error));
@@ -2147,6 +2194,7 @@ export async function boot(doc = document) {
       let crashDetached = false;
       const detachCrash = () => {
         runtimeEnded = true;
+        startup?.finish();
         if (!crashDetached) {
           crashDetached = true;
           try { detachRuntime(); } catch {}

@@ -228,7 +228,8 @@ async function chooseServerForPlay() {
   } finally {
     selectingServer = false;
     syncSelectButtons();
-    note.animate?.([{ opacity: 0 }, { opacity: 1 }], 600);   // the same answer again is seen as a new one
+    if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+      note.animate?.([{ opacity: .6 }, { opacity: 1 }], 140); // repeat feedback stays legible
   }
 }
 
@@ -332,6 +333,8 @@ function displayFiles(result) {
 // With the native client installed, signing in here opens it and signs in to the game, with the
 // server and game folder chosen on this page. The game's own sign-in screen opens only if that fails.
 function showNativeSignIn() {
+  $('folder-help').textContent = 'Choose the SWG folder with client.cfg and the archives for your server. Your game files stay on this PC.';
+  $('folder-instructions').textContent = 'Open the folder containing client.cfg and the game archives. Keep your server’s filenames.';
   host.required = port.required = account.required = false;
   $('password').disabled = false;
   $('password').placeholder = 'Password';
@@ -346,8 +349,7 @@ async function openNative() {
   lockSignIn(true);
   let opening = false;
   try { opening = await handOver(username); } catch {}
-  signingIn = false;
-  // While the game page opens the name stays as sent. If the browser is told to stop, it can be changed again.
+  // Guard against another submit during navigation. Restore the form if navigation stops.
   if (opening) unlockTimer = setTimeout(lockSignIn, 3000, false);
   else lockSignIn(false);
 }
@@ -357,6 +359,10 @@ let unlockTimer;
 function lockSignIn(on) {
   clearTimeout(unlockTimer);
   signingIn = account.readOnly = $('password').readOnly = on;
+  $('choose-folder').disabled = on;
+  submit.disabled = on || !filesReady || nativeStops || checking || !preset || selectingFolder || serverBusy;
+  submit.setAttribute('aria-busy', String(on));
+  submit.querySelector('span').textContent = on ? 'Opening game…' : 'Sign in';
 }
 
 async function handOver(username) {
@@ -455,7 +461,7 @@ function showFolders(result) {
   folderList.scrollTop = 0;
   if (!result.folder) folderMessage('Choose a drive to browse or paste a folder path.');
   else if (result.index) folderMessage('Found the game files. Select “Use folder” to check the archives.', 'found');
-  else folderMessage('Open the folder containing sku0_client.toc.');
+  else folderMessage(preset?.native ? 'Open the folder containing client.cfg.' : 'Open the folder containing sku0_client.toc.');
   folderControls();
   folderList.querySelector('button')?.focus({ preventScroll: true });
 }
@@ -616,7 +622,7 @@ function serverChanged() {
 function setServerBusy(busy) {
   serverBusy = Boolean(busy);
   for (const control of [host, port, useLocal, $('refresh'), $('check')]) control.disabled = busy;
-  submit.disabled = busy || !filesReady || nativeStops || selectingFolder;
+  submit.disabled = signingIn || busy || !filesReady || nativeStops || selectingFolder;
   syncSelectButtons();
 }
 

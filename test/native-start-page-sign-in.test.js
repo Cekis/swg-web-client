@@ -90,3 +90,53 @@ test('a second Sign in with the same wrong server name shows its answer anew', a
   const answer = [false, 'not found', 1, true];
   assert.deepEqual(shown, [answer, answer]);
 });
+
+// Simulate a browser that defers navigation or stays on the page after Stop.
+function launchForm(t, handOff) {
+  const source = readFileSync(new URL('../public/client.js', import.meta.url), 'utf8');
+  const code = source.slice(source.indexOf('function showNativeSignIn()'), source.indexOf('async function setupFiles('));
+  const fields = Object.create(null);
+  const field = name => fields[name] ??= {
+    value: '', setAttribute(key, value) { this[key] = value; },
+    querySelector(key) { return field(name + ':' + key); },
+  };
+  const signIn = new Function('$', 'handOff', `
+    const host = $('host'), port = $('port'), account = $('account'), submit = $('submit');
+    const preset = { native: '/native/' }, checking = false, filesReady = true, nativeStops = false, selectingFolder = false, serverBusy = false;
+    ${code}
+    showNativeSignIn();
+    handOver = handOff;
+    return openNative;`)(field, handOff);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  return { signIn, field };
+}
+
+test('Classic folder help follows the configuration and each navigation submits once', async t => {
+  const received = [];
+  const { signIn, field } = launchForm(t, async name => { received.push(name); return true; });
+  for (const id of ['folder-help', 'folder-instructions']) {
+    assert.match(field(id).textContent, /client\.cfg/);
+    assert.doesNotMatch(field(id).textContent, /sku0/i);
+  }
+  field('account').value = '  Pilot  ';
+  await Promise.all([signIn(), signIn()]);
+  await signIn();
+  assert.deepEqual(received, ['Pilot']);
+  assert.equal(field('submit').disabled, true);
+  assert.equal(field('submit')['aria-busy'], 'true');
+  assert.equal(field('submit:span').textContent, 'Opening game…');
+  assert.equal(field('choose-folder').disabled, true);
+  t.mock.timers.tick(3000);
+  assert.equal(field('account').readOnly, false);
+  assert.equal(field('choose-folder').disabled, false);
+  assert.equal(field('submit').disabled, false);
+  assert.equal(field('submit:span').textContent, 'Sign in');
+});
+
+test('a failed handoff returns control immediately', async t => {
+  const { field, signIn } = launchForm(t, async () => { throw Error('cancelled'); });
+  await signIn();
+  assert.equal(field('submit').disabled, false);
+  assert.equal(field('submit')['aria-busy'], 'false');
+  assert.equal(field('password').readOnly, false);
+});

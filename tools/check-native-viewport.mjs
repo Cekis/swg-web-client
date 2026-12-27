@@ -130,6 +130,13 @@ async function check(present, dpr, edition) {
     assert.deepEqual(size.scroll, [0, 0, 0, 0]);
     assert.equal(size.draw, 0);
     assert.equal(size.canvas[1] + size.status + 2 * insetY, h);
+    if (active === 'starting') {
+      assert.equal(size.status, 0);
+      assert.equal(size.start, 'Starting the native client…');
+      assert.ok(size.center, 'loading artwork does not intercept game input');
+      return;
+    }
+    assert.equal(size.start, null);
     if (active) {
       assert.equal(size.status, 0);
       assert.deepEqual(size.offset, [insetX, insetY]);
@@ -143,7 +150,7 @@ async function check(present, dpr, edition) {
   await resize(width, height);
   await call('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/native/' });
   await until('typeof window.startTest === "function"');
-  await verify(false);
+  await verify('starting');
   await evaluate('window.startTest()');
   await until('window.started');
   assert.equal(await evaluate('window.bound'), present);
@@ -157,6 +164,7 @@ async function check(present, dpr, edition) {
   const read = () => evaluate('window.__swgScreenSnapshot()');
   assert.equal(await read(), null);
   await evaluate('window.attachScreen()');
+  await until('document.getElementById("startup").hidden');
   if (present === 'draw') {
     assert.deepEqual(await read(), { id: 2, shown: 8, failed: 0, active: true, width: 3840, height: 2160, displayMs: 14 });
     await evaluate('window.nextFrame()');
@@ -231,6 +239,8 @@ try {
         offset: [rect.left, rect.top],
         buffer: [canvas.width, canvas.height],
         status: document.getElementById('status').offsetHeight, draw: document.getElementById('draw').offsetHeight,
+        start: document.getElementById('startup').offsetHeight
+          ? document.querySelector('#startup [role="status"]').textContent : null,
         focus: document.activeElement.id,
         center: hit(innerWidth / 2, innerHeight / 2),
         cornerHits: [1, innerWidth - 1].flatMap(x => [1, innerHeight - 1].map(y => hit(x, y))).filter(Boolean).length
