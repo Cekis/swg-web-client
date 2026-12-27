@@ -106,10 +106,23 @@ void LongSoundsNamespace::threadRoutine()
 		}
 
 		if (entry == NULL)
+		{
+			// No sound waits. One file, then it looks again
+
+			if (KeptSounds::readNext())
+				s_work->signal();
 			continue;
+		}
 
 		HSTREAM stream = NULL;
-		AbstractFile *file = TreeFile::open(entry->path.c_str(), due ? AbstractFile::PriorityAudioVideo : AbstractFile::PriorityLow, true);
+		unsigned char *image = NULL;
+		int imageBytes = 0;
+		bool const isKept = KeptSounds::get(entry->path.c_str(), image, imageBytes);
+
+		if (isKept)
+			stream = GameAudio::prepareStream(image, static_cast<unsigned int>(imageBytes));
+
+		AbstractFile *file = isKept ? NULL : TreeFile::open(entry->path.c_str(), due ? AbstractFile::PriorityAudioVideo : AbstractFile::PriorityLow, true);
 
 		if (file != NULL)
 		{
@@ -266,6 +279,28 @@ void LongSounds::remove()
 
 // ----------------------------------------------------------------------------
 
+void LongSounds::start()
+{
+	if (s_mutex == NULL)
+	{
+		// The thread starts with the first sound that is read beside the game
+
+		s_mutex = new Mutex;
+		s_work = new Semaphore;
+		s_thread = new FuncPtrThreadZero::Handle(runNamedThread("LongSounds", threadRoutine));
+	}
+}
+
+// ----------------------------------------------------------------------------
+
+void LongSounds::wake()
+{
+	start();
+	s_work->signal();
+}
+
+// ----------------------------------------------------------------------------
+
 void LongSounds::request(char const * const path, int const bytes)
 {
 	if (s_enabled && bytes <= s_maxBytes)
@@ -297,14 +332,7 @@ LongSounds::State LongSounds::look(char const * const path)
 
 LongSounds::State LongSounds::wants(char const * const path, int const bytes, bool const due)
 {
-	if (s_mutex == NULL)
-	{
-		// The thread starts with the first long sound that can be asked for early
-
-		s_mutex = new Mutex;
-		s_work = new Semaphore;
-		s_thread = new FuncPtrThreadZero::Handle(runNamedThread("LongSounds", threadRoutine));
-	}
+	start();
 
 	s_mutex->enter();
 

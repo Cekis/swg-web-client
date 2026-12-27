@@ -28,6 +28,7 @@
 #include "clientGame/ClientWeaponObjectTemplate.h"
 #include "clientGame/ClientWorld.h"
 #include "clientGame/CockpitCamera.h"
+#include "clientGame/CombatEffectsManager.h"
 #include "clientGame/CommunityManager.h"
 #include "clientGame/ConfigClientGame.h"
 #include "clientGame/ContainerInterface.h"
@@ -2167,6 +2168,11 @@ void GroundScene::update(float elapsedTime)
 	GameMusicManager::update (elapsedTime);
 
 	PlayerMusicManager::alter (elapsedTime);
+
+	// Once the world is shown, so that it does not slow the entry down
+
+	if (!m_loading && Game::getPlayerCreature ())
+		CombatEffectsManager::keepSoundsReady (*Game::getPlayerCreature ());
 
 	CommunityManager::alter (elapsedTime);
 	MatchMakingManager::alter (elapsedTime);

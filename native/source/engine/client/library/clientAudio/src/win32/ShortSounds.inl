@@ -4,6 +4,7 @@
 //
 // ============================================================================
 
+#include "KeptSounds.h"
 #include "ShortSounds.h"
 
 #ifdef SWG_MINIAUDIO
@@ -84,7 +85,7 @@ void ShortSoundsNamespace::readShortSounds()
 		unsigned char *data = NULL;
 		int bytes = 0;
 
-		if (!SmallFiles::readFile(entry->path.c_str(), data, bytes))
+		if (!KeptSounds::get(entry->path.c_str(), data, bytes) && !SmallFiles::readFile(entry->path.c_str(), data, bytes))
 		{
 			AbstractFile *file = TreeFile::open(entry->path.c_str(), AbstractFile::PriorityAudioVideo, true);
 

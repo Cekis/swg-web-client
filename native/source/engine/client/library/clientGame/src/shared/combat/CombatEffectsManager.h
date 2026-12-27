@@ -12,6 +12,7 @@
 #include "clientGame/WeaponObject.h"
 
 class CellProperty;
+class CreatureObject;
 class CrcLowerString;
 class Object;
 class Projectile;
@@ -45,6 +46,9 @@ public:
 	static void createFlyByEffect(Object& projectile, std::string const & weaponObjectTemplateName, WeaponObject::WeaponType weaponType, WeaponObject::DamageType baseDamageType, WeaponObject::DamageType elementalDamageType);
 
 	static bool actionHasSpecialAttackEffect(int actionNameCrc);
+
+	// The player's steps and blows, his weapon and what hits him, each frame of play: they are in memory before they are heard.
+	static void keepSoundsReady(CreatureObject const & player);
 
 
 private:

@@ -12,6 +12,7 @@
 #include "clientGame/ClientEffectTemplateList.h"
 #include "clientGame/ClientWeaponObjectTemplate.h"
 #include "clientGame/ContainerInterface.h"
+#include "clientGame/CreatureObject.h"
 
 #include "clientGraphics/RenderWorld.h"
 
@@ -19,6 +20,7 @@
 #include "clientParticle/LightningAppearance.h"
 
 #include "clientAudio/Audio.h"
+#include "clientAudio/ConfigClientAudio.h"
 
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedCollision/CollideParameters.h"
@@ -46,6 +48,7 @@
 #include "sharedObject/MemoryBlockManagedObject.h"
 #include "sharedCollision/BoxExtent.h"
 
+#include "sharedGame/SharedObjectTemplate.h"
 #include "sharedUtility/DataTable.h"
 
 #include <algorithm>
@@ -1380,6 +1383,57 @@ void CombatEffectsManager::getSwooshEffect(WeaponObject & weaponObject, std::str
 		{
 			outColor = getWeaponDamageTypeColor(weaponObject);
 		}
+	}
+}
+
+//-------------------------------------------------------------------
+void CombatEffectsManager::keepSoundsReady(CreatureObject const & player)
+{
+	static NetworkId s_player;
+	static NetworkId s_weapon;
+
+	if (!s_installed || (ConfigClientAudio::getOwnSoundsMegabytes() == 0))
+		return;
+
+	if (s_player != player.getNetworkId())
+	{
+		s_player = player.getNetworkId();
+		s_weapon = NetworkId::cms_invalid;
+
+		SharedObjectTemplate const * const objectTemplate = dynamic_cast<SharedObjectTemplate const *>(player.getObjectTemplate());
+		if (objectTemplate)
+			Audio::keepSoundsReady(objectTemplate->getClientDataFile().c_str(), false);
+
+		for (DamageTypeTableItr itr = s_damageTypeToEffectDataMap.begin(); itr != s_damageTypeToEffectDataMap.end(); ++itr)
+		{
+			Audio::keepSoundsReady(itr->second.m_hitTargetEffect.m_sound.m_name.c_str(), false);
+			Audio::keepSoundsReady(itr->second.m_flyBySound.m_name.c_str(), false);
+		}
+	}
+
+	WeaponObject const * const weapon = player.getCurrentWeapon();
+	if (!weapon || (s_weapon == weapon->getNetworkId()))
+		return;
+
+	s_weapon = weapon->getNetworkId();
+
+	SharedObjectTemplate const * const weaponTemplate = dynamic_cast<SharedObjectTemplate const *>(weapon->getObjectTemplate());
+	if (weaponTemplate)
+		Audio::keepSoundsReady(weaponTemplate->getClientDataFile().c_str(), true);
+
+	if (weapon->isRangedWeapon())
+	{
+		RangedWeaponEffectData const & effect = getRangedWeaponEffect(*weapon);
+		Audio::keepSoundsReady(effect.m_hitRicochetEffect.m_sound.m_name.c_str(), true);
+		Audio::keepSoundsReady(effect.m_hitNothingEffect.m_sound.m_name.c_str(), true);
+		Audio::keepSoundsReady(effect.m_hitTargetEffect.m_sound.m_name.c_str(), true);
+		Audio::keepSoundsReady(effect.m_muzzleEffect.m_sound.m_name.c_str(), true);
+	}
+	else
+	{
+		MeleeWeaponEffectData const & effect = getMeleeWeaponEffect(*weapon);
+		Audio::keepSoundsReady(effect.m_hitEffect.m_sound.m_name.c_str(), true);
+		Audio::keepSoundsReady(effect.m_attackSound.m_name.c_str(), true);
 	}
 }
 

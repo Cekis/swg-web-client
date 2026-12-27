@@ -11,6 +11,7 @@
 
 #include "clientAudio/AudioSampleInformation.h"
 #include "clientAudio/ConfigClientAudio.h"
+#include "KeptSounds.h"
 #include "LongSounds.h"
 #include "ShortSounds.h"
 #include "clientAudio/Sample2d.h"
@@ -1365,6 +1366,7 @@ bool Audio::install()
 #ifdef SWG_MINIAUDIO
 	GameAudio::setQuickCalls(ConfigClientAudio::getQuickMixerCalls());
 	LongSounds::install(ConfigClientAudio::getReadLongSoundsAhead());
+	KeptSounds::install(ConfigClientAudio::getOwnSoundsMegabytes());
 	ShortSounds::install(ConfigClientAudio::getShortSoundsLateMilliseconds() > 0, ConfigClientAudio::getSoundsWaitForFiles());
 
 	s_maxDigitalMixerChannels = 64;
@@ -1627,6 +1629,7 @@ void Audio::remove()
 #ifdef SWG_MINIAUDIO
 		LongSounds::remove();
 		ShortSounds::remove();
+		KeptSounds::remove();
 		GameAudio::shutdown();
 		s_bufferedSoundSample = s_bufferedMusicSample = NULL;
 		s_listener.m_object = NULL;
@@ -5017,6 +5020,20 @@ void Audio::readAhead(CrcString const *path)
 }
 
 //-----------------------------------------------------------------------------
+void Audio::keepSoundsReady(char const * const fileName, bool const first)
+{
+#ifdef SWG_MINIAUDIO
+	if (s_installed && KeptSounds::add(fileName, first))
+	{
+		LongSounds::wake();
+	}
+#else
+	UNREF(fileName);
+	UNREF(first);
+#endif
+}
+
+//-----------------------------------------------------------------------------
 bool Audio::isReadingAhead(CrcString const *path)
 {
 #ifdef SWG_MINIAUDIO
@@ -6095,5 +6112,6 @@ void Audio::stopAudioCapture()
 
 #ifdef SWG_MINIAUDIO
 #include "ShortSounds.inl"
+#include "KeptSounds.inl"
 #include "LongSounds.inl"   // part of this unit, so the list of built files stays as it is
 #endif

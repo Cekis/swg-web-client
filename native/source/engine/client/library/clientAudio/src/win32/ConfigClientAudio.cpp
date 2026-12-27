@@ -23,6 +23,7 @@ namespace ConfigClientAudioNamespace
 	int s_shortSoundsLateMs = 0;            // 0 = off; meant: 150
 	bool s_backgroundMusicWaitsForFile = false;
 	bool s_soundsWaitForFiles = false;      // meant: true
+	int s_ownSoundsMegabytes = 0;           // 0 = off; meant: 6. Only with soundsWaitForFiles
 	bool s_readLongSoundsAhead = true;
 	bool s_soundPositionOncePerFrame = true;
 	bool s_quickMixerCalls = true;
@@ -63,6 +64,7 @@ void ConfigClientAudio::install()
 		s_shortSoundsLateMs = 150;
 	}
 
+	s_ownSoundsMegabytes = s_soundsWaitForFiles ? clamp(0, ConfigFile::getKeyInt("ClientAudio", "ownSoundsMB", s_ownSoundsMegabytes), 32) : 0;
 	s_idleSoundsMegabytes = clamp(0, ConfigFile::getKeyInt("ClientAudio", "idleSoundsMegabytes", s_idleSoundsMegabytes), 256);
 
 	s_countSoundsWithoutReading = ConfigFile::getKeyBool("ClientAudio", "countSoundsWithoutReading", s_countSoundsWithoutReading);
@@ -123,6 +125,12 @@ bool ConfigClientAudio::getBackgroundMusicWaitsForFile()
 bool ConfigClientAudio::getSoundsWaitForFiles()
 {
 	return s_soundsWaitForFiles;
+}
+
+//-----------------------------------------------------------------------------
+int ConfigClientAudio::getOwnSoundsMegabytes()
+{
+	return s_ownSoundsMegabytes;
 }
 
 //-----------------------------------------------------------------------------

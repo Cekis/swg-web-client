@@ -277,6 +277,8 @@ public:
 	// Long 2d sounds are read whole. Ask for one before its time comes, and it is read beside the game.
 	static void                   readAhead(CrcString const *path);
 	static bool                   isReadingAhead(CrcString const *path);
+	// The sounds this file names (.cdf, .cef, .snd) are read beside the game and stay in memory (see KeptSounds.h).
+	static void                   keepSoundsReady(char const *fileName, bool first);
 	static unsigned               getPositionPass();   // changes with every alter() pass, 0 outside of one
 	static int                    getCacheHitCount();
 	static int                    getCacheMissCount();

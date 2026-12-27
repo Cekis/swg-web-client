@@ -37,6 +37,7 @@ public:
 	static State   ask(char const *path, int bytes);
 	static State   look(char const *path);      // the same without asking
 	static bool    isPending(char const *path);
+	static void    wake();                      // KeptSounds has something to read
 
 	// The prepared stream, now owned by the caller, or NULL: not asked for, not ready or not a sound.
 	// keep: a copy, and the file stays for the next one.
@@ -48,6 +49,7 @@ public:
 private:
 
 	static State   wants(char const *path, int bytes, bool due);
+	static void    start();
 };
 
 #endif
