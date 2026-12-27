@@ -1,4 +1,4 @@
-# Cekis Classic in the browser
+# SWG Web Client setup
 
 <a name="native-client-route-native"></a>
 
@@ -6,9 +6,9 @@
 
 ## Turning it on
 
-Classic runs the C++ client with shared 64-bit WebAssembly memory (Memory64) and WebGL 2. Your SWG installation supplies the data and patches. You can play without a separate data pack or `indices.json`.
+The Web Client uses shared 64-bit WebAssembly memory (Memory64) to run the game and WebGL 2 to draw it. Your SWG installation supplies the data and patches. You can play without a separate data pack or `indices.json`.
 
-Once you [install the toolchain](../native/README.md#toolchain) and [build Classic](../README.md#build-classic), start the gateway with `npm run classic` from the repository root. Leave the terminal open.
+After you [install the toolchain](../native/README.md#toolchain) and [build the Web Client](../native/README.md#first-build), run `npm run classic` from the repository root. Leave the terminal open while you play.
 
 <details>
 <summary><strong>Build and launch from a fresh checkout</strong></summary>
@@ -39,13 +39,13 @@ Open **SWG Web Client** in Chrome or Edge, usually at `http://127.0.0.1:8787/`. 
 2. On the start page, select **Choose client folder** or **Change folder**. Open the [folder containing `client.cfg`](PLAYING.md#game-files) and select **Use folder**.
 3. Check the path under **Game files ready**. If any required files are missing, repair the installation with the launcher, close it and select **Check again**.
 
-Check that the folder name matches the one you chose. If the gateway finds no usable archives, it looks for a single installation one level down, then tries the parent if it finds none. A failed switch can leave the old folder active.
+If the gateway finds no usable archives, it looks for a single installation one level down, then tries the parent if it finds none. A failed switch can leave the old folder active.
 
 The gateway normally saves the path in `game-folders.json`. Switching folders doesn’t require a rebuild. An incompatible archive format or network protocol may need a different build.
 
-### How Classic finds game files
+### How the game finds files
 
-**Game files ready** confirms the initial folder check. At launch, Classic opens archives named by `client.cfg` and its local `.cfg` and `.inc` includes. The gateway checks archive headers when Classic requests the list.
+**Game files ready** confirms the initial folder check. At launch, the game opens archives named by `client.cfg` and its local `.cfg` and `.inc` includes. The gateway checks archive headers when the game requests the list.
 
 To trace a patch that hasn’t appeared in the game, start with its include in `client.cfg`.
 
@@ -66,7 +66,7 @@ A `searchTOC` entry opens a table of contents (TOC) and the TRE archives it list
 
 | Symptom | What to check |
 | --- | --- |
-| A TRE is missing | Classic can skip a missing `searchTree` file. It needs every TRE listed in a TOC it opens. |
+| A TRE is missing | The game can skip a missing `searchTree` file. It needs every TRE listed in a TOC it opens. |
 | A TOC is missing | Startup can stop if no other file supplies `datatables/manifest/skufree.iff`. |
 | An old texture still appears | Check `texture/` for a loose copy. The first matching loose file wins over an archived copy. |
 
@@ -93,9 +93,9 @@ Enter the public server’s address and UDP login port even if `login.cfg` lists
 | --- | --- |
 | **Use server for play** | Selects the destination and shows its IP and port. |
 | [**Check connection**](PLAYING.md#the-server-doesnt-respond) | Tests the login service without sending account details. |
-| **Sign in** | Applies any server details in the form and opens Classic. |
+| **Sign in** | Applies the server details in the form and opens the game. |
 
-You can go straight to **Sign in**. Enter your credentials or leave both account fields blank for in-game login. Classic can retrieve start-page credentials once, within five minutes.
+You can go straight to **Sign in**. Enter your credentials or leave both account fields blank to use the game’s login screen. The gateway passes your credentials to the game once, within five minutes.
 
 **All tabs share the server selection.** It overrides `login.cfg` in memory and stays active if you clear the fields. To use your installation’s settings again, [restart the gateway](PLAYING.md#switch-servers) and leave both fields blank.
 
@@ -109,7 +109,7 @@ Read the last message before you reload. **Start page** lets you change the game
 | --- | --- |
 | The terminal asks for `npm ci --ignore-scripts` | Run that command from the repository root and restart the gateway. |
 | `Invalid --native-app directory` | Point the gateway to the folder containing [both build files](#turning-it-on). |
-| The JavaScript client opens | Stop the gateway and run `npm run classic`. Plain `node server.js` needs `SWG_NATIVE_APP` to enable Classic. |
+| The JavaScript client opens | Stop the gateway and run `npm run classic`. Plain `node server.js` needs `SWG_NATIVE_APP` to find the native build. |
 | `indices.json is invalid` | Move the optional list out of the build folder and restart the gateway. |
 
 | Game message or symptom | First step |
@@ -117,7 +117,7 @@ Read the last message before you reload. **Start page** lets you change the game
 | **Choose a game folder** | Open **SWG Web Client** and [choose the installation](#choose-the-client-for-your-server). |
 | Isolation or Memory64 error | Open the printed `127.0.0.1` address in an up-to-date version of Chrome or Edge. |
 | **The game selection changed** | Finish changing the folder or server in other tabs, then reload. |
-| A game file is missing or unreadable | Check the [patch list](#how-classic-finds-game-files) and repair the named file with the launcher. |
+| A game file is missing or unreadable | Check the [patch list](#how-the-game-finds-files) and repair the named file with the launcher. |
 | **The game is still loading** | Keep the tab open. If the message changes to **The game did not finish starting**, select **Reload the page**. |
 | **Server online** but the world won’t load | Check whether the galaxy is available. Look in the game tab for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
 | The picture freezes during play | [Check whether the frame counters advance](#diagnose-a-screen-that-stops-updating). |
@@ -142,12 +142,12 @@ To include `local_machine_options.iff` or its `.bak` backup, select the parent o
 | Count | Meaning |
 | --- | --- |
 | **Ready to import** | Files eligible to copy. At zero, check the next two counts. |
-| **skipped** | The browser copy has an equal or later timestamp, or Classic can’t compare the dates. |
+| **skipped** | The browser copy has an equal or later timestamp, or the importer can’t compare the dates. |
 | **rejected** | Check the folder structure, file types and limits. |
 
 Limits are 2,048 files, 16 MiB per file and 128 MiB total, including supported mail. Choose **Import selected folder**. Check the **Imported** and **failed** counts before selecting **Continue to game**.
 
-At startup, Classic reads the installation’s settings into `/swg` and ignores root `.cfg` and `.inc` files from saved profiles. The gateway supplies `["--"]` as the base arguments. The page adds `@start_page_sign_in.cfg` for a one-time sign-in.
+At startup, the Web Client reads the installation’s settings into `/swg` and ignores root `.cfg` and `.inc` files from saved profiles. The gateway supplies `["--"]` as the base arguments. The page adds `@start_page_sign_in.cfg` for a one-time sign-in.
 
 ## Routes
 
@@ -155,7 +155,7 @@ The local Node.js gateway serves the build, reads the game files and relays game
 
 | Route | Purpose |
 | --- | --- |
-| `/` and `/native/` | Choose a folder and sign in at `/`. Run Classic at `/native/`. |
+| `/` and `/native/` | Choose a folder and sign in at `/`. The game runs at `/native/`. |
 | `/native/config.json` and `/native/cfg/<name>` | Read the launch settings and individual files. |
 | `/native/archive/manifest` and `/native/archive/<id>` | List archives and fetch one explicit byte range per request, up to 512 KiB. |
 | `/native/status.json` and `/native/udp-stats.json` | Check launch state and relay counters before starting a game. |
@@ -163,7 +163,7 @@ The local Node.js gateway serves the build, reads the game files and relays game
 
 ## Boot sequence
 
-Classic reports the `source` edition. The page checks browser isolation and Memory64 support, then uses one `bootId` to request the manifest and settings. After attaching the profile and registering the files, it checks the selection again before `callMain`. If another tab changed the selection, reload the page.
+The gateway reports `source` in the `edition` field. The page checks browser isolation and Memory64 support, then uses one `bootId` to request the manifest and settings. After attaching the profile and registering the files, it checks the selection again before `callMain`. If another tab changed the selection, reload the page.
 
 Keep `SWG_NATIVE_PRESENT` at its default, `draw`. The game thread renders to `#draw` and `#canvas` handles input in both display paths.
 
@@ -233,7 +233,7 @@ GAME_DIR="/Games/SWG"
 npm run pins -- --stock-dir "$GAME_DIR" --out-indices "./native-app/indices.json"
 ```
 
-The generator follows only `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg` from `client.cfg`. **Patches named only in custom includes can load in Classic and still be absent from this list.**
+The generator follows only `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg` from `client.cfg`. **The game can load a patch from a custom include even when the generator omits it from the list.**
 
 The generator requires a `searchTOC` mount. It rejects missing declared archives, duplicate direct mounts and priorities above the configured limit. The `stock` and `source` labels classify reference entries.
 

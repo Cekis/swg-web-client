@@ -1,4 +1,4 @@
-# Protect local data in Classic
+# Protect local data in the Web Client
 
 Your computer serves the page at `127.0.0.1`. **Your sign-in and game traffic go to the game server.** Check the installation and destination before entering account details.
 
@@ -6,7 +6,7 @@ Your computer serves the page at `127.0.0.1`. **Your sign-in and game traffic go
 
 ## Before signing in
 
-1. Start a [trusted build](../README.md) with `npm run classic` from the repository root. Open the address beside **SWG Web Client**, normally `http://127.0.0.1:8787/`.
+1. Start a [trusted build](../native/README.md#run-and-check) with `npm run classic` from the repository root. Open the address beside **SWG Web Client**, normally `http://127.0.0.1:8787/`.
 2. Choose a dedicated game installation separate from the build directory. Confirm the path under **Game files ready**.
 3. Verify **Server address** and **Login port** with the server operator. The port in the browser’s address bar belongs to the local gateway.
 4. For a public server, fill in both fields and choose **Use server for play**. Check the IP and port beside **Selected**.
@@ -21,22 +21,22 @@ When you finish, log out, close the tab and press <kbd>Ctrl</kbd> + <kbd>C</kbd>
 
 **Check the path after the picker closes.** Without `client.cfg` or usable archives, the [picker](../lib/game-files.js) checks up to 200 immediate subfolders. It selects a single match or tries the parent if none match. A failed choice can leave the previous folder active.
 
-**Classic follows filesystem links.** Files and directories can point outside the installation. Windows also supports network drives and shares. Anyone who can edit these files can change what the game loads.
+**The gateway follows filesystem links.** Files and directories can point outside the installation. Windows also supports network drives and shares. Anyone who can edit these files can change what the game loads.
 
-### Classic startup files and browser profiles
+### Startup files and browser profiles
 
 **Clearing the fields leaves the previous server selected.** To use the installation’s settings, [restart the gateway](PLAYING.md#switch-servers) and clear both fields on the new start page. Server overrides affect only the launch copy.
 
 On one gateway origin and browser profile, servers using the same installation share preferences. Switching folders can change which character layouts you see.
 
 <details>
-<summary><strong>Which settings Classic reads and restores</strong></summary>
+<summary><strong>Which settings the Web Client reads and restores</strong></summary>
 
-The [settings reader](../lib/player-archives.js) follows `.cfg` and `.inc` includes from `client.cfg`, up to 32 files of 1 MiB each. It lowercases names and skips subdirectories and consecutive dots. Classic reserves `historical.cfg`, `display_fit.cfg` and `start_page_sign_in.cfg` for generated settings.
+The [settings reader](../lib/player-archives.js) follows `.cfg` and `.inc` includes from `client.cfg`, up to 32 files of 1 MiB each. It lowercases names and skips subdirectories and consecutive dots. The Web Client reserves `historical.cfg`, `display_fit.cfg` and `start_page_sign_in.cfg` for generated settings.
 
 The browser stages settings under `/swg/`. With `ignoreRootConfigs: true`, profile restores and updates from other tabs cannot overwrite root `.cfg` or `.inc` files.
 
-The [boot module](../public/native/boot.mjs) checks `profileNamespace`. For Classic, this combines `swg-v1-source-` with the first 12 lowercase hex digits of the resolved folder path’s SHA-256 hash.
+The [boot module](../public/native/boot.mjs) checks `profileNamespace`. For the selected installation, this combines `swg-v1-source-` with the first 12 lowercase hex digits of the resolved folder path’s SHA-256 hash.
 
 </details>
 
@@ -228,7 +228,7 @@ The `OWN` map reserves 14 routes. Files in the build directory cannot replace th
 
 ## Other local endpoints
 
-The JavaScript client uses `GET/POST /api/parity`. Classic starts without it.
+The JavaScript client uses `GET/POST /api/parity`. The compiled client starts without it.
 
 <details>
 <summary><strong>Session checks and rate limits for the JavaScript client</strong></summary>

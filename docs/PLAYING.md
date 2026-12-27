@@ -2,9 +2,9 @@
 
 [Game files](#game-files) · [Server and sign-in](#server-and-sign-in) · [Controls and settings](#controls-and-settings) · [4K](#set-up-4k) · [Saved profiles](#saved-profiles) · [Troubleshooting](#troubleshooting)
 
-## Start Classic
+## Start the Web Client
 
-[Build Classic from source](../native/README.md) once. To play, open a terminal in the folder containing `server.js` and start the local gateway.
+[Build the Web Client from source](../native/README.md) once. To play, open a terminal in the folder containing `server.js` and start the local gateway.
 
 ```sh
 npm run classic
@@ -33,9 +33,9 @@ Select **Use folder**. Check the path under **Game files ready**. A failed switc
 The gateway normally saves the path in `game-folders.json`. Use **Change folder** to switch without rebuilding.
 
 <details>
-<summary><strong>Which files does Classic read?</strong></summary>
+<summary><strong>Which files does the game read?</strong></summary>
 
-Classic follows local `.cfg` and `.inc` includes from `client.cfg` and opens the `.tre` and `.toc` archives they name. Keep your server’s filenames. Changing the address won’t install patches.
+The game starts with `client.cfg`, follows its local `.cfg` and `.inc` includes and opens the `.tre` and `.toc` archives they name. Keep your server’s filenames. Changing the address won’t install patches.
 
 </details>
 
@@ -50,8 +50,8 @@ Ask the server operator for the address and UDP login port. The port in your bro
 > **All tabs share your server selection.** Clearing the fields leaves it active. [Restart the gateway](#switch-servers) to use the installation’s settings again.
 
 1. Enter your **Account name** and **Password**. For a password-free server, enter only the name. To use the game’s login screen, leave both account fields blank.
-2. Select **Sign in**. Classic applies the server details and opens at `/native/`. Complete any login prompt there.
-3. Choose your character. With an empty roster, Classic may open character creation. If you expected to see a character, check the server and account before creating another.
+2. Select **Sign in** to apply the server details and open the game at `/native/`. Complete any login prompt there.
+3. Choose your character. With an empty roster, the game may open character creation. If you expected to see a character, check the account and server before creating another.
 
 If you can see your characters but the world won’t load, [check the galaxy connection](#the-server-doesnt-respond).
 
@@ -66,7 +66,7 @@ Log out and return to the start page. For a different patch set, choose **Change
 
 When the world appears, click the chat box, type `/ui action options` and press <kbd>Enter</kbd>. In **Options**, open **Keymap** and look up the keys for moving forward and opening inventory.
 
-Ground and space have separate keymaps. Classic uses your installation’s bindings and any changes saved for your character.
+Ground and space have separate keymaps. Each starts with the bindings from your installation and includes any changes saved for your character.
 
 | Options page | Settings |
 | --- | --- |
@@ -89,7 +89,7 @@ To return to character selection, enter `/ui action gameMenuActivate` in chat an
 
 ### Set up 4K
 
-Resizing the browser scales the picture. Classic still draws each frame at the resolution set in your game files.
+Resizing the browser scales the picture. The game still draws each frame at the resolution set in your game files.
 
 ![A 3840 × 2160 game image scales to half its width and height in a 1920 × 1080 browser area. The game still renders at 4K.](assets/render-size.svg)
 
@@ -127,7 +127,7 @@ Recreate the path in your backup. For example, `profiles/player/galaxy/123.uis` 
 | Character settings | The `profiles` folder |
 | Character and machine settings | The folder containing both `profiles/` and `local_machine_options.iff` or its `.bak` backup |
 
-If **Ready to import** shows zero, [check the folder and skipped files](NATIVE.md#profile-layout-and-launch-arguments). Otherwise, select **Import selected folder** and check the **Imported** count. Classic replaces an existing file only when the backup has a later timestamp.
+If **Ready to import** shows zero, [check the folder and skipped files](NATIVE.md#profile-layout-and-launch-arguments). Otherwise, select **Import selected folder** and check the **Imported** count. The importer replaces a browser copy only when the backup has a later timestamp.
 
 Select **Continue to game**. Startup settings still come from the installation you chose on the start page.
 
@@ -155,9 +155,9 @@ If there’s no reply, confirm the address and port with the operator. **Server 
 
 If the approval button is missing, [check the connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go) with the operator.
 
-### Classic asks you to sign in again
+### The game asks you to sign in again
 
-The gateway passes credentials to Classic once, within five minutes. Use the game’s login screen after a reload or failed attempt, or if your name or password contains a double quote or a non-ASCII character.
+The Web Client can retrieve your sign-in details from the gateway once, within five minutes. After a reload or a failed attempt, sign in on the game screen. Use that screen directly if your name or password contains a double quote or a non-ASCII character.
 
 ### A window is off screen
 
@@ -181,11 +181,11 @@ If the game says it’s waiting, give it a few seconds to recover. After a disco
 
 ## Legacy JavaScript client
 
-A disabled **Password** field with a blank-password hint identifies the JavaScript client. It opens when you run `node server.js` without a configured native app. To return to Classic, stop the gateway and run `npm run classic`.
+If **Password** is disabled and the hint says to leave it blank, you’ve opened the JavaScript client. This happens when you run `node server.js` without a configured native build. To return to the Web Client, stop the gateway and run `npm run classic`.
 
-### Web client controls
+### JavaScript client controls
 
-The shortcuts below apply only to the JavaScript client. For Classic, [check your keymap](#controls-and-settings).
+These shortcuts apply only to the JavaScript client. In the Web Client, [check your keymap](#controls-and-settings).
 
 The JavaScript client needs `sku0_client.toc`, its archives and a password-free account. Select a character, choose **Enter world** and use **Leave world** before closing the tab.
 
@@ -201,4 +201,4 @@ See [JavaScript gameplay support](PARITY.md) for current limits.
 
 ---
 
-[← Build Classic](../native/README.md) · [Contents](README.md) · [Game files →](NATIVE.md)
+[← Build the Web Client](../native/README.md) · [Contents](README.md) · [Game files →](NATIVE.md)

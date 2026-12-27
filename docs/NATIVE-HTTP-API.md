@@ -1,4 +1,4 @@
-# Classic gateway API
+# Web Client gateway API
 
 **[Check readiness](#check-readiness) with `GET /native/status.json`.** Without a launch ID, `GET /native/config.json` can replace the active snapshot.
 
@@ -6,7 +6,7 @@
 
 ## Check readiness
 
-After [building Classic](../README.md), run `npm run classic` from the repository root. In a second terminal, use the printed port (`8787` unless you set `SWG_WEB_PORT`).
+After [building the Web Client](../native/README.md#first-build), run `npm run classic` from the repository root. In a second terminal, use the printed port (`8787` unless you set `SWG_WEB_PORT`).
 
 ```sh
 curl -fsS http://127.0.0.1:8787/api/target
@@ -48,7 +48,7 @@ Send one `action` to `POST /api/game-files`.
 
 ### Choose a server
 
-Read `GET /api/select-server`. When `selected` is `null`, Classic uses the installation’s login settings. If sign-in stalls, inspect `blocked` and any `refused` reason. Leave the game before switching servers. Switching invalidates the snapshot.
+Read `GET /api/select-server`. When `selected` is `null`, the game uses the installation’s login settings. If sign-in stalls, inspect `blocked` and any `refused` reason. Leave the game before switching servers. Switching invalidates the snapshot.
 
 <details>
 <summary>Set, clear or approve an address</summary>
@@ -87,7 +87,7 @@ Each sign-in replaces the previous one. The game can collect it once within **fi
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `ready`, `archives` | booleans | Folder selected and archive service enabled |
-| `edition`, `profileNamespace` | strings | `source` and the [folder profile](SECURITY-ISOLATION.md#classic-startup-files-and-browser-profiles) for `npm run classic` |
+| `edition`, `profileNamespace` | strings | `source` and the [folder profile](SECURITY-ISOLATION.md#startup-files-and-browser-profiles) for `npm run classic` |
 | `entry`, `present` | strings | `SwgClient.mjs` and `draw` by default |
 | `cfgs`, `args` | string arrays | Settings filenames and arguments. `args` defaults to `["--"]`. |
 | `udp` | URL | `ws://127.0.0.1:<port>/udp` |
@@ -154,7 +154,7 @@ This example uses invented names and IDs.
 }
 ```
 
-- `files` lists 1–512 archives of 36–2,147,483,647 bytes each. `priority` is 0–99 for direct mounts and `null` for indirect entries. Classic reads tables of contents up to 16 MiB.
+- `files` lists 1–512 archives of 36–2,147,483,647 bytes each. `priority` is 0–99 for direct mounts and `null` for indirect entries. The gateway reads tables of contents up to 16 MiB.
 - Use a flat lowercase `.tre` or `.toc` name. Its stem can contain 1–91 letters, digits, underscores, dots or hyphens. Start with a letter, digit or underscore. Consecutive dots are invalid.
 - `playerFiles` appears only for eligible loose resources. IDs are unique across both lists.
 - The optional `X-SWG-Game-Files` header carries URI-encoded JSON with local diagnostics, up to 20 names per list.

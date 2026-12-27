@@ -1,6 +1,6 @@
 # Inside the port
 
-At 60 FPS, the client has about 16.67 ms to process input, update the world and draw each frame. Reading a file or compiling a shader can take longer than that. Classic moves some of this work to other threads and spreads the rest across frames.
+At 60 FPS, the client has about 16.67 ms to process input, update the world and draw each frame. Reading a file or compiling a shader can take longer than that. The Web Client moves some of this work to other threads and spreads the rest across frames.
 
 [Compare the Windows and browser clients](desktop-and-web.md) or [look up changes by subsystem](changes.md).
 
@@ -21,11 +21,11 @@ At 60 FPS, the client has about 16.67 ms to process input, update the world and 
 
 ### Camera speed at higher frame rates
 
-At a zoom speed of 20%, the camera closes one fifth of the remaining distance to its target in a single 60 Hz update. At 120 Hz it gets two updates in the same time. Moving 20% per update would close 36% of the gap. Classic [adjusts each step for elapsed time](input-and-camera.md#ease-the-chase-camera), so the two updates still cover 20%.
+At a zoom speed of 20%, the camera closes one fifth of the remaining distance to its target in a single 60 Hz update. At 120 Hz it gets two updates in the same time. Moving 20% per update would close 36% of the gap. The camera [adjusts each step for elapsed time](input-and-camera.md#ease-the-chase-camera), so the two updates still cover 20%.
 
 ### Model request order
 
-Classic searches a short list directly. When a new request arrives with 64 already waiting, the client builds an index to detect duplicates and a heap to select the nearest model.
+The client searches a short list directly. When a new request arrives with 64 already waiting, it builds an index to detect duplicates and a heap to select the nearest model.
 
 In the [Memory64 replay](world-streaming.md#measure-a-queue-burst), the new queue took slightly longer to process four requests. The median rose from **0.046 to 0.065 µs**. At 4,096 requests, the median fell from **23.48 to 0.39 ms**. The replay measured the time to fill and drain the queue. It excluded file reads, model creation and drawing.
 

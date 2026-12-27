@@ -15,7 +15,7 @@ A passing run exits with code `0`. Check the summary for failures, cancellations
 | --- | --- |
 | Game folders, archives or browser startup | [Run a focused test](#run-a-focused-test) |
 | Native browser modules or documentation | [Check the source tree](#check-the-source-tree) |
-| C++ or WebGL | [Verify a Classic build](#verify-a-classic-build) |
+| C++ or WebGL | [Verify a Web Client build](#verify-a-web-client-build) |
 | Input, loading and display | [Confirm a playable session](#confirm-a-playable-session) |
 | A running gateway | [Check the gateway](#check-the-gateway) |
 | Model queue performance | [Compare queue costs](#compare-native-and-webassembly-queue-costs) |
@@ -73,9 +73,9 @@ npm run native:graph -- --preset 4k
 
 See [the checkout tools](TOOLS-CLI-REFERENCE.md#inspect-a-checkout) for options and machine-readable reports.
 
-## Verify a Classic build
+## Verify a Web Client build
 
-Use a case-sensitive Linux checkout with the [native toolchain](../native/README.md#toolchain). The first command checks prerequisites. The second compiles Classic.
+Use a case-sensitive Linux checkout with the [native toolchain](../native/README.md#toolchain). The first command checks prerequisites. The second compiles the C++ client and WebGL renderer.
 
 ```sh
 npm run build:classic -- --check
@@ -152,4 +152,4 @@ For slow startup, [time folder selection](TOOLS-CLI-REFERENCE.md#compare-client-
 
 ---
 
-[← Commands](TOOLS-CLI-REFERENCE.md) · [Contents](README.md) · [Web client →](../README.md)
+[← Commands](TOOLS-CLI-REFERENCE.md) · [Contents](README.md) · [Web Client →](../README.md)

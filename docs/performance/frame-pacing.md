@@ -1,6 +1,6 @@
-# Frame pacing in Classic
+# Frame pacing in the Web Client
 
-At Classic’s default **60 FPS**, each frame has **16.67 ms**. Time spent waiting for the display or the GPU counts toward that interval. The limiter waits only for the time left.
+The Web Client’s default **60 FPS** cap allows **16.67 ms** per frame. Time spent waiting for the display or the GPU counts toward that interval. The limiter waits only for the time left.
 
 [Frame budget](#frame-budget) · [Presentation paths](#presentation-paths) · [Hidden tabs](#hidden-tabs) · [Measure a change](#measure-a-change)
 
@@ -23,7 +23,7 @@ At `N` FPS the frame interval is `1000 / N` milliseconds. Here the previous wait
 | 120 FPS | 8.33 ms | 3.33 ms |
 | 240 FPS | 4.17 ms | 0 ms |
 
-The [Windows client](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/game/client/application/SwgClient/src/win32/ClientMain.cpp#L165-L167) starts at **144 FPS** (6.94 ms per frame) and [Classic](../../native/patches/game/client/application/SwgClient/src/win32/ClientMain.cpp#L222-L224) at **60 FPS** (16.67 ms). Both the [desktop configuration reader](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedFoundation/src/win32/ConfigSharedFoundation.cpp#L91-L97) and its [browser counterpart](../../native/source/engine/shared/library/sharedFoundation/src/win32/ConfigSharedFoundation.cpp#L96-L101) accept `[SharedFoundation] frameRateLimit`. Set the same cap before comparing the two clients.
+The [Windows client](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/game/client/application/SwgClient/src/win32/ClientMain.cpp#L165-L167) starts at **144 FPS** (6.94 ms per frame) and the [Web Client](../../native/patches/game/client/application/SwgClient/src/win32/ClientMain.cpp#L222-L224) at **60 FPS** (16.67 ms). Both the [desktop configuration reader](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedFoundation/src/win32/ConfigSharedFoundation.cpp#L91-L97) and its [browser counterpart](../../native/source/engine/shared/library/sharedFoundation/src/win32/ConfigSharedFoundation.cpp#L96-L101) accept `[SharedFoundation] frameRateLimit`. Set the same cap before comparing the two clients.
 
 </details>
 
@@ -62,7 +62,7 @@ The cockpit camera scales joystick input to keep the turn rate consistent. Compa
 <details>
 <summary><strong>Clock samples and camera movement</strong></summary>
 
-The [Windows message pump](../../native/source/engine/shared/library/sharedFoundation/src/win32/Os.cpp#L721-L755) updates the clock after draining the message queue. The [browser adapter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp) runs the same code using Classic’s Win32 functions. After presentation the [game loop](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1122-L1358) handles remaining work, including video playback, and calls `Clock::limitFrameRate()`.
+The [Windows message pump](../../native/source/engine/shared/library/sharedFoundation/src/win32/Os.cpp#L721-L755) updates the clock after draining the message queue. The [browser adapter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp) runs the same code using the Web Client’s Win32 functions. After presentation the [game loop](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1122-L1358) handles remaining work, including video playback, and calls `Clock::limitFrameRate()`.
 
 The [engine clock](../../native/source/engine/shared/library/sharedFoundation/src/shared/Clock.cpp#L288-L349) divides the difference between successive `QueryPerformanceCounter` (QPC) samples by the counter frequency. The [browser’s monotonic counter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32Kernel.cpp#L93-L166) reports 10 MHz, so each tick represents 100 ns. Browser timestamps can have coarser resolution.
 
@@ -74,7 +74,7 @@ In `[SharedFoundation]`, `frameRules=1` enables [frame scaling](../../native/sou
 
 ### How the limiter waits
 
-Classic measures how late the worker wakes from sleep and allows for that delay on subsequent waits. With **5 ms or less** remaining, the worker can trade CPU time for finer timing by checking the clock in a loop.
+The limiter measures how late the worker wakes and allows for that delay on subsequent waits. With **5 ms or less** remaining, the worker can trade CPU time for finer timing by checking the clock in a loop.
 
 <details>
 <summary><strong>Sleep timing and late wake-ups</strong></summary>
@@ -104,7 +104,7 @@ The browser can display the worker’s canvas directly or paint a copy. At 3840 
 
 The worker submits the draw commands and suspends so the browser can display the canvas. A refresh callback schedules the worker to resume in a separate task.
 
-The GPU may still be drawing. By default Classic permits **one unfinished frame** when it starts the next one. A longer queue adds delay between moving the mouse and seeing the view turn.
+The GPU may still be drawing. By default, the renderer permits **one unfinished frame** when it starts the next one. A longer queue adds delay between moving the mouse and seeing the view turn.
 
 <details>
 <summary><strong>Canvas ownership, refresh callbacks and GPU fences</strong></summary>
@@ -130,7 +130,7 @@ Copying skips the direct refresh wait but requires synchronization with the GPU.
 
 If [JSPI is unavailable](../../native/platform/wasm/frame/swg_frame_pre.js), the worker cannot suspend and the renderer uses [pixel readback](../../native/graphics/webgl/draw/PresentBridge.inc#L185-L245). The same fallback applies if the worker lacks refresh callbacks or the browser cannot display its canvas. At four bytes per RGBA8 pixel, the [page painter](../../native/graphics/webgl/draw/PresentBridge.inc#L124-L160) receives `3840 × 2160 × 4 = 33,177,600` bytes per 4K frame.
 
-If suspension fails, Classic switches to copying immediately for the rest of the session. The same switch occurs if three consecutive waits end with the canvas visible and **no refresh since startup**. Once a refresh has arrived, later stalls use the watchdog described below.
+If suspension fails, the renderer switches to copying immediately for the rest of the session. The same switch occurs if three consecutive waits end with the canvas visible and **no refresh since startup**. Once a refresh has arrived, later stalls use the watchdog described below.
 
 </details>
 

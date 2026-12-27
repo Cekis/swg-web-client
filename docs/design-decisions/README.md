@@ -1,6 +1,6 @@
 # Files, server messages and saved settings
 
-Classic reads game files from the installation you select. The server supplies the galaxy list and decides whether commands succeed. The browser keeps each character’s window layout in a separate profile file.
+The Web Client reads game files from the installation you select. The server supplies the galaxy list and decides whether commands succeed. The browser keeps each character’s window layout in a separate profile file.
 
 [Game files and text](#game-files-and-text) · [Server messages](#server-messages) · [Saved settings](#saved-settings)
 
@@ -34,7 +34,7 @@ At a doorway, compare the parent ID and local position on either side. The [rece
 
 ### Combat cooldowns
 
-Classic can [start a cooldown timer](../../native/source/engine/client/library/clientGame/src/shared/command/ClientCommandQueue.cpp#L1034-L1058) before the server accepts a command. A [rejection](../../native/source/engine/client/library/clientGame/src/shared/command/ClientCommandQueue.cpp#L838-L862) clears the timer in the interface. The command queue also checks the sequence ID before clearing the stored cooldown.
+The game can [start a cooldown timer](../../native/source/engine/client/library/clientGame/src/shared/command/ClientCommandQueue.cpp#L1034-L1058) before the server accepts a command. A [rejection](../../native/source/engine/client/library/clientGame/src/shared/command/ClientCommandQueue.cpp#L838-L862) clears the timer in the interface. The command queue checks the sequence ID before clearing the stored cooldown.
 
 This check matters when two abilities share a cooldown. If the first command fails after the second begins, the late reply for the first command leaves the second command’s cooldown in effect.
 
@@ -42,13 +42,13 @@ This check matters when two abilities share a cooldown. If the first command fai
 
 ### Character layouts
 
-For a given browser profile and gateway address, Classic [groups saved files by installation path](../../lib/native-app.js#L886-L913). Changing the login server keeps those files available. Moving the installation selects a different set of files.
+For a given browser profile and gateway address, the Web Client [groups saved files by installation path](../../lib/native-app.js#L886-L913). Changing the login server keeps those files available. Moving the installation selects a different set of files.
 
 The [layout path](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L197-L215) is `profiles/<login>/<galaxy>/<character ID>.uis`. Check all three identifiers before you [import a backup](../PLAYING.md#back-up-or-import-settings).
 
 ### Missing chat tabs and moved windows
 
-- **Chat tabs.** Classic reads [layout versions 0003 through 0006](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L643-L675). [Versions 0003 through 0005](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L371-L425) use older channel IDs, so the client discards their chat tab settings.
+- **Chat tabs.** The game reads [layout versions 0003 through 0006](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L643-L675). [Versions 0003 through 0005](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L371-L425) use older channel IDs, so the game discards their chat tab settings.
 - **Window positions.** If the saved dimensions differ from the current render resolution, the [layout reader](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L328-L366) ignores saved sizes and positions. Set the resolution before rearranging windows.
 - **Toolbar and pet bar.** The [browser saves these positions separately](../../public/native/boot.mjs#L784-L799). When the game starts at a previously used resolution, it can restore the bars while keeping the latest shortcuts and chat settings.
 

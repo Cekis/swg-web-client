@@ -1,4 +1,4 @@
-# Build Classic for the browser
+# Build the Web Client
 
 [Toolchain](#toolchain) · [First build](#first-build) · [Run](#run-and-check) · [Rebuilds](#rebuilds) · [Troubleshooting](#if-the-build-stops)
 
@@ -153,11 +153,11 @@ Edit the file this command identifies under `native/patches/`. The base copy in 
 
 ### Compile just the WebGL renderer while editing it
 
-After a successful build, [compile the renderer archives](graphics/webgl/README.md#compile-the-wasm64-archives) with the same headers and flags. Expect two `OK` lines for the archives in `native/build64/renderer-check/`. The playable files stay untouched. Rebuild Classic to test in the browser.
+After a successful build, [compile the renderer archives](graphics/webgl/README.md#compile-the-wasm64-archives) with the same headers and flags. Expect two `OK` lines for the archives in `native/build64/renderer-check/`. The playable files stay untouched. Rebuild the Web Client to test in the browser.
 
 ## What gets built
 
-To reproduce a build, start from a fresh checkout of the same commit. The [Classic command](build-classic.mjs) clears inherited `SWG_*` settings. Paths below are relative to `native/`.
+To reproduce a build, start from a fresh checkout of the same commit. The [build command](build-classic.mjs) clears inherited `SWG_*` settings. Paths below are relative to `native/`.
 
 1. The [download script](third_party/fetch-third-party.sh) verifies SHA-256 digests in `third_party/dl/` for miniaudio 0.11.23, PCRE 4.1, libxml2 2.6.7 and FFmpeg 8.1.4.
 2. The [source snapshot](freeze64.sh) copies patches, platform files, STLport headers and flags into `.src-trees/wasm64-*/`. Base files stay linked to the checkout, so wait for the build to finish before editing them.
@@ -204,7 +204,7 @@ If the build finished but the game won’t start, see [launch troubleshooting](.
 
 ## Platform replacements
 
-Classic uses WebGL 2, a UDP relay, miniaudio with Web Audio, FFmpeg for Bink movies and its own visibility code. See [excluded dependencies](HELD.md).
+The Web Client uses WebGL 2, a UDP relay, miniaudio with Web Audio, FFmpeg for Bink movies and its own visibility code. See [excluded dependencies](HELD.md).
 
 ## Credits
 
@@ -216,4 +216,4 @@ See the [third-party notices](../THIRD-PARTY-NOTICES.txt) and the [STLport licen
 
 ---
 
-[← Web client](../README.md) · [Contents](../docs/README.md) · [Play →](../docs/PLAYING.md)
+[← Before you start](../docs/GETTING-STARTED.md) · [Contents](../docs/README.md) · [Play →](../docs/PLAYING.md)

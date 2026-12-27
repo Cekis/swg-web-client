@@ -13,7 +13,7 @@ On Windows, the C++ client sends a datagram directly to a UDP socket. In the bro
 Replies follow the reverse route. The worker queues each reply for its socket, where it may wait until the game finishes the current frame.
 
 <details>
-<summary><strong>How Classic keeps the Windows socket calls</strong></summary>
+<summary><strong>Windows socket calls in the browser</strong></summary>
 
 The [UDP library](../../native/source/external/3rd/library/udplibrary/UdpLibrary.cpp) uses `sendto` and `recvfrom` on nonblocking sockets. [WasmWinsock](../../native/platform/wasm/winsock/WasmWinsock.cpp) implements these calls with circular queues, also called rings, in shared memory.
 
@@ -81,7 +81,7 @@ After **250 ms** without a regular network update, the file reader can call the 
 
 By default, the engine skips these calls when the incoming queue exceeds 64 MiB or when the engine’s own network thread is active. That thread is separate from the browser worker and is off by default.
 
-After a dropped WebSocket connection, the worker normally retries after 100 ms and doubles the interval up to 8 seconds. Close codes `1002`, `1007` and `1009` stop retries. [Classic boot](../../public/native/boot.mjs) enables socket resumption, so the relay can reserve the UDP port for two seconds after an abnormal disconnect. A later attempt may need a new port.
+After a dropped WebSocket connection, the worker normally retries after 100 ms and doubles the interval up to 8 seconds. Close codes `1002`, `1007` and `1009` stop retries. [The startup code](../../public/native/boot.mjs) enables socket resumption, so the relay can reserve the UDP port for two seconds after an abnormal disconnect. A later attempt may need a new port.
 
 </details>
 
@@ -94,14 +94,14 @@ To check where a delay begins, compare the counters at `GET /native/udp-stats.js
 
 The game thread selects the sounds to play. Once playback starts, the browser’s audio thread can keep mixing while the game works on the next frame.
 
-Classic mixes voices and reverb at the original **22,050 Hz**, then resamples the combined channels at **48,000 Hz** for Web Audio.
+The Web Client mixes voices and reverb at the original **22,050 Hz**, then resamples the combined channels at **48,000 Hz** for Web Audio.
 
 ![The game thread reads files and picks voices. An AudioWorklet mixes voices, reverb and queued movie audio at 22,050 Hz. The mixer resamples the combined channels to 48,000 Hz for Web Audio. The same millisecond contains more output samples.](../assets/audio-mix.svg)
 
 <details>
 <summary><strong>From the original sound driver to the browser’s audio thread</strong></summary>
 
-The [original client](../../native/source/engine/client/library/clientAudio/src/win32/Audio.cpp) opens a 16-bit Miles driver at 22,050 Hz. Classic retains the game’s rules for selecting and prioritizing sounds and uses miniaudio to decode samples.
+The [original client](../../native/source/engine/client/library/clientAudio/src/win32/Audio.cpp) opens a 16-bit Miles driver at 22,050 Hz. The Web Client retains the game’s rules for selecting and prioritizing sounds and uses miniaudio to decode samples.
 
 The [browser build](../../native/app/build-app.sh) runs the game on a pthread that handles files and game callbacks. The browser’s main thread creates the audio context and an AudioWorklet.
 
@@ -128,14 +128,14 @@ An audio frame holds one sample per channel. The mixer generates enough frames a
 
 The output request spans `128 / 48000 × 1000 ≈ 2.67 ms`. The filter looks ahead by 24 frames at the mix rate, or `24 / 22050 × 1000 ≈ 1.09 ms`.
 
-Classic estimates device latency by adding one 128-frame interval to the audio context’s `baseLatency` and rounding to milliseconds. The delay from a click to an audible sound also includes the wait for the next mix and the hardware output delay.
+The Web Client estimates device latency by adding one 128-frame interval to the audio context’s `baseLatency` and rounding to milliseconds. The delay from a click to an audible sound also includes the wait for the next mix and the hardware output delay.
 
 </details>
 
 ## Check silent playback
 
-1. **Click the game or press a key.** The browser can suspend playback until you interact with the page. If it suspends playback again, Classic listens for another gesture.
-2. **Check the selected audio device** and the [page isolation headers](../SECURITY-ISOLATION.md#verify-isolation-headers). The worklet needs a 48 kHz context. Classic can mix surround sound down to a layout the device supports. If opening the requested device configuration fails, the game tries stereo before disabling sound.
+1. **Click the game or press a key.** The browser can suspend playback until you interact with the page. If playback pauses again, the page listens for another gesture.
+2. **Check the selected audio device** and the [page isolation headers](../SECURITY-ISOLATION.md#verify-isolation-headers). The worklet needs a 48 kHz context. The mixer can downmix surround sound to a layout the device supports. If opening the requested device configuration fails, the game tries stereo before disabling sound.
 3. **Trigger the sound again.** A short effect can finish while playback is suspended.
 
 <details>
@@ -164,7 +164,7 @@ node --test test/udp-relay-hotpath-fixes.test.js \
 <details>
 <summary><strong>Check the sound clock without a sound device</strong></summary>
 
-After [building Classic](../../native/README.md) on Linux, activate Emscripten and set `EMSDK` to its SDK directory. Run the [offline clock test](../../native/app/tests/audio_suspended_clock_test.sh) from the repository root to check suspended playback on the host and in Memory64 under Node.js.
+After [building the Web Client](../../native/README.md) on Linux, activate Emscripten and set `EMSDK` to its SDK directory. Run the [offline clock test](../../native/app/tests/audio_suspended_clock_test.sh) from the repository root to check suspended playback on the host and in Memory64 under Node.js.
 
 ```sh
 export SWG_PORT_ROOT="$PWD/native"

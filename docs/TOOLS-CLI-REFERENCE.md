@@ -2,7 +2,7 @@
 
 Use **Node.js 24 or newer**. From the repository root, install dependencies once with `npm ci --ignore-scripts`. See [Testing and benchmarking](TESTING-AND-BENCH.md) to choose a test or interpret a result.
 
-[Build](#build-or-start-classic) · [Archive lists](#create-an-optional-archive-list) · [Windows](#windows-shortcuts) · [Command index](#quick-reference-matrix) · [Exit codes](#exit-code-conventions)
+[Build](#build-or-start-the-web-client) · [Archive lists](#create-an-optional-archive-list) · [Windows](#windows-shortcuts) · [Command index](#quick-reference-matrix) · [Exit codes](#exit-code-conventions)
 
 ## Common contributor workflows
 
@@ -27,7 +27,7 @@ node tools/native-repo-summary.mjs --check --json
 
 When using Node directly, include the flags npm supplies. Both `native:summary` and `native:graph` add `--check`. The `native:modules` script adds `--strict`.
 
-## Build or start Classic
+## Build or start the Web Client
 
 To launch an existing build, run `npm run classic`. It starts `server.js` with `--native-app native-app`. Keep `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` from the same build together.
 
@@ -70,7 +70,7 @@ npm run native:modules -- --glue native-app/SwgClient.mjs
 
 The audit checks registration, imports and Node-only code in `public/native/*.mjs`. It calls `validateGraphV3()` and `validateGraphV4()` when exported. Graph warnings alone do not fail the audit.
 
-The npm script runs `tools/native-modules-check.mjs` with `--strict`. This rejects empty module directories, missing targets, duplicate registrations and wrong MIME types. After a build, add `--glue` to check the loader’s `EM_ASM` arguments without launching Classic.
+The npm script runs `tools/native-modules-check.mjs` with `--strict`. This rejects empty module directories, missing targets, duplicate registrations and wrong MIME types. After a build, add `--glue` to check the loader’s `EM_ASM` arguments without starting the game.
 
 ### Inspect the render graph
 
@@ -146,9 +146,9 @@ This run times 200 requests per endpoint after ten warm-ups. The tool starts its
 
 ### `tools/generate-native-pins.mjs`
 
-**Classic can launch without an archive list.** Create one to compare installations. The game follows local includes from `client.cfg`. The `--stock-dir` scan uses a smaller set of configuration files.
+**The Web Client can start without an archive list.** Create one to compare installations. The game follows local includes from `client.cfg`. The `--stock-dir` scan uses a smaller set of configuration files.
 
-Set `GAME_DIR` to your installation in a POSIX shell. Use an existing output directory, such as `native-app/` after a Classic build. Choose a new filename to preserve an existing list.
+Set `GAME_DIR` to your installation in a POSIX shell. Use an existing output directory, such as `native-app/` after a build. Choose a new filename to preserve an existing list.
 
 ```sh
 npm run pins -- --stock-dir "$GAME_DIR" --out-indices native-app/indices.json
@@ -216,7 +216,7 @@ Look for `PASS` in both presentation modes (`canvas` and `draw`) at display scal
 
 The Windows shortcuts call `tools/launcher.mjs` and use `SWG_WEB_PORT` or the default port in `package.json`.
 
-- **Start Web Client.cmd** starts the gateway or reuses one from this checkout. It detects a local Classic build by its two output files.
+- **Start Web Client.cmd** starts the gateway or reuses one from this checkout. It looks for `SwgClient.mjs` and `SwgClient.wasm` in `native-app/`.
 - **Stop Web Client.cmd** checks the saved process and port before stopping the gateway.
 - **Set Game Folder.cmd** updates the saved folder while the gateway is stopped.
 

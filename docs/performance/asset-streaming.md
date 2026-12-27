@@ -1,4 +1,4 @@
-# Streaming game assets into Classic
+# How the Web Client streams game assets
 
 The launcher identifies archives from the game configuration and the file names in each table of contents (TOC). The gateway then checks each selected archive before the game can read it.
 
@@ -94,7 +94,7 @@ The TRE hash covers only the header. Subsequent disk reads still check file iden
 
 The C++ client resolves a virtual filename to an archive and byte offset. On Windows the file layer opens a handle, positions the file cursor as needed and calls `ReadFile`.
 
-Classic retains the archive lookup and decoding code. Its browser file layer can satisfy a read from cached blocks. On a miss, a worker normally requests the missing byte range from the gateway.
+The Web Client retains the archive lookup and decoding code. Its browser file layer can satisfy a read from cached blocks. On a miss, a worker normally requests the missing byte range from the gateway.
 
 ![A game or loader read copies cached bytes straight to the caller. On a miss, adjacent blocks form ranges. A browser worker requests a range, the gateway checks the file and reads at the offset, then the worker validates the reply and fills Wasm memory before the copy.](../assets/archive-range.svg)
 
@@ -105,7 +105,7 @@ A C++ caller waits for its bytes. A miss on the game thread can delay the next f
 <details>
 <summary><strong>Reader priorities, concurrency and fallback</strong></summary>
 
-The [Windows file layer](../../native/source/engine/shared/library/sharedFile/src/win32/OsFile.cpp) and [archive lookup](../../native/source/engine/shared/library/sharedFile/src/shared/TreeFile_SearchNode.cpp) define the game’s read semantics. The [browser file layer](../../native/platform/engine/shared/library/sharedFile/src/linux/OsFile.cpp) handles writable files under `/swg` locally and resolves mounted files through the catalog. The [Classic build](../../native/app/build-app.sh) runs the game on a worker.
+The [Windows file layer](../../native/source/engine/shared/library/sharedFile/src/win32/OsFile.cpp) and [archive lookup](../../native/source/engine/shared/library/sharedFile/src/shared/TreeFile_SearchNode.cpp) define the game’s read semantics. The [browser file layer](../../native/platform/engine/shared/library/sharedFile/src/linux/OsFile.cpp) handles writable files under `/swg` locally and resolves mounted files through the catalog. The [Web Client build](../../native/app/build-app.sh) runs the game on a worker.
 
 - [`FileStreamer`](../../native/source/engine/shared/library/sharedFile/src/shared/FileStreamer.cpp) lets the game thread bypass the ordinary queue with `readAt` in slices of up to 512 KiB. It can run a designated callback while waiting. If the direct read fails, it retries through the queue.
 - [`FileStreamerThread`](../../native/source/engine/shared/library/sharedFile/src/shared/FileStreamerThread.cpp) reads up to 128 KiB per step. For reads larger than 512 KiB, `willRead` can queue later ranges in advance. Up to four helpers share 256 job slots. Requests with a waiting reader take precedence over announced and speculative reads.
@@ -183,7 +183,7 @@ While an object creation message waits in the queue, a background thread can rea
 <details>
 <summary>How a message leads to a texture</summary>
 
-The [desktop network queue](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp#L252-L263) stores the incoming bytes. Classic also runs a [queue observer](../../native/source/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp#L289-L300) that inspects object creation messages for a [template name or checksum](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L148-L212). It skips loaded templates and unknown checksums.
+The [desktop network queue](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp#L252-L263) stores the incoming bytes. The Web Client also runs a [queue observer](../../native/source/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp#L289-L300) that inspects object creation messages for a [template name or checksum](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L148-L212). It skips loaded templates and unknown checksums.
 
 The [dependency scan](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L257-L284) looks for filenames in selected assets, including appearances, meshes and shaders. The [queue limits](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L50-L55) allow 4,096 waiting templates and eight files awaiting inspection. The [read-ahead loop](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L374-L423) follows references up to eight levels deep and inspects files up to 4 MiB unpacked. It stops starting new fetches when the total attributed to pending messages reaches 24 MiB. The last fetch can take that total over the threshold.
 
@@ -205,24 +205,24 @@ The following options are in `[SharedFile]`.
 - `fetchAhead=true` and `fetchAheadStart=true` let [`FetchAhead`](../../native/source/engine/shared/library/sharedFile/src/shared/FetchAhead.cpp) record and replay filenames. `fetchAheadMB=48` limits how much file data the saved names represent.
 - [`SmallFiles`](../../native/source/engine/shared/library/sharedFile/src/shared/SmallFiles.cpp) can retain selected fragments after ten seconds of play by default. Its limits in MiB are `smallFilesMB=64`, `animationsMB=48`, `namedFilesMB=24` and `soundsMB=0`. It allocates space as needed.
 
-The [desktop loader](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L113-L119) can postpone a listed read when cached data exceeds 8 MiB. Classic uses [128 MiB by default](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L253-L257) and [256 MiB with the optional frame budget](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1531-L1546). Urgent requests discount bytes held by low-priority requests. These thresholds reserve no memory and allow reads already in progress to finish.
+The [desktop loader](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L113-L119) can postpone a listed read when cached data exceeds 8 MiB. The Web Client uses [128 MiB by default](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L253-L257) and [256 MiB with the optional frame budget](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1531-L1546). Urgent requests discount bytes held by low-priority requests. These thresholds reserve no memory and allow reads already in progress to finish.
 
 </details>
 
 ### Distinguish profiles from archive copies
 
-Classic identifies a profile by the selected folder and browser origin. Changing the port changes the origin, so check the address if your settings appear to have disappeared.
+The Web Client identifies a profile by the selected folder and browser origin. Changing the port changes the origin, so check the address if your settings appear to have disappeared.
 
 Moving a window several times can replace its pending position with the latest one. Writing the game file and saving it to persistent browser storage are separate steps.
 
 <details>
 <summary><strong>IndexedDB profiles and optional archive copies</strong></summary>
 
-The [desktop settings code](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L683-L695) writes the file immediately. In Classic, [`CuiSettings`](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L729-L741) queues the bytes because [`[SharedFile] saveLater`](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L51-L59) defaults to `true` in the browser. [`SettingsWriter`](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L154-L172) skips duplicate bytes.
+The [desktop settings code](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L683-L695) writes the file immediately. In the Web Client, [`CuiSettings`](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L729-L741) queues the bytes because [`[SharedFile] saveLater`](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L51-L59) defaults to `true` in the browser. [`SettingsWriter`](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L154-L172) skips duplicate bytes.
 
 The [eligibility timers](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L21-L26) allow a write after one second without a change or three seconds since the first pending change. Each [writer update](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L177-L201) takes the oldest eligible file. An [explicit flush](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L204-L225) can write it sooner. These timers govern the C++ queue and give no deadline for an IndexedDB save.
 
-The [writable filesystem](../../native/platform/wasm/userfs/library_swg_userfs.js) holds files in memory under `/swg`. Classic saves changes to IndexedDB in batches and refreshes the top-level configuration files at startup. The registry has a separate `/profile` mount. Profile names begin with `swg-v1-source-` and include a hash of the selected folder.
+The [writable filesystem](../../native/platform/wasm/userfs/library_swg_userfs.js) holds files in memory under `/swg`. The Web Client saves changes to IndexedDB in batches and refreshes the top-level configuration files at startup. The registry has a separate `/profile` mount. Profile names begin with `swg-v1-source-` and include a hash of the selected folder.
 
 [Optional archive copies](../../public/native/opfs-import.mjs) use the browser’s Origin Private File System (OPFS). They require browser support, the reader exports in the WebAssembly module and a full-file hash for every eligible entry. The normal live folder manifest omits those hashes even if you supply a reference list.
 

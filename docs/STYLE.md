@@ -1,6 +1,8 @@
-# Writing Classic documentation
+# Writing SWG Web Client documentation
 
 Edit the Markdown file for the task you’re changing. Put installation commands in the [build guide](../native/README.md), player instructions in [Playing and settings](PLAYING.md) and measurements in the [performance guide](performance/README.md). Link to the instructions from other pages so they stay in sync.
+
+Use **SWG Web Client** or **Web Client** for the product. **Classic** names the graphics mode. Keep command names and filenames exactly as written in the source.
 
 ## Choose a format
 

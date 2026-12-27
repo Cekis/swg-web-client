@@ -1,6 +1,6 @@
 # From desktop C++ to a browser tab
 
-Classic runs the desktop game loop on an Emscripten pthread. The page can receive input while the worker loads assets or draws a frame, but the game acts on a click only when it next processes input.
+The Web Client runs the desktop game loop on an Emscripten pthread. The page can receive input while the worker loads assets or draws a frame, but the game acts on a click only when it next processes input.
 
 [Follow startup](#follow-startup) · [Trace a wait](#trace-a-wait) · [Check pointer widths](#check-pointer-widths) · [Run the checks](#run-the-checks)
 
@@ -61,14 +61,14 @@ Windows x64 and Wasm64 both use 64-bit pointers. A C++ `long` occupies four byte
 
 The Windows x64 data model is LLP64. Wasm64 uses LP64. The [Win32 type definitions](../../native/platform/engine/shared/library/sharedFoundation/src/linux/WasmWin32Types.h#L139-L157) enforce the expected widths at compile time.
 
-| Type | Windows x64 | Classic Wasm64 |
+| Type | Windows x64 | Web Client (Wasm64) |
 | --- | ---: | ---: |
 | C++ `long` | 32 bits | 64 bits |
 | `LONG`, `DWORD`, `HRESULT` | 32 bits | 32 bits |
 | Pointer, `SIZE_T`, `WPARAM`, `LPARAM` | 64 bits | 64 bits |
 | [`wchar_t`](../../native/platform/wasm/include/SwgWasmWchar.h) | 16 bits | 16 bits |
 
-The [Classic build](../../native/build-classic.sh#L42-L74) uses Emscripten 7.0.5. The [source overlay](../../native/overlay.sh) applies `platform` and then `patches` over `native/source`. For example, the [browser OS adapter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp) runs the Windows message pump against the replacement API. The [freeze step](../../native/freeze64.sh) copies overrides, STLport headers and compiler flags. Base files remain linked to the checkout and can still change during compilation.
+The [Web Client build](../../native/build-classic.sh#L42-L74) uses Emscripten 7.0.5. The [source overlay](../../native/overlay.sh) applies `platform` and then `patches` over `native/source`. For example, the [browser OS adapter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp) runs the Windows message pump against the replacement API. The [freeze step](../../native/freeze64.sh) copies overrides, STLport headers and compiler flags. Base files remain linked to the checkout and can still change during compilation.
 
 The [compiler flags](../../native/flags.sh) retain GNU C++14, delayed template parsing and Microsoft extensions. Engine compilation includes `-fwasm-exceptions`, `-msimd128`, `-pthread` and `-sMEMORY64=1`.
 
@@ -91,7 +91,7 @@ With `-sSIGNATURE_CONVERSIONS`, some exports accept a JavaScript `Number` for a 
 
 ## Read the memory and thread limits
 
-Classic starts with **256 MiB** of shared WebAssembly memory and can grow to **16 GiB**. The game uses a separate allocation target for cache cleanup.
+The Web Client starts with **256 MiB** of shared WebAssembly memory and can grow to **16 GiB**. The game uses a separate allocation target for cache cleanup.
 
 On a device reporting 8 GiB, the default target is 6 GiB. When tracked allocations exceed 90% of the target, the game can reclaim templates, terrain and animation data. The browser and graphics system also need memory, so available space can run out sooner.
 

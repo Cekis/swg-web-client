@@ -1,10 +1,10 @@
-# Classic browser modules
+# Browser modules
 
 The gateway serves 13 browser modules. Three load on every normal launch. [`boot.mjs`](../public/native/boot.mjs#L1693) starts the C++ client, `perf.mjs` supplies diagnostics and `haptics.mjs` handles gamepad vibration.
 
-If startup stalls, trace the requests in the browser’s Network panel. For installation and sign-in, see [running Classic](NATIVE.md).
+If startup stalls, trace the requests in the browser’s Network panel. For installation and sign-in, see [running the Web Client](NATIVE.md).
 
-![Of 13 built-in modules, boot, perf and haptics are on the normal startup path. Screenshots, two profile tools and the archive cache load under specific conditions. Six other modules stay outside Classic page startup.](assets/module-imports.svg)
+![On a normal launch the page loads boot, perf and haptics. Screenshots, two profile tools and the archive cache load under specific conditions. The other six modules run outside startup.](assets/module-imports.svg)
 
 ## Find a module
 
@@ -51,7 +51,7 @@ The gateway serves modules as `text/javascript` and the stylesheet `public/nativ
 Open the Network panel and reload `/native/`. Starting at `public/native/index.html`, follow the [launch sequence](../public/native/boot.mjs#L1693) to the first failed step.
 
 1. **Confirm the selection.** `/native/config.json` supplies the launch ID (`bootId`), configuration names, server, profile and entry file. If the folder changed during startup, check your selection and reload.
-2. **Check the game files.** Inspect `/native/archive/manifest` for missing archives. The configured loader, usually `SwgClient.mjs`, and `SwgClient.wasm` must come from the same [Classic build](../native/README.md).
+2. **Check the game files.** Inspect `/native/archive/manifest` for missing archives. The loader, usually `SwgClient.mjs`, and `SwgClient.wasm` must come from the [same build](../native/README.md).
 3. **Restore the profile.** The page rechecks the selection. With `SWGUSERFS` and a profile namespace, it restores saved files under `/swg`. Startup settings come from your installation. With `IDBFS`, the registry under `/profile` persists in IndexedDB.
 4. **Register the catalog.** [Archive binding](../public/native/boot.mjs#L34-L96) registers names, sizes and IDs once. The sealed count must match the number of entries. The game requests the bytes as it needs them.
 5. **Hand off to C++.** The page confirms the selection again before calling `callMain()`. If the game opens but cannot reach a galaxy, [trace the relay](NATIVE-HTTP-API.md#websocket-udp-relay-udp).
@@ -69,7 +69,7 @@ If you see `cannot seal archive catalog`, count all entries in `files` and any i
 | Loose file name | Fewer than 260 characters |
 | Root lighting file | Only `defaultLights.iff`, exactly 24 bytes |
 | File ID | 32 lowercase hex digits, unique across both lists |
-| Classic profile | `swg-v1-source-` followed by 12 lowercase hex digits |
+| Profile for the selected installation | `swg-v1-source-` followed by 12 lowercase hex digits |
 
 </details>
 
@@ -238,7 +238,7 @@ If the list is empty, check the installation path, browser profile, gateway addr
 
 ### `public/native/opfs-import.mjs` — `/native/native-opfs-import.mjs`
 
-**Classic normally reads archive ranges from your installation, even with `?opfs=1`.** The [cache](../public/native/opfs-import.mjs) verifies copies against [whole-file digests](ARCHITECTURE-64BIT.md#security-isolation-contract). Classic’s live folder manifest omits those digests.
+**The Web Client normally reads archive ranges from your installation, even with `?opfs=1`.** The [cache](../public/native/opfs-import.mjs) verifies copies against [whole-file digests](ARCHITECTURE-64BIT.md#security-isolation-contract). The live folder manifest omits those digests.
 
 To check whether an archive qualifies, look for its `sha256` field in `/native/archive/manifest`. For entries with a digest, [startup](../public/native/boot.mjs#L2098-L2128) also checks for the browser’s origin-private file system (OPFS) and the compiled reader exports.
 
@@ -266,7 +266,7 @@ The worker copies up to 512 KiB at a time. It verifies each file before making i
 
 ### `public/native/stock.mjs` — `/native/native-stock.mjs`
 
-If [Classic](../server.js#L994) misses a patch, open `client.cfg` in your installation and follow its includes in order. Look for the archive mount. [Archive discovery](../lib/player-archives.js) uses the last `maxSearchPriority` setting it encounters under `[SharedFile]`. The default is 20. Classic skips mounts above the limit.
+If a patch is missing, check the archive mounts in `client.cfg` and its includes. The [gateway](../server.js#L994) follows the selected installation’s settings. [Archive discovery](../lib/player-archives.js) uses the last `maxSearchPriority` under `[SharedFile]` in include order and skips mounts above it. The default is 20.
 
 When a caller requests restricted settings, the [settings filter](../public/native/stock.mjs) runs `mapStockRestore`. It removes unsafe paths and archive search directives from recognized startup files and returns other files unchanged.
 
@@ -282,7 +282,7 @@ When a caller requests restricted settings, the [settings filter](../public/nati
 
 ## Inspect standalone calculations
 
-The gateway serves both helpers for independent tests. They run outside Classic startup.
+The gateway serves both helpers for independent tests. Neither runs at startup.
 
 ### `public/native/audio-zones.mjs` — `/native/native-audio-zones.mjs`
 
@@ -304,7 +304,7 @@ The helper can also convert reverb presets to Web Audio parameters without openi
 
 To reproduce a failed visibility test, use a column-major matrix and normalized device depth from −1 to 1. The [visibility helper](../public/native/frustum-hiz-cull.mjs) checks points, spheres and boxes against six viewing planes. It uses a depth pyramid for occlusion tests and unsigned 64-bit `BigInt` keys with a 24-bit depth field for sorting.
 
-If an object disappears during play, start with [Classic’s C++ visibility code](../native/platform/sdk-replacements/visibility/src/SwgVisibility.cpp). The JavaScript tests cover the standalone calculations.
+If an object disappears during play, start with the [C++ visibility code](../native/platform/sdk-replacements/visibility/src/SwgVisibility.cpp). The JavaScript tests cover the standalone calculations.
 
 <details>
 <summary>Tests and exports for frustum-hiz-cull.mjs</summary>
@@ -329,7 +329,7 @@ If an object disappears during play, start with [Classic’s C++ visibility code
 
 Use `npm run native:modules` to check both the v3 and v4 registries. For a detailed v4 report, run `npm run native:graph`. This command fails on any v4 warning or error.
 
-The `1080p`, `1440p` and `4k` tables estimate planned allocations. They leave the [Classic renderer](../native/graphics/webgl/README.md) unchanged. To measure GPU usage, profile a running client.
+The `1080p`, `1440p` and `4k` tables estimate planned allocations. They leave the [WebGL renderer](../native/graphics/webgl/README.md) unchanged. To measure GPU usage, profile a running client.
 
 ### `public/native/render-graph-slots.mjs` — `/native/native-render-graph-slots.mjs`
 

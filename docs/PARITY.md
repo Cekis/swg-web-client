@@ -1,16 +1,18 @@
-# What Classic supports
+# What the Web Client supports
 
 [Play](#what-you-can-try) · [Known limits](#where-to-expect-limits) · [Test coverage](#what-automated-tests-cover) · [Desktop comparison](#compare-with-desktop) · [JavaScript client](#why-older-feature-lists-differ)
 
-Classic runs the C++ game client in your browser. On a compatible server you can choose a character, enter the world, move around and use the in-game menus. The browser saves your controls and window layouts separately for each installation.
+The Web Client brings the game’s C++ interface and controls to the browser. On a compatible server you can choose a character, enter the world, move around and use the in-game menus. The browser saves your key bindings and window layouts separately for each installation.
 
 ![A patched SWG installation supplies the game data. The C++ build produces SwgClient.mjs and SwgClient.wasm. An authorized account connects you to a compatible server.](assets/classic-requirements.svg)
 
 ## What you can try
 
-You’ll need a complete SWG installation patched for your server and an account you have permission to use. [Build Classic](../native/README.md) and run `npm run classic` from the repository root. In Chrome or Edge, open the link beside **SWG Web Client** in the terminal. Classic requires WebGL 2 and shared 64-bit WebAssembly memory (Memory64).
+You’ll need an SWG installation patched for your server and an account you have permission to use. Your browser needs WebGL 2 and shared 64-bit WebAssembly memory (Memory64).
 
-Classic follows `client.cfg` to find [patches with server-specific filenames](NATIVE.md). Enter the public server’s address and UDP login port even if your files list them. Blank fields on a fresh gateway use the installation’s settings under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
+[Build the Web Client](../native/README.md) and run `npm run classic` from the repository root. In Chrome or Edge, open the link beside **SWG Web Client** in the terminal.
+
+The game follows `client.cfg` to find [patches with server-specific filenames](NATIVE.md). Enter the public server’s address and UDP login port even if your files list them. Blank fields on a fresh gateway use the installation’s settings under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
 
 The [player guide](PLAYING.md) covers sign-in, controls and [3840 × 2160 displays](PLAYING.md#set-up-4k). Once you enter the world, try these checks.
 
@@ -30,7 +32,7 @@ The [player guide](PLAYING.md) covers sign-in, controls and [3840 × 2160 displa
 
 The galaxy can have a different address from the login service. If the gateway can’t reach that address, you may see your characters but be unable to enter the world.
 
-For missing surfaces or effects, look for `VERTEX PROGRAM NOT UNDERSTOOD` in the browser console. When [shader translation](../native/graphics/webgl/README.md) fails, Classic skips the affected draw.
+For missing surfaces or effects, look for `VERTEX PROGRAM NOT UNDERSTOOD` in the browser console. When [shader translation](../native/graphics/webgl/README.md) fails, the renderer skips the affected draw.
 
 ## What automated tests cover
 
@@ -54,7 +56,7 @@ If you’re fixing the problem, add a [regression test](TESTING-AND-BENCH.md#run
 
 ## Why older feature lists differ
 
-Older feature lists and message counts describe the separate [JavaScript client](PLAYING.md#web-client-controls). It supports a subset of gameplay and requires a blank password. Plain `node server.js` opens it when `SWG_NATIVE_APP` is unset. Use `npm run classic` to open Classic.
+Older feature lists and message counts describe the separate [JavaScript client](PLAYING.md#javascript-client-controls). It supports a subset of gameplay and requires a blank password. Plain `node server.js` opens it when `SWG_NATIVE_APP` is unset. Use `npm run classic` to start the Web Client.
 
 <details>
 <summary><strong>How to read the JavaScript coverage counts</strong></summary>

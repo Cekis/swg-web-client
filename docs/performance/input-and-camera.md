@@ -1,6 +1,6 @@
 # Input and camera movement
 
-A mouse click and the first letter you type reach the game through separate queues. Classic merges those queues in order. If you click in chat and type `e` in the same frame, chat gets focus before the letter arrives.
+A mouse click and the first letter you type reach the game through separate queues. The Web Client merges those queues in order. If you click in chat and type `e` in the same frame, chat gets focus before the letter arrives.
 
 ## Follow one frame
 
@@ -12,7 +12,7 @@ The game processes window messages before polling devices. It holds text until D
 
 - **Key position** determines the scan code. The browser’s `KeyW` becomes DirectInput `0x11`, and your keymap assigns an action to that position.
 - **Typed text** follows the keyboard layout. On a French keyboard, pressing the circumflex dead key followed by `e` sends Win32 a single `ê`.
-- **Mouse buttons** keep their functions. Classic maps browser buttons 0, 1 and 2 to DirectInput buttons 0, 2 and 1 to preserve middle-click and right-click.
+- **Mouse buttons** keep their functions. The Web Client maps browser buttons 0, 1 and 2 to DirectInput buttons 0, 2 and 1 to preserve middle-click and right-click.
 
 <details>
 <summary><strong>Trace a click and a letter through the two queues</strong></summary>
@@ -37,9 +37,9 @@ counts per movement unit = client width / canvas CSS width / page zoom
 
 When the pointer is free, Win32 maps its position on the canvas to game coordinates. Under pointer lock, Win32 and DirectInput use the same scale for relative motion. The UI reads the system cursor position so it counts each movement only once.
 
-Display scaling and page zoom both affect the device pixel ratio, so Classic estimates zoom separately. It carries fractions between reports, allowing two half-counts to produce one full count.
+Display scaling and page zoom both affect the device pixel ratio, so the Web Client estimates zoom separately. It carries fractions between reports, allowing two half-counts to produce one full count.
 
-Some short frames fall between mouse reports. Classic keeps up to 50 ms of smoothing history across those frames without replaying the turn. When a widget captures an axis, the game clears its history for that axis.
+Some short frames fall between mouse reports. The Web Client keeps up to 50 ms of smoothing history across those frames without replaying the turn. When a widget captures an axis, the game clears its history for that axis.
 
 <details>
 <summary><strong>Check the pointer scale and the 50 ms limit</strong></summary>
@@ -52,9 +52,9 @@ Some short frames fall between mouse reports. Classic keeps up to 50 ms of smoot
 
 ## Release and regain focus
 
-**At the screen edge**, the virtual cursor stops at its boundary, but pointer lock keeps reporting motion so you can continue to turn. Classic preserves the operating system’s pointer acceleration without applying it twice.
+**At the screen edge**, the virtual cursor stops at its boundary, but pointer lock keeps reporting motion so you can continue to turn. The Web Client preserves the operating system’s pointer acceleration without applying it twice.
 
-**When you press <kbd>Esc</kbd>**, the browser may release the pointer and keep the keystroke. If the page still has focus, Classic can supply the missing press once. A click or eligible key can restore lock if the game still requests it.
+**When you press <kbd>Esc</kbd>**, the browser may release the pointer and keep the keystroke. If the page still has focus, the Web Client can supply the missing press once. A click or eligible key can restore lock if the game still requests it.
 
 **When you switch tabs mid-drag**, the game loses access to foreground devices. On return, it resets input before the next batch, releases mouse look and UI capture, and cancels the drag and pending menus without generating a click.
 
@@ -82,7 +82,7 @@ DirectInput ignores browser repeats because the game generates its own from held
 
 ## Route wheel travel
 
-One wheel notch equals **120 units**. A browser report can cover part of a notch or several at once. Classic sends complete notches together and carries the signed remainder into the next report.
+One wheel notch equals **120 units**. A browser report can cover part of a notch or several at once. The Web Client sends complete notches together and carries the signed remainder into the next report.
 
 | Incoming units | DirectInput receives | Left over |
 | --- | --- | --- |
@@ -110,11 +110,11 @@ Trace the [signed remainder](../../native/platform/engine/client/library/clientD
 
 Under **Options → Controls**, **Zoom speed** sets the fraction of the remaining distance the camera covers in one normal step.
 
-At 20% zoom speed, one 60 Hz frame leaves 80% of the gap. In the same time at 120 Hz, two full steps would leave only 64%. Classic multiplies the gap by `√0.8` on each half-length frame, so **two short frames leave the same 80%**.
+At 20% zoom speed, one 60 Hz frame leaves 80% of the gap. In the same time at 120 Hz, two full steps would leave only 64%. The Web Client multiplies the gap by `√0.8` on each half-length frame, so **two short frames leave the same 80%**.
 
 ![At 16.67 ms the camera has 80% of the zoom gap left at both 60 and 120 Hz. Two unadjusted steps would leave only 64%.](../assets/zoom.svg)
 
-With frame rules enabled, Classic splits the step only for frames shorter than 1/66 second. All other frames take one ordinary step. A collision can still shorten the final distance. [Compare 100 ms of zoom at four update rates](desktop-and-web.md#keep-the-same-zoom-at-240-hz).
+With frame rules enabled, the camera splits the step only for frames shorter than 1/66 second. All other frames take one ordinary step. A collision can still shorten the final distance. [Compare 100 ms of zoom at four update rates](desktop-and-web.md#keep-the-same-zoom-at-240-hz).
 
 <details>
 <summary><strong>Check the zoom formula and optional turn and glide settings</strong></summary>
@@ -131,7 +131,7 @@ In `[ClientGame/FreeChaseCamera]`, [both optional settings default to off](../..
 
 As the camera zooms out from 2 units toward 10, a wall at 7 should limit the final view without speeding up the approach. Checking the entire path too early could pull the camera straight to the wall.
 
-Classic checks the camera’s **position for the current frame**. By default, four rays arranged in a diamond detect off-center obstacles. **Simple camera collision** uses one center ray with 0.25 units of clearance. Both modes can also check the space beside your shoulder.
+The Web Client checks the camera’s **position for the current frame**. By default, four rays arranged in a diamond detect off-center obstacles. **Simple camera collision** uses one center ray with 0.25 units of clearance. Both modes can also check the space beside your shoulder.
 
 | Camera at distance 8 | Hits | Distance after collision |
 | --- | --- | --- |
@@ -159,7 +159,7 @@ bash native/app/tests/cui_input_test.sh
 
 The expected output includes `Camera transition checks passed 25` and three `PASS` lines. The test simulates 60, 90, 120 and 240 Hz with a fixed target, 20% zoom speed and no collision. At all four rates, the camera closes **73.79%** of the gap in 100 ms.
 
-After a [Classic source build](../../native/README.md), set `EMSDK` to the activated SDK directory and run the Memory64 input suite.
+After [building the Web Client from source](../../native/README.md), set `EMSDK` to the activated SDK directory and run the Memory64 input suite.
 
 ```sh
 export SWG_PORT_ROOT="$PWD/native"

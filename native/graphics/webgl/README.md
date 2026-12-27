@@ -1,4 +1,4 @@
-# Classic WebGL renderer and shader translator
+# WebGL renderer and shader translator
 
 Use the [host test](#test-vertex-translation) to isolate vertex translation and cache errors. The [wasm64 build](#compile-the-wasm64-archives) checks the renderer and program linker against the game’s headers and compiler flags.
 
@@ -26,7 +26,7 @@ If installed, `glslangValidator` checks both generated shaders. A successful run
 
 ## Optional sky gradient dithering
 
-At dawn or dusk, an 8-bit sky gradient can show visible bands. To try a fine, stable pattern between colour steps, add this entry to the active client configuration before starting Classic.
+At dawn or dusk, an 8-bit sky gradient can show visible bands. To try a fine, stable pattern between color steps, add this entry to the active client configuration before starting the Web Client.
 
 ```ini
 [ClientTerrain]
@@ -56,7 +56,7 @@ Run this optional host check from the repository root. It uses a synthetic const
 
 ## Compile the wasm64 archives
 
-Complete the [first Classic build](../../README.md#first-build) and load the [same SDK environment](../../README.md#set-up-each-new-shell) in your shell. This check reuses the frozen headers and compiler flags. It writes to `native/build64/renderer-check/` without changing the playable client.
+Complete the [first Web Client build](../../README.md#first-build) and load the [same SDK environment](../../README.md#set-up-each-new-shell) in your shell. This check reuses the frozen headers and compiler flags. It writes to `native/build64/renderer-check/` without changing the playable client.
 
 ```bash
 (

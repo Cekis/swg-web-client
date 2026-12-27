@@ -1,4 +1,4 @@
-# Classic 64-bit architecture
+# 64-bit Web Client architecture
 
 A browser worker runs the C++ game and draws frames with WebGL 2. A local Node.js gateway serves the program, reads game files and relays network traffic.
 
@@ -39,7 +39,7 @@ You need game files only at launch. Choose an installation patched for your serv
 **Memory64** gives the game 64-bit pointers. The build validates the WebAssembly binary. The gateway checks its memory declaration at launch.
 
 <details>
-<summary><strong>How Classic detects 64-bit memory and handles pointers</strong></summary>
+<summary><strong>How the Web Client detects 64-bit memory and handles pointers</strong></summary>
 
 For the default loader, the [width detector](../lib/native-width.js) scans up to 128 KiB of `SwgClient.wasm` for a shared 64-bit `env.memory` import with a maximum. It caches the result by file identity.
 
@@ -103,7 +103,7 @@ Servers using the **same game folder** can share saves within a browser profile 
 <details>
 <summary><strong>Launch fields, configuration policies and sign-in</strong></summary>
 
-A ready `/native/config.json` includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace`, `udp` and `archives`. A new or matching launch includes `bootId`. Optional fields include `memory64`, `udpAllow`, `selectedServer` and `historicalNotUsed`. Both settings policies run the same Classic program.
+A ready `/native/config.json` includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace`, `udp` and `archives`. A new or matching launch includes `bootId`. Optional fields include `memory64`, `udpAllow`, `selectedServer` and `historicalNotUsed`. Both settings policies load the same compiled client.
 
 **Selected installation (`source`).** `npm run classic` sets `followGame: true`. From `client.cfg`, the gateway follows case-insensitive `.cfg` and `.inc` includes in the installation root, up to 32 files of 1 MiB each. In `[SharedFile]`, the last `maxSearchPriority` in include order wins. It defaults to 20. Mounts can name server-specific TRE and TOC files.
 
@@ -147,7 +147,7 @@ The gateway skips missing optional files and mounts above the priority limit. A 
 
 ## Security isolation contract
 
-**Choose a folder you trust.** Classic follows filesystem links. The [isolation guide](SECURITY-ISOLATION.md) explains which files, requests and destinations the gateway accepts and how to check the browser’s isolation headers.
+**Choose a folder you trust.** The gateway follows filesystem links. The [isolation guide](SECURITY-ISOLATION.md) explains which files, requests and destinations the gateway accepts and how to check the browser’s isolation headers.
 
 <details>
 <summary><strong>Request origin, archive identity and relay limits</strong></summary>
@@ -262,13 +262,13 @@ For a slow launch, [choose a check](TOOLS-CLI-REFERENCE.md) based on where the d
 ### `package.json` scripts
 
 <details>
-<summary><strong>Build, run and inspect Classic with npm</strong></summary>
+<summary><strong>Build, run and inspect the Web Client with npm</strong></summary>
 
 | Command | Script | Mode | Purpose |
 | --- | --- | --- | --- |
 | `npm run build:classic` | `node native/build-classic.mjs` | Compile | Compile and verify the program pair. |
-| `npm run classic` | `node server.js --native-app native-app` | Server | Serve Classic on loopback. |
-| `npm start` | `node server.js` | Server | Start the gateway. Set `SWG_NATIVE_APP` to enable Classic. |
+| `npm run classic` | `node server.js --native-app native-app` | Server | Serve the compiled client on loopback. |
+| `npm start` | `node server.js` | Server | Start the gateway. Set `SWG_NATIVE_APP` to serve a compiled build. |
 | `npm test` | `node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-concurrency=6 test/*.test.js` | Synthetic tests | Run repository tests. |
 | `npm run pins` | `node tools/generate-native-pins.mjs` | Writes sidecars | Generate or validate archive pins. |
 | `npm run native:diag` | `node tools/native-diag.mjs` | Read-only loopback | Read status and UDP counters. |

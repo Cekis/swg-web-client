@@ -1,6 +1,6 @@
 # Reading the performance numbers
 
-Classic averaged **58.8 FPS** during an eight-second walk on Tatooine at 4K. The median frame interval was 16.7 ms, close to the 60 Hz target. The longest gap lasted **51 ms**, more than three refresh periods.
+The Web Client averaged **58.8 FPS** during an eight-second walk on Tatooine at 4K. The median frame interval was 16.7 ms, close to the 60 Hz target. The longest gap lasted **51 ms**, more than three refresh periods.
 
 [Read the trace](#a-real-session-at-4k) · [Investigate a pause](#where-did-the-time-go) · [Record your own](#make-a-comparable-recording)
 
@@ -34,7 +34,7 @@ The route check failed, so the three samples may cover different scenery. The re
 <details>
 <summary><strong>Test conditions and limits</strong></summary>
 
-- Classic [`d448a82c`](https://github.com/Cekis/swg-web-client/commit/d448a82cc0a887f9769c5d3d1b74a48e179bbb53), Linux, Chromium 159.0.8154.112 running headless, GeForce RTX 4080, shared Memory64, a 3840 × 2160 canvas at device scale 1 and a 60 FPS game limit.
+- SWG Web Client [`d448a82c`](https://github.com/Cekis/swg-web-client/commit/d448a82cc0a887f9769c5d3d1b74a48e179bbb53), Linux, Chromium 159.0.8154.112 running headless, GeForce RTX 4080, shared Memory64, a 3840 × 2160 canvas at device scale 1 and a 60 FPS game limit.
 - Each row covers a separate window in one live session on Tatooine. Dividing completed frames by elapsed wall time gives the mean FPS. For <kbd>W</kbd>, 470 ÷ 8 gives 58.75 FPS before rounding. The chart rounds run lengths to whole seconds.
 - This capture retained individual intervals. For percentile fraction `p`, it used the sorted value at zero-based index `floor(p × count)`. The [ordinary recorder](#read-the-recording) uses a different ranking rule and summarizes shorter windows.
 - The capture recorded speed and frame counters but no camera position or orientation. It cannot establish a matched-view speedup or a sustained minimum FPS.
@@ -65,7 +65,7 @@ In the synthetic [recorder test](../../test/perf-parts.test.js#L34-L46), the gam
 
 ## Make a comparable recording
 
-1. [Start Classic](../../README.md#build-classic) and [choose the patched folder](../PLAYING.md#game-files). If you need a server override, select **Use server for play** first.
+1. [Start the Web Client](../../native/README.md#run-and-check) and [choose the patched folder](../PLAYING.md#game-files). If you need a server override, select **Use server for play** first.
 2. Open [`/native/?perf=1`](../../public/native/boot.mjs#L1513-L1537) at the same gateway address and sign in through the game. Once the world loads, open **Frame stats** on the right and look for **game frames**. The **page frames** label means the recorder is measuring browser callbacks. Close the panel before timing.
 3. Keep the tab visible as you hold the view still, turn toward a landmark and walk a fixed route. Note the time of each action along with the build, browser, GPU, render size, display refresh rate, frame limit and graphics settings.
 4. Before leaving the page, choose **Frame stats** → **Download records** to save `swg-frames.jsonl`. Log out before stopping the gateway.

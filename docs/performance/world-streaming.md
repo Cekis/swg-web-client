@@ -1,6 +1,6 @@
-# How Classic streams the world
+# How the Web Client streams the world
 
-Crossing a doorway can force the game to create every missing object in a room during one update. Turning the camera can instead request finer models for objects already in the scene. Both can delay a frame, but the work runs in different parts of the engine.
+When you cross a doorway, SWG Web Client may need to create every missing object in the room during a single update. Turning the camera can trigger requests for finer models of objects already in the scene. Both can delay a frame, but the work runs in different parts of the engine.
 
 | When the pause happens | Start here |
 | --- | --- |
@@ -14,16 +14,16 @@ Crossing a doorway can force the game to create every missing object in a room d
 
 The loading camera turns through **16 directions** from the player’s position. Each step requires a player object, terrain ready for play, an idle asynchronous loader and completion of the snapshot, space and file-cache preloaders.
 
-When changing planets, Classic can show the destination loading screen for one frame before closing the old scene. The preview can appear before any of the new scene is ready.
+When you change planets, the Web Client can show the destination’s loading screen for one frame before closing the old scene. The preview can appear before any part of the new scene is ready.
 
-The snapshot records object positions, template names and room contents. Classic indexes the records for spatial searches and can preload the templates they reference.
+The world snapshot records object positions, template names and room contents. The game indexes these records for spatial searches and can preload the templates they reference.
 
 A single expensive template can stall the progress display. The preload loop checks elapsed time **between templates**, so one template can exceed the configured interval.
 
 <details>
-<summary><strong>What controls the loading screen</strong></summary>
+<summary>What controls the loading screen</summary>
 
-The [desktop transition](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/network/GameNetwork.cpp#L480-L497) closes the old ground scene first. Classic enables [`[ClientGame] loadingScreenFirst`](../../native/source/engine/client/library/clientGame/src/shared/network/GameNetwork.cpp#L694-L707) by default. The [preview](../../native/source/game/client/library/swgClientUserInterface/src/shared/core/SwgCuiManager.cpp#L185-L222) moves the destination page to the front unless the page is unavailable, a loading screen is already visible or the interface is changing modes.
+The [desktop transition](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/network/GameNetwork.cpp#L480-L497) closes the old ground scene first. The Web Client enables [`[ClientGame] loadingScreenFirst`](../../native/source/engine/client/library/clientGame/src/shared/network/GameNetwork.cpp#L694-L707) by default. The [preview](../../native/source/game/client/library/swgClientUserInterface/src/shared/core/SwgCuiManager.cpp#L185-L222) moves the destination page to the front unless the page is unavailable, a loading screen is already visible or the interface is changing modes.
 
 The [game loop](../../native/app/build-app.sh#L85-L92) runs on a worker. The page can still receive input during a preload step.
 
@@ -52,13 +52,13 @@ Creating an object may require a template lookup and a building layout check. Bu
 A separate loop visits every child record of a newly visible room and tries to create any missing objects. The main loop’s 1,000-entry limit does not apply here.
 
 <details>
-<summary><strong>When Classic can reuse a search</strong></summary>
+<summary>When the game can reuse a search</summary>
 
 The world is divided into cells, including individual rooms. [`WorldSnapshot::update`](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1233-L1306) can skip a search if the cell is unchanged, no creations or deletions are pending and the reference position has moved [less than 4 m](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L470-L481) since the previous search.
 
-Pending deletions can force a search every update. With [`shortSearch`](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L145-L164) on by default, Classic [collects candidates](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1154-L1181) within an extra 8 m margin. The [reuse check](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1070-L1088) permits another pass over that list while it remains valid and the reference position stays within 7 m of the search center.
+Pending deletions can force a search every update. With [`shortSearch`](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L145-L164) on by default, the game [collects candidates](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1154-L1181) within an extra 8 m margin. The [reuse check](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1070-L1088) permits another pass over that list while it remains valid and the reference position stays within 7 m of the search center.
 
-The [desktop layout check](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L149-L158) requests the checksum each time it applies. Classic caches [successful lookups by filename](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L172-L195), skips empty names and retries failures on the next request. [`rememberLayoutChecksums`](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L136-L139) defaults to `true`.
+The [desktop layout check](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L149-L158) requests the checksum each time it applies. The Web Client caches [successful lookups by filename](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L172-L195), skips empty names and retries failures on the next request. [`rememberLayoutChecksums`](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L136-L139) defaults to `true`.
 
 The [main creation loop](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1371-L1415) and [visible room loop](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1451-L1484) both use the [template and layout checks](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L199-L252).
 
@@ -69,7 +69,7 @@ The [main creation loop](../../native/source/engine/client/library/clientGame/sr
 Snapshot objects usually stay in memory until the scene ends. Appearance templates have a separate lifetime. An eligible named template can remain available for 15 to 20 seconds after its last reference disappears.
 
 <details>
-<summary><strong>Object removal and template expiry</strong></summary>
+<summary>Object removal and template expiry</summary>
 
 The [default deletion test](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1486-L1507) reads a distance that stays at zero on the active search path. Walking out of range therefore leaves the object in place.
 
@@ -77,16 +77,16 @@ The optional [`unloadFarObjects`](../../native/source/engine/client/library/clie
 
 The occupied building and objects with contents outside the client cache are protected. Removing a building also clears its rooms, which may need furnishing again on a return visit.
 
-Classic enables [timed caching](../../native/source/game/client/application/SwgClient/src/win32/ClientMain.cpp#L331-L340) for eligible named templates. [`AppearanceTemplateList::release`](../../native/source/engine/shared/library/sharedObject/src/shared/appearance/AppearanceTemplateList.cpp#L357-L377) caches them on the last release. The [default interval](../../native/source/engine/shared/library/sharedObject/src/shared/core/ConfigSharedObject.cpp#L57-L59) is 15 seconds plus up to 5 seconds of random variation. A [later lookup](../../native/source/engine/shared/library/sharedObject/src/shared/appearance/AppearanceTemplateList.cpp#L583-L592) can reuse a template until an expiry check removes it.
+The Web Client enables [timed caching](../../native/source/game/client/application/SwgClient/src/win32/ClientMain.cpp#L331-L340) for eligible named templates. [`AppearanceTemplateList::release`](../../native/source/engine/shared/library/sharedObject/src/shared/appearance/AppearanceTemplateList.cpp#L357-L377) caches them on the last release. The [default interval](../../native/source/engine/shared/library/sharedObject/src/shared/core/ConfigSharedObject.cpp#L57-L59) is 15 seconds plus up to 5 seconds of random variation. A [later lookup](../../native/source/engine/shared/library/sharedObject/src/shared/appearance/AppearanceTemplateList.cpp#L583-L592) can reuse a template until an expiry check removes it.
 
 </details>
 
 ### Optional work ahead of the player
 
-Classic can prioritize pending creations by relative distance or fetch templates beyond the normal search radius. Both options are off by default.
+The game can prioritize pending object creation by relative distance or fetch templates beyond the normal search radius. Both options are off by default.
 
 <details>
-<summary><strong>Distance ranking and the prefetch radius</strong></summary>
+<summary>Distance ranking and the prefetch radius</summary>
 
 [`[ClientGame/WorldSnapshot] nearestFirst`](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1195-L1219) divides squared distance by squared loading radius, with a minimum radius of 1 m. Event entries sort last. The camera’s model detail queue uses a separate ordering rule.
 
@@ -96,38 +96,38 @@ Classic can prioritize pending creations by relative distance or fetch templates
 
 ## Building the ground
 
-Classic can split a terrain tile into four children and build them in parallel. Insertion follows request order, so a slow first child holds up its completed siblings.
+The game can split a terrain tile into four children. Workers can build them in parallel, but the game adds them in request order. A slow first child holds up its completed siblings.
 
-During play, Classic aims to spend **1 ms per frame** inserting terrain. It stops at the first unfinished request and checks elapsed time only between groups with different parents. A group can exceed the target, and new tiles can trigger vegetation updates.
+During play, the game aims to spend **1 ms per frame** inserting terrain. It stops at the first unfinished request and checks elapsed time only between groups with different parents. A group can exceed the target, and new tiles can trigger vegetation updates.
 
 <details>
-<summary><strong>Tile order, worker count and jumps over 512 m</strong></summary>
+<summary>Tile order, worker count and jumps over 512 m</summary>
 
 1. With `keepTerrainSelection=2`, the default, the [terrain selector](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L855-L878) can reuse unchanged branches of the terrain tree.
-2. By default, `orderGroundRequests` gives [priority](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L476-L492) to the original client’s coverage, then two distance bands, other visible tiles and finally the rest. Nearer tiles come first within a category. A [table keyed by position and size](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L1604-L1692) avoids scanning the pending list for every tile. Classic sorts requests before locking the queue.
+2. By default, `orderGroundRequests` gives [priority](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L476-L492) to the original client’s coverage, then two distance bands, other visible tiles and finally the rest. Nearer tiles come first within a category. A [table keyed by position and size](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L1604-L1692) avoids scanning the pending list for every tile. The game sorts requests before locking the queue.
 3. [Threaded generation](../../native/source/engine/client/library/clientTerrain/src/shared/core/ConfigClientTerrain.cpp#L271-L273) defaults to on. With `groundWorkers=0`, the [thread budget](../../native/source/engine/shared/library/sharedFoundation/src/shared/ThreadBudget.h#L26-L42) selects one worker below six reported processors, two at six or seven and three at eight or more. [Workers](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L1251-L1367) reserve positions in order, then release the lock to build tiles.
-4. [`groundInsertMilliseconds`](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L151-L158) sets the [insertion target](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L1424-L1486). Initial fill and [jumps over 512 m](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance.cpp#L1266-L1278) can suspend the limit until selection finishes. For [terrain changes](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L1521-L1596), Classic waits for the entire replacement set before swapping it in. Either case can concentrate more work in one frame than ordinary travel.
+4. [`groundInsertMilliseconds`](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L151-L158) sets the [insertion target](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L1424-L1486). Initial fill and [jumps over 512 m](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance.cpp#L1266-L1278) can suspend the limit until selection finishes. For [terrain changes](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L1521-L1596), the game waits until all replacement tiles are ready before swapping them in. Either case can concentrate more work in one frame than ordinary travel.
 
 </details>
 
 ## Turning the camera
 
-A model can have several levels of detail (LOD). While the preferred level loads, Classic searches outward for an available alternative, checking the coarser level first at each step. If none is ready, the object can disappear from that frame.
+A model can have several levels of detail (LOD). While the preferred level loads, the game searches outward for an available alternative, checking the coarser level first at each step. If none is ready, the object can disappear from that frame.
 
 ![Two example meshes represent the same shape. The game can draw the loaded 64-triangle mesh while the requested 256-triangle mesh loads. If no detail level is ready, the game can skip that object.](../assets/model-choice.svg)
 
-Classic prioritizes deferred requests by squared distance to the camera. During play it checks the **4 ms** allowance after each request, so even one request can exceed it. Scene loading skips this time check.
+The game prioritizes deferred requests by squared distance to the camera. During play, it checks the **4 ms** allowance after each request, so even one request can exceed it. Scene loading skips this time check.
 
 ### Why the queue changes at 64
 
 The earlier browser queue scanned a list for duplicates, scanned again for the nearest request and shifted entries on removal. Draining 512 distinct requests required 511 comparisons, then 510, down to one. That totals **130,816 distance comparisons** for selection alone.
 
-Classic keeps small batches in a linear list. With 64 entries waiting, the next request normally builds an index for duplicates and a heap for distance ordering. Even a repeat request can trigger this transition.
+The Web Client keeps small batches in a linear list. With 64 entries waiting, the next request normally builds an index to detect duplicates and a heap to select the nearest model. Even a repeat request can trigger this transition.
 
 ![Three queued requests in order of squared distance from the camera. With these example distances, model B at 10 m comes first, C at 20 m second and A at 40 m third. Equal distances preserve first-request order.](../assets/model-priority.svg)
 
 <details>
-<summary><strong>Which requests qualify, tie or get cancelled</strong></summary>
+<summary>Which requests qualify, tie or get cancelled</summary>
 
 The [distance selector](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L708-L752) looks for a loaded alternative. With the asynchronous loader active and [`readLevelsWhileDrawing`](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L88-L93) off, the [draw path](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L284-L290) queues a level the template has never created. The queue records the squared camera distance at request time.
 
@@ -139,18 +139,18 @@ The [game loop](../../native/source/engine/client/library/clientGame/src/shared/
 - When an object [leaves the world](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L807-L814) or is destroyed, the queue cancels all its pending levels. [Stale entries](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailWanted.h#L136-L172) cannot give a new object at the same address the old object’s priority.
 - An [index rebuild](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailWanted.h#L203-L237) compacts storage while preserving the order of live requests. A `NaN` distance forces a linear scan for the rest of that batch.
 
-[`finestAhead`](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L62-L80) defaults to on, but [advance requests](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L298-L351) also require forced high detail, which defaults to off. After scene loading, an empty visible queue lets Classic request one nearby model at its finest level per frame. The defaults allow eight outstanding loads within 128 m of the player.
+[`finestAhead`](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L62-L80) defaults to on, but [advance requests](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L298-L351) also require forced high detail, which defaults to off. After scene loading, the game can request one nearby model at its finest level per frame when the visible queue is empty. The defaults allow eight outstanding loads within 128 m of the player.
 
 </details>
 
 ### Pick a point on a model
 
-To identify the triangle under the pointer, Classic first rules out regions of the collision mesh that the ray misses.
+To identify the triangle under the pointer, the game first rules out regions of the collision mesh that the ray misses.
 
 <details>
 <summary>How a collision mesh narrows the search</summary>
 
-The [desktop collision code](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L525-L573) already divides some meshes into buckets. For larger buckets, Classic builds [bounding boxes on first use](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L584-L620) for [groups of 16 blocks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L76-L82), each block holding up to 16 faces. Missing a full group eliminates 256 faces.
+The [desktop collision code](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L525-L573) already divides some meshes into buckets. For larger buckets, the Web Client builds [bounding boxes on first use](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L584-L620) for [groups of 16 blocks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L76-L82), each block holding up to 16 faces. Missing a full group eliminates 256 faces.
 
 [Buckets with 32 faces or fewer](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L643-L677) use direct triangle tests. For larger buckets, a box can rule out a hit, but the surviving triangles still determine what the ray struck. [`meshPickingBlocks`](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L770-L779) defaults to on.
 
@@ -161,15 +161,15 @@ The [desktop collision code](https://github.com/SWG-Source/client-tools/blob/ea4
 The game thread runs callbacks for completed reads. When several workers finish together, the burst of callbacks can delay the next frame.
 
 <details>
-<summary><strong>Loader threads, callbacks and frame budgets</strong></summary>
+<summary>Loader threads, callbacks and frame budgets</summary>
 
 The [asynchronous loader](../../native/source/engine/shared/library/sharedFile/src/shared/ConfigSharedFile.cpp#L39-L44) defaults to on. If it cannot open the [data file](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L965-L978) for the current shader capability, it does not install and the draw path requests model levels directly.
 
-Classic normally runs [dependency lookup and decompression](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1045-L1056) in the background. The loader can unpack files itself. It gets no extra helper below four reported processors, one at four to seven and two at eight or more.
+The loader normally handles [dependency lookup and decompression](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1045-L1056) in the background. It can unpack files itself. It gets no extra helper below four reported processors, one at four to seven and two at eight or more.
 
 The [archive reader](../../native/source/engine/shared/library/sharedFile/src/shared/FileStreamer.cpp#L154-L163) and [direct game thread reads](../../native/source/engine/shared/library/sharedFile/src/shared/FileStreamer.cpp#L330-L357) are enabled by default. Direct reads can bypass the ordinary queue, but a [missing block](../../native/platform/engine/shared/library/sharedFile/src/linux/OsFile.cpp#L992-L1028) can still stall the caller.
 
-Both [desktop](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedFile/src/shared/ConfigSharedFile.cpp#L39-L44) and [Classic](../../native/source/engine/shared/library/sharedFile/src/shared/ConfigSharedFile.cpp#L39-L44) default to `asynchronousLoaderCallbacksPerFrame=0`. Zero sets [no count limit](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1940-L1950) on the ordinary callbacks processed by the [completion loop](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1784-L1827).
+The [desktop client](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedFile/src/shared/ConfigSharedFile.cpp#L39-L44) and the [Web Client](../../native/source/engine/shared/library/sharedFile/src/shared/ConfigSharedFile.cpp#L39-L44) both default to `asynchronousLoaderCallbacksPerFrame=0`. Zero sets [no count limit](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1940-L1950) on the ordinary callbacks processed by the [completion loop](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1784-L1827).
 
 [`[SharedFoundation] frameBudget`](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1129-L1144) is off by default. When enabled, it assigns targets of 4 ms during play, 8 ms for catch-up and 100 ms during loading.
 
@@ -182,7 +182,7 @@ The [scheduler](../../native/source/engine/shared/library/sharedFoundation/src/s
 If an object reuses a memory address, it must never inherit the previous object’s requests. The checks also cover terrain insertion when workers finish out of order.
 
 <details>
-<summary><strong>Test model and terrain order without a browser</strong></summary>
+<summary>Test model and terrain order without a browser</summary>
 
 From the repository root on Linux, use Bash, GNU C++14, `sed` and `timeout`. Neither check needs game files.
 
@@ -204,7 +204,7 @@ With the game’s STLport headers, median time to fill and drain a Memory64 queu
 This test isolates queue operations. The number of requests during a turn and the cost of creating and drawing models depend on the scene.
 
 <details>
-<summary><strong>All seven batch sizes with the game’s STLport headers</strong></summary>
+<summary>All seven batch sizes with the game’s STLport headers</summary>
 
 A standalone Memory64 program gave both queues the same squared distances for distinct objects. It alternated which queue ran first, timed each batch from the first request to the final removal and checked that both returned the same results.
 
@@ -229,7 +229,7 @@ The test used Emscripten 7.0.5 at `-O2`, the project’s STLport headers and ord
 A second experiment ran both queues on Linux x86-64 and in Memory64 under Node.js. Each build used its toolchain’s default standard library. Compare the queues **within each target**.
 
 <details>
-<summary><strong>Replay all eight batch sizes</strong></summary>
+<summary>Replay all eight batch sizes</summary>
 
 On Linux x86-64, activate the [Emscripten SDK](../../native/README.md#toolchain). Use Node.js 24 or newer, Python 3 and a host C++ toolchain. Run the benchmark from the repository root.
 
@@ -258,7 +258,7 @@ A fresh queue stays linear through 64 distinct requests. The 65th normally trigg
 </details>
 
 <details>
-<summary><strong>Build flags, repetitions and a second run</strong></summary>
+<summary>Build flags, repetitions and a second run</summary>
 
 Both targets used the Clang 24 frontend from Emscripten 7.0.5 on a Ryzen 9 7950X under Linux, with `-O2`, 64-bit pointers and 16-byte entries. The WebAssembly module ran under Node.js 26.13.1. The test alternated target order over four runs. Each batch had two warm-ups and seven measured pairs per run. The driver also alternated which queue ran first.
 

@@ -1,10 +1,10 @@
-# Rendering Classic with WebGL 2
+# Rendering with WebGL 2
 
-The C++ game still selects objects, materials and draw order. Classic replaces the Direct3D 9 device with a WebGL 2 renderer on the game worker.
+SWG Web Client replaces the Direct3D 9 device with a WebGL 2 renderer on the game worker. The C++ game still chooses the objects, materials and draw order.
 
-The visibility test can reject a crate hidden behind a wall before it generates a draw call. The renderer prepares shaders ahead of time, combines compatible draws and skips redundant state changes.
+A crate hidden behind a wall can fail the visibility test before the game issues a draw call. The renderer prepares shaders in advance, combines compatible draws and skips redundant state changes.
 
-At 3840 × 2160, displaying the worker’s canvas directly avoids a **31.64 MiB** readback per frame. At 60 FPS that transfer alone would move **1.85 GiB/s** before the page copied any rows.
+At 3840 × 2160, displaying the worker’s canvas directly avoids a **31.64 MiB** readback per frame. At 60 FPS that readback alone would move **1.85 GiB/s** before the page copied any rows.
 
 [Follow a frame](#follow-a-frame) · [Shader translation](#translate-and-reuse-shaders) ·
 [Uploads](#move-geometry-and-textures) · [Presentation](#present-the-frame) ·
@@ -12,9 +12,9 @@ At 3840 × 2160, displaying the worker’s canvas directly avoids a **31.64 MiB*
 
 ## Follow a frame
 
-Windows loads a renderer DLL and looks up `GetApi`. The WebAssembly client calls the linked function directly. Both return the same C++ graphics interface.
+The Windows client loads a renderer DLL and looks up `GetApi`. The Web Client calls the linked function directly. Both return the same C++ graphics interface.
 
-![Both clients use the same 119-slot C++ graphics interface. Windows loads GetApi from a Direct3D 9 renderer DLL. The WebAssembly build calls its linked GetApi for WebGL 2 on the game worker.](../assets/renderer-interface.svg)
+![Both clients use the same 119-slot C++ graphics interface. The Windows client loads GetApi from a Direct3D 9 renderer DLL. The Web Client calls the linked GetApi for WebGL 2 on the game worker.](../assets/renderer-interface.svg)
 
 The renderer translates material passes, buffer bindings and indexed draws into WebGL 2 calls. Game configuration files and saved graphics settings can override the defaults below.
 
@@ -25,7 +25,7 @@ The [graphics loader](../../native/source/engine/client/library/clientGraphics/s
 
 [Device setup](../../native/graphics/webgl/draw/State.inc#L253-L313) requires at least 16 fragment texture units and 13 vertex attributes. It requests depth and stencil buffers and preserves the drawing buffer for screenshots and other readbacks. User clip planes are unavailable.
 
-[Classic build](../../native/build-classic.sh) · [Renderer and shader translator](../../native/graphics/webgl/build.sh) · [WebGL 2 and canvas transfer](../../native/app/build-app.sh)
+[Web Client build script](../../native/build-classic.sh) · [Renderer and shader translator](../../native/graphics/webgl/build.sh) · [WebGL 2 and canvas transfer](../../native/app/build-app.sh)
 
 </details>
 
@@ -33,7 +33,7 @@ The [graphics loader](../../native/source/engine/client/library/clientGraphics/s
 
 In wireframe mode, a square panel shows a diagonal where the [quad renderer](../../native/graphics/webgl/draw/Buffers.inc#L517-L523) splits it into two triangles.
 
-WebGL 2 has no polygon line mode. Classic [draws triangle edges as lines](../../native/graphics/webgl/draw/Wireframe.inc#L1-L56) and skips triangles with repeated indices, including strip connectors. Lines retain the depth test but have no front or back face, so back edges can appear.
+WebGL 2 has no polygon line mode. The renderer [draws triangle edges as lines](../../native/graphics/webgl/draw/Wireframe.inc#L1-L56) and skips triangles with repeated indices, including strip connectors. Lines retain the depth test but have no front or back face, so back edges can appear.
 
 Text and other interface elements already in screen coordinates stay filled.
 
@@ -41,12 +41,12 @@ Text and other interface elements already in screen coordinates stay filled.
 
 Where three triangles share an edge, a gap in a shadow volume can cast a long, narrow streak across the ground.
 
-When volume shadows are active, Classic pairs an edge running from A to B only with one running from B to A. The third edge remains available to complete the outline.
+With volume shadows enabled, the game pairs an edge running from A to B only with one running from B to A. The third edge remains available to complete the outline.
 
 <details>
 <summary>Edge direction and shadow options</summary>
 
-The [desktop shadow builder](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L1077-L1097) accepts either direction, so it can pair two faces that both point toward the light. Classic [pairs opposing edges](../../native/source/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L1528-L1545) and [uses the lit face](../../native/source/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L2278-L2295) to orient the side of the shadow volume.
+The [desktop shadow builder](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L1077-L1097) accepts either direction, so it can pair two faces that both point toward the light. The Web Client [pairs opposing edges](../../native/source/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L1528-L1545) and [uses the lit face](../../native/source/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L2278-L2295) to orient the side of the shadow volume.
 
 Under `[ClientObject]`, [`closedOutlines` is on by default](../../native/source/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L324-L346). Two separate options default to off. `outlineLargeParts` includes parts above 3,640 triangles and `bodiesFreeOfOwnShadow` excludes a body from its own shadow.
 
@@ -63,7 +63,7 @@ With occlusion enabled, a **160 × 90 depth grid** can reject objects behind sol
 <details>
 <summary>Depth and coverage at a mesh edge</summary>
 
-Several faces can cover a cell together. Classic uses the farthest depth needed to cover the entire cell. A single near corner therefore cannot hide an object behind the rest of that cell. Uncertain coverage leaves the object visible as the camera moves.
+Several faces can cover a cell together. The visibility test uses the farthest depth needed to cover the entire cell. A single near corner therefore cannot hide an object behind the rest of that cell. If coverage is uncertain, the object stays visible as the camera moves.
 
 [Camera flags in RenderWorld](../../native/source/engine/client/library/clientGraphics/src/shared/RenderWorld.cpp#L907-L922) · [Visibility through openings](../../native/platform/sdk-replacements/visibility/src/SwgVisibility.cpp#L1073-L1168) · [Depth grid](../../native/platform/sdk-replacements/visibility/src/DepthTiles.h) · [Space scenes](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L716)
 
@@ -71,7 +71,7 @@ Several faces can cover a cell together. Classic uses the farthest depth needed 
 
 ### Combine draws without breaking order
 
-Reversing two layers of translucent smoke can change their color. Classic groups draws by shader and buffer only where the render phase permits reordering. Other phases preserve depth or submission order.
+Reversing two layers of translucent smoke can change their color. The renderer groups draws by shader and buffer only where the render phase permits reordering. Other phases preserve depth or submission order.
 
 Terrain can reuse vertex pages across frames. Adjacent emitters can share a draw for **up to 5,000 particles**. Grouping repeated copies of a mesh is off by default.
 
@@ -86,7 +86,7 @@ The [primitive sorter](../../native/source/engine/client/library/clientGraphics/
 | Particles | `[ClientParticle] mergeNeighbours` is on by default. [Adjacent emitters](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L973-L1001) must share a single non-heat pass, shader, lights and fade. The [emitter](../../native/source/engine/client/library/clientParticle/src/shared/ParticleEmitter.cpp#L392-L437) combines quads in order, up to 5,000 particles per run. |
 | Repeated meshes | With `[ClientGraphics] mergeObjects` enabled, the [sorter](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L855-L890) finds adjacent, unfaded copies of the same mesh and pass. The [instanced draw path](../../native/graphics/webgl/draw/Instances.inc) splits the run when lighting changes and sends [up to 113 transforms](../../native/graphics/webgl/translator/SwgProgram.h#L24-L30) per call. |
 
-Classic draws the meshes separately if the shader cannot use those transforms or the renderer must rewrite the indices.
+The renderer draws the meshes separately if the shader cannot use those transforms or the indices need rewriting.
 
 </details>
 
@@ -101,7 +101,7 @@ Move the third icon one pixel left to x = 15. It now overlaps the middle icon in
 <details>
 <summary>How the interface preserves draw order</summary>
 
-The [desktop interface](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L170-L183) flushes its quads whenever the shader changes. Classic [searches open batches](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L57-L73) from newest to oldest for a matching shader. It stops at the first intervening overlap. [Touching edges](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L139-L156) do not count as overlap.
+The [desktop interface](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L170-L183) flushes its quads whenever the shader changes. The Web Client [searches open batches](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L57-L73) from newest to oldest for a matching shader. It stops at the first intervening overlap. [Touching edges](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L139-L156) do not count as overlap.
 
 The [interface renderer](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L118-L141) flushes before it would exceed [16 batches or 16,384 vertices](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L36-L48). [`[ClientUserInterface] joinSheets`](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L221-L230) enables this grouping by default.
 
@@ -113,7 +113,7 @@ A material describes a surface in one or more passes. Each pass sets textures, l
 
 ### Programmable passes
 
-A vertex shader positions geometry and a pixel shader computes color. Classic translates both into GLSL ES, the shading language of WebGL 2, and links them into one program.
+A vertex shader positions geometry and a pixel shader computes color. The renderer translates both into GLSL ES, the shading language of WebGL 2, and links them into one program.
 
 The pass records the program and its sampler types. A missing stage, unsupported instruction or mismatch in texture dimensions can prevent the geometry from appearing.
 
@@ -128,7 +128,7 @@ The pass records the program and its sampler types. A missing stage, unsupported
 
 </details>
 
-Far from the world origin, rounding errors can make scenery jitter as the camera moves. Classic reduces the error by subtracting the camera position from the object position in double precision.
+Far from the world origin, rounding errors can make scenery jitter as the camera moves. To reduce the error, the renderer subtracts the camera position from the object position in double precision.
 
 <details>
 <summary>Camera precision, depth and face winding</summary>
@@ -154,7 +154,7 @@ The [fixed-function program](../../native/graphics/webgl/draw/Fixed.inc#L158-L19
 
 ### Reduce first-use stalls
 
-A surface’s first draw can stall while the browser compiles its shader. Classic prepares programs in advance from a list of **289 candidate pairs**. When the game requests its first vertex shader, a low-priority worker translates each distinct vertex program on the list that it finds in the player’s files.
+A surface’s first draw can stall while the browser compiles its shader. To prepare programs in advance, the renderer uses a list of **289 candidate pairs**. When the game requests its first vertex shader, a low-priority worker translates each distinct vertex program on the list that it finds in the player’s files.
 
 With parallel compilation available, the graphics thread starts linking programs as the game creates effects. After presentation it works through the list, spending less time on it in busy scenes.
 
@@ -170,9 +170,9 @@ The default `[ClientGraphics] shaderLinkAhead=1` requires `KHR_parallel_shader_c
 
 Set `shaderLinkAhead=0` to disable early linking. Setting it to `2` also permits early linking without the extension if the previous frame had fewer than 400 draws. In that case the list scheduler allows one pending link at a time.
 
-The list contains 142 distinct vertex programs and 254 pixel programs. Classic skips a pair if either file is missing. It checks the clock between operations, so an individual operation can exceed the target.
+The list contains 142 distinct vertex programs and 254 pixel programs. The scheduler skips a pair if either file is missing. It checks the clock between operations, so a single operation can exceed the target.
 
-Once a program links, Classic draws a zero-area triangle to exercise it without covering a pixel. Reusing a program requires identical shader bytes, sampler types and translation options.
+Once a program links, the renderer draws a zero-area triangle to exercise it without covering a pixel. Reusing a program requires identical shader bytes, sampler types and translation options.
 
 A surface needed before its program is ready can still wait for a link or require compilation on demand.
 
@@ -182,12 +182,12 @@ A surface needed before its program is ready can still wait for a link or requir
 
 ### Skip repeated state changes
 
-Two consecutive draws can use the same texture without binding it twice. The desktop renderer already caches Direct3D state. In Classic, skipping a redundant WebGL call also avoids a call through JavaScript.
+Two consecutive draws can use the same texture without binding it twice. The desktop renderer already caches Direct3D state. In the Web Client, skipping a redundant WebGL call also avoids a call through JavaScript.
 
 <details>
 <summary>Lighting, bindings, framebuffers, uniforms and errors</summary>
 
-- **Lights.** The [desktop sorter](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1130-L1145) rebuilds the active light list for each call. Classic [compares light masks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1438-L1459) and reuses the list for objects under the same lights. [`skipEqualLights`](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L241-L258) is on by default. The comparison resets at each phase boundary.
+- **Lights.** The [desktop sorter](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1130-L1145) rebuilds the active light list for each call. The Web Client [compares light masks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1438-L1459) and reuses the list for objects under the same lights. [`skipEqualLights`](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L241-L258) is on by default. The comparison resets at each phase boundary.
 - **Bindings.** Like the [desktop state cache](../../native/source/engine/client/application/Direct3d9/src/win32/Direct3d9_StateCache.cpp), the [WebGL state cache](../../native/graphics/webgl/draw/GlState.h) tracks bindings, the viewport, masks and other state. It skips duplicate changes and queries WebGL only for unknown values. Context loss invalidates the cache.
 - **Targets.** [Framebuffer attachments](../../native/graphics/webgl/draw/State.inc#L164-L185) normally stay in place until the selected cube face, mip level or size changes.
 - **Programs.** A [1,024-slot table](../../native/graphics/webgl/program/SwgProgram.cpp#L32-L54) checks the full program ID. On a collision the renderer searches a linked list. For a changed uniform array it skips matching registers at both ends and uploads the remaining span in one call.
@@ -201,7 +201,7 @@ Two consecutive draws can use the same texture without binding it twice. The des
 
 When the GPU is still reading a shared buffer, changing a few vertices can force the browser to preserve a much larger block of data.
 
-The desktop renderer appends vertices to shared storage and discards its contents on wraparound. Classic normally gives each dynamic vertex buffer separate WebGL storage. For buffers of **64 KiB or less** it can reuse the WebGL object name and replace the contents.
+The desktop renderer appends vertices to shared storage and discards its contents on wraparound. The Web Client normally gives each dynamic vertex buffer separate WebGL storage. For buffers of **64 KiB or less**, it can reuse the WebGL object name and replace the contents.
 
 ![Direct3D 9 appends dynamic vertices to shared storage and discards it on wrap. WebGL 2 normally gives each dynamic vertex buffer its own storage. Up to 256 names can be reused for buffers of 64 KiB or less.](../assets/vertex-storage.svg)
 
@@ -214,7 +214,7 @@ When the browser accepts a view of the whole heap, the [WebAssembly bindings](..
 
 The [indexed draw path](../../native/graphics/webgl/draw/Buffers.inc#L456-L516) can cache the lowest and highest index until the next upload. If those bounds cannot establish that the draw is valid, it scans the requested subset.
 
-WebGL reserves `0xffff` for primitive restart in a 16-bit draw. If the game uses that value as a vertex index or supplies a negative base, Classic rebuilds the draw with 32-bit indices.
+WebGL reserves `0xffff` for primitive restart in a 16-bit draw. If the game uses that value as a vertex index or supplies a negative base, the renderer rebuilds the draw with 32-bit indices.
 
 </details>
 
@@ -236,7 +236,7 @@ The first four settings belong to `[ClientGraphics]`.
 
 ### Texture storage and pixel uploads
 
-A distant wall occupies fewer pixels than a nearby one. A smaller **mip level** provides a lower-resolution image to sample at that distance. Classic allocates storage once and updates individual regions or levels as needed.
+A distant wall occupies fewer pixels than a nearby one. The renderer can sample a smaller image, called a **mip level**, at that distance. It allocates texture storage once and updates individual regions or levels as needed.
 
 Eligible textures reach the GPU as compressed blocks when the browser supports the format. Otherwise the renderer decodes them before upload.
 
@@ -255,30 +255,30 @@ Compressed storage requires power-of-two dimensions divisible by four. Render ta
 
 [Sampler setup](../../native/graphics/webgl/draw/Shaders.inc#L222-L275) limits anisotropic filtering to the browser’s maximum and reuses the sampler parameters until a setting changes.
 
-When [Direct3D binds no texture](../../native/source/engine/client/application/Direct3d9/src/win32/Direct3d9_StaticShaderData.cpp#L630-L652), [eligible empty stages](../../native/graphics/webgl/draw/NullStage.h) sample opaque black. Classic supplies a [cached one-pixel texture](../../native/graphics/webgl/draw/Shaders.inc#L194-L218) of the declared type so WebGL can complete the draw.
+When [Direct3D binds no texture](../../native/source/engine/client/application/Direct3d9/src/win32/Direct3d9_StaticShaderData.cpp#L630-L652), [eligible empty stages](../../native/graphics/webgl/draw/NullStage.h) sample opaque black. The Web Client supplies a [cached one-pixel texture](../../native/graphics/webgl/draw/Shaders.inc#L194-L218) of the declared type so WebGL can complete the draw.
 
 </details>
 
-If an allocation fails, Classic can discard the largest mip levels of unused textures and try again. Those textures may look softer until the renderer restores the lost detail.
+If an allocation fails, the renderer can discard the largest mip levels of unused textures and try again. Those textures may look softer until the renderer restores the lost detail.
 
 <details>
 <summary>Memory recovery and optional deferred loading</summary>
 
 The graphics API reports [256 MB](../../native/graphics/webgl/draw/Api.inc#L1-L26) to the game regardless of device capacity. Actual memory availability can be higher or lower. [Memory recovery](../../native/graphics/webgl/draw/Room.inc) responds to allocation failures.
 
-The [deferred loading option](../../native/graphics/webgl/draw/Demand.inc), `[ClientGraphics] demandDds`, is off by default. With this option and [source retention](../../native/source/engine/client/library/clientGraphics/src/shared/TextureSource.cpp) enabled, eligible textures start at reduced resolution. Classic fills a replacement over several frames before switching to it.
+The [deferred loading option](../../native/graphics/webgl/draw/Demand.inc), `[ClientGraphics] demandDds`, is off by default. With this option and [source retention](../../native/source/engine/client/library/clientGraphics/src/shared/TextureSource.cpp) enabled, eligible textures start at reduced resolution. The renderer fills a replacement over several frames before switching to it.
 
 </details>
 
 ## Present the frame
 
-Once the world and interface are drawn, Classic resolves any extra antialiasing samples, applies display settings and submits the image.
+After drawing the world and interface, the renderer resolves any extra antialiasing samples, applies display settings and submits the image.
 
 ### Preserve display settings
 
-A screenshot can differ from the image on the monitor. The desktop client adjusts gamma at the display. Classic applies a **256-entry lookup table** to the entire frame, including the interface, then restores the uncorrected image for screenshots and other reads.
+A screenshot can differ from the image on the monitor. The desktop client adjusts gamma at the display. The Web Client applies a **256-entry lookup table** to the entire frame, including the interface, then restores the uncorrected image for screenshots and other reads.
 
-Classic skips correction when brightness, contrast and gamma all equal one. Antialiasing is independent and defaults to off.
+The renderer skips correction when brightness, contrast and gamma all equal one. Antialiasing is independent and defaults to off.
 
 <details>
 <summary>Multisampling and gamma restoration</summary>
@@ -297,9 +297,9 @@ The page keeps one canvas for pointer input and transfers another to the game wo
 
 ![Direct presentation avoids CPU pixel readback. Copying a full 4K RGBA8 frame reads 31.64 MiB before the page flips and paints the rows.](../assets/presentation.svg)
 
-**Direct delivery** displays the worker’s canvas in place. Classic requests this path by default, avoiding full-frame readback and a message to the page for each frame.
+**Direct delivery** displays the worker’s canvas in place. The Web Client requests this path by default. It avoids reading back the entire image and sending a message to the page every frame.
 
-**Copy delivery** reads RGBA8 pixels into shared memory. The page reverses the rows and paints them with `putImageData`. Classic switches to copying if the worker cannot suspend or if three consecutive waits end with the canvas visible and no refresh since startup.
+**Copy delivery** reads RGBA8 pixels into shared memory. The page reverses the rows and paints them with `putImageData`. The Web Client switches to copying if the worker cannot suspend or if three consecutive waits end with the canvas visible and no refresh since startup.
 
 <details>
 <summary>Canvas alignment, skipped copies and transfer cost</summary>
@@ -341,7 +341,7 @@ The [JavaScript bindings](../../native/platform/wasm/webgl/library_swg_webgl_vie
 
 ### Recover from a lost WebGL context
 
-Losing the WebGL context invalidates the scene’s textures, buffers and programs. Even if the browser restores the context, Classic must reload the scene.
+Losing the WebGL context invalidates the scene’s textures, buffers and programs. Even if the browser restores the context, the game must reload the scene.
 
 If the page reports that the game has stopped, restart and sign in again. A disconnected character can remain in the world for a few minutes.
 
@@ -389,7 +389,7 @@ The command reports the number of candidate pairs, distinct vertex programs and 
 
 ### Compare delivery paths in a running client
 
-1. [Build and start Classic](../NATIVE.md) with your own game files. In the browser console, look for `SWG present: direct` or `SWG present: copy`. A later warning can report a switch to copying.
+1. [Build and start the Web Client](../NATIVE.md) with your own game files. In the browser console, look for `SWG present: direct` or `SWG present: copy`. A later warning can report a switch to copying.
 2. Open `/native/?present=direct` and `/native/?present=copy` in separate runs. Log out between runs. The query overrides `[Direct3d9] directPresent`, subject to browser support.
 3. Keep the scene, resolution, zoom and graphics settings fixed. Resize the window horizontally. Check that buttons near both edges respond where they appear. Repeat with a non-default gamma setting.
 

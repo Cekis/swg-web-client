@@ -1,6 +1,6 @@
 # Held files and excluded SDKs
 
-**You can [build Classic](README.md#first-build) without restoring any files on this list.** Use the inventory to check which copy of a file the repository excludes.
+**You can [build the Web Client](README.md#first-build) without restoring any files on this list.** Use the inventory to check which copy of a file the repository excludes.
 
 | Look up | Entries |
 | --- | ---: |
@@ -16,11 +16,11 @@ To look up a filename, search from the repository root. Check the **whole path**
 grep -nF 'ShaderPrimitiveSorter.cpp' native/HELD.md
 ```
 
-The two table entries for `ShaderPrimitiveSorter.cpp` refer to the copy under `platform/`. Classic builds the file in `source/engine/client/library/clientGraphics/src/shared/`.
+The two table entries for `ShaderPrimitiveSorter.cpp` refer to the copy under `platform/`. The build uses the file in `source/engine/client/library/clientGraphics/src/shared/`.
 
 ## Third-party SDK directories
 
-Classic omits proprietary SDKs and vendor code that cannot be redistributed. The [platform replacements](README.md#platform-replacements) describe the libraries and services Classic uses.
+The repository omits proprietary SDKs and vendor code that cannot be redistributed. The [platform replacements](README.md#platform-replacements) describe the libraries and services the game uses.
 
 The [source check](../test/native-source-held-hygiene.test.js) looks for each directory under both `native/` and `native/source/`. The entry for `external/3rd/library/dpvs` includes four files modified for the port. They have no separate rows in the file inventory.
 
@@ -87,7 +87,7 @@ The [source check](../test/native-source-held-hygiene.test.js) looks for each di
 
 Each path starts at `native/`. The [library build](build-all.sh) and [graphics build](build-graphics-set.sh) read the C++ rows before compilation. If a library needs a listed source file and the build tree lacks it, the script stops and names the file.
 
-Classic builds the game, scene, options, graphics and terrain code from `source/`. Those files retain their original notices and omit internal test controls. The entries under `platform/` and `patches/` refer to separate copies.
+The Web Client builds the game, scene, options, graphics and terrain code from `source/`. Those files retain their original notices and omit internal test controls. The entries under `platform/` and `patches/` refer to separate copies.
 
 <details>
 <summary>Windows SDK header, test data and client source copies (8)</summary>
@@ -928,7 +928,7 @@ Classic builds the game, scene, options, graphics and terrain code from `source/
 
 The state column records conditions on **December 22, 2026**. Any mention of pending repairs or “the current build” applies to that date.
 
-Classic uses the [published audio implementation](replacement/clientAudio/) and its matching combat and music code. The tables distinguish earlier source still in the checkout from proposed audio files that stayed out. The last three rows identify test copies of game and graphics code. Their published counterparts are in `source/`.
+The Web Client uses the [published audio implementation](replacement/clientAudio/) and its matching combat and music code. The tables distinguish earlier source still in the checkout from proposed audio files that stayed out. The last three rows identify test copies of game and graphics code. Their published counterparts are in `source/`.
 
 <details>
 <summary>Audio interfaces, configuration and playback (12)</summary>
@@ -994,6 +994,10 @@ Classic uses the [published audio implementation](replacement/clientAudio/) and 
 | `platform/engine/client/library/clientGraphics/src/win32/Graphics.cpp` | held (undecided QA control), changed in the current build |
 
 </details>
+
+## Licenses
+
+[Third-party notices](../THIRD-PARTY-NOTICES.txt) cover the libraries, runtime and JavaScript dependencies. FFmpeg uses the [GNU LGPL 2.1](../COPYING.LGPLv2.1). After `npm ci`, the Three.js license is in `node_modules/three/LICENSE`. The portable Windows package also includes that license and Node.js’s `runtime/LICENSE`.
 
 ---
 
