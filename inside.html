@@ -30,72 +30,70 @@
       <div class="rule">Chapter 02 &nbsp;·&nbsp; 01 / 11 <span></span>3 min read</div>
       <h1 id="inside-the-port">Inside the port</h1>
       
-      <details class="short-toc"><summary>On this page <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#from-input-to-display">From input to display</a></li><li><a href="#three-decisions-you-can-measure">Three decisions you can measure</a></li><li><a href="#find-a-pause">Find a pause</a></li></ol></details>
-      <div class="cover"><img src="assets/starport-door.webp" alt="A sign marks the entrance to the Mos Eisley starport on Tatooine." width="2016" height="672" fetchpriority="high"></div></div><div class="prose"><p>Turn toward a busy starport. You may see a simpler model of the building while Classic loads the detailed one.</p>
-<p>At <strong>60 frames per second</strong>, the next picture is due in <strong>16.67 ms</strong>. In that time the game has to process your mouse movement, choose what to draw and hand the result to the browser.</p>
+      <details class="short-toc"><summary>On this page <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#from-input-to-display">From input to display</a></li><li><a href="#three-decisions-you-can-measure">Three decisions you can measure</a></li><li><a href="#diagnosing-a-delay">Diagnosing a delay</a></li></ol></details>
+      <div class="cover"><img src="assets/starport-door.webp" alt="A sign marks the entrance to the Mos Eisley starport on Tatooine." width="2016" height="672" fetchpriority="high"></div></div><div class="prose"><p>At 60 FPS, the client has about 16.67 ms to process input, update the world and draw each frame. Reading a file or compiling a shader can take longer than that. Classic moves some of this work to other threads and spreads the rest across frames.</p>
+<p><a href="comparison.html">Compare the Windows and browser clients</a> or <a href="changes.html">look up changes by subsystem</a>.</p>
 <h2 id="from-input-to-display">From input to display</h2>
 <picture>
   <source media="(max-width: 650px)" srcset="assets/frame-path-compact.svg">
   <img src="assets/frame-path.svg" alt="Pointer events reach the C++ worker. WebGL draws into the canvas. Only a cache miss makes a round trip to the local gateway.">
 </picture>
-<p><a href="comparison.html">Compare the desktop client and the browser</a> or <a href="changes.html">look up a change by its effect on play</a>. The eight chapters below follow a frame from input to display.</p>
 <div class="scrolltable"><table>
 <thead>
 <tr>
 <th scope="col">Chapter</th>
-<th scope="col">What happens during play</th>
+<th scope="col">What to look for</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><a href="runtime.html">Run the engine</a></td>
-<td>The C++ game runs as Memory64 WebAssembly on a worker, leaving the page free to handle input.</td>
+<td><a href="runtime.html">Runtime</a></td>
+<td>The page handles browser events while a worker runs the C++ game loop.</td>
 </tr>
 <tr>
-<td><a href="input.html">Move the camera</a></td>
-<td>Classic maps pointer coordinates, accumulates fractional wheel motion and keeps events in order.</td>
+<td><a href="input.html">Input and camera</a></td>
+<td>The client maps pointer positions to game pixels and keeps clicks and keystrokes in order.</td>
 </tr>
 <tr>
-<td><a href="world.html">Choose the detail</a></td>
-<td>Classic reuses nearby objects, selects terrain detail and puts the nearest model requests first.</td>
+<td><a href="world.html">World streaming</a></td>
+<td>A building can appear at a lower level of detail while the client loads the model it needs.</td>
 </tr>
 <tr>
-<td><a href="streaming.html">Read the missing bytes</a></td>
-<td>The client checks its cache before asking the local gateway for a range of archive bytes.</td>
+<td><a href="streaming.html">Archive reads</a></td>
+<td>A cache miss sends a request for a range of bytes to the local gateway.</td>
 </tr>
 <tr>
-<td><a href="rendering.html">Draw the scene</a></td>
-<td>The renderer translates shaders, reuses graphics state and sends geometry to WebGL 2.</td>
+<td><a href="rendering.html">Rendering</a></td>
+<td>WebGL 2 draws the scene with translated shaders and reuses graphics state between draws.</td>
 </tr>
 <tr>
-<td><a href="pacing.html">Show the frame</a></td>
-<td>The worker presents the image and adjusts its timing when the tab is hidden.</td>
+<td><a href="pacing.html">Frame pacing</a></td>
+<td>The time spent presenting the image counts toward the frame limit.</td>
 </tr>
 <tr>
-<td><a href="network.html">Sound and networking</a></td>
-<td>The gateway relays packets while the audio device plays buffered samples.</td>
+<td><a href="network.html">Network and audio</a></td>
+<td>Packet delivery, game updates and audio playback run on separate schedules.</td>
 </tr>
 <tr>
-<td><a href="measurements.html">Read the numbers</a></td>
-<td>A walk on Tatooine averaged 58.8 FPS. One interval between frames still lasted 51 ms.</td>
+<td><a href="measurements.html">Measurements</a></td>
+<td>A 51 ms interval in the Tatooine recording shows why an average of 58.8 FPS can still feel uneven.</td>
 </tr>
 </tbody>
 </table></div>
 <h2 id="three-decisions-you-can-measure">Three decisions you can measure</h2>
-<h3 id="keep-the-cameras-feel-at-a-higher-refresh-rate">Keep the camera’s feel at a higher refresh rate</h3>
-<p>At 20% zoom speed, the chase camera closes a fifth of the gap to its target in one 60 Hz frame. At 120 Hz, two full steps would close <strong>36%</strong> in the same time. Classic takes two smaller steps that together close 20% of the original gap.</p>
-<p><a href="input.html#ease-the-chase-camera">Follow the zoom calculation and collision checks</a></p>
-<h3 id="change-the-queue-when-a-crowd-enters-view">Change the queue when a crowd enters view</h3>
+<h3 id="camera-speed-at-higher-frame-rates">Camera speed at higher frame rates</h3>
+<p>At a zoom speed of 20%, the camera closes one fifth of the remaining distance to its target in a single 60 Hz update. At 120 Hz it gets two updates in the same time. Moving 20% per update would close 36% of the gap. Classic <a href="input.html#ease-the-chase-camera">adjusts each step for elapsed time</a>, so the two updates still cover 20%.</p>
+<h3 id="model-request-order">Model request order</h3>
 <picture>
   <source media="(max-width: 650px)" srcset="assets/detail-queue-compact.svg">
   <img src="assets/detail-queue.svg" alt="The current queue takes a little longer at four requests and falls from 23.48 to 0.39 ms at 4,096 requests">
 </picture>
-<p>Classic scans short lists. When another request arrives with 64 pending, an index helps find duplicates and a heap keeps the nearest request at the front.</p>
-<p>In the <a href="world.html#measure-a-queue-burst">Memory64 queue replay</a>, the median time for four requests rose slightly, from <strong>0.046 to 0.065 µs</strong>. For a stress test of 4,096 requests, it fell from <strong>23.48 to 0.39 ms</strong>. That measures queue work alone. It cannot predict a player’s frame rate.</p>
-<h3 id="leave-the-image-on-the-gpu">Leave the image on the GPU</h3>
-<p>At 3840 × 2160, four bytes per pixel add up to <strong>31.64 MiB</strong>. Reading back 60 such frames per second moves <strong>1.85 GiB/s</strong> before the page does any further copying.</p>
-<p>With <a href="pacing.html#direct-presentation">direct presentation</a>, the browser displays the worker’s canvas in place. The <a href="pacing.html#copy-presentation">copy path</a> reads the pixels back when direct presentation is unavailable.</p>
-<h2 id="find-a-pause">Find a pause</h2>
+<p>Classic searches a short list directly. When a new request arrives with 64 already waiting, the client builds an index to detect duplicates and a heap to select the nearest model.</p>
+<p>In the <a href="world.html#measure-a-queue-burst">Memory64 replay</a>, the new queue took slightly longer to process four requests. The median rose from <strong>0.046 to 0.065 µs</strong>. At 4,096 requests, the median fell from <strong>23.48 to 0.39 ms</strong>. The replay measured the time to fill and drain the queue. It excluded file reads, model creation and drawing.</p>
+<h3 id="the-cost-of-copying-a-4k-frame">The cost of copying a 4K frame</h3>
+<p>A 3840 × 2160 image at four bytes per pixel occupies <strong>31.64 MiB</strong>. Reading back 60 frames per second transfers <strong>1.85 GiB/s</strong> before any additional copies on the page.</p>
+<p><a href="pacing.html#direct-presentation">Direct presentation</a> lets the browser display the worker’s canvas in place. If that path is unavailable, the <a href="pacing.html#copy-presentation">copy path</a> reads the pixels back.</p>
+<h2 id="diagnosing-a-delay">Diagnosing a delay</h2>
 <div class="scrolltable"><table>
 <thead>
 <tr>
@@ -129,9 +127,9 @@
 <td><a href="network.html#find-the-source-of-a-delay">Packet timing</a> and <a href="network.html#separate-block-size-from-playback-time">audio buffering</a></td>
 </tr>
 </tbody>
-</table></div></div></article><nav class="see" aria-label="Related articles"><span class="overline">Related</span><a href="runtime.html">Runtime <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav><nav class="ends" aria-label="Read in order"><a href="support.html"><span>Previous</span><strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>Support and limits</strong></a><a href="comparison.html"><span>Next</span><strong>Desktop and web<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></strong></a></nav><div class="small-source"><a class="eyebrow source" href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/docs/performance/README.md"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Source</a></div></main>
-      <aside class="side summary"><nav aria-label="On this page"><div class="overline">On this page</div><ol><li><a href="#from-input-to-display">From input to display</a></li><li><a href="#three-decisions-you-can-measure">Three decisions you can measure</a></li><li><a href="#find-a-pause">Find a pause</a></li></ol><a class="src-link" href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/docs/performance/README.md"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Read the source</a></nav></aside></div><footer class="end"><a href="index.html"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a>
-  <div><a href="https://github.com/Cekis/swg-web-client/tree/5a7a2642f0761fd8415e13490ed7068605eb821c">Source 5a7a2642</a> <a href="assets/newsreader-OFL.txt">Newsreader</a> <a href="assets/ibmplexsans-OFL.txt">IBM Plex</a></div></footer><dialog id="nav" aria-label="Contents"><header><strong>Contents</strong><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><nav aria-label="Chapters" class="chapters"><details class="group"><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html">Build Classic</a></li><li><a href="play.html">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group" open><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html" aria-current="page">Inside the port</a></li><li><a href="comparison.html">Desktop and web</a></li><li><a href="changes.html">38 changes and defaults</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group"><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></dialog>
+</table></div></div></article><nav class="see" aria-label="Related articles"><span class="overline">Related</span><a href="runtime.html">Runtime <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav><nav class="ends" aria-label="Read in order"><a href="support.html"><span>Previous</span><strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>Support and limits</strong></a><a href="comparison.html"><span>Next</span><strong>Desktop and web<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></strong></a></nav><div class="small-source"><a class="eyebrow source" href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/docs/performance/README.md"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Source</a></div></main>
+      <aside class="side summary"><nav aria-label="On this page"><div class="overline">On this page</div><ol><li><a href="#from-input-to-display">From input to display</a></li><li><a href="#three-decisions-you-can-measure">Three decisions you can measure</a></li><li><a href="#diagnosing-a-delay">Diagnosing a delay</a></li></ol><a class="src-link" href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/docs/performance/README.md"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Read the source</a></nav></aside></div><footer class="end"><a href="index.html"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a>
+  <div><a href="https://github.com/Cekis/swg-web-client/tree/286c58c7af07889966bab4a7a518c2f25113baef">Source 286c58c7</a> <a href="assets/newsreader-OFL.txt">Newsreader</a> <a href="assets/ibmplexsans-OFL.txt">IBM Plex</a></div></footer><dialog id="nav" aria-label="Contents"><header><strong>Contents</strong><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><nav aria-label="Chapters" class="chapters"><details class="group"><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html">Build Classic</a></li><li><a href="play.html">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group" open><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html" aria-current="page">Inside the port</a></li><li><a href="comparison.html">Desktop and web</a></li><li><a href="changes.html">38 changes and defaults</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group"><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></dialog>
   <dialog id="find" aria-label="Find a page"><header><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.9"/><path d="m15.5 15.5 5.4 5.4"/></svg><input type="search" id="query" aria-label="Search this guide" placeholder="Find a setting, a command or a chapter" autocomplete="off" autofocus><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><div id="matches" role="status"></div><div id="results"></div></dialog>
   <dialog id="zoom" aria-label="Enlarged illustration"><button class="glyph" aria-label="Close" data-dismiss><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button><div id="detail"></div></dialog>
 </body>

@@ -33,95 +33,70 @@
       <details class="short-toc"><summary>On this page <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#start-classic">Start Classic</a></li><li><a href="#game-files">Game files</a></li><li><a href="#server-and-sign-in">Server and sign-in</a></li><li><a href="#controls-and-settings">Controls and settings</a></li><li><a href="#saved-profiles">Saved profiles</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#legacy-javascript-client">Legacy JavaScript client</a></li></ol></details>
       <div class="cover"><img src="assets/starport-lounge.webp" alt="Orange seats and a ticket terminal in the passenger lounge at Bestine." width="2016" height="672" fetchpriority="high"></div></div><div class="prose"><p><a href="#game-files">Game files</a> · <a href="#server-and-sign-in">Server and sign-in</a> · <a href="#controls-and-settings">Controls and settings</a> · <a href="#set-up-4k">4K</a> · <a href="#saved-profiles">Saved profiles</a> · <a href="#troubleshooting">Troubleshooting</a></p>
 <h2 id="start-classic">Start Classic</h2>
-<p><a href="build.html">Build Classic from source</a> once. Each time you play, start the local gateway from the folder containing <code>server.js</code>.</p>
+<p><a href="build.html">Build Classic from source</a> once. To play, start the local gateway from the folder containing <code>server.js</code>.</p>
 <div class="snippet"><pre><code class="language-sh">npm run classic
 </code></pre></div>
-<p>In Chrome or Edge, open the link beside <strong>SWG Web Client</strong>, usually <code>http://127.0.0.1:8787/</code>. Leave the terminal open.</p>
-<p>On your first visit, <a href="#game-files">choose your game folder</a> to reveal the account fields. Already see <strong>Game files ready</strong>? Check the path underneath and <a href="#server-and-sign-in">sign in</a>.</p>
-<p><strong>To stop</strong>, log out in the game. Once logout finishes, press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal.</p>
+<p>Leave the terminal open. In Chrome or Edge, open the link beside <strong>SWG Web Client</strong>, usually <code>http://127.0.0.1:8787/</code>.</p>
+<p>On your first visit, <a href="#game-files">choose an installation</a> to reveal the account fields. If you see <strong>Game files ready</strong>, check the path and <a href="#server-and-sign-in">sign in</a>.</p>
+<p>Log out in the game before stopping the gateway. Once logout finishes, press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal.</p>
 <h2 id="game-files">Game files</h2>
-<p>Patch your SWG installation with your server’s launcher, then close it. Keep different patch sets in separate folders.</p>
-<p><img src="assets/launcher.webp" alt="First launch in the browser. Choose client folder sits under Locate your game files, below the address and port."></p>
-<p>Select <strong>Choose client folder</strong>. Find the folder containing <code>client.cfg</code> and the game archives.</p>
+<p>Run your server’s launcher to patch SWG, then close it. Keep different patch sets in separate folders.</p>
+<p><img src="assets/launcher.webp" alt="The start page shows Choose client folder under Locate your game files, below the server address and login port."></p>
+<p>Select <strong>Choose client folder</strong> and find the folder containing <code>client.cfg</code> and the game archives. To browse by path, paste the address into <strong>Folder path</strong> and press <kbd>Enter</kbd>.</p>
 <div class="scrolltable"><table>
 <thead>
 <tr>
 <th scope="col">Where the gateway runs</th>
-<th scope="col"><strong>Folder path</strong> example</th>
+<th scope="col">How to find the folder</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Windows</td>
-<td>Browse from <strong>This PC</strong> or paste <code>C:\Games\SWG</code></td>
+<td>Browse from <strong>This PC</strong> or paste a path such as <code>C:\Games\SWG</code>.</td>
 </tr>
 <tr>
 <td>WSL2</td>
-<td>In your Linux terminal, run <code>wslpath -u 'C:\Games\SWG'</code> and paste the result</td>
+<td>Run <code>wslpath -u 'C:\Games\SWG'</code> in WSL2 with your Windows path. Paste the result.</td>
 </tr>
 <tr>
 <td>Linux or macOS</td>
-<td>An absolute path such as <code>/Games/SWG</code></td>
+<td>Paste a path such as <code>/Games/SWG</code>.</td>
 </tr>
 </tbody>
 </table></div>
-<p>Press <kbd>Enter</kbd> to browse. Select <strong>Use folder</strong> to check the archives. Verify the path under <strong>Game files ready</strong>. A failed change can leave the previous folder active.</p>
-<p>The gateway normally saves this choice in <code>game-folders.json</code>. Use <strong>Change folder</strong> to switch without rebuilding.</p>
+<p>Select <strong>Use folder</strong> and verify the path under <strong>Game files ready</strong>. A failed switch can leave the previous folder active.</p>
+<p>The gateway normally saves the path in <code>game-folders.json</code>. Use <strong>Change folder</strong> to switch without rebuilding.</p>
 <details>
 <summary><strong>Which files does Classic read?</strong></summary>
-<p>Classic follows <code>client.cfg</code>, its local <code>.cfg</code> and <code>.inc</code> includes, and the <code>.tre</code> and <code>.toc</code> archives they name. Keep your server’s filenames. Changing the address won’t install patches.</p>
+<p>Classic starts with <code>client.cfg</code>, follows its local <code>.cfg</code> and <code>.inc</code> includes and opens the <code>.tre</code> and <code>.toc</code> archives they name. Keep the filenames your server supplies. Changing the address won’t install patches.</p>
 </details>
 <h2 id="server-and-sign-in">Server and sign-in</h2>
-<p>Check <strong>Server address</strong> and <strong>Login port</strong> before entering your account details. The port in the browser’s address bar belongs to the gateway.</p>
+<p>Get the <strong>Server address</strong> and <strong>Login port</strong> from the operator. The port in the browser’s address bar belongs to the gateway.</p>
 <ul>
-<li><strong>Public server.</strong> Enter its hostname or IPv4 address and UDP login port. Select <strong>Use server for play</strong> to see the chosen IP and port, or let <strong>Sign in</strong> apply them. Enter both fields even if your files name that server.</li>
-<li><strong>Local server.</strong> On a fresh gateway, leave both fields blank to read the settings included by <code>client.cfg</code>, usually <code>login.cfg</code>. The <a href="isolation.html#where-game-traffic-can-go">default connection limits</a> apply.</li>
+<li><strong>Public server</strong> — Enter the hostname or IPv4 address and UDP login port, even if your installation already lists them. Select <strong>Use server for play</strong> to check the IP and port, or let <strong>Sign in</strong> apply them.</li>
+<li><strong>Local server</strong> — On a fresh gateway, leave both fields blank to use the settings in <code>client.cfg</code> and its includes, usually <code>login.cfg</code>. The <a href="isolation.html#where-game-traffic-can-go">default connection limits</a> apply.</li>
 </ul>
 <blockquote>
 <p>[!IMPORTANT]
-<strong>Clearing the fields keeps the previous server active.</strong> All tabs on this gateway share that choice. <a href="#switch-servers">Restart the gateway</a> to return to the server in your game files.</p>
+<strong>Clearing the fields keeps the previous server active.</strong> All tabs on the gateway share that selection. <a href="#switch-servers">Restart the gateway</a> to use the installation’s settings again.</p>
 </blockquote>
-<div class="scrolltable"><table>
-<thead>
-<tr>
-<th scope="col">Sign-in method</th>
-<th scope="col"><strong>Account name</strong></th>
-<th scope="col"><strong>Password</strong></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Start page</td>
-<td>Your account name</td>
-<td>Your password</td>
-</tr>
-<tr>
-<td>Password-free server</td>
-<td>Your account name</td>
-<td>Leave blank</td>
-</tr>
-<tr>
-<td>Inside the game</td>
-<td>Leave blank</td>
-<td>Leave blank</td>
-</tr>
-</tbody>
-</table></div>
-<p>Select <strong>Sign in</strong>. Classic opens at <code>/native/</code>. Finish signing in if prompted, then choose your character.</p>
+<p>Enter your <strong>Account name</strong> and <strong>Password</strong>. For a password-free server, enter only your account name. To use the game’s login screen, leave both fields blank.</p>
+<p>Select <strong>Sign in</strong> to open Classic at <code>/native/</code>. Complete any sign-in prompt, then choose your character.</p>
 <h3 id="switch-servers">Switch servers</h3>
-<p>Log out and return to the start page. If the next server uses different patches, choose <strong>Change folder</strong> first.</p>
+<p>Log out and return to the start page. For a different patch set, choose <strong>Change folder</strong> first.</p>
 <ul>
-<li><strong>New address</strong> — Enter the new address and login port, then sign in.</li>
-<li><strong>Installation settings</strong> — Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal and run <code>npm run classic</code> again. Reopen the start page, clear both server fields and sign in. Your <code>login.cfg</code> stays unchanged.</li>
+<li>For a <strong>new server</strong>, enter its address and login port, then sign in.</li>
+<li>For the <strong>installation’s settings</strong>, stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> and run <code>npm run classic</code> again. Reopen the start page, clear both server fields and sign in. The gateway leaves your <code>login.cfg</code> file unchanged.</li>
 </ul>
 <h2 id="controls-and-settings">Controls and settings</h2>
-<p>Click inside the game to give it keyboard focus. Press <kbd>Esc</kbd> to release the pointer. Click again to resume.</p>
+<p>Click in the game for keyboard focus. Press <kbd>Esc</kbd> to release the pointer. Click again to resume.</p>
 <p>Open <strong>Options</strong> or type <code>/ui action options</code> in chat. Classic uses the key bindings from your installation and profile.</p>
 <div class="scrolltable"><table>
 <thead>
 <tr>
-<th scope="col">In Options</th>
-<th scope="col">What you can change</th>
+<th scope="col">Options page</th>
+<th scope="col">Settings</th>
 </tr>
 </thead>
 <tbody>
@@ -131,7 +106,7 @@
 </tr>
 <tr>
 <td><strong>Controls</strong></td>
-<td>Mouse sensitivity, inverted look and zoom speed</td>
+<td>Mouse sensitivity, inverted look, camera inertia and zoom speed</td>
 </tr>
 <tr>
 <td><strong>Graphics</strong></td>
@@ -143,16 +118,16 @@
 </tr>
 <tr>
 <td><strong>Sound</strong></td>
-<td>Music and effects volume</td>
+<td>Master volume, music, ambient sounds and effects</td>
 </tr>
 </tbody>
 </table></div>
-<p>To change a shortcut, double-click the action in <strong>Keymap</strong> and press the new key. Choose <strong>OK</strong> to save or <strong>Cancel</strong> to undo your changes.</p>
-<p>If busy scenes feel slow, try lowering view distance in <strong>Graphics</strong> first.</p>
+<p>In <strong>Keymap</strong>, double-click an action, press the new key and select <strong>OK</strong>. If a conflict appears, check which shortcut you’d replace.</p>
+<p>Choose <strong>OK</strong> in <strong>Options</strong> to save or <strong>Cancel</strong> to undo your changes. If crowded areas feel slow, try lowering view distance in <strong>Graphics</strong>.</p>
 <h3 id="set-up-4k">Set up 4K</h3>
-<p>Resizing the browser scales the picture. To render at <strong>3840 × 2160</strong>, log out, close the game and back up your display settings.</p>
-<p><picture><source media="(max-width: 650px)" srcset="assets/render-size-compact.svg"><img src="assets/render-size.svg" alt="The same landscape appears at 3840 × 2160 and in a browser area of 1920 × 1080 CSS pixels. The window scales the image to half the width and height while the game still renders at 4K."></picture></p>
-<p>Open a file that <code>client.cfg</code> already includes, such as <code>user.cfg</code>. Update these values in the matching sections.</p>
+<p>Resizing the browser scales the picture. Set the rendering resolution in your installation.</p>
+<p><picture><source media="(max-width: 650px)" srcset="assets/render-size-compact.svg"><img src="assets/render-size.svg" alt="A 3840 × 2160 game image scales to half its width and height in a 1920 × 1080 browser area. The game still renders at 4K."></picture></p>
+<p>Log out and close the game tab. Back up a file that <code>client.cfg</code> already includes, such as <code>user.cfg</code>. Update these values in the matching sections.</p>
 <div class="snippet"><pre><code class="language-ini">[ClientGraphics]
 screenWidth=3840
 screenHeight=2160
@@ -160,60 +135,77 @@ screenHeight=2160
 [ClientUserInterface]
 uiScalingFactor=2.0
 </code></pre></div>
-<p>Relaunch Classic. A scale of <code>2.0</code> keeps menus roughly the same relative size as <code>1.0</code> at 1920 × 1080. If nothing changes, check for overrides in later files.</p>
-<p><strong>Choose the resolution before arranging windows.</strong> Changing it can reset window positions. To revert, restore your backup and relaunch.</p>
+<p>Save the file and relaunch Classic. If nothing changes, check for overrides in later files.</p>
+<p>At <strong>3840 × 2160</strong>, a scale of <code>2.0</code> keeps menus roughly the same relative size as <code>1.0</code> at 1920 × 1080. Changing resolution can reset window positions. To revert, restore the backup and relaunch.</p>
 <h2 id="saved-profiles">Saved profiles</h2>
-<p><strong>Missing your layout?</strong> Check the browser profile, gateway address and port, and game folder. Each installation has its own saves. Check the account, galaxy and character too.</p>
+<p>Each installation has its own browser saves. If a layout is missing, check your browser profile, gateway address and port, game folder, account, galaxy and character.</p>
 <h3 id="back-up-or-import-settings">Back up or import settings</h3>
-<p>Log out and leave the gateway running. Open <code>/native/#files</code> in a new tab on the same gateway, for example <code>http://127.0.0.1:8787/native/#files</code>. Look for <strong>Profile &amp; user files</strong>.</p>
-<p><strong>Back up before clearing browser site data.</strong> Look under <strong>Other</strong> for character layouts (<code>.uis</code>). Select a file, note its path and choose <strong>Download</strong>. The download saves the file alone.</p>
-<p>If the list shows <code>profiles/player/galaxy/123.uis</code>, save <code>123.uis</code> under <code>profiles/player/galaxy/</code> in your backup. Match your own path exactly.</p>
-<p><strong>To restore settings</strong>, choose <strong>Import profile folder</strong>.</p>
+<p>Log out and leave the gateway running. Check the selected installation, then open <code>/native/#files</code> in a new tab on the same gateway, for example <code>http://127.0.0.1:8787/native/#files</code>. Look for <strong>Profile &amp; user files</strong>.</p>
+<p><strong>Before clearing site data</strong>, find each character’s layout (<code>.uis</code>) under <strong>Other</strong>. Select a file, note its path and choose <strong>Download</strong>.</p>
+<p>Recreate the path in your backup. For example, <code>profiles/player/galaxy/123.uis</code> downloads as <code>123.uis</code>. Save it under <code>profiles/player/galaxy/</code>, using your own folder names.</p>
+<p><strong>To restore a backup</strong>, choose <strong>Import profile folder</strong>.</p>
 <div class="scrolltable"><table>
 <thead>
 <tr>
-<th scope="col">What to bring over</th>
-<th scope="col">Folder to select</th>
+<th scope="col">To restore</th>
+<th scope="col">Select</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Character settings</td>
-<td><code>profiles</code></td>
+<td>The <code>profiles</code> folder</td>
 </tr>
 <tr>
-<td>Machine options too</td>
-<td>The parent of <code>profiles/</code> containing <code>local_machine_options.iff</code> or its <code>.bak</code> backup</td>
+<td>Character and machine settings</td>
+<td>The folder containing both <code>profiles/</code> and <code>local_machine_options.iff</code> or its <code>.bak</code> backup</td>
 </tr>
 </tbody>
 </table></div>
-<p>If <strong>Ready to import</strong> shows zero, <a href="game-files.html#profile-layout-and-launch-arguments">check the folder and skipped files</a>. Otherwise choose <strong>Import selected folder</strong> and wait for the <strong>Imported</strong> count. Classic keeps newer browser copies.</p>
-<p>Choose <strong>Continue to game</strong> when you’re done. Startup settings still come from the selected installation.</p>
+<p>If <strong>Ready to import</strong> shows zero, <a href="game-files.html#profile-layout-and-launch-arguments">check the folder and skipped files</a>. Otherwise, choose <strong>Import selected folder</strong> and check the <strong>Imported</strong> count. Classic keeps newer browser copies.</p>
+<p>Select <strong>Continue to game</strong> when you’re done. Classic reads startup settings from the selected installation.</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
 <h3 id="game-files-are-missing-or-sign-in-is-disabled">Game files are missing or sign-in is disabled</h3>
-<ul>
-<li><strong>Locate your game files</strong> — Reconnect the drive or <a href="#game-files">choose the installation</a>.</li>
-<li><strong>Game files missing</strong> — Repair the listed files with the launcher, close it and select <strong>Check again</strong>.</li>
-<li><strong>Game files ready</strong> — If the game stops, <a href="game-files.html">check the launch message</a>.</li>
-</ul>
+<div class="scrolltable"><table>
+<thead>
+<tr>
+<th scope="col">Start page message</th>
+<th scope="col">Next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Locate your game files</strong></td>
+<td>Reconnect the drive or <a href="#game-files">choose the installation</a>.</td>
+</tr>
+<tr>
+<td><strong>Game files missing</strong></td>
+<td>Repair the listed files with the launcher, close it and select <strong>Check again</strong>.</td>
+</tr>
+<tr>
+<td><strong>Game files ready</strong></td>
+<td>If launch stops, <a href="game-files.html#troubleshooting">look up the message</a>.</td>
+</tr>
+</tbody>
+</table></div>
 <h3 id="the-server-doesnt-respond">The server doesn’t respond</h3>
-<p>Enter the server address and login port. At the top of the page, select <strong>Check server</strong> or <strong>No response</strong>, then <strong>Check connection</strong>. The check sends no account details.</p>
+<p>Enter the server address and UDP login port. Select <strong>Check server</strong> or <strong>No response</strong> at the top of the page, then <strong>Check connection</strong>. The check sends no account details.</p>
 <p><strong>Server online</strong> means the login service replied. The galaxy may still be starting.</p>
 <h3 id="the-gateway-blocked-a-game-server-address">The gateway blocked a game server address</h3>
 <ol>
-<li>Keep the game open. Visit the start page in a second tab.</li>
-<li>Verify the <strong>Blocked game server address</strong> with the operator before selecting <strong>Allow game server</strong>.</li>
+<li>Leave the game open and visit the start page in a second tab.</li>
+<li>Confirm the <strong>Blocked game server address</strong> with the server operator. If it matches, select <strong>Allow game server</strong>.</li>
 <li>Reconnect in the game tab. Selecting the login server again clears the approval.</li>
 </ol>
-<p>No approval button? <a href="isolation.html#where-game-traffic-can-go">Check the connection limits</a> with the operator.</p>
+<p>If the approval button is missing, <a href="isolation.html#where-game-traffic-can-go">check the connection limits</a> with the operator.</p>
 <h3 id="classic-asks-you-to-sign-in-again">Classic asks you to sign in again</h3>
-<p>After a reload or failed sign-in, enter your credentials on the game’s own screen. The gateway passes them to Classic once. Unused sign-ins expire after five minutes.</p>
+<p>The gateway passes your credentials to Classic once, within five minutes. Use the game’s login screen after a reload or failed attempt, or if your name or password contains a double quote or non-ASCII character.</p>
 <h3 id="a-window-is-off-screen">A window is off screen</h3>
-<p>If you just changed resolution, try the previous setting first. To reset your character’s <strong>window positions and sizes</strong>, enter <code>/ui hudReset</code> in chat. Disconnect and reconnect to apply the reset.</p>
+<p>Try the previous resolution first. To reset window positions and sizes, enter <code>/ui hudReset</code> in chat, then disconnect and reconnect. This clears the character’s saved layout, so <a href="#back-up-or-import-settings">back it up</a> first.</p>
 <h3 id="the-browser-reports-a-memory64-or-isolation-error">The browser reports a Memory64 or isolation error</h3>
-<p>Use an up-to-date Chrome or Edge browser. Open the exact address printed by the gateway.</p>
+<p>Open the exact address printed by the gateway in an up-to-date version of Chrome or Edge.</p>
 <h3 id="the-browser-lost-the-graphics-card">The browser lost the graphics card</h3>
-<p>If the game says it’s waiting, give it a few seconds. After a disconnect, your character may stay in the world for a few minutes.</p>
+<p>If the game says it’s waiting, give it a few seconds to recover. After a disconnect, your character may stay in the world for a few minutes.</p>
 <div class="scrolltable"><table>
 <thead>
 <tr>
@@ -232,12 +224,12 @@ uiScalingFactor=2.0
 </tr>
 <tr>
 <td>The browser has switched off its graphics</td>
-<td>Close every browser window and restart the browser. If it recurs, check graphics acceleration.</td>
+<td>Close every browser window and restart the browser. If it happens again, check graphics acceleration.</td>
 </tr>
 </tbody>
 </table></div>
 <h2 id="legacy-javascript-client">Legacy JavaScript client</h2>
-<p>A disabled <strong>Password</strong> field with a blank-password hint identifies the JavaScript client. It opens if you run <code>node server.js</code> without a configured native app. For Classic, stop the gateway and run <code>npm run classic</code>.</p>
+<p>A disabled <strong>Password</strong> field with a blank-password hint identifies the JavaScript client. It opens when you run <code>node server.js</code> without a configured native app. To return to Classic, stop the gateway and run <code>npm run classic</code>.</p>
 <h3 id="web-client-controls">Web client controls</h3>
 <p>The JavaScript client requires <code>sku0_client.toc</code>, its archives and a password-free account. Select a character, choose <strong>Enter world</strong> and use <strong>Leave world</strong> before closing the tab.</p>
 <div class="scrolltable"><table>
@@ -270,9 +262,9 @@ uiScalingFactor=2.0
 </tr>
 </tbody>
 </table></div>
-<p>See <a href="support.html">JavaScript gameplay support</a> for current limits.</p></div></article><nav class="see" aria-label="Related articles"><span class="overline">Related</span><a href="support.html">Support and limits <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav><nav class="ends" aria-label="Read in order"><a href="build.html"><span>Previous</span><strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>Build Classic</strong></a><a href="game-files.html"><span>Next</span><strong>Launch diagnostics<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></strong></a></nav><div class="small-source"><a class="eyebrow source" href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/docs/PLAYING.md"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Source</a></div></main>
-      <aside class="side summary"><nav aria-label="On this page"><div class="overline">On this page</div><ol><li><a href="#start-classic">Start Classic</a></li><li><a href="#game-files">Game files</a></li><li><a href="#server-and-sign-in">Server and sign-in</a></li><li><a href="#controls-and-settings">Controls and settings</a></li><li><a href="#saved-profiles">Saved profiles</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#legacy-javascript-client">Legacy JavaScript client</a></li></ol><a class="src-link" href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/docs/PLAYING.md"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Read the source</a></nav></aside></div><footer class="end"><a href="index.html"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a>
-  <div><a href="https://github.com/Cekis/swg-web-client/tree/5a7a2642f0761fd8415e13490ed7068605eb821c">Source 5a7a2642</a> <a href="assets/newsreader-OFL.txt">Newsreader</a> <a href="assets/ibmplexsans-OFL.txt">IBM Plex</a></div></footer><dialog id="nav" aria-label="Contents"><header><strong>Contents</strong><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><nav aria-label="Chapters" class="chapters"><details class="group" open><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html">Build Classic</a></li><li><a href="play.html" aria-current="page">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group"><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html">Inside the port</a></li><li><a href="comparison.html">Desktop and web</a></li><li><a href="changes.html">38 changes and defaults</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group"><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></dialog>
+<p>See <a href="support.html">JavaScript gameplay support</a> for current limits.</p></div></article><nav class="see" aria-label="Related articles"><span class="overline">Related</span><a href="support.html">Support and limits <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav><nav class="ends" aria-label="Read in order"><a href="build.html"><span>Previous</span><strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>Build Classic</strong></a><a href="game-files.html"><span>Next</span><strong>Launch diagnostics<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></strong></a></nav><div class="small-source"><a class="eyebrow source" href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/docs/PLAYING.md"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Source</a></div></main>
+      <aside class="side summary"><nav aria-label="On this page"><div class="overline">On this page</div><ol><li><a href="#start-classic">Start Classic</a></li><li><a href="#game-files">Game files</a></li><li><a href="#server-and-sign-in">Server and sign-in</a></li><li><a href="#controls-and-settings">Controls and settings</a></li><li><a href="#saved-profiles">Saved profiles</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#legacy-javascript-client">Legacy JavaScript client</a></li></ol><a class="src-link" href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/docs/PLAYING.md"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Read the source</a></nav></aside></div><footer class="end"><a href="index.html"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a>
+  <div><a href="https://github.com/Cekis/swg-web-client/tree/286c58c7af07889966bab4a7a518c2f25113baef">Source 286c58c7</a> <a href="assets/newsreader-OFL.txt">Newsreader</a> <a href="assets/ibmplexsans-OFL.txt">IBM Plex</a></div></footer><dialog id="nav" aria-label="Contents"><header><strong>Contents</strong><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><nav aria-label="Chapters" class="chapters"><details class="group" open><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html">Build Classic</a></li><li><a href="play.html" aria-current="page">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group"><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html">Inside the port</a></li><li><a href="comparison.html">Desktop and web</a></li><li><a href="changes.html">38 changes and defaults</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group"><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></dialog>
   <dialog id="find" aria-label="Find a page"><header><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.9"/><path d="m15.5 15.5 5.4 5.4"/></svg><input type="search" id="query" aria-label="Search this guide" placeholder="Find a setting, a command or a chapter" autocomplete="off" autofocus><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><div id="matches" role="status"></div><div id="results"></div></dialog>
   <dialog id="zoom" aria-label="Enlarged illustration"><button class="glyph" aria-label="Close" data-dismiss><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button><div id="detail"></div></dialog>
 </body>

@@ -31,14 +31,13 @@
       <h1 id="build-classic-for-the-browser">Build Classic for the browser</h1>
       
       <details class="short-toc"><summary>On this page <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#toolchain">Toolchain</a></li><li><a href="#first-build">First build</a></li><li><a href="#run-and-check">Run and check</a></li><li><a href="#rebuilds">Rebuilds</a></li><li><a href="#what-gets-built">What gets built</a></li><li><a href="#if-the-build-stops">If the build stops</a></li><li><a href="#platform-replacements">Platform replacements</a></li><li><a href="#credits">Credits</a></li><li><a href="#licences">Licences</a></li></ol></details>
-      <div class="cover"><img src="assets/sandcrawler.webp" alt="A weathered sandcrawler, from the mesh of its rear tracks to the plates on its bow." width="2016" height="672" fetchpriority="high"></div></div><div class="prose"><p><strong>Build Classic on Linux or WSL2.</strong> The C++ client and WebGL renderer compile to threaded WebAssembly with Memory64. You’ll need game files only when you play.</p>
-<p><strong>Already built it?</strong> Run <code>npm run classic</code> from the checkout root.</p>
-<p><a href="#toolchain">Toolchain</a> · <a href="#first-build">First build</a> · <a href="#run-and-check">Run</a> · <a href="#rebuilds">Rebuilds</a> · <a href="#if-the-build-stops">Troubleshooting</a></p>
+      <div class="cover"><img src="assets/sandcrawler.webp" alt="A weathered sandcrawler, from the mesh of its rear tracks to the plates on its bow." width="2016" height="672" fetchpriority="high"></div></div><div class="prose"><p><a href="#toolchain">Toolchain</a> · <a href="#first-build">First build</a> · <a href="#run-and-check">Run</a> · <a href="#rebuilds">Rebuilds</a> · <a href="#if-the-build-stops">Troubleshooting</a></p>
+<p>Build the C++ client and WebGL renderer on <strong>Linux or WSL2</strong>. The output is threaded WebAssembly with Memory64. You need game files only to play.</p>
 <h2 id="toolchain">Toolchain</h2>
-<p>Use <strong>Bash</strong> and a case-sensitive Linux filesystem with symlink support. Keep whitespace out of the checkout and SDK paths.</p>
+<p>Use Bash on a case-sensitive Linux filesystem that supports symbolic links. Keep whitespace out of the paths to the checkout and SDK.</p>
 <blockquote>
 <p>[!TIP]
-<strong>On Windows</strong>, run all build commands inside WSL2. Put the checkout and SDK in your Linux home directory, off the mounted Windows drive.</p>
+On Windows, run the commands inside WSL2. Keep the checkout and SDK in your Linux home directory.</p>
 </blockquote>
 <h3 id="install-once">Install once</h3>
 <p>Install Git, curl, GNU build tools and <strong>Python 3.10+</strong> with matching libclang and <code>clang.cindex</code> bindings. On Ubuntu, use the system packages.</p>
@@ -46,13 +45,13 @@
 sudo apt install build-essential ca-certificates curl git python3 python3-clang libclang-dev \
   coreutils diffutils findutils gawk grep gzip sed tar util-linux xz-utils
 </code></pre></div>
-<p>Install exactly <strong>Emscripten 7.0.5</strong>. The Linux SDK includes <strong>Node.js 24+</strong> and npm.</p>
+<p>The build requires <strong>Emscripten 7.0.5</strong>. Its Linux SDK includes Node.js 24+ and npm.</p>
 <div class="snippet"><pre><code class="language-bash">git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
 "$HOME/emsdk/emsdk" install 7.0.5
 "$HOME/emsdk/emsdk" activate 7.0.5
 </code></pre></div>
 <h3 id="set-up-each-new-shell">Set up each new shell</h3>
-<p>Adjust the first line for your SDK. The second selects its Node, npm and LLVM tools.</p>
+<p>Adjust the first line for your SDK. The second puts its Node, npm and LLVM tools first on your path.</p>
 <div class="snippet"><pre><code class="language-bash">source "$HOME/emsdk/emsdk_env.sh"
 export PATH="$(dirname "$EMSDK_NODE"):$EMSDK/upstream/bin:$PATH"
 node --version
@@ -61,25 +60,25 @@ emcc --version
 command -v llvm-nm
 python3 -c 'from clang.cindex import Index; Index.create()'
 </code></pre></div>
-<p>Check for Node 24 or newer, Emscripten 7.0.5 and an <code>llvm-nm</code> path under the SDK. Python should exit silently.</p>
+<p>Check for Node 24 or newer, Emscripten 7.0.5 and an <code>llvm-nm</code> path under the SDK. The Python command should finish silently.</p>
 <h2 id="first-build">First build</h2>
 <h3 id="1-open-the-checkout">1. Open the checkout</h3>
-<p>Have a checkout? Skip this block and open the directory containing <code>server.js</code> and <code>package.json</code>.</p>
+<p>Open the folder containing <code>server.js</code> and <code>package.json</code>. If you need a checkout, clone the repository.</p>
 <div class="snippet"><pre><code class="language-bash">git clone https://github.com/Cekis/swg-web-client.git "$HOME/swg-web-client"
 cd "$HOME/swg-web-client"
 </code></pre></div>
-<p>Run the remaining commands from this directory.</p>
+<p>Run the remaining commands from the repository root.</p>
 <h3 id="2-check-the-setup">2. Check the setup</h3>
 <p>Install the gateway dependencies. Keep the separate <code>--</code> so npm passes <code>--check</code> to the build script.</p>
 <div class="snippet"><pre><code class="language-bash">npm ci --ignore-scripts
 npm run build:classic -- --check
 </code></pre></div>
-<p>By default you’ll see <code>Classic build tools ready. Using 8 jobs.</code> The check covers tools, selected sources and output paths without downloading native libraries or compiling. <a href="#if-the-build-stops">Fix any errors</a> before continuing.</p>
+<p>By default, expect <code>Classic build tools ready. Using 8 jobs.</code> The check covers tools, selected sources and output paths without downloading native libraries or compiling. <a href="#if-the-build-stops">Resolve any errors</a> before continuing.</p>
 <h3 id="3-compile-the-client">3. Compile the client</h3>
 <div class="snippet"><pre><code class="language-bash">npm run build:classic
 </code></pre></div>
-<p>The first build downloads four native dependencies. To limit parallel work, set <code>JOBS</code> on the build itself. For four jobs, use <code>JOBS=4 npm run build:classic</code>.</p>
-<p><strong>Wait for two SHA-256 checksums and <code>Built native-app.</code></strong> The earlier <code>PUBLISHED</code> line covers only the libraries. Keep these files together.</p>
+<p>The first build downloads four native dependencies. Set <code>JOBS</code> to limit parallel compilation, for example <code>JOBS=4 npm run build:classic</code>.</p>
+<p><strong>Wait for two SHA-256 checksums and <code>Built native-app.</code></strong> The earlier <code>PUBLISHED</code> line covers only the libraries. Keep both output files together.</p>
 <ul>
 <li><code>native-app/SwgClient.mjs</code> loads the client.</li>
 <li><code>native-app/SwgClient.wasm</code> contains the compiled program.</li>
@@ -88,35 +87,50 @@ npm run build:classic -- --check
 <p>Start the gateway and leave the terminal open.</p>
 <div class="snippet"><pre><code class="language-bash">npm run classic
 </code></pre></div>
-<p>Open the printed address in Chrome or Edge and follow <a href="play.html">Playing and settings</a>. For a pair stored elsewhere, use <code>node server.js --native-app "/path/to/app"</code>.</p>
-<p>Run <code>npm test</code> for repository checks. The build separately <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/third_party/check-libxml2-wasm64.sh">tests the Memory64 XML parser</a>. Neither needs game files or a running gateway.</p>
+<p>For files stored elsewhere, use <code>node server.js --native-app "/path/to/app"</code>. Open <strong>SWG Web Client</strong> in Chrome or Edge and follow <a href="play.html">Playing and settings</a>.</p>
+<p>Run <code>npm test</code> for repository checks. The build itself <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/third_party/check-libxml2-wasm64.sh">tests the Memory64 XML parser</a>. Both checks work without game files or a running gateway.</p>
 <picture>
   <source media="(max-width: 650px)" srcset="assets/build-pair-compact.svg">
   <img src="assets/build-pair.svg" alt="Keep SwgClient.mjs and SwgClient.wasm together. Reuse the pair when switching folders, servers or settings. Rebuild both after editing C++, headers, the renderer or linked JavaScript.">
 </picture>
 <h2 id="rebuilds">Rebuilds</h2>
-<ul>
-<li><strong>To play again</strong>, run <code>npm run classic</code>. Keep the pair when switching folders, servers or settings.</li>
-<li><strong>After editing C++, headers, the renderer or linked JavaScript</strong>, run <code>npm run build:classic</code>. It reuses verified downloads and rebuilds the client libraries.</li>
-<li><strong>To check <a href="shaders.html">shader translation</a></strong>, run <code>bash native/graphics/webgl/tests/classic_vertex_test.sh</code> with a host C++14 compiler. Installing <code>glslangValidator</code> adds GLSL checks.</li>
-</ul>
+<div class="scrolltable"><table>
+<thead>
+<tr>
+<th scope="col">What changed</th>
+<th scope="col">What to run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Game folder, server or settings</td>
+<td>Reuse the build. Run <code>npm run classic</code> if the gateway has stopped.</td>
+</tr>
+<tr>
+<td>C++, headers, renderer or linked JavaScript</td>
+<td>Run <code>npm run build:classic</code>. It reuses verified downloads and rebuilds the client libraries.</td>
+</tr>
+</tbody>
+</table></div>
+<p>To test <a href="shaders.html">shader translation</a> separately, run <code>bash native/graphics/webgl/tests/classic_vertex_test.sh</code> with a host C++14 compiler. Installing <code>glslangValidator</code> adds GLSL checks.</p>
 <h3 id="find-which-copy-of-a-source-file-compiles">Find which copy of a source file compiles</h3>
-<p>For matching paths, the <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/overlay.sh">overlay script</a> gives <code>native/patches/</code> first priority, followed by <code>native/platform/</code> and <code>native/source/</code>. After a build, trace <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/patches/engine/shared/library/sharedMath/src/shared/Transform.cpp">Transform.cpp</a> through the generated <code>native/src/</code> link.</p>
+<p>For matching paths, the <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/overlay.sh">overlay script</a> prefers <code>native/patches/</code>, then <code>native/platform/</code>, then <code>native/source/</code>.</p>
+<p>After a build, follow the <code>native/src/</code> link for <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/patches/engine/shared/library/sharedMath/src/shared/Transform.cpp">Transform.cpp</a>.</p>
 <div class="snippet"><pre><code class="language-bash">readlink -f native/src/engine/shared/library/sharedMath/src/shared/Transform.cpp
 </code></pre></div>
-<p>Edit the copy under <code>native/patches/</code> that this command identifies. Changes to the base copy under <code>native/source/</code> have no effect here.</p>
+<p>Edit the file this command identifies under <code>native/patches/</code>. The base copy in <code>native/source/</code> has no effect while the patch exists.</p>
 <h3 id="compile-just-the-webgl-renderer-while-editing-it">Compile just the WebGL renderer while editing it</h3>
-<p>After a successful build, <a href="shaders.html#compile-the-wasm64-archives">compile the renderer archives</a> with the same headers and flags. Expect two <code>OK</code> lines under <code>native/build64/renderer-check/</code>. The playable pair stays untouched. Rebuild Classic to test changes in the browser.</p>
+<p>After a successful build, <a href="shaders.html#compile-the-wasm64-archives">compile the renderer archives</a> with the same headers and flags. Expect two <code>OK</code> lines for the archives in <code>native/build64/renderer-check/</code>. The playable files stay untouched. Rebuild Classic to test in the browser.</p>
 <h2 id="what-gets-built">What gets built</h2>
-<p>The <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/build-classic.mjs">Classic command</a> clears inherited <code>SWG_*</code> settings. To reproduce a build, use a fresh checkout of the same commit. Paths below are relative to <code>native/</code>.</p>
+<p>To reproduce a build, start from a fresh checkout of the same commit. The <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/build-classic.mjs">Classic command</a> clears inherited <code>SWG_*</code> settings. Paths below are relative to <code>native/</code>.</p>
 <ol>
-<li>The <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/third_party/fetch-third-party.sh">download script</a> checks the SHA-256 digests of miniaudio 0.11.23, PCRE 4.1, libxml2 2.6.7 and FFmpeg 8.1.4 in <code>third_party/dl/</code>.</li>
-<li>The <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/freeze64.sh">source snapshot</a> saves patches, platform files, STLport headers and flags in <code>.src-trees/wasm64-*/</code>. Base files stay linked to the checkout. Leave those files alone until the build finishes.</li>
-<li>The <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/build-all.sh">library build</a> checks source records and <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/check-format64.sh">64-bit formats</a>. Read <code>build/current64/BUILDINFO</code> for the result. Library and <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/build-graphics-set.sh">graphics</a> checksums live in <code>build/current64/MANIFEST.sha256</code> and <code>build64/graphics/MANIFEST.sha256</code>.</li>
-<li>The <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/app/build-app.sh">linker</a> rejects unresolved symbols. The <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/build-classic.sh">build script</a> checks the loader syntax and validates the shared Memory64 module in a staging directory before replacing the output files.</li>
+<li>The <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/third_party/fetch-third-party.sh">download script</a> verifies SHA-256 digests in <code>third_party/dl/</code> for miniaudio 0.11.23, PCRE 4.1, libxml2 2.6.7 and FFmpeg 8.1.4.</li>
+<li>The <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/freeze64.sh">source snapshot</a> copies patches, platform files, STLport headers and flags into <code>.src-trees/wasm64-*/</code>. Base files stay linked to the checkout, so wait for the build to finish before editing them.</li>
+<li>The <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/build-all.sh">library build</a> checks source records and <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/check-format64.sh">64-bit formats</a>. Inspect <code>build/current64/BUILDINFO</code> for the result. The library and <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/build-graphics-set.sh">graphics</a> checksums are in <code>build/current64/MANIFEST.sha256</code> and <code>build64/graphics/MANIFEST.sha256</code>.</li>
+<li>The <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/app/build-app.sh">linker</a> rejects unresolved symbols. The <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/build-classic.sh">build script</a> checks the loader syntax and validates the shared Memory64 module in a staging directory before replacing the output files.</li>
 </ol>
 <h2 id="if-the-build-stops">If the build stops</h2>
-<p><strong>Find the first error.</strong> Other libraries may keep compiling after a failure. A previous build can still be present in <code>native-app/</code>.</p>
+<p>Look for the first error. Other libraries can keep compiling after one fails, and <code>native-app/</code> may still contain files from a previous build.</p>
 <h3 id="setup-and-source-files">Setup and source files</h3>
 <div class="scrolltable"><table>
 <thead>
@@ -136,7 +150,7 @@ npm run build:classic -- --check
 </tr>
 <tr>
 <td><code>incomplete checkout</code></td>
-<td>Restore the named source file before retrying.</td>
+<td>Restore the named source file.</td>
 </tr>
 <tr>
 <td><code>JOBS must be a positive integer</code></td>
@@ -144,39 +158,63 @@ npm run build:classic -- --check
 </tr>
 <tr>
 <td><code>unexpected output</code></td>
-<td>Use a real <code>native-app/</code> directory and regular output files. The build refuses symlinks.</td>
+<td>Check that <code>native-app/</code> is a real directory and its output files are regular files. The build refuses symlinks.</td>
 </tr>
 <tr>
 <td><code>another Classic build is running here</code></td>
-<td>Let the build in this checkout finish.</td>
+<td>Wait for the other build in this checkout to finish.</td>
 </tr>
 <tr>
 <td><code>freeze refused</code></td>
-<td>Move the listed backup files outside <code>native/platform/</code> and <code>native/patches/</code>.</td>
+<td>Move the listed <code>.orig</code>, <code>.rej</code> or <code>*~</code> files outside <code>native/platform/</code> and <code>native/patches/</code>.</td>
 </tr>
 </tbody>
 </table></div>
 <h3 id="retry-a-failed-download-or-extraction">Retry a failed download or extraction</h3>
-<p>For <code>sha256 mismatch</code>, check the URL and hash in the <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/third_party/fetch-third-party.sh">fetch script</a>. The next build retries bad downloads. To retry only PCRE, wait for the build to stop and run this command.</p>
+<p>For <code>sha256 mismatch</code>, check the URL and hash in the <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/third_party/fetch-third-party.sh">fetch script</a>. The next build downloads the file again. To retry PCRE alone, wait for the build to stop and run this command.</p>
 <div class="snippet"><pre><code class="language-bash">bash native/third_party/fetch-third-party.sh pcre
 </code></pre></div>
 <p><code>ok pcre (pcre-4.1.tar.gz)</code> confirms the archive hash. The script skips existing extraction directories, even incomplete ones. If unpacking stopped early, move <code>native/third_party/pcre-4.1/</code> aside and repeat the command. Keep the verified archive in <code>native/third_party/dl/</code>.</p>
 <h3 id="compiler-and-linker-logs">Compiler and linker logs</h3>
-<ul>
-<li><strong>A library reports <code>FAILED</code>.</strong> Find the library’s <code>FAILED</code> file under <code>native/build64/log/</code> and read the matching <code>.err</code> file beside it. For graphics, start in <code>native/build64/graphics/obj/</code>.</li>
-<li><strong>libxml2 stops.</strong> Read <code>configure.log</code> or <code>make.log</code> in <code>native/build64/gen/libxml2/</code>.</li>
-<li><strong><code>format gate failed</code></strong> — start with <code>native/build64/format-gate/scan.out</code>. For libclang parse errors, check <code>long64/hits.txt.errors</code> or <code>npos32-ast/hits.txt.errors</code> in that directory.</li>
-<li><strong>Link or release failure.</strong> Read <code>link.log</code> or <code>release-strings.txt</code> in <code>native/app/build64/app/</code>.</li>
-</ul>
-<p><strong>Built the pair but can’t play?</strong> See <a href="game-files.html#troubleshooting">launch troubleshooting</a>.</p>
+<div class="scrolltable"><table>
+<thead>
+<tr>
+<th scope="col">Failure</th>
+<th scope="col">Where to look</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Library marked <code>FAILED</code></td>
+<td>Find the library’s <code>FAILED</code> file under <code>native/build64/log/</code>. Read the <code>.err</code> file for the listed source in the same directory.</td>
+</tr>
+<tr>
+<td>Graphics compilation</td>
+<td>Look under <code>native/build64/graphics/obj/</code> for the failing library and its <code>.err</code> files.</td>
+</tr>
+<tr>
+<td>libxml2</td>
+<td>Read <code>configure.log</code> or <code>make.log</code> in <code>native/build64/gen/libxml2/</code>.</td>
+</tr>
+<tr>
+<td><code>format gate failed</code></td>
+<td>Start with <code>native/build64/format-gate/scan.out</code>. For libclang errors, check <code>long64/hits.txt.errors</code> or <code>npos32-ast/hits.txt.errors</code> there.</td>
+</tr>
+<tr>
+<td>Linking or release checks</td>
+<td>Read <code>link.log</code> or <code>release-strings.txt</code> in <code>native/app/build64/app/</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>If the build finished but the game won’t start, see <a href="game-files.html#troubleshooting">launch troubleshooting</a>.</p>
 <h2 id="platform-replacements">Platform replacements</h2>
 <p>Classic uses WebGL 2, a UDP relay, miniaudio with Web Audio, FFmpeg for Bink movies and its own visibility code. See <a href="inventory.html">excluded dependencies</a>.</p>
 <h2 id="credits">Credits</h2>
-<p>The <a href="https://github.com/Cekis/swg-web-client/tree/5a7a2642f0761fd8415e13490ed7068605eb821c/native/replacement/clientAudio/">audio replacement</a> and FFmpeg playback build on Heron's work in SWG-Source/client-tools (<code>feature/win32-audio</code>). The <a href="https://github.com/Cekis/swg-web-client/tree/5a7a2642f0761fd8415e13490ed7068605eb821c/native/platform/sdk-replacements/visibility/">visibility code</a> adapts Russ Andrews' scene traversal in that project (<code>feature/win32-release-candidate</code>, <code>ba8a0ed3</code>).</p>
+<p>The <a href="https://github.com/Cekis/swg-web-client/tree/286c58c7af07889966bab4a7a518c2f25113baef/native/replacement/clientAudio/">audio replacement</a> and FFmpeg playback build on Heron’s work in SWG-Source/client-tools (<code>feature/win32-audio</code>). The <a href="https://github.com/Cekis/swg-web-client/tree/286c58c7af07889966bab4a7a518c2f25113baef/native/platform/sdk-replacements/visibility/">visibility code</a> adapts Russ Andrews’ scene traversal from the same project (<code>feature/win32-release-candidate</code>, <code>ba8a0ed3</code>).</p>
 <h2 id="licences">Licences</h2>
-<p>See the <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/THIRD-PARTY-NOTICES.txt">third-party notices</a> and the <a href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/stlport/README">STLport licence</a>. Keep the original headers and notices in derived source files.</p></div></article><nav class="see" aria-label="Related articles"><span class="overline">Related</span><a href="game-files.html">Launch diagnostics <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><a href="inventory.html">Source inventory <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav><nav class="ends" aria-label="Read in order"><a href="start.html"><span>Previous</span><strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>Classic</strong></a><a href="play.html"><span>Next</span><strong>Player guide<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></strong></a></nav><div class="small-source"><a class="eyebrow source" href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/README.md"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Source</a></div></main>
-      <aside class="side summary"><nav aria-label="On this page"><div class="overline">On this page</div><ol><li><a href="#toolchain">Toolchain</a></li><li><a href="#first-build">First build</a></li><li><a href="#run-and-check">Run and check</a></li><li><a href="#rebuilds">Rebuilds</a></li><li><a href="#what-gets-built">What gets built</a></li><li><a href="#if-the-build-stops">If the build stops</a></li><li><a href="#platform-replacements">Platform replacements</a></li><li><a href="#credits">Credits</a></li><li><a href="#licences">Licences</a></li></ol><a class="src-link" href="https://github.com/Cekis/swg-web-client/blob/5a7a2642f0761fd8415e13490ed7068605eb821c/native/README.md"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Read the source</a></nav></aside></div><footer class="end"><a href="index.html"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a>
-  <div><a href="https://github.com/Cekis/swg-web-client/tree/5a7a2642f0761fd8415e13490ed7068605eb821c">Source 5a7a2642</a> <a href="assets/newsreader-OFL.txt">Newsreader</a> <a href="assets/ibmplexsans-OFL.txt">IBM Plex</a></div></footer><dialog id="nav" aria-label="Contents"><header><strong>Contents</strong><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><nav aria-label="Chapters" class="chapters"><details class="group" open><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html" aria-current="page">Build Classic</a></li><li><a href="play.html">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group"><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html">Inside the port</a></li><li><a href="comparison.html">Desktop and web</a></li><li><a href="changes.html">38 changes and defaults</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group"><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></dialog>
+<p>See the <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/THIRD-PARTY-NOTICES.txt">third-party notices</a> and the <a href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/stlport/README">STLport licence</a>. Keep the original headers and notices in derived source files.</p></div></article><nav class="see" aria-label="Related articles"><span class="overline">Related</span><a href="game-files.html">Launch diagnostics <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><a href="inventory.html">Source inventory <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav><nav class="ends" aria-label="Read in order"><a href="start.html"><span>Previous</span><strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>Classic</strong></a><a href="play.html"><span>Next</span><strong>Player guide<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></strong></a></nav><div class="small-source"><a class="eyebrow source" href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/README.md"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Source</a></div></main>
+      <aside class="side summary"><nav aria-label="On this page"><div class="overline">On this page</div><ol><li><a href="#toolchain">Toolchain</a></li><li><a href="#first-build">First build</a></li><li><a href="#run-and-check">Run and check</a></li><li><a href="#rebuilds">Rebuilds</a></li><li><a href="#what-gets-built">What gets built</a></li><li><a href="#if-the-build-stops">If the build stops</a></li><li><a href="#platform-replacements">Platform replacements</a></li><li><a href="#credits">Credits</a></li><li><a href="#licences">Licences</a></li></ol><a class="src-link" href="https://github.com/Cekis/swg-web-client/blob/286c58c7af07889966bab4a7a518c2f25113baef/native/README.md"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Read the source</a></nav></aside></div><footer class="end"><a href="index.html"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a>
+  <div><a href="https://github.com/Cekis/swg-web-client/tree/286c58c7af07889966bab4a7a518c2f25113baef">Source 286c58c7</a> <a href="assets/newsreader-OFL.txt">Newsreader</a> <a href="assets/ibmplexsans-OFL.txt">IBM Plex</a></div></footer><dialog id="nav" aria-label="Contents"><header><strong>Contents</strong><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><nav aria-label="Chapters" class="chapters"><details class="group" open><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html" aria-current="page">Build Classic</a></li><li><a href="play.html">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group"><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html">Inside the port</a></li><li><a href="comparison.html">Desktop and web</a></li><li><a href="changes.html">38 changes and defaults</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group"><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></dialog>
   <dialog id="find" aria-label="Find a page"><header><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.9"/><path d="m15.5 15.5 5.4 5.4"/></svg><input type="search" id="query" aria-label="Search this guide" placeholder="Find a setting, a command or a chapter" autocomplete="off" autofocus><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><div id="matches" role="status"></div><div id="results"></div></dialog>
   <dialog id="zoom" aria-label="Enlarged illustration"><button class="glyph" aria-label="Close" data-dismiss><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button><div id="detail"></div></dialog>
 </body>
