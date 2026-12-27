@@ -2,6 +2,8 @@
 
 [**Build Classic**](../native/README.md#toolchain) · [Play](PLAYING.md) · [Inside the port](#inside-the-port) · [Developer reference](#reference)
 
+[Download the illustrated Classic guide](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip) for offline reading. Extract the ZIP and open `index.html` to search the guide and enlarge diagrams.
+
 ## Getting started
 
 **First visit** — [Build the C++ game](../README.md#build-classic), [choose your game folder](PLAYING.md#game-files) and [sign in](PLAYING.md#server-and-sign-in). On later visits, run `npm run classic`.

@@ -2,6 +2,8 @@
 
 Classic runs the Star Wars Galaxies C++ client in a browser using 64-bit WebAssembly and WebGL 2. A local Node.js gateway reads your game folder and connects you to your server.
 
+[Download the illustrated Classic guide](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip) for offline reading. Extract the ZIP and open `index.html` to search the guide and enlarge diagrams.
+
 ## Requirements
 
 - Linux or WSL2 for the build, with Node.js 24 or later, Emscripten 7.0.5, Python 3.10 or later and libclang.
