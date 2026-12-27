@@ -68,7 +68,7 @@ The Windows x64 data model is LLP64. Wasm64 uses LP64. The [Win32 type definitio
 | Pointer, `SIZE_T`, `WPARAM`, `LPARAM` | 64 bits | 64 bits |
 | [`wchar_t`](../../native/platform/wasm/include/SwgWasmWchar.h) | 16 bits | 16 bits |
 
-The [Web Client build](../../native/build-classic.sh#L42-L74) uses Emscripten 7.0.5. The [source overlay](../../native/overlay.sh) applies `platform` and then `patches` over `native/source`. For example, the [browser OS adapter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp) runs the Windows message pump against the replacement API. The [freeze step](../../native/freeze64.sh) copies overrides, STLport headers and compiler flags. Base files remain linked to the checkout and can still change during compilation.
+The [Web Client build](../../native/build-web.sh#L55-L88) uses Emscripten 7.0.5. The [source overlay](../../native/overlay.sh) applies `platform` and then `patches` over `native/source`. For example, the [browser OS adapter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp) runs the Windows message pump against the replacement API. The [freeze step](../../native/freeze64.sh) copies overrides, STLport headers and compiler flags. Base files remain linked to the checkout and can still change during compilation.
 
 The [compiler flags](../../native/flags.sh) retain GNU C++14, delayed template parsing and Microsoft extensions. Engine compilation includes `-fwasm-exceptions`, `-msimd128`, `-pthread` and `-sMEMORY64=1`.
 

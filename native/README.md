@@ -66,19 +66,19 @@ Install the packages for the start page, then check the compiler, source files a
 
 ```bash
 npm ci --ignore-scripts
-npm run build:classic -- --check
+npm run build:web -- --check
 ```
 
-With the default settings, look for `Classic build tools ready for native-app. Using 8 jobs.`
+With the default settings, look for `SWG Web Client build tools ready for native-app. Using 8 jobs.`
 
 If you see [a setup error](#setup-and-source-files), fix it and repeat the check. This step leaves the C++ files uncompiled.
 
 ### 3. Compile the client
 
-The first build downloads four libraries. To use fewer compiler processes, set `JOBS` on the command line, for example `JOBS=4 npm run build:classic`.
+The first build downloads four libraries. To use fewer compiler processes, set `JOBS` on the command line, for example `JOBS=4 npm run build:web`.
 
 ```bash
-npm run build:classic
+npm run build:web
 ```
 
 **Wait for `Built native-app.`** The earlier `PUBLISHED` message means the libraries are ready. The graphics build and final link still have to finish.
@@ -95,7 +95,7 @@ If the command stops before printing both checksums, [find the first failure](#i
 Start the gateway in the repository root. Keep this terminal open.
 
 ```bash
-npm run classic
+npm run web
 ```
 
 In Chrome or Edge, open the link beside **SWG Web Client**, usually `http://127.0.0.1:8787/`. [Choose your game folder](../docs/PLAYING.md#game-files) and [sign in](../docs/PLAYING.md#server-and-sign-in). The second link, **Native client**, opens `/native/` with the current selection.
@@ -124,7 +124,7 @@ Pass the directory containing the two output files directly to the gateway.
 node server.js --native-app "/path/to/app"
 ```
 
-Use this command in place of `npm run classic`, which already sets `--native-app`.
+Use this command in place of `npm run web`, which already sets `--native-app`.
 
 </details>
 
@@ -134,8 +134,8 @@ Use this command in place of `npm run classic`, which already sets `--native-app
 | --- | --- |
 | Game folder or server | [Choose the installation and server](../docs/PLAYING.md#game-files) on the start page. Reuse the compiled files. |
 | [Browser startup code](../public/native/boot.mjs) | Log out, then reload the page. |
-| [Gateway](../server.js) or [route registration](../lib/native-app.js) | Stop the gateway with `Ctrl+C` and restart it with `npm run classic`. |
-| C++, headers, renderer or [JavaScript linked into the client](platform/wasm/winsock/library_swg_winsock.js) | Stop the gateway. Run `npm run build:classic`, wait for `Built native-app.` and restart the gateway. |
+| [Gateway](../server.js) or [route registration](../lib/native-app.js) | Stop the gateway with `Ctrl+C` and restart it with `npm run web`. |
+| C++, headers, renderer or [JavaScript linked into the client](platform/wasm/winsock/library_swg_winsock.js) | Stop the gateway. Run `npm run build:web`, wait for `Built native-app.` and restart the gateway. |
 
 To test [shader translation](graphics/webgl/README.md) separately, run `bash native/graphics/webgl/tests/classic_vertex_test.sh` with a host C++14 compiler. Installing `glslangValidator` adds GLSL checks.
 
@@ -157,12 +157,12 @@ After a successful build, [compile the renderer archives](graphics/webgl/README.
 
 ## What gets built
 
-To reproduce a build, start from a fresh checkout of the same commit. The [build command](build-classic.mjs) clears inherited `SWG_*` settings. Paths below are relative to `native/`.
+To reproduce a build, start from a fresh checkout of the same commit. The [build command](build-web.mjs) clears inherited `SWG_*` settings. Paths below are relative to `native/`.
 
 1. The [download script](third_party/fetch-third-party.sh) verifies SHA-256 digests in `third_party/dl/` for miniaudio 0.11.23, PCRE 4.1, libxml2 2.6.7 and FFmpeg 8.1.4.
 2. The [source snapshot](freeze64.sh) copies patches, platform files, STLport headers and flags into `.src-trees/wasm64-*/`. Base files stay linked to the checkout, so wait for the build to finish before editing them.
 3. The [library build](build-all.sh) checks source records and [64-bit formats](check-format64.sh). Inspect `build/current64/BUILDINFO` for the result. The library and [graphics](build-graphics-set.sh) checksums are in `build/current64/MANIFEST.sha256` and `build64/graphics/MANIFEST.sha256`.
-4. The [linker](app/build-app.sh) rejects unresolved symbols. The [build script](build-classic.sh) checks the loader syntax and validates the shared Memory64 module in a staging directory before replacing the output files.
+4. The [linker](app/build-app.sh) rejects unresolved symbols. The [build script](build-web.sh) checks the loader syntax and validates the shared Memory64 module in a staging directory before replacing the output files.
 
 ## If the build stops
 
@@ -177,7 +177,7 @@ Look for the first error. Other libraries can keep compiling after one fails, an
 | `incomplete checkout` | Restore the named source file. |
 | `JOBS must be a positive integer` | Run `unset JOBS` to restore the default of eight. |
 | `unexpected output` | Check that `native-app/` is a real directory and its output files are regular files. The build refuses symlinks. |
-| `another Classic build is running here` | Wait for the other build in this checkout to finish. |
+| `another SWG Web Client build is running here` | Wait for the other build in this checkout to finish. |
 | `freeze refused` | Move the listed `.orig`, `.rej` or `*~` files outside `native/platform/` and `native/patches/`. |
 
 ### Retry a failed download or extraction

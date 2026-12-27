@@ -10,9 +10,9 @@
   "config": { "webPort": 8787 },
   "scripts": {
     "start": "node server.js",
-    "build:classic": "node native/build-classic.mjs",
-    "classic": "node server.js --native-app native-app",
-    "classic:multi": "node server.js --shared-gpu --native-app native-app-multi",
+    "build:web": "node native/build-web.mjs",
+    "web": "node server.js --native-app native-app",
+    "web:multi": "node server.js --shared-gpu --native-app native-app-multi",
     "flywheel": "node tools/flywheel-eval.mjs",
     "flywheel:ship": "node tools/flywheel-ship.mjs",
     "flywheel:doctor": "node tools/flywheel-doctor.mjs",

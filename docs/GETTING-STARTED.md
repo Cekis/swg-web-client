@@ -14,7 +14,7 @@ Already have a build? Check that `native-app/` contains both `SwgClient.mjs` and
 
 Update your SWG installation with your server’s launcher. You’ll need an account on that server and a version of Chrome or Edge with WebGL 2 and shared 64-bit WebAssembly memory.
 
-1. In the folder containing `server.js`, run `npm run classic`. Leave the terminal open while you play.
+1. In the folder containing `server.js`, run `npm run web`. Leave the terminal open while you play.
 2. Open the address next to **SWG Web Client**. The default is `http://127.0.0.1:8787/`.
 3. Select **Choose client folder**. Choose your patched SWG installation, the one with `client.cfg` and the game archives. In WSL2, [use the Linux path](PLAYING.md#game-files).
 4. Select **Use folder**. When **Game files ready** appears, check the path and [sign in](PLAYING.md#server-and-sign-in).

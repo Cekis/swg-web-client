@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -86,11 +86,23 @@ test('the format check fails when it has checked nothing', { skip }, t => {
   }
 });
 
-test('the Classic entry point rejects invalid arguments before touching the checkout', t => {
+test('the Web Client commands build and serve the same native-app directory', () => {
+  const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.equal(scripts['build:web'], 'node native/build-web.mjs');
+  assert.equal(scripts.web, 'node server.js --native-app native-app');
+  assert.equal(scripts['web:multi'], 'node server.js --shared-gpu --native-app native-app-multi');
+  assert.equal(scripts.start, 'node server.js');
+  const setup = readFileSync('native/README.md', 'utf8');
+  assert.match(setup, /^npm run build:web -- --check$/m);
+  assert.match(setup, /^npm run build:web$/m);
+  assert.match(setup, /^npm run web$/m);
+});
+
+test('the Web Client build entry point rejects invalid arguments before touching the checkout', t => {
   const root = folder(t);
-  const check = (args, jobs = '2') => run(process.execPath, ['native/build-classic.mjs', ...args],
+  const check = (args, jobs = '2') => run(process.execPath, ['native/build-web.mjs', ...args],
     { env: { ...process.env, JOBS: jobs, EMSDK: root } });
-  assert.match(check(['--check', 'extra']).out, /usage: npm run build:classic/);
+  assert.match(check(['--check', 'extra']).out, /usage: npm run build:web/);
   if (process.platform !== 'linux' || Number(process.versions.node.split('.')[0]) < 24) return;
   for (const jobs of ['-4', '0', '1.5', '8 other']) assert.match(check(['--check'], jobs).out, /positive integer/);
   const failure = check(['--check']);

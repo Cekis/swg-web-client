@@ -1,6 +1,6 @@
 # SWG Web Client documentation
 
-[Check what you need](GETTING-STARTED.md) or [build on Linux or WSL2](../native/README.md#toolchain). If you already have a build, run `npm run classic` from the repository root and [open the start page](PLAYING.md#start-the-web-client).
+[Check what you need](GETTING-STARTED.md) or [build on Linux or WSL2](../native/README.md#toolchain). If you already have a build, run `npm run web` from the repository root and [open the start page](PLAYING.md#start-the-web-client).
 
 [Download the illustrated field guide](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip) to read offline. Extract the ZIP and open `index.html`.
 

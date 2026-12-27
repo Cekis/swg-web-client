@@ -8,7 +8,7 @@
 
 The Web Client uses shared 64-bit WebAssembly memory (Memory64) to run the game and WebGL 2 to draw it. Your SWG installation supplies the data and patches. You can play without a separate data pack or `indices.json`.
 
-After you [install the toolchain](../native/README.md#toolchain) and [build the Web Client](../native/README.md#first-build), run `npm run classic` from the repository root. Leave the terminal open while you play.
+After you [install the toolchain](../native/README.md#toolchain) and [build the Web Client](../native/README.md#first-build), run `npm run web` from the repository root. Leave the terminal open while you play.
 
 <details>
 <summary><strong>Build and launch from a fresh checkout</strong></summary>
@@ -17,14 +17,14 @@ Use Node.js 24+, Emscripten 7.0.5 and Python 3.10+ with libclang on a case-sensi
 
 ```sh
 npm ci --ignore-scripts
-npm run build:classic -- --check
-npm run build:classic
+npm run build:web -- --check
+npm run build:web
 ```
 
 After `Built native-app.` appears, start the gateway. If the build stops early, [check the first error](../native/README.md#if-the-build-stops) before starting it.
 
 ```sh
-npm run classic
+npm run web
 ```
 
 </details>
@@ -109,7 +109,7 @@ Read the last message before you reload. **Start page** lets you change the game
 | --- | --- |
 | The terminal asks for `npm ci --ignore-scripts` | Run that command from the repository root and restart the gateway. |
 | `Invalid --native-app directory` | Point the gateway to the folder containing [both build files](#turning-it-on). |
-| The JavaScript client opens | Stop the gateway and run `npm run classic`. Plain `node server.js` needs `SWG_NATIVE_APP` to find the native build. |
+| The JavaScript client opens | Stop the gateway and run `npm run web`. Plain `node server.js` needs `SWG_NATIVE_APP` to find the native build. |
 | `indices.json is invalid` | Move the optional list out of the build folder and restart the gateway. |
 
 | Game message or symptom | First step |

@@ -13,4 +13,4 @@ cmp assembly.vert cached.vert
 if command -v glslangValidator >/dev/null; then
   glslangValidator assembly.vert hlsl.vert
 fi
-echo "Classic vertex translation passed"
+echo "WebGL vertex translation passed"

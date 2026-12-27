@@ -58,7 +58,7 @@ Log out before closing the tab. A browser can discard the page before the game f
 
 The [game’s autosave loop](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L935-L955) checks for changed settings during play. It saves when autosave is enabled and the configured interval has elapsed.
 
-The browser also [requests a checkpoint](../../native/platform/wasm/win32/js/library_swg_win32.js#L773-L809) once a minute, when the tab becomes hidden and before asking you to confirm that you want to leave. In the [standard build](../../native/build-classic.sh#L43-L72), the [link list](../../native/app/build-app.sh#L36-L42) omits the [checkpoint handler](../../native/app/src/SaveCheckpoint.cpp#L49-L93). The [request returns zero](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32User.cpp#L4746-L4754). The timer cannot force the game to save unsaved changes. Files the game has already written can still reach browser storage.
+The browser also [requests a checkpoint](../../native/platform/wasm/win32/js/library_swg_win32.js#L773-L809) once a minute, when the tab becomes hidden and before asking you to confirm that you want to leave. In the [standard build](../../native/build-web.sh#L56-L86), the [link list](../../native/app/build-app.sh#L36-L42) omits the [checkpoint handler](../../native/app/src/SaveCheckpoint.cpp#L49-L93). The [request returns zero](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32User.cpp#L4746-L4754). The timer cannot force the game to save unsaved changes. Files the game has already written can still reach browser storage.
 
 ---
 

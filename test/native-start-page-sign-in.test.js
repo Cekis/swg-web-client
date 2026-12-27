@@ -111,7 +111,7 @@ function launchForm(t, handOff) {
   return { signIn, field };
 }
 
-test('Classic folder help follows the configuration and each navigation submits once', async t => {
+test('Web Client folder help follows the configuration and each navigation submits once', async t => {
   const received = [];
   const { signIn, field } = launchForm(t, async name => { received.push(name); return true; });
   for (const id of ['folder-help', 'folder-instructions']) {
@@ -172,7 +172,7 @@ test('shared launcher skips autofill and credential handoff, preserves server se
   assert.deepEqual(opened, ['/native/multi.html']);
   assert.equal(field('submit').disabled, true);
   t.mock.timers.tick(3000);
-  assert.equal(field('submit:span').textContent, 'Open Classic clients');
+  assert.equal(field('submit:span').textContent, 'Open multiple clients');
   assert.equal(field('host').readOnly, false);
   // Guard handOver independently of the account reset in openNative.
   assert.equal(await handOver('Fixture'), true);

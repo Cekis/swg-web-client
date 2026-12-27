@@ -6,7 +6,7 @@ Your computer serves the page at `127.0.0.1`. **Your sign-in and game traffic go
 
 ## Before signing in
 
-1. Start a [trusted build](../native/README.md#run-and-check) with `npm run classic` from the repository root. Open the address beside **SWG Web Client**, normally `http://127.0.0.1:8787/`.
+1. Start a [trusted build](../native/README.md#run-and-check) with `npm run web` from the repository root. Open the address beside **SWG Web Client**, normally `http://127.0.0.1:8787/`.
 2. Choose a dedicated game installation separate from the build directory. Confirm the path under **Game files ready**.
 3. Verify **Server address** and **Login port** with the server operator. The port in the browser’s address bar belongs to the local gateway.
 4. For a public server, fill in both fields and choose **Use server for play**. Check the IP and port beside **Selected**.
@@ -44,7 +44,7 @@ The [boot module](../public/native/boot.mjs) checks `profileNamespace`. For the 
 
 **Use the [shared host](NATIVE-MODULES.md#shared-graphics-host) only for clients you trust together.** They use one origin, game folder and server selection. Separate game frames and WebGL state do not isolate them from other scripts on that origin.
 
-**Open Classic clients** applies your server choice. When both server fields are blank, the launcher requests the installation’s login settings. Leave all games before changing the active server or folder. A second launcher can [reuse the same selection](NATIVE-HTTP-API.md#choose-a-server) during play.
+**Open multiple clients** applies your server choice. When both server fields are blank, the launcher requests the installation’s login settings. Leave all games before changing the active server or folder. A second launcher can [reuse the same selection](NATIVE-HTTP-API.md#choose-a-server) during play.
 
 Sign in inside each client. The shared gateway disables `POST /api/native-sign-in` and filters automatic sign-in and character selection from the launch copy of each settings file. It removes assignments for `loginClientID`, `loginClientPassword`, `sessionId`, `stationId`, `avatarName` and the automatic connection flags. The filter keeps separate settings on the same line when it can parse them safely. It drops ambiguous lines. The files in your installation stay unchanged.
 
@@ -208,13 +208,13 @@ The [archive protocol](NATIVE-HTTP-API.md#archive-protocol-nativearchive) requir
 <details>
 <summary><strong>What an optional archive list adds</strong></summary>
 
-`indices.json` stays on the gateway. A malformed file prevents startup. `npm run classic` uses the list for diagnostics. Manifest projection for a pinned catalog includes optional `sha256` from validated `fileSha256`. Matching a prefix alone cannot verify an entire archive.
+`indices.json` stays on the gateway. A malformed file prevents startup. `npm run web` uses the list for diagnostics. Manifest projection for a pinned catalog includes optional `sha256` from validated `fileSha256`. Matching a prefix alone cannot verify an entire archive.
 
 </details>
 
 ### `OWN` built-in route map (`lib/native-app.js`)
 
-The `OWN` map reserves 21 routes. Files in the build directory cannot replace these [built-in assets](../public/native/). The seven **Shared only** routes require a dedicated gateway (`npm run classic:multi` or `SWG_NATIVE_SHARED_GPU=1`). The ordinary gateway returns `404` for valid same-origin GET requests to those routes.
+The `OWN` map reserves 21 routes. Files in the build directory cannot replace these [built-in assets](../public/native/). The seven **Shared only** routes require a dedicated gateway (`npm run web:multi` or `SWG_NATIVE_SHARED_GPU=1`). The ordinary gateway returns `404` for valid same-origin GET requests to those routes.
 
 <details>
 <summary><strong>All 21 reserved routes and their source files</strong></summary>

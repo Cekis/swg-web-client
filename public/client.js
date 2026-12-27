@@ -342,8 +342,8 @@ function showNativeSignIn() {
     account.value = $('password').value = '';
     account.disabled = $('password').disabled = true;
     $('sign-in-fields').querySelector('.login-fields').hidden = true;
-    $('password-hint').textContent = 'Sign in separately inside each Classic client. All clients use this server and game folder. Closing a client discards its local settings and layouts.';
-    submit.querySelector('span').textContent = 'Open Classic clients';
+    $('password-hint').textContent = 'Sign in separately inside each client. All clients use this server and game folder. Closing a client discards its local settings and layouts.';
+    submit.querySelector('span').textContent = 'Open multiple clients';
     return;
   }
   $('password').disabled = false;
@@ -377,7 +377,7 @@ function lockSignIn(on) {
     useLocal.disabled = on || serverBusy;
   }
   submit.querySelector('span').textContent = on ? 'Opening game…' :
-    (preset.sharedGpu === true ? 'Open Classic clients' : 'Sign in');
+    (preset.sharedGpu === true ? 'Open multiple clients' : 'Sign in');
 }
 
 async function handOver(username) {

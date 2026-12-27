@@ -29,14 +29,14 @@ When using Node directly, include the flags npm supplies. Both `native:summary` 
 
 ## Build or start the Web Client
 
-To launch an existing build, run `npm run classic`. It starts `server.js` with `--native-app native-app`. Keep `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` from the same build together.
+To launch an existing build, run `npm run web`. It starts `server.js` with `--native-app native-app`. Keep `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` from the same build together.
 
 For a first build, prepare a case-sensitive Linux checkout with the [native toolchain](../native/README.md#toolchain). The first command checks prerequisites without downloading or compiling.
 
 ```sh
-npm run build:classic -- --check
-npm run build:classic
-npm run classic
+npm run build:web -- --check
+npm run build:web
+npm run web
 ```
 
 For another build directory, run `node server.js --native-app "build-output"`. Plain `npm start` runs `node server.js`, which serves the JavaScript client when no native app is configured. See [startup and game files](NATIVE.md).
@@ -82,7 +82,7 @@ Choose `1080p`, `1440p` or `4k` with `--preset`. Omit it for all three estimates
 
 ## Diagnose a running gateway
 
-Leave `npm run classic` running. In a second terminal, use the port shown at startup. Choose the first command for a summary or the second for JSON.
+Leave `npm run web` running. In a second terminal, use the port shown at startup. Choose the first command for a summary or the second for JSON.
 
 ```sh
 npm run native:diag -- --port 8787

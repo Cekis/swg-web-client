@@ -25,14 +25,14 @@ To load a texture, the worker requests a byte range over HTTP. To reach the game
 
 ## Build boundary
 
-Run `npm run build:classic` from the repository root with the [Linux toolchain](../native/README.md). Keep **`native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` together**. The loader and compiled game must match.
+Run `npm run build:web` from the repository root with the [Linux toolchain](../native/README.md). Keep **`native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` together**. The loader and compiled game must match.
 
 You need game files only at launch. Choose an installation patched for your server. Selecting a server leaves the files untouched.
 
 <details>
 <summary><strong>From C++ source to the two release files</strong></summary>
 
-![npm run build:classic uses the C++ tree, frozen platform code, patches and compiler flags to build libraries and archives, then links and checks SwgClient.mjs and SwgClient.wasm. Run npm run classic to serve both at /native/.](assets/classic-build.svg)
+![npm run build:web uses the C++ tree, frozen platform code, patches and compiler flags to build libraries and archives, then links and checks SwgClient.mjs and SwgClient.wasm. Run npm run web to serve both at /native/.](assets/classic-build.svg)
 
 </details>
 
@@ -49,7 +49,7 @@ With `memory64: true`, the browser checks support before creating the module. Wi
 
 ## Browser client gateway
 
-If `/native/` returns `404`, check how you started the gateway. `npm run classic` passes `--native-app native-app`. The shared gateway defaults to `native-app-multi/`. For a custom build directory use `--native-app <dir>` or `SWG_NATIVE_APP`.
+If `/native/` returns `404`, check how you started the gateway. `npm run web` passes `--native-app native-app`. The shared gateway defaults to `native-app-multi/`. For a custom build directory use `--native-app <dir>` or `SWG_NATIVE_APP`.
 
 [server.js](../server.js) registers the HTTP routes with `createNativeApp()` and the WebSocket relay with `attachUdpRelay()`.
 
@@ -64,7 +64,7 @@ Without JavaScript Promise Integration (JSPI), or with `?present=copy`, the page
 
 ### Shared graphics mode
 
-Build the separate `native-app-multi/` pair with `npm run build:classic -- --shared-gpu`. Start its dedicated gateway with `npm run classic:multi`. The gateway accepts `--shared-gpu` or `SWG_NATIVE_SHARED_GPU=1` and requires the default `draw` display. The [shared host](NATIVE-MODULES.md#shared-graphics-host) opens a separate game frame for each client. Boot checks the host, the exact child URL and the compiled `_swg_shared_gpu_abi()` result (`1`) before mounting profiles or calling `callMain()`.
+Build the separate `native-app-multi/` pair with `npm run build:web -- --shared-gpu`. Start its dedicated gateway with `npm run web:multi`. The gateway accepts `--shared-gpu` or `SWG_NATIVE_SHARED_GPU=1` and requires the default `draw` display. The [shared host](NATIVE-MODULES.md#shared-graphics-host) opens a separate game frame for each client. Boot checks the host, the exact child URL and the compiled `_swg_shared_gpu_abi()` result (`1`) before mounting profiles or calling `callMain()`.
 
 The game workers keep separate WebAssembly memories. The host owns the WebGL 2 context and presents each client’s render target on its own canvas. Eligible static buffers and textures can share storage across planets when their layout and bytes match. Each client keeps its settings in memory and signs in separately. The game folder and server selection apply to every client.
 
@@ -114,7 +114,7 @@ On the ordinary gateway, servers using the **same game folder** can share saves 
 
 A ready `/native/config.json` includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace`, `udp` and `archives`. A new or matching launch includes `bootId`. Optional fields include `memory64`, `sharedGpu`, `udpAllow`, `selectedServer` and `historicalNotUsed`. Both settings policies load the same compiled client.
 
-**Selected installation (`source`).** `npm run classic` sets `followGame: true`. From `client.cfg`, the gateway follows case-insensitive `.cfg` and `.inc` includes in the installation root, up to 32 files of 1 MiB each. In `[SharedFile]`, the last `maxSearchPriority` in include order wins. It defaults to 20. Mounts can name server-specific TRE and TOC files.
+**Selected installation (`source`).** `npm run web` sets `followGame: true`. From `client.cfg`, the gateway follows case-insensitive `.cfg` and `.inc` includes in the installation root, up to 32 files of 1 MiB each. In `[SharedFile]`, the last `maxSearchPriority` in include order wins. It defaults to 20. Mounts can name server-specific TRE and TOC files.
 
 **Embedded gateway (`historical`).** With `followGame` omitted, the [settings filter](../lib/native-historical.js) reads `client.cfg`, `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`. It can generate `historical.cfg` from stock pins and validated display settings in `custom.cfg`. The manifest returns `503` when `indices.json` is absent and the caller supplies no pins.
 
@@ -241,7 +241,7 @@ Before editing native code, check whether a platform implementation or patch rep
 
 1. [freeze64.sh](../native/freeze64.sh) snapshots platform files, patches, STLport headers and compiler flags. Base sources stay linked to the checkout.
 2. [build-all.sh](../native/build-all.sh) builds the libraries and runs the 64-bit format checks. [build-graphics-set.sh](../native/build-graphics-set.sh) builds graphics from the same tree.
-3. [build-app.sh](../native/app/build-app.sh) links the program. [build-classic.sh](../native/build-classic.sh) checks the JavaScript syntax, validates the WebAssembly and confirms shared Memory64 before installing both files.
+3. [build-app.sh](../native/app/build-app.sh) links the program. [build-web.sh](../native/build-web.sh) checks the JavaScript syntax, validates the WebAssembly and confirms shared Memory64 before installing both files.
 
 </details>
 
@@ -280,9 +280,9 @@ For a slow launch, [choose a check](TOOLS-CLI-REFERENCE.md) based on where the d
 
 | Command | Script | Mode | Purpose |
 | --- | --- | --- | --- |
-| `npm run build:classic` | `node native/build-classic.mjs` | Compile | Compile and verify the program pair. |
-| `npm run classic` | `node server.js --native-app native-app` | Server | Serve the compiled client on loopback. |
-| `npm run classic:multi` | `node server.js --shared-gpu --native-app native-app-multi` | Server | Serve the shared host at `/native/multi.html`. |
+| `npm run build:web` | `node native/build-web.mjs` | Compile | Compile and verify the program pair. |
+| `npm run web` | `node server.js --native-app native-app` | Server | Serve the compiled client on loopback. |
+| `npm run web:multi` | `node server.js --shared-gpu --native-app native-app-multi` | Server | Serve the shared host at `/native/multi.html`. |
 | `npm start` | `node server.js` | Server | Start the gateway. Set `SWG_NATIVE_APP` to serve a compiled build. |
 | `npm test` | `node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-concurrency=6 test/*.test.js` | Synthetic tests | Run repository tests. |
 | `npm run pins` | `node tools/generate-native-pins.mjs` | Writes sidecars | Generate or validate archive pins. |
@@ -299,7 +299,7 @@ For a slow launch, [choose a check](TOOLS-CLI-REFERENCE.md) based on where the d
 1. Keep generated modules, game data, credentials and local settings out of commits.
 2. Register new browser modules in `OWN` and update route tests and both module tables. Run `npm run native:modules`.
 3. Change both copies of mirrored sources together and run `node --test test/native-audio-mirror-parity.test.js`.
-4. Run `npm test`. After native changes, rebuild with `npm run build:classic` and check generated callbacks with `npm run native:modules -- --glue native-app/SwgClient.mjs`. See the [testing guide](TESTING-AND-BENCH.md) for runtime checks.
+4. Run `npm test`. After native changes, rebuild with `npm run build:web` and check generated callbacks with `npm run native:modules -- --glue native-app/SwgClient.mjs`. See the [testing guide](TESTING-AND-BENCH.md) for runtime checks.
 
 ---
 

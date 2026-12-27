@@ -78,8 +78,8 @@ See [the checkout tools](TOOLS-CLI-REFERENCE.md#inspect-a-checkout) for options 
 Use a case-sensitive Linux checkout with the [native toolchain](../native/README.md#toolchain). The first command checks prerequisites. The second compiles the C++ client and WebGL renderer.
 
 ```sh
-npm run build:classic -- --check
-npm run build:classic
+npm run build:web -- --check
+npm run build:web
 ```
 
 Check the generated loader and record both hashes with the source revision.
@@ -94,7 +94,7 @@ Keep `SwgClient.mjs` and `SwgClient.wasm` from the same build together. The `--g
 
 ### Check the shared graphics host
 
-For the dedicated build, run `npm run build:classic -- --check --shared-gpu` to check prerequisites and `npm run build:classic -- --shared-gpu` to compile. Use `native-app-multi/` for the loader and hash checks. Start its gateway with `npm run classic:multi`.
+For the dedicated build, run `npm run build:web -- --check --shared-gpu` to check prerequisites and `npm run build:web -- --shared-gpu` to compile. Use `native-app-multi/` for the loader and hash checks. Start its gateway with `npm run web:multi`.
 
 The [shared graphics fixture](../test/shared-pthread/README.md) checks client switching, drawing, resource reuse and teardown with synthetic scenes. Measure real gameplay separately before estimating how many clients a machine can run.
 
@@ -102,7 +102,7 @@ The [shared graphics fixture](../test/shared-pthread/README.md) checks client sw
 
 **This check requires a patched installation, an account and a reachable server.**
 
-1. Run `npm run classic`. Open the link beside **SWG Web Client** in a browser that supports shared Memory64.
+1. Run `npm run web`. Open the link beside **SWG Web Client** in a browser that supports shared Memory64.
 2. Select your game folder, wait for **Game files ready** and sign in. Confirm that the world appears.
 3. Open your inventory, walk into a new area, turn the camera and return. Repeat the walk. Note where a pause starts and whether it recurs.
 4. Log out and stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Restart it and check that it remembers your folder.
@@ -111,7 +111,7 @@ Report the first failed step, revision, both hashes, browser version, operating 
 
 ## Check the gateway
 
-Leave `npm run classic` running. In a second terminal, use the port shown at startup.
+Leave `npm run web` running. In a second terminal, use the port shown at startup.
 
 ```sh
 npm run native:diag -- --port 8787

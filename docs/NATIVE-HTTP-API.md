@@ -6,7 +6,7 @@
 
 ## Check readiness
 
-After [building the Web Client](../native/README.md#first-build), run `npm run classic` from the repository root. In a second terminal, use the printed port (`8787` unless you set `SWG_WEB_PORT`).
+After [building the Web Client](../native/README.md#first-build), run `npm run web` from the repository root. In a second terminal, use the printed port (`8787` unless you set `SWG_WEB_PORT`).
 
 ```sh
 curl -fsS http://127.0.0.1:8787/api/target
@@ -17,7 +17,7 @@ curl -fsS http://127.0.0.1:8787/native/status.json
 | --- | --- |
 | `GET /api/target` omits `native` | Set the build directory. Otherwise `/native/` and its subroutes return `404`. |
 | `native` is `/native/` | Use the ordinary client. |
-| `native` is `/native/multi.html` and `sharedGpu` is `true` | Use **Open Classic clients** and sign in inside each client. |
+| `native` is `/native/multi.html` and `sharedGpu` is `true` | Use **Open multiple clients** and sign in inside each client. |
 | `GET /native/status.json` reports `ready=false` | Choose the installation containing `client.cfg` on the [start page](PLAYING.md). |
 | `ready=true` and `archivesConfigured=true` | [Read the manifest](#get-nativearchivemanifest) to check the files. These flags confirm only folder selection and archive service availability. |
 
@@ -26,7 +26,7 @@ Status also includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileName
 <details>
 <summary>Point the gateway at a different build</summary>
 
-`npm run classic` serves `SwgClient.mjs` and `SwgClient.wasm` from `native-app/`. Change the [build directory](#load-the-compiled-client-nativeapp-file) with `node server.js --native-app <dir>`. Without the flag, `node server.js` reads `SWG_NATIVE_APP`. In [shared graphics mode](ARCHITECTURE-64BIT.md#shared-graphics-mode), the server defaults to `native-app-multi/` if neither is set. Choose the game installation on the start page.
+`npm run web` serves `SwgClient.mjs` and `SwgClient.wasm` from `native-app/`. Change the [build directory](#load-the-compiled-client-nativeapp-file) with `node server.js --native-app <dir>`. Without the flag, `node server.js` reads `SWG_NATIVE_APP`. In [shared graphics mode](ARCHITECTURE-64BIT.md#shared-graphics-mode), the server defaults to `native-app-multi/` if neither is set. Choose the game installation on the start page.
 
 </details>
 
@@ -60,7 +60,7 @@ On a shared gateway, a second launcher can reuse the same server and port during
 The start page issues a single-use `token` valid for ten minutes. Use `nextToken` for the next change. Reload `/` after `403 token`.
 
 - **Set** the server with `POST /api/select-server`. Include `token` and a `target` containing `host` and UDP `port` (1–65,535).
-- **Clear** the selection with `token` and `clear` set to `true` on the same endpoint. The ordinary sign-in form leaves the selection active when both server fields are blank. **Open Classic clients** submits a clear request when both fields are blank.
+- **Clear** the selection with `token` and `clear` set to `true` on the same endpoint. The ordinary sign-in form leaves the selection active when both server fields are blank. **Open multiple clients** submits a clear request when both fields are blank.
 - **Approve** a game address with `POST /api/allow-server`. Include `token` and a `host` matching `blocked.ip`. Approval replaces `connectionIp`. On `409 noBlockedServer`, recheck `blocked`.
 
 A selection has `host`, `ip`, `port` and optional `named` and `connectionIp` fields. The relay can also learn game addresses from [server replies](SECURITY-ISOLATION.md#where-game-traffic-can-go).
@@ -93,7 +93,7 @@ On the shared gateway, sign in inside each game client. The start page hides the
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `ready`, `archives` | booleans | Folder selected and archive service enabled |
-| `edition`, `profileNamespace` | strings | `source` and the [folder profile](SECURITY-ISOLATION.md#startup-files-and-browser-profiles) for `npm run classic` |
+| `edition`, `profileNamespace` | strings | `source` and the [folder profile](SECURITY-ISOLATION.md#startup-files-and-browser-profiles) for `npm run web` |
 | `entry`, `present` | strings | `SwgClient.mjs` and `draw` by default |
 | `cfgs`, `args` | string arrays | Settings filenames and arguments. `args` defaults to `["--"]`. |
 | `udp` | URL | `ws://127.0.0.1:<port>/udp` |
@@ -279,7 +279,7 @@ A matching `If-None-Match` returns `304`. The exact `?v=<tag>` on the entry scri
 
 [Built-in assets](../public/native/) take precedence over files in the build directory. See [module exports](NATIVE-MODULES.md).
 
-Only the dedicated gateway (`npm run classic:multi` or `SWG_NATIVE_SHARED_GPU=1`) serves the seven **Shared only** routes. On an ordinary gateway, valid same-origin GET requests for these assets and for `/native/?sharedGpu=1` return `404`. A same-named build file cannot override that response.
+Only the dedicated gateway (`npm run web:multi` or `SWG_NATIVE_SHARED_GPU=1`) serves the seven **Shared only** routes. On an ordinary gateway, valid same-origin GET requests for these assets and for `/native/?sharedGpu=1` return `404`. A same-named build file cannot override that response.
 
 Open `/native/multi.html` without a query or fragment. The host loads `/native/?sharedGpu=1` in a same-origin frame. A host query such as `?v=1` returns `404`. A child URL with extra parameters can return the game page with framing blocked. See the [framing policy](SECURITY-ISOLATION.md#verify-isolation-headers).
 
@@ -316,7 +316,7 @@ The notice routes `/native/THIRD-PARTY-NOTICES.txt` and `/native/COPYING.LGPLv2.
 
 ## Check optional reference files
 
-`npm run classic` follows the installation’s settings. It can report differences against a private [optional `indices.json` file](TOOLS-CLI-REFERENCE.md#create-an-optional-archive-list) of 1–524,288 bytes. A malformed file prevents startup.
+`npm run web` follows the installation’s settings. It can report differences against a private [optional `indices.json` file](TOOLS-CLI-REFERENCE.md#create-an-optional-archive-list) of 1–524,288 bytes. A malformed file prevents startup.
 
 <details>
 <summary>Check a reference entry and its hashes</summary>

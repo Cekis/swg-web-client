@@ -25,7 +25,7 @@ The [graphics loader](../../native/source/engine/client/library/clientGraphics/s
 
 [Device setup](../../native/graphics/webgl/draw/State.inc#L253-L313) requires at least 16 fragment texture units and 13 vertex attributes. It requests depth and stencil buffers and preserves the drawing buffer for screenshots and other readbacks. User clip planes are unavailable.
 
-[Web Client build script](../../native/build-classic.sh) · [Renderer and shader translator](../../native/graphics/webgl/build.sh) · [WebGL 2 and canvas transfer](../../native/app/build-app.sh)
+[Web Client build script](../../native/build-web.sh) · [Renderer and shader translator](../../native/graphics/webgl/build.sh) · [WebGL 2 and canvas transfer](../../native/app/build-app.sh)
 
 </details>
 

@@ -14,7 +14,7 @@ bash native/graphics/webgl/tests/classic_vertex_test.sh
 
 The test translates assembly and HLSL into GLSL and checks that an empty program returns an error. Translating the assembly twice must read its include file once and produce identical bytes.
 
-If installed, `glslangValidator` checks both generated shaders. A successful run ends with **Classic vertex translation passed**.
+If installed, `glslangValidator` checks both generated shaders. A successful run ends with **WebGL vertex translation passed**.
 
 ### What to check when a draw disappears
 
@@ -63,7 +63,7 @@ Complete the [first Web Client build](../../README.md#first-build) and load the 
   set -e
   cd native
   export SWG_PORT_ROOT="$PWD" SWG_JSPI=1
-  SWG_SRC_TREE=$(awk '/ frozen: / {print $1}' build64/classic-freeze.log)
+  SWG_SRC_TREE=$(awk '/ frozen: / {print $1}' build64/web-freeze.log)
   export SWG_SRC_TREE
   out=build64/renderer-check
   bash graphics/webgl/build.sh graphics/webgl "$out"
@@ -81,7 +81,7 @@ The build verifies that all four object files target wasm64. Expect `OK` for eac
 
 ### How the archives reach the client
 
-The [renderer build](build.sh) compiles four translation units with `SWG_CLASSIC_ONLY`. If the frozen tree is missing, check that `SWG_SRC_TREE` points to a directory containing `FLAGS.sh`. A full build refreshes the [source snapshot](../../freeze64.sh) and records its path in `native/build64/classic-freeze.log`.
+The [renderer build](build.sh) compiles four translation units with `SWG_CLASSIC_ONLY`. If the frozen tree is missing, check that `SWG_SRC_TREE` points to a directory containing `FLAGS.sh`. A full build refreshes the [source snapshot](../../freeze64.sh) and records its path in `native/build64/web-freeze.log`.
 
 Use the same `SWG_JSPI` value for the renderer and the [application link](../../app/build-app.sh). The default, `1`, enables direct presentation on supported browsers and links `FrameYield.cpp` so the game worker can suspend between frames.
 
@@ -90,7 +90,7 @@ The [graphics build](../../build-graphics-set.sh) copies the renderer archive fr
 Rebuild the client to use the new code.
 
 ```bash
-npm run build:classic
+npm run build:web
 ```
 
 ---

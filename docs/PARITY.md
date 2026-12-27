@@ -10,7 +10,7 @@ The Web Client brings the game’s C++ interface and controls to the browser. On
 
 You’ll need an SWG installation patched for your server and an account you have permission to use. Your browser needs WebGL 2 and shared 64-bit WebAssembly memory (Memory64).
 
-[Build the Web Client](../native/README.md) and run `npm run classic` from the repository root. In Chrome or Edge, open the link beside **SWG Web Client** in the terminal.
+[Build the Web Client](../native/README.md) and run `npm run web` from the repository root. In Chrome or Edge, open the link beside **SWG Web Client** in the terminal.
 
 The game follows `client.cfg` to find [patches with server-specific filenames](NATIVE.md). Enter the public server’s address and UDP login port even if your files list them. Blank fields on a fresh gateway use the installation’s settings under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
 
@@ -56,7 +56,7 @@ If you’re fixing the problem, add a [regression test](TESTING-AND-BENCH.md#run
 
 ## Why older feature lists differ
 
-Older feature lists and message counts describe the separate [JavaScript client](PLAYING.md#javascript-client-controls). It supports a subset of gameplay and requires a blank password. Plain `node server.js` opens it when `SWG_NATIVE_APP` is unset. Use `npm run classic` to start the Web Client.
+Older feature lists and message counts describe the separate [JavaScript client](PLAYING.md#javascript-client-controls). It supports a subset of gameplay and requires a blank password. Plain `node server.js` opens it when `SWG_NATIVE_APP` is unset. Use `npm run web` to start the Web Client.
 
 <details>
 <summary><strong>How to read the JavaScript coverage counts</strong></summary>

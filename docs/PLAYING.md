@@ -7,7 +7,7 @@
 [Build the Web Client from source](../native/README.md) once. To play, open a terminal in the folder containing `server.js` and start the local gateway.
 
 ```sh
-npm run classic
+npm run web
 ```
 
 Leave the terminal open. In Chrome or Edge, open the address beside **SWG Web Client**, usually `http://127.0.0.1:8787/`.
@@ -60,7 +60,7 @@ If you can see your characters but the world won’t load, [check the galaxy con
 Log out and return to the start page. For a different patch set, choose **Change folder** first.
 
 - For a **new server**, enter its address and login port and sign in.
-- To use the **installation’s settings**, press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal, then run `npm run classic` again. Reopen the start page, clear both server fields and sign in. The gateway leaves `login.cfg` unchanged.
+- To use the **installation’s settings**, press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal, then run `npm run web` again. Reopen the start page, clear both server fields and sign in. The gateway leaves `login.cfg` unchanged.
 
 ## Controls and settings
 
@@ -181,7 +181,7 @@ If the game says it’s waiting, give it a few seconds to recover. After a disco
 
 ## Legacy JavaScript client
 
-If **Password** is disabled and the hint says to leave it blank, you’ve opened the JavaScript client. This happens when you run `node server.js` without a configured native build. To return to the Web Client, stop the gateway and run `npm run classic`.
+If **Password** is disabled and the hint says to leave it blank, you’ve opened the JavaScript client. This happens when you run `node server.js` without a configured native build. To return to the Web Client, stop the gateway and run `npm run web`.
 
 ### JavaScript client controls
 

@@ -61,7 +61,7 @@ function surface(gl, width, height) {
   const s = { width, height, frame: gl.createFramebuffer(), color: gl.createRenderbuffer(),
     depth: gl.createRenderbuffer() };
   try {
-    if (!s.frame || !s.color || !s.depth) throw Error('Cannot allocate Classic render surface');
+    if (!s.frame || !s.color || !s.depth) throw Error('Cannot allocate Web Client render surface');
     gl.bindFramebuffer(gl.FRAMEBUFFER, s.frame);
     function target(object, format, point) {
       gl.bindRenderbuffer(gl.RENDERBUFFER, object);
@@ -73,7 +73,7 @@ function surface(gl, width, height) {
     target(s.color, gl.RGB8, gl.COLOR_ATTACHMENT0);
     target(s.depth, gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
-      throw Error('Incomplete Classic render surface');
+      throw Error('Incomplete Web Client render surface');
     return s;
   } catch (error) {
     freeSurface(gl, s);
@@ -109,7 +109,7 @@ export function createSharedGl(gl, options = {}) {
     const output = canvas.id === 'draw' ? canvas.ownerDocument.getElementById('canvas') : canvas;
     if (!output || gl.canvas === output) throw Error('Missing client display');
     const screen = output.getContext('2d', {alpha:false});
-    if (!screen) throw Error('Classic needs an independent display canvas');
+    if (!screen) throw Error('SWG Web Client needs an independent display canvas');
     const token = Symbol();
     const width = () => Math.max(1, canvas.width);
     const height = () => Math.max(1, canvas.height);

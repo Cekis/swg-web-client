@@ -163,7 +163,7 @@ After [building the Web Client from source](../../native/README.md), set `EMSDK`
 
 ```sh
 export SWG_PORT_ROOT="$PWD/native"
-export SWG_SRC_TREE=$(awk '/ frozen: / {print $1}' native/build64/classic-freeze.log)
+export SWG_SRC_TREE=$(awk '/ frozen: / {print $1}' native/build64/web-freeze.log)
 bash native/app/tests/input_lane_test.sh
 ```
 

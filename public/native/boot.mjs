@@ -254,7 +254,7 @@ function bindSharedGpu(page, host, draw, config) {
       // frame and host before the first allocation, even after a tab close.
       if (sharedGpuHost(config, page) !== host || (page.document &&
           (page.document.getElementById('draw') !== draw || draw.ownerDocument !== page.document)))
-        throw Error('This Classic client no longer belongs to the active host.');
+        throw Error('This client no longer belongs to the active host.');
       const next = host.acquire(page, draw, attributes);
       try {
         if (closed || !next?.context ||
@@ -2247,7 +2247,7 @@ export async function boot(doc = document) {
   if (sharedGpu ? (Module['SWG_SHARED_GPU'] !== sharedGpu ||
       typeof Module._swg_shared_gpu_abi !== 'function' || Module._swg_shared_gpu_abi() !== 1) :
       Module._swg_shared_gpu_abi !== undefined)
-    throw Error('This Classic build does not match the selected graphics mode. Check the gateway app folder.');
+    throw Error('This Web Client build does not match the selected graphics mode. Check the gateway app folder.');
   // With signature conversions the JS allocator may return a Number even
   // though the guest uses 64-bit addresses. Keep evidence from the binary.
   const memory64 = config.memory64 === true || detectMemory64(Module);

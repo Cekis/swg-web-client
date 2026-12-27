@@ -18,7 +18,7 @@ FFP=$M/third_party/prefix-ffmpeg8; MAXMEM=4GB; W64LINK=""
 # SIGNATURE_CONVERSIONS: the page/boot code calls these exports with Number pointers, as on wasm32.
 if [ "${SWG_WASM64:-0}" = 1 ]; then
   [ -n "${GRAPHICS_STUB:-}" ] || [ -n "${TERRAIN_SET:-}" ] || {
-    echo "build-app: stopped: no graphics set. Run npm run build:classic, or set TERRAIN_SET to the output of build-graphics-set.sh." >&2
+    echo "build-app: stopped: no graphics set. Run npm run build:web, or set TERRAIN_SET to the output of build-graphics-set.sh." >&2
     exit 2
   }
   [ -d "${SWG_SET:-$M/build/current64}" ] || { echo "build-app: stopped: no published archive set (${SWG_SET:-build/current64}); run build-all.sh first" >&2; exit 2; }
