@@ -812,3 +812,12 @@ html{background:var(--bg)}
 @media (max-width:368px){.wordmark svg{display:none}.wordmark{font-size:12px}}
 .hero-text h1{max-width:12ch;text-wrap:balance}.hero-text .ruled{max-width:100%}
 @media (max-width:420px){.hero-text h1{font-size:clamp(42px,12.6vw,53px)}}
+
+@media screen and (min-width:1131px) and (max-width:1360px){.wordmark{font-size:15px;letter-spacing:.095em;gap:10px}}
+@media screen and (min-width:461px) and (max-width:620px){.wordmark{font-size:14px;letter-spacing:.07em;gap:7px}}
+@media screen and (max-width:460px){
+ .wordmark{line-height:1.17;letter-spacing:.08em;font-size:13px;gap:8px}
+ .wordmark svg{display:block;width:30px;height:30px}
+ .wordmark .brand-client{display:block;font-size:11px;letter-spacing:.16em}
+}
+@media screen and (max-width:350px){.wordmark svg{display:none}}
