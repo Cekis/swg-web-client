@@ -18,6 +18,7 @@ namespace ConfigClientAudioNamespace
 	int   s_maxCached2dSampleSize = 128 * 1024;
 	float s_obstruction = 0.6f;
 	float s_occlusion = 0.95f;
+	bool s_soundPositionOncePerFrame = true;
 	bool s_quickMixerCalls = true;
 	bool s_startSoundsTogether = true;
 }
@@ -43,6 +44,8 @@ void ConfigClientAudio::install()
 
 	s_quickMixerCalls = ConfigFile::getKeyBool("ClientAudio", "quickMixerCalls", s_quickMixerCalls);
 
+	s_soundPositionOncePerFrame = ConfigFile::getKeyBool("ClientAudio", "soundPositionOncePerFrame", s_soundPositionOncePerFrame);
+
 	ExitChain::add(ConfigClientAudio::remove, "ConfigClientAudio::remove", 0, false);
 }
 
@@ -67,6 +70,12 @@ float ConfigClientAudio::getObstruction()
 float ConfigClientAudio::getOcclusion()
 {
 	return s_occlusion;
+}
+
+//-----------------------------------------------------------------------------
+bool ConfigClientAudio::getSoundPositionOncePerFrame()
+{
+	return s_soundPositionOncePerFrame;
 }
 
 //-----------------------------------------------------------------------------

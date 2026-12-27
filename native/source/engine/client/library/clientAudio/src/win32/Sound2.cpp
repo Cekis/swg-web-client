@@ -75,6 +75,7 @@ Sound2::Sound2(SoundTemplate const *soundTemplate, SoundId const &soundId)
  , m_sampleIndex(-1)
  , m_loopCount(0)
  , m_position_w(Vector::zero)
+ , m_positionPass(0)
  , m_wasParented(false)
  , m_object(NULL)
  , m_hardPointName()
@@ -180,6 +181,7 @@ void Sound2::setPosition_w(Vector const &position_w)
 {
 	m_positionSpecified = true;
 	m_position_w = position_w;
+	m_positionPass = 0;
 }
 
 //-----------------------------------------------------------------------------
@@ -189,6 +191,7 @@ void Sound2::setObject(Object const *object)
 
 	m_positionSpecified = true;
 	m_object = object;
+	m_positionPass = 0;
 	m_wasParented = (object != NULL);
 
 	DEBUG_WARNING((object != NULL) && (object->getParentCell() == NULL), ("Attaching a sound to an object with a NULL getParentCell(). object: %s", object->getObjectTemplateName()));
@@ -202,6 +205,8 @@ void Sound2::setObject(Object const *object)
 //-----------------------------------------------------------------------------
 void Sound2::setHardPointName(char const * const hardPointName)
 {
+	m_positionPass = 0;
+
 	if (hardPointName != NULL)
 	{
 		m_hardPointName.set(hardPointName, true);
@@ -239,6 +244,18 @@ bool Sound2::isPositionSpecified() const
 //-----------------------------------------------------------------------------
 Vector Sound2::getPosition_w() const
 {
+	// Audio::alter() asks five times or more per sound, each time with a hardpoint lookup by name. Nothing moves
+	// while it runs, so the first answer holds for the whole pass.
+
+	unsigned const pass = Audio::getPositionPass();
+
+	if ((pass != 0) && (m_positionPass == pass))
+	{
+		return m_position_w;
+	}
+
+	m_positionPass = pass;
+
 	if (!isPositionSpecified())
 	{
 		// The sound is global so the position is the same as the listener

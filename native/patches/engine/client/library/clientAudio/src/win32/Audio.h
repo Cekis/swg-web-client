@@ -274,6 +274,7 @@ public:
 
 	static Object const * const   getListener();
 	static Vector const &         getListenerPosition();
+	static unsigned               getPositionPass();   // changes with every alter() pass, 0 outside of one
 	static int                    getCacheHitCount();
 	static int                    getCacheMissCount();
 	static int                    getCachedSampleCount();

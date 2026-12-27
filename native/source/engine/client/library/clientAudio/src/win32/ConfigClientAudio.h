@@ -21,6 +21,7 @@ public:
 	static int   getMaxCached2dSampleSize();
 	static float getObstruction();
 	static float getOcclusion();
+	static bool getSoundPositionOncePerFrame();
 	static bool getQuickMixerCalls();
 	static bool getStartSoundsTogether();
 

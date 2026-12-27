@@ -139,6 +139,7 @@ protected:
 private:
 
 	Vector mutable       m_position_w;
+	unsigned mutable     m_positionPass;   // the Audio::alter() pass m_position_w was worked out in, 0: none
 	CellProperty const * m_parentCell;
 
 #ifdef _DEBUG

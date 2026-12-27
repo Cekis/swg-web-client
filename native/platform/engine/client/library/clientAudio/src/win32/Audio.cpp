@@ -158,6 +158,8 @@ namespace AudioNamespace
 	float                        s_occlusion = 0.0f;
 	float                        s_obstruction = 0.0f;
 	std::string                  s_soundProvider;
+	unsigned                     s_positionPass = 0;
+	unsigned                     s_positionPassCount = 0;
 	bool                         s_debugWindow = false;
 	bool                         s_debugWindowPrioritizedSounds = false;
 	bool                         s_debugWindowQueuedSounds = false;
@@ -2167,6 +2169,18 @@ void Audio::alter(float const deltaTime, Object const *listener)
 		}
 	}
 
+	// The listener is placed and no object moves until the end of this function
+
+	if (ConfigClientAudio::getSoundPositionOncePerFrame())
+	{
+		if (++s_positionPassCount == 0)
+		{
+			++s_positionPassCount;
+		}
+
+		s_positionPass = s_positionPassCount;
+	}
+
 	{
 		NP_PROFILER_AUTO_BLOCK_DEFINE("queue existing");
 
@@ -2597,6 +2611,8 @@ void Audio::alter(float const deltaTime, Object const *listener)
 		}
 #endif // _DEBUG
 	}
+
+	s_positionPass = 0;
 
 	{
 		NP_PROFILER_AUTO_BLOCK_DEFINE("global volume fade");
@@ -4904,6 +4920,12 @@ char const *getFileError()
 Vector const &Audio::getListenerPosition()
 {
 	return s_listener.m_positionCurrent;
+}
+
+//-----------------------------------------------------------------------------
+unsigned Audio::getPositionPass()
+{
+	return s_positionPass;
 }
 
 //-----------------------------------------------------------------------------
