@@ -274,6 +274,9 @@ public:
 
 	static Object const * const   getListener();
 	static Vector const &         getListenerPosition();
+	// Long 2d sounds are read whole. Ask for one before its time comes, and it is read beside the game.
+	static void                   readAhead(CrcString const *path);
+	static bool                   isReadingAhead(CrcString const *path);
 	static unsigned               getPositionPass();   // changes with every alter() pass, 0 outside of one
 	static int                    getCacheHitCount();
 	static int                    getCacheMissCount();

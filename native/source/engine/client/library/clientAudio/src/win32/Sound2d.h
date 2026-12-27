@@ -83,6 +83,7 @@ private:
 	void  startSample();
 	void  setPlayBackRate();
 	void  setupNextSample();
+	void  readAhead();
 	void  setupStartDelay();
 	void  setupFadeIn();
 	void  setupFadeOut();
@@ -113,6 +114,8 @@ private:
 	bool                m_stoppedOutOfRange;
 	int                 m_initialPlayBackRate;
 	bool                m_sampleStarted;
+	bool                m_readAhead;   // the next sample was asked for early
+	float               m_waitForFile; // seconds background music may still wait for its file
 
 
 	IndexPool*          m_indexPool;

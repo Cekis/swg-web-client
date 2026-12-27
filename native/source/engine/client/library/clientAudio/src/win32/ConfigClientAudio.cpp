@@ -18,6 +18,8 @@ namespace ConfigClientAudioNamespace
 	int   s_maxCached2dSampleSize = 128 * 1024;
 	float s_obstruction = 0.6f;
 	float s_occlusion = 0.95f;
+	bool s_backgroundMusicWaitsForFile = false;
+	bool s_readLongSoundsAhead = true;
 	bool s_soundPositionOncePerFrame = true;
 	bool s_quickMixerCalls = true;
 	bool s_startSoundsTogether = true;
@@ -46,6 +48,10 @@ void ConfigClientAudio::install()
 
 	s_soundPositionOncePerFrame = ConfigFile::getKeyBool("ClientAudio", "soundPositionOncePerFrame", s_soundPositionOncePerFrame);
 
+	s_readLongSoundsAhead = ConfigFile::getKeyBool("ClientAudio", "readLongSoundsAhead", s_readLongSoundsAhead);
+
+	s_backgroundMusicWaitsForFile = ConfigFile::getKeyBool("ClientAudio", "backgroundMusicWaitsForFile", s_backgroundMusicWaitsForFile);
+
 	ExitChain::add(ConfigClientAudio::remove, "ConfigClientAudio::remove", 0, false);
 }
 
@@ -70,6 +76,18 @@ float ConfigClientAudio::getObstruction()
 float ConfigClientAudio::getOcclusion()
 {
 	return s_occlusion;
+}
+
+//-----------------------------------------------------------------------------
+bool ConfigClientAudio::getBackgroundMusicWaitsForFile()
+{
+	return s_backgroundMusicWaitsForFile;
+}
+
+//-----------------------------------------------------------------------------
+bool ConfigClientAudio::getReadLongSoundsAhead()
+{
+	return s_readLongSoundsAhead;
 }
 
 //-----------------------------------------------------------------------------

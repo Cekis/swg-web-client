@@ -9,6 +9,7 @@
 #include "clientAudio/Sound2d.h"
 
 #include "clientAudio/Audio.h"
+#include "clientAudio/ConfigClientAudio.h"
 #include "clientAudio/Sound2dTemplate.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/MemoryBlockManager.h"
@@ -115,6 +116,8 @@ Sound2d::Sound2d(Sound2dTemplate const *sound2dTemplate, SoundId const &soundId)
  , m_stoppedOutOfRange(false)
  , m_initialPlayBackRate(-1)
  , m_sampleStarted(false)
+ , m_readAhead(false)
+ , m_waitForFile(0.0f)
  , m_indexPool(0)
  , m_indexPoolDepth(0)
 
@@ -378,7 +381,14 @@ void Sound2d::alter(float const deltaTime)
 
 			if ((!m_sampleStarted || m_stoppedOutOfRange) && stillLooping && !m_manualFadeOutStarted)
 			{
-				startSample();
+				if ((m_waitForFile > 0.0f) && !m_stoppedOutOfRange && Audio::isReadingAhead(getSamplePath()))
+				{
+					m_waitForFile -= deltaTime;
+				}
+				else
+				{
+					startSample();
+				}
 			}
 			else
 			{
@@ -455,6 +465,21 @@ void Sound2d::alter(float const deltaTime)
 						Audio::setSampleOcclusion(m_sampleId, occlusion);
 					}
 				}
+			}
+		}
+
+		else if (is2d() && isInfiniteLooping() && !m_readAhead)
+		{
+			// Walking up to an ambience that is not heard yet. With several samples the next one is only drawn when
+			// a stopped sound starts again, so only a certain choice is asked for.
+
+			float const readAheadDistance = 25.0f;
+
+			if ((!m_stoppedOutOfRange || (getTemplate()->getSampleCount() == 1)) &&
+				(m_sampleIndex >= 0) &&
+				(getDistanceSquaredFromListener() <= sqr(getDistanceAtVolumeCutOff() + readAheadDistance)))
+			{
+				readAhead();
 			}
 		}
 
@@ -754,6 +779,7 @@ void Sound2d::stop(float const fadeOutTime, bool const stoppingOfOutOfRange)
 	// when it comes back in range we can turn the sound back on
 
 	m_stoppedOutOfRange = stoppingOfOutOfRange;
+	m_readAhead = false;
 
 	if (fadeOutTime <= 0.0f &&
 		Audio::isSampleValid(m_sampleId))
@@ -828,6 +854,37 @@ void Sound2d::reset()
 		setupFadeOut();
 		setupVolume();
 		setupPitch();
+
+		// The sample is drawn and the delay is known: a long file can be read meanwhile
+
+		m_readAhead = false;
+		m_waitForFile = 0.0f;
+
+		if (m_currentStartDelay > 0.0f)
+		{
+			readAhead();
+		}
+		else if (ConfigClientAudio::getBackgroundMusicWaitsForFile() &&
+				 (m_currentLoop <= 0) &&
+				 (getTemplate()->getSoundCategory() == Audio::SC_backGroundMusic))
+		{
+			readAhead();
+			m_waitForFile = 1.0f;
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
+void Sound2d::readAhead()
+{
+	if (!m_readAhead)
+	{
+		m_readAhead = true;
+
+		if (is2d() && (getTemplate()->getSampleCount() > 0))
+		{
+			Audio::readAhead(getSamplePath());
+		}
 	}
 }
 

@@ -88,6 +88,12 @@ namespace GameAudio
     void endStarts();
     // Unchanged settings and questions about a voice do not wait for the mixer (default on).
     void setQuickCalls(bool on);
+    // A stream read and indexed on another thread. prepareStream takes data (new unsigned char[]) in every case and
+    // returns NULL when it is not a sound; the result goes to attachStream (deleted when that returns false) or to
+    // discardStream.
+    HSTREAM prepareStream(unsigned char *data, unsigned bytes);
+    bool attachStream(HDIGDRIVER driver, HSTREAM stream);
+    void discardStream(HSTREAM stream);
 }
 
 // Shared operations for resident samples and incrementally decoded music.

@@ -11,6 +11,7 @@
 
 #include "clientAudio/AudioSampleInformation.h"
 #include "clientAudio/ConfigClientAudio.h"
+#include "LongSounds.h"
 #include "clientAudio/Sample2d.h"
 #include "clientAudio/Sample3d.h"
 #include "clientAudio/SampleStream.h"
@@ -651,18 +652,24 @@ SampleId AudioNamespace::createSampleId(Sound2 &sound)
 #ifdef SWG_MINIAUDIO
 				// Keep archive I/O off the audio callback. Only the encoded bytes
 				// are retained, PCM is decoded incrementally by the mixer.
+				HSTREAM ready = LongSounds::take(sound.getSamplePath()->getString());
+				if (ready != NULL)
+				{
+					if (GameAudio::attachStream(s_digitalDevice2d, ready))
+						sampleStream.m_stream = ready;
+				}
+				else
+				{
 				AbstractFile *file = TreeFile::open(sound.getSamplePath()->getString(), AbstractFile::PriorityAudioVideo, true);
 				if (file)
 				{
 					int const bytes = file->length();
 					byte *data = file->readEntireFileAndClose();
 					delete file;
-					HSTREAM voice = AIL_allocate_sample_handle(s_digitalDevice2d);
-					if (AIL_set_named_sample_file(voice, 0, data, bytes, 0))
+					HSTREAM voice = GameAudio::prepareStream(data, static_cast<unsigned int>(bytes));
+					if (GameAudio::attachStream(s_digitalDevice2d, voice))
 						sampleStream.m_stream = voice;
-					else
-						AIL_release_sample_handle(voice);
-					delete [] data;
+				}
 				}
 #else
 				sampleStream.m_stream = AIL_open_stream(s_digitalDevice2d, sound.getSamplePath()->getString(), 0);
@@ -1349,6 +1356,7 @@ bool Audio::install()
 
 #ifdef SWG_MINIAUDIO
 	GameAudio::setQuickCalls(ConfigClientAudio::getQuickMixerCalls());
+	LongSounds::install(ConfigClientAudio::getReadLongSoundsAhead());
 
 	s_maxDigitalMixerChannels = 64;
 	// The speaker setting picks the configuration as it does for Miles (getProviderSpec); GameAudio opens
@@ -1608,6 +1616,7 @@ void Audio::remove()
 		// Now shutdown Miles completely
 
 #ifdef SWG_MINIAUDIO
+		LongSounds::remove();
 		GameAudio::shutdown();
 		s_bufferedSoundSample = s_bufferedMusicSample = NULL;
 		s_listener.m_object = NULL;
@@ -2168,6 +2177,10 @@ void Audio::alter(float const deltaTime, Object const *listener)
 #endif
 		}
 	}
+
+#ifdef SWG_MINIAUDIO
+	LongSounds::alter(deltaTime);
+#endif
 
 	// The listener is placed and no object moves until the end of this function
 
@@ -4923,6 +4936,35 @@ Vector const &Audio::getListenerPosition()
 }
 
 //-----------------------------------------------------------------------------
+void Audio::readAhead(CrcString const *path)
+{
+#ifdef SWG_MINIAUDIO
+	if (s_installed && (path != NULL))
+	{
+		int const size = getSampleSize(path->getString());
+
+		if (size > getMaxCached2dSampleSize())
+		{
+			LongSounds::request(path->getString(), size);
+		}
+	}
+#else
+	UNREF(path);
+#endif
+}
+
+//-----------------------------------------------------------------------------
+bool Audio::isReadingAhead(CrcString const *path)
+{
+#ifdef SWG_MINIAUDIO
+	return s_installed && (path != NULL) && LongSounds::isPending(path->getString());
+#else
+	UNREF(path);
+	return false;
+#endif
+}
+
+//-----------------------------------------------------------------------------
 unsigned Audio::getPositionPass()
 {
 	return s_positionPass;
@@ -5859,3 +5901,7 @@ void Audio::stopAudioCapture()
 #endif // PRODUCTION
 
 // ============================================================================
+
+#ifdef SWG_MINIAUDIO
+#include "LongSounds.inl"   // part of this unit, so the list of built files stays as it is
+#endif

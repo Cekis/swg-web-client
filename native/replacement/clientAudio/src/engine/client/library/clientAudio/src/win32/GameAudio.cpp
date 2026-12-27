@@ -521,6 +521,7 @@ struct GameVoice
     GameEndCallback callback = nullptr;
     ma_decoder decoder{};
     void *encoded = nullptr;
+    bool encodedIsArray = false;   // from new byte[] (adopted file image), otherwise from malloc
     unsigned bytes = 0, sampleRate = 0;
     ma_uint64 length = 0, loopBegin = 0, loopEnd = 0, blockBegin = 0;
     ma_uint64 count = 0;
@@ -562,8 +563,7 @@ struct GameVoice
         if (encoded)
         {
             ma_decoder_uninit(&decoder);
-            free(encoded);
-            encoded = nullptr;
+            freeEncoded();
         }
         length = count = blockBegin = loopBegin = loopEnd = 0;
         ahead = false;
@@ -580,17 +580,39 @@ struct GameVoice
 
     ~GameVoice() { clear(); }
 
+    void freeEncoded()
+    {
+        if (encodedIsArray) delete[] static_cast<unsigned char *>(encoded);
+        else free(encoded);
+        encoded = nullptr;
+        encodedIsArray = false;
+    }
+
     bool load(const void *data, unsigned size)
     {
         clear();
         if (!data || !size || !(encoded = malloc(size)))
             return false;
         memcpy(encoded, data, size);
+        return decode(size);
+    }
+
+    // Takes a file image made with new unsigned char[], so a long sound is held once, not copied.
+    bool adopt(unsigned char *data, unsigned size)
+    {
+        clear();
+        encoded = data;
+        encodedIsArray = true;
+        if (!data || !size) { freeEncoded(); return false; }
+        return decode(size);
+    }
+
+    bool decode(unsigned size)
+    {
         ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 2, 0);
         if (ma_decoder_init_memory(encoded, size, &cfg, &decoder) != MA_SUCCESS)
         {
-            free(encoded);
-            encoded = nullptr;
+            freeEncoded();
             return false;
         }
         if (decoder.pBackendVTable == &g_ma_decoding_backend_vtable_mp3)
@@ -1880,6 +1902,26 @@ HSAMPLE AIL_allocate_sample_handle(HDIGDRIVER driver)
     driver->head = s;
     return s;
 }
+
+// A stream made ready away from the mixer's list, on any thread; the game thread attaches it. Takes data.
+HSTREAM GameAudio::prepareStream(unsigned char *data, unsigned bytes)
+{
+    GameVoice *s = new GameVoice;
+    if (s->adopt(data, bytes)) return s;
+    delete s;
+    return nullptr;
+}
+
+bool GameAudio::attachStream(HDIGDRIVER driver, HSTREAM s)
+{
+    if (!s || !driver || driver != mixer) { delete s; return false; }
+    Guard guard;
+    s->next = driver->head;
+    driver->head = s;
+    return true;
+}
+
+void GameAudio::discardStream(HSTREAM s) { delete s; }
 
 void AIL_release_sample_handle(HSAMPLE s)
 {
