@@ -321,7 +321,7 @@ int capacity(){
 static bool ownLayouts(){static bool const &on=SwgLive::keep("characterLayouts", ConfigFile::getKeyBool("ClientGraphics","characterLayouts",true));return on;}
 // part: set for indexed draws; receives the stream whose own vertex array is bound, or null for the shared one.
 bool prepare(int base,GLenum mode,Buffer**part=nullptr){
- if(!g.scene||g.lost||!g.handle||g.wire)return fail("draw","invalid scene or mode");
+ if(!g.scene||g.lost||!g.handle)return fail("draw","invalid scene");
  Buffer::sendChanges();
  // Two streams may share the ring, and rewriting one can discard the other.
  for(int i=0;i<2;i++)for(auto *b:g.streams)if(b)b->refresh();
@@ -416,11 +416,16 @@ void record(GLenum mode,int n,int copies=1){
  if(mode==GL_TRIANGLES)g.triangles+=n/3*copies;
  else if(mode==GL_TRIANGLE_STRIP||mode==GL_TRIANGLE_FAN)g.triangles+=n-2;
 }
+#include "Wireframe.inc"
 void draw(GLenum mode,int start=0,int p=-1){
  int cap=capacity(),n=p==-1?cap:elements(mode,p);
  if(!n&&p==0)return;
  if(!inRange(start,n,cap)||n<elements(mode,1)){fail("draw","vertex range");return;}
  if(!prepare(0,mode))return;
+ if(Wireframe::enabled(mode)){
+   Wireframe::edges<GLuint>(mode,nullptr,n,start,false,nullptr);
+   return;
+ }
  glDrawArrays(mode,start,n);record(mode,n);
 }
 // Set only while Instances.inc draws a run of identical objects.
@@ -476,6 +481,17 @@ void indexed(GLenum mode,int base=0,int low=0,int span=-1,int first=0,int p=-1){
  Buffer*part=nullptr;
  if(!rebase)i->refresh(); // before prepare: it may bind the main vertex array
  if(!prepare(rebase?0:base,mode,rebase?nullptr:&part))return;
+ if(Wireframe::enabled(mode)){
+   if(rebase)Wireframe::edges<GLuint>(mode,src,n,base,false,nullptr);
+   else{
+     int const copies=Wireframe::edges<GLushort>(mode,src,n,0,false,Instances::issue);
+     if(Instances::issue)Instances::drawn=copies;
+     // A retained character VAO caches its index binding. Restore the
+     // original buffer for the next solid pass and the body shading pass.
+     if(part){glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,i->name());part->layoutIndices=i->name();}
+   }
+   return;
+ }
  if(!rebase&&ClipCloud::render(mode,base,src,n)){record(mode,ClipCloud::issued);return;}
  if(rebase){
    std::vector<GLuint> ix(n);
@@ -501,6 +517,10 @@ void indexed(GLenum mode,int base=0,int low=0,int span=-1,int first=0,int p=-1){
 void quad(){
  int v=capacity();if(v<4||v%4){fail("quad","incomplete vertices");return;}
  if(!prepare(0,GL_TRIANGLES))return;
+ if(Wireframe::enabled(GL_TRIANGLES)){
+   Wireframe::edges<GLuint>(GL_TRIANGLES,nullptr,v,0,true,nullptr);
+   return;
+ }
  if(!g.quad)glGenBuffers(1,&g.quad);
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,g.quad);
  if(g.quadCount<v){

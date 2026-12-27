@@ -43,7 +43,7 @@ void prepareApi(Gl_api&a){
  };
  a.resize=resize;
  a.setWindowedMode=[](bool w){if(!w)fail("fullscreen","requires page gesture");};
- a.setFillMode=[](GlFillMode m){g.wire=m==GFM_wire;if(g.wire)fail("fill mode","wireframe unavailable");};
+ a.setFillMode=[](GlFillMode m){g.wire=m==GFM_wire;};
  a.setCullMode=setCull;
  a.setPointSize=[](real v){g.pointSize=v;};
  a.setPointSizeMax=[](real v){g.pointMax=v;};
