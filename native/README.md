@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="../docs/assets/field-guide-compact.svg">
   <img src="../docs/assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="../docs/assets/build.webp" width="100%" alt="A ship takes shape in an orbital dry dock above a sunlit planet.">
+<img src="../docs/assets/sandcrawler.webp" width="100%" alt="A weathered sandcrawler, from the mesh of its rear tracks to the plates on its bow.">
 </div>
 
 [Field guide](../docs/README.md)  /  Getting started

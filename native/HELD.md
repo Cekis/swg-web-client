@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="../docs/assets/field-guide-compact.svg">
   <img src="../docs/assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="../docs/assets/held.webp" width="100%" alt="A sealed equipment chest beside a viewport overlooking volcanic terrain.">
+<img src="../docs/assets/equipment-case.webp" width="100%" alt="A metal case with a recessed latch and a sloping lid.">
 </div>
 
 [Field guide](../docs/README.md)  /  Reference

@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="../assets/camera.webp" width="100%" alt="A forest canopy reflects in the glass of a long copper camera lens.">
+<img src="../assets/landspeeder.webp" width="100%" alt="A landspeeder in profile, with mesh lines on the left engine fading toward the cockpit.">
 </div>
 
 [Inside the port](README.md)  /  **02** of 08

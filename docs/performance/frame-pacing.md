@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="../assets/cadence.webp" width="100%" alt="A high-speed train streaks across an elevated track at dusk.">
+<img src="../assets/corvette.webp" width="100%" alt="A Corellian corvette crosses the bright rim of Tatooine.">
 </div>
 
 [Inside the port](README.md)  /  **06** of 08

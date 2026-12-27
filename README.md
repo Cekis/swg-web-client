@@ -81,7 +81,7 @@ Running `node server.js` without a configured native build starts the [separate 
 
 Run `npm test` from the checkout root before sending changes. The default suite runs without a game installation or a live server.
 
-[Architecture](docs/ARCHITECTURE-64BIT.md) · [Tests and benchmarks](docs/TESTING-AND-BENCH.md) · [Gateway isolation](docs/SECURITY-ISOLATION.md)
+[Architecture](docs/ARCHITECTURE-64BIT.md) · [Tests and benchmarks](docs/TESTING-AND-BENCH.md) · [Gateway isolation](docs/SECURITY-ISOLATION.md) · [Writing for the guide](docs/STYLE.md)
 
 ## Third-party licenses and notices
 
