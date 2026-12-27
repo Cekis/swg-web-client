@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 501" width="920" height="501" role="img" aria-labelledby="title description">
-<title id="title">One local point, two room IDs</title>
+<title id="title">Room coordinates</title>
 <desc id="description">In metres along X and Z, the same local point (2, 1) becomes (12, 21) in room 41 and (32, 21) in room 42. Both rooms face the same way. The receiver skips the update if it cannot find the room.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">MOVEMENT MESSAGES</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">X AND Z  /  METRES</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">One local point, two room IDs</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Room coordinates</text>
 <text x="32" y="116" text-anchor="start" fill="#c5c8ce" font-size="18" font-weight="450" letter-spacing="0">Both rooms line up with the world axes. Neither is rotated.</text>
 <text x="64" y="159" text-anchor="start" fill="#72ccff" font-size="20" font-weight="650" letter-spacing="0">Room ID 41</text>
 <g transform="translate(88 342) scale(0.975)">

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 563" width="400" height="563" role="img" aria-labelledby="title description">
-<title id="title">The cache must reproduce every byte</title>
+<title id="title">Cached shader output</title>
 <desc id="description">The host test translates the same assembly twice, reading its include once. The first 15 bytes of assembly.vert and cached.vert both spell #version 300 es. The test compares the complete files byte for byte.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -10,7 +10,7 @@
 <g font-family="system-ui,-apple-system,Segoe UI,sans-serif">
 <rect x="20" y="20" width="4.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="32" y="32" text-anchor="start" fill="#ffaf7a" font-size="15" font-weight="680" letter-spacing="1.65">VERTEX SHADER TEST</text>
-<text x="20" y="68" text-anchor="start" fill="#fff7ea" font-size="22" font-weight="680" letter-spacing="0">A byte-for-byte match</text>
+<text x="20" y="68" text-anchor="start" fill="#fff7ea" font-size="22" font-weight="680" letter-spacing="0">Cached shader output</text>
 <text x="20" y="101" text-anchor="start" fill="#c5c8ce" font-size="16" font-weight="450" letter-spacing="0">First 15 GLSL bytes</text>
 <circle cx="205" cy="96" r="4.5" fill="#fff7ea"/>
 <text x="216" y="101" text-anchor="start" fill="#c5c8ce" font-size="16" font-weight="450" letter-spacing="0">1</text>

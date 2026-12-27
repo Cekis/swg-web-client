@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 546" width="920" height="546" role="img" aria-labelledby="title description">
-<title id="title">What stays here and what reaches the server</title>
+<title id="title">Data destinations</title>
 <desc id="description">The folder path and layouts stay local. The game can collect a sign-in from the gateway once, within five minutes. Check the login and game servers that receive sign-in and game traffic over UDP.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">LOCAL DATA</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">START PAGE · 127.0.0.1</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">What stays here and what reaches the server</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Data destinations</text>
 <rect x="47" y="117" width="466.00" height="338" rx="12" fill="#3b586d" stroke="#99afbd"/>
 <rect x="54" y="124" width="452.00" height="324" rx="8" fill="#13171b" stroke="#385064"/>
 <path d="M29 455H531L517 465H44Z" fill="#3b586d" stroke="#99afbd" stroke-linejoin="round" stroke-width="1"/>

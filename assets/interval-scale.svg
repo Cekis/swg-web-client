@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 303" width="920" height="303" role="img" aria-labelledby="title description">
-<title id="title">51 ms spans just over three refresh intervals</title>
+<title id="title">51 ms at 60 Hz</title>
 <desc id="description">At 60 Hz, one display period is 16.67 ms. During eight seconds of forward input, the median engine interval was 16.7 ms and the maximum was 51 ms. The bars share a linear scale and start at zero.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">TIMING   /   TATOOINE</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">8 SECONDS   /   470 FRAMES</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">51 ms spans just over three refresh intervals</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">51 ms at 60 Hz</text>
 <text x="32" y="135" text-anchor="start" fill="#fff7ea" font-size="18" font-weight="580" letter-spacing="0">One refresh at 60 Hz</text>
 <text x="886" y="135" text-anchor="end" fill="#fff7ea" font-size="21" font-weight="670" letter-spacing="0">16.67 ms</text>
 <rect x="256" y="119" width="503.00" height="20" rx="4" fill="#253a50" stroke="none"/>

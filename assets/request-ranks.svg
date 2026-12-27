@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 475" width="920" height="475" role="img" aria-labelledby="title description">
-<title id="title">Why p99 can be the slowest request</title>
+<title id="title">p99 calculation</title>
 <desc id="description">Sort timed requests from fastest to slowest for each endpoint. With 40 requests, p50, p95 and p99 select ranks 20, 38 and 40. With 200, they select ranks 100, 190 and 198.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">LOOPBACK BENCHMARK</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">NATIVE BENCH   /   NEAREST RANK</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Why p99 can be the slowest request</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">p99 calculation</text>
 <text x="32" y="114" text-anchor="start" fill="#c5c8ce" font-size="18" font-weight="450" letter-spacing="0">One dot per timed request to an endpoint. Read across, then down, fastest first.</text>
 <path d="M32 137H888M32 273H888M683 159V252M683 295V452" fill="none" stroke="#385064" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
 <text x="32" y="173" text-anchor="start" fill="#fff7ea" font-size="22" font-weight="675" letter-spacing="0">40 requests</text>

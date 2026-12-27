@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 491" width="920" height="491" role="img" aria-labelledby="title description">
-<title id="title">Which copy of texture/sample.dds wins?</title>
+<title id="title">Texture search order</title>
 <desc id="description">A loose copy of texture/sample.dds in the installation wins. Without it, the priority 8 archive beats priority 4. The gateway skips a priority 5 search folder because it ranks below the top archive.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">ARCHIVE PRIORITY</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">TEXTURE LOOKUP  /  EXAMPLE</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Which copy of texture/sample.dds wins?</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Texture search order</text>
 <text x="32" y="135" text-anchor="start" fill="#72ccff" font-size="21" font-weight="660" letter-spacing="0">With a loose copy</text>
 <text x="498" y="135" text-anchor="start" fill="#ffaf7a" font-size="21" font-weight="660" letter-spacing="0">With archives alone</text>
 <path d="M460 113V402" fill="none" stroke="#385064" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />

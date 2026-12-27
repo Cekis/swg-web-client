@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 480" width="920" height="480" role="img" aria-labelledby="title description">
-<title id="title">A cache hit takes the short route</title>
+<title id="title">Archive cache lookup</title>
 <desc id="description">A game or loader read copies cached bytes straight to the caller. On a miss, adjacent blocks form ranges. A browser worker requests a range, the gateway checks the file and reads at the offset, then the worker validates the reply and fills Wasm memory before the copy.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -10,8 +10,8 @@
 <g font-family="system-ui,-apple-system,Segoe UI,sans-serif">
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">ARCHIVE READS</text>
-<text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">A TEXTURE FROM DISK TO MEMORY</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">A cache hit takes the short route</text>
+<text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">WEB CLIENT  /  TEXTURES</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Archive cache lookup</text>
 <defs>
       <linearGradient id="aqua" x1="0" x2="0" y1="0" y2="1">
         <stop stop-color="#6dd7d9"/><stop offset="1" stop-color="#25717a"/>

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 479" width="920" height="479" role="img" aria-labelledby="title description">
-<title id="title">Two sources meet in one mix</title>
+<title id="title">Audio mixing</title>
 <desc id="description">The game thread reads files and picks voices. An AudioWorklet mixes voices, reverb and queued movie audio at 22,050 Hz. The mixer resamples the combined channels to 48,000 Hz for Web Audio. The same millisecond contains more output samples.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">AUDIO THREAD</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">WEBASSEMBLY  /  WEB AUDIO</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Two sources meet in one mix</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Audio mixing</text>
 <g transform="translate(66 148) scale(0.92)">
 <path d="M-14 -19v-5q0 -6 6 -6h8" fill="none" stroke="#507489" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
 <path d="M-6 -16C-13 -22 -23 -19 -26 -9L-32 16C-33 25 -24 29 -18 21L-10 11H10L18 21C24 29 33 25 32 16L26 -9C23 -19 13 -22 6 -16Z" fill="#171f25" stroke="#72ccff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>

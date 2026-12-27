@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 790" width="400" height="790" role="img" aria-labelledby="title description">
-<title id="title">One build produces two files</title>
+<title id="title">Web Client build</title>
 <desc id="description">npm run build:web uses the C++ tree, frozen platform code, patches and compiler flags to build libraries and archives, then links and checks SwgClient.mjs and SwgClient.wasm. Run npm run web to serve both at /native/.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -9,8 +9,8 @@
 <rect width="100%" height="100%" rx="14" fill="url(#dots)"/>
 <g font-family="system-ui,-apple-system,Segoe UI,sans-serif">
 <rect x="20" y="20" width="4.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
-<text x="32" y="32" text-anchor="start" fill="#ffaf7a" font-size="15" font-weight="680" letter-spacing="1.65">BUILD AND LAUNCH</text>
-<text x="20" y="68" text-anchor="start" fill="#fff7ea" font-size="22" font-weight="680" letter-spacing="0">One build produces two files</text>
+<text x="32" y="32" text-anchor="start" fill="#ffaf7a" font-size="15" font-weight="680" letter-spacing="1.65">BUILD OUTPUTS</text>
+<text x="20" y="68" text-anchor="start" fill="#fff7ea" font-size="22" font-weight="680" letter-spacing="0">Web Client build</text>
 <text x="20" y="104" text-anchor="start" fill="#72ccff" font-size="17" font-weight="650" letter-spacing="0">npm run build:web</text>
 <path d="M247 98H377" fill="none" stroke="#385064" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
 <g transform="translate(74 168) scale(0.91)">

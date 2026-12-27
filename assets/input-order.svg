@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 453" width="920" height="453" role="img" aria-labelledby="title description">
-<title id="title">The click comes before the letter</title>
+<title id="title">Click and text events</title>
 <desc id="description">The game thread merges DirectInput clicks and Win32 text in sequence. Chat gains focus before the letter e arrives. Unhandled input continues to the ground scene and chase camera.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">INPUT ORDER</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">WEB CLIENT   /   ONE FRAME</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">The click comes before the letter</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Click and text events</text>
 <text x="32" y="126" text-anchor="start" fill="#c5c8ce" font-size="14" font-weight="650" letter-spacing="1.3">BROWSER MAIN THREAD</text>
 <text x="499" y="126" text-anchor="middle" fill="#c5c8ce" font-size="14" font-weight="650" letter-spacing="1.3">GAME THREAD</text>
 <text x="690" y="126" text-anchor="start" fill="#c5c8ce" font-size="14" font-weight="650" letter-spacing="1.3">INTERFACE</text>

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 544" width="920" height="544" role="img" aria-labelledby="title description">
-<title id="title">Three samples with the same 16.7 ms median</title>
+<title id="title">Frame time percentiles</title>
 <desc id="description">All three windows had a 16.7 ms median. The p95, p99 and maximum intervals in ms were 18.7, 21.7 and 27 idle, 18.8, 25 and 30.4 holding D, and 23.1, 27.8 and 51 holding W. The routes differed.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">FRAME INTERVALS</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">4K · 60 FPS LIMIT</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Three samples with the same 16.7 ms median</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Frame time percentiles</text>
 <text x="72" y="199" text-anchor="middle" fill="#fff7ea" font-size="19" font-weight="670" letter-spacing="0">Idle</text>
 <text x="72" y="235" text-anchor="middle" fill="#c5c8ce" font-size="18" font-weight="530" letter-spacing="0">25 s</text>
 <text x="183" y="182" text-anchor="end" fill="#99afbd" font-size="18" font-weight="620" letter-spacing="0">p95</text>

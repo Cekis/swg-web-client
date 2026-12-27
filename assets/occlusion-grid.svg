@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 460" width="920" height="460" role="img" aria-labelledby="title description">
-<title id="title">A narrow gap can keep a crate in view</title>
+<title id="title">Partial occlusion</title>
 <desc id="description">The 160 × 90 depth grid can reject a crate hidden behind a wall. If even one cell of its projected bounds may be open, the crate passes the occlusion test.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">VISIBILITY</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">160 × 90  /  OCCLUSION GRID</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">A narrow gap can keep a crate in view</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Partial occlusion</text>
 <defs><linearGradient id="room" x2="0%" y2="100%"><stop offset="0" stop-color="#16283c"/><stop offset="1" stop-color="#665246"/></linearGradient></defs>
 <defs><linearGradient id="wall" x2="0%" y2="100%"><stop offset="0" stop-color="#223f56"/><stop offset="1" stop-color="#142a3b"/></linearGradient></defs>
 <text x="32" y="116" text-anchor="start" fill="#c5c8ce" font-size="18" font-weight="450" letter-spacing="0">The grid can reject a crate only if solid geometry hides its entire projected bound.</text>

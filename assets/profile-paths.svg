@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 480" width="920" height="480" role="img" aria-labelledby="title description">
-<title id="title">Two game folders, two sets of saves</title>
+<title id="title">Profile storage</title>
 <desc id="description">Two game folders in one browser profile at the same gateway address select different IndexedDB profiles. Each name ends with the first 12 hexadecimal digits of the resolved path’s SHA-256 hash.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">SAVED SETTINGS</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">WEB CLIENT   /   INDEXEDDB</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Two game folders, two sets of saves</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Profile storage</text>
 <rect x="32" y="114" width="856.00" height="291" rx="11" fill="#0d1c2a" stroke="#35566a"/>
 <path d="M32 125q0 -11 11 -11H877q11 0 11 11V168H32Z" fill="#173245"/>
 <circle cx="50" cy="140" r="3" fill="#ffaf7a"/>

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 696" width="400" height="696" role="img" aria-labelledby="title description">
-<title id="title">One model, two levels of detail</title>
+<title id="title">Mesh selection</title>
 <desc id="description">Two example meshes represent the same shape. The game can draw the loaded 64-triangle mesh while the requested 256-triangle mesh loads. If no detail level is ready, the game can skip that object.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -10,7 +10,7 @@
 <g font-family="system-ui,-apple-system,Segoe UI,sans-serif">
 <rect x="20" y="20" width="4.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="32" y="32" text-anchor="start" fill="#ffaf7a" font-size="15" font-weight="680" letter-spacing="1.65">LEVELS OF DETAIL · EXAMPLE</text>
-<text x="20" y="68" text-anchor="start" fill="#fff7ea" font-size="22" font-weight="680" letter-spacing="0">One model, two meshes</text>
+<text x="20" y="68" text-anchor="start" fill="#fff7ea" font-size="22" font-weight="680" letter-spacing="0">Mesh selection</text>
 <text x="200" y="110" text-anchor="middle" fill="#72ccff" font-size="18" font-weight="720" letter-spacing="0">Ready now</text>
 <text x="200" y="131" text-anchor="middle" fill="#c5c8ce" font-size="16" font-weight="500" letter-spacing="0">64 triangles</text>
 <g transform="translate(200 240) scale(0.84)">

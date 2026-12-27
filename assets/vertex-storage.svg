@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 488" width="920" height="488" role="img" aria-labelledby="title description">
-<title id="title">Where a vertex update lands</title>
+<title id="title">Vertex buffer reuse</title>
 <desc id="description">Direct3D 9 appends dynamic vertices to shared storage and discards it on wrap. WebGL 2 normally gives each dynamic vertex buffer its own storage. Up to 256 names can be reused for buffers of 64 KiB or less.</desc>
 <defs>
  <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1c2023"/><stop offset="1" stop-color="#0e1012"/></linearGradient>
@@ -11,7 +11,7 @@
 <rect x="32" y="25" width="5.00" height="13" rx="2" fill="#ffaf7a" stroke="none"/>
 <text x="48" y="36" text-anchor="start" fill="#ffaf7a" font-size="14" font-weight="660" letter-spacing="2">DYNAMIC VERTICES</text>
 <text x="887" y="36" text-anchor="end" fill="#c5c8ce" font-size="13" font-weight="600" letter-spacing="2">STORAGE  /  REUSE</text>
-<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Where a vertex update lands</text>
+<text x="32" y="80" text-anchor="start" fill="#fff7ea" font-size="29" font-weight="680" letter-spacing="0">Vertex buffer reuse</text>
 <text x="34" y="135" text-anchor="start" fill="#ffaf7a" font-size="22" font-weight="660" letter-spacing="0">Direct3D 9  ·  Shared storage</text>
 <text x="34" y="164" text-anchor="start" fill="#c5c8ce" font-size="18" font-weight="450" letter-spacing="0">Append vertices and discard on wrap.</text>
 <g transform="translate(37 197) scale(0.98)" >
