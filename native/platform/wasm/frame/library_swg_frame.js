@@ -17,10 +17,9 @@
 // (logs/perf-fanout/loop/out/spec2.log). The refresh is asked for before the frame is made, so a frame that just misses
 // one continues at once and doesn't wait for another.
 //
-// Hidden page: refreshes stop, but native keeps running in the background (network, chat, crafting). The
-// page wakes the wait, and until refreshes come back each frame takes one plain trip through the event loop.
-// Native has no slower background mode: its loop keeps running and drawing, held only by Present (one per
-// refresh) and Clock::limitFrameRate. Here the hidden page is held to 60 frames a second in Present's place.
+// A hidden tab can stop getting refreshes. A visible but unfocused window can still get them.
+// In either case the renderer may omit scene draws. Keep network, sound and input alive with the
+// same interruptible 60 Hz ceiling and event-loop turn, without subscribing to background refreshes.
 //
 // Only one suspended call can exist. While it is suspended nothing calls into the game: this thread's event
 // loop has the refresh, the wake-up and Emscripten's mailbox (work that PeekMessage also runs).
@@ -28,6 +27,7 @@ addToLibrary({
   $SWGFRAME__deps: ['malloc'],
   $SWGFRAME: {
     asked: false,   // a refresh has been asked for and has not come
+    refresh: 0,     // worker RAF handle, so resume need not wait for a suspended callback
     got: null,      // resolves the wait for it
     away: false,    // refreshes have stopped
     seen: false,    // a refresh has come at least once
@@ -37,14 +37,15 @@ addToLibrary({
     quiet: false, spot: 0,   // [Direct3d9] quietFrameWait; its shared word, always 0
     late: 0, naps: 0,   // short timers: how many in a row were coarse, and how many naps there were
     last: 0,        // when the previous wait ended
-    word: 0,        // shared word the page sets: 1 = hidden
+    word: 0,        // 1 when hidden or unfocused. The same word wakes both wait paths.
+    parked: false,  // prior wait used the background clock rather than the display
     port: null, back: null,
     stats: { waits: 0, away: 0, timeouts: 0 },
 
     ask() {
       if (SWGFRAME.asked) return;
       SWGFRAME.asked = true;
-      requestAnimationFrame(() => {
+      SWGFRAME.refresh = requestAnimationFrame(() => {
         SWGFRAME.asked = SWGFRAME.away = false; SWGFRAME.seen = true;
         // Ask again at once, before this refresh event ends: the browser then stays subscribed to refreshes.
         if (SWGFRAME.got) SWGFRAME.ask();
@@ -97,8 +98,18 @@ addToLibrary({
     async wait() {
       if (!SWGFRAME.word) SWGFRAME.start();
       ++SWGFRAME.stats.waits;
-      SWGFRAME.ask();
-      if (SWGFRAME.hidden()) SWGFRAME.away = true;
+      var background = SWGFRAME.hidden();
+      if (background) {
+        SWGFRAME.away = true;
+        if (SWGFRAME.asked && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(SWGFRAME.refresh);
+          SWGFRAME.asked = false;
+        }
+      } else {
+        // A real background interval must not look like a display that stopped responding.
+        if (SWGFRAME.parked) SWGFRAME.away = false;
+        SWGFRAME.ask();
+      }
       if (!SWGFRAME.away) {
         await new Promise((r) => {
           SWGFRAME.got = r;
@@ -114,13 +125,16 @@ addToLibrary({
         // No timer here: browsers slow timers down in hidden pages. Blocking is what native's Present does,
         // and a change of the word (page shown) ends it early.
         var rest = SWGFRAME.last + 1000 / 60 - performance.now();
-        if (rest > 0) { var i = SWGFRAME.word / 4; Atomics.wait(HEAP32, i, Atomics.load(HEAP32, i), rest); }
+        var i = SWGFRAME.word / 4, state = Atomics.load(HEAP32, i);
+        if (state) background = true;  // lost focus while waiting for refresh
+        if (rest > 0 && (!background || state)) Atomics.wait(HEAP32, i, state, rest);
       }
       // Resume in a task of its own: inside the refresh event the browser would count the whole next
       // frame as part of that refresh and hold back the following one.
       await SWGFRAME.trip();
       SWGFRAME.last = performance.now();
-      return SWGFRAME.seen || SWGFRAME.hidden() ? 1 : 2;
+      SWGFRAME.parked = background;
+      return SWGFRAME.seen || background || SWGFRAME.hidden() ? 1 : 2;
     },
     // HIDDEN-01: a look at the markers while the page is hidden. The limit on unfinished pictures must hold there too:
     // nothing else slows the game down to what the card can do, and every picture too many keeps its memory. Timers
@@ -141,18 +155,29 @@ addToLibrary({
     },
   },
 
-  // Page side: tell the game thread when the page is hidden or shown.
+  // Page side. Window events avoid pausing on an ordinary focus transfer between DOM controls.
   swg_frame_js_visibility__proxy: 'async',
   swg_frame_js_visibility__sig: 'vp',
   swg_frame_js_visibility: (word) => {
     var i = Number(word) / 4;
+    var blurred = false, parked = false;
     var tell = () => {
-      // Registration can run after the worker has started waiting for its first refresh.
-      var hidden = document.visibilityState === 'hidden' ? 1 : 0;
-      if (Atomics.exchange(HEAP32, i, hidden) !== hidden) Atomics.notify(HEAP32, i);
+      // Registration may follow the first worker wait. Wake only on a real transition.
+      var pause = parked || blurred || document.visibilityState === 'hidden' ? 1 : 0;
+      if (Atomics.exchange(HEAP32, i, pause) !== pause) Atomics.notify(HEAP32, i);
     };
-    document.addEventListener('visibilitychange', tell);
-    tell();
+    var sample = () => {
+      if (typeof document.hasFocus === 'function') blurred = !document.hasFocus();
+      tell();
+    };
+    document.addEventListener('visibilitychange', sample);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('blur', () => { blurred = true; tell(); });
+      window.addEventListener('focus', () => { blurred = false; tell(); });
+      window.addEventListener('pagehide', () => { parked = true; tell(); });
+      window.addEventListener('pageshow', () => { parked = false; sample(); });
+    }
+    sample();
   },
 
   // HIDDEN-05: browsers run the timers of a hidden page as rarely as once a minute, but messages at once. So while the page is

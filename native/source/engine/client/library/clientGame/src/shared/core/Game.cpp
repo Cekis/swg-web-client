@@ -91,7 +91,7 @@
 #include "clientUserInterface/CuiLoadingManager.h"
 #ifdef __EMSCRIPTEN__
 extern "C" void swg_perf_state(int loading, int hasPos, double x, double z, char const * planet) __attribute__((weak));
-// HIDDEN-02 (draw/HiddenPause.inc in the renderer): 1 = the page is hidden, leave this picture out; the wait is already done.
+// HIDDEN-02 (draw/HiddenPause.inc): 1 = an unfocused or hidden game has already paced this round.
 extern "C" int swg_hidden_rest(int must) __attribute__((weak));
 extern "C" void swg_frame_tick(void) __attribute__((weak));   // HIDDEN-05 (wasm/frame/FrameYield.cpp): page work while the page is hidden
 #endif
@@ -1304,9 +1304,13 @@ void Game::runGameLoopOnce(bool presentToWindow, HWND hwnd, int width, int heigh
 		NP_PROFILER_NAMED_AUTO_BLOCK_TRANSFER(profilerMainLoop, "draw");
 		bool leaveOut = false;
 #ifdef __EMSCRIPTEN__
-		//-- a hidden page draws one picture a second; while loading all of them, because the world is entered by drawing it
+		// Leave the simulation, UI, streaming, upload queue and page clocks running. Only scene drawing
+		// and presenting can sleep. The first frame and loading need presentation to make progress.
 		if (&swg_hidden_rest && !presentToWindow && !isOver())
-			leaveOut = swg_hidden_rest(isSceneLoading() || CuiLoadingManager::isLoadingScreenVisible() ? 1 : 0) != 0;
+		{
+			bool const mustDraw = ms_loops == 0 || isSceneLoading() || CuiLoadingManager::isLoadingScreenVisible();
+			leaveOut = swg_hidden_rest(mustDraw ? 1 : 0) != 0;
+		}
 #endif
 		if (!leaveOut && !isOver())
 		{

@@ -1,4 +1,4 @@
-// HiddenPause.inc (HIDDEN-02): a hidden page draws at most one picture a second ([Direct3d9] hiddenPause, default on).
+// HiddenPause.inc (HIDDEN-02): skip scene draws in hidden and unfocused pages ([Direct3d9] hiddenPause, default on).
 //
 // The game asks before each picture. True: leave this one out; the wait that present() would have done is done here,
 // so the loop goes on at up to 60 rounds a second with network, game time, sound and chat, and does not spin.
@@ -9,13 +9,15 @@
 // the game never returns to the event loop. So each round reads one pixel back, which waits for the card as the copy of
 // a picture does, and then the game thread sleeps until its next round is due or the page is shown.
 static bool hiddenPause=true;
-static double hiddenDrawn=0,hiddenRound=0;
+static double hiddenRound=0;
 static void hiddenSync();   // State.inc
+static void contextEvents(); // begin() and present() normally deliver these events
 // work: what goes to the card between pictures (Demand.inc: pictures asked for, and the care for those that wait).
 static bool hiddenRest(bool must,void(*work)()){
  if(!hiddenPause||must||!swg_frame_hidden())return false;
- double const now=emscripten_get_now();
- if(now-hiddenDrawn>=1000){hiddenDrawn=now;return false;}
+ // A suspended transfer can receive a loss/restore event. Service it even without a periodic draw.
+ contextEvents();
+ if(!g.handle||g.lost||g.scene||g.target||g.lock)return false;
  work();
  if(!SwgScreen::direct){
   hiddenSync();

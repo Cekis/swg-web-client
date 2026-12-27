@@ -147,23 +147,25 @@ The [renderer](../../native/graphics/webgl/draw/State.inc#L302-L310) reads these
 | --- | ---: | --- |
 | `directPresent` | `1` | `0` prefers pixel readback |
 | `directUnfinishedFrames` | `1` | `0` waits for the latest fence, reducing overlap between CPU and GPU work |
-| `quietFrameWait` | `0` | `1` uses [asynchronous atomic waits](../../native/platform/wasm/frame/library_swg_frame.js#L178-L210) where available to reduce timer and message traffic |
-| `hiddenPause` | `1` | `0` keeps requesting draws while hidden, subject to browser throttling |
+| `quietFrameWait` | `0` | `1` uses [asynchronous atomic waits](../../native/platform/wasm/frame/library_swg_frame.js#L202-L235) where available to reduce timer and message traffic |
+| `hiddenPause` | `1` | `0` keeps requesting draws while hidden or unfocused, subject to browser throttling |
 
 </details>
 
 ## Hidden tabs
 
-Browsers can suspend refresh callbacks in a hidden tab. While hidden, Classic draws **at most one frame per second** during ordinary play. Chat, sound and network traffic continue as browser scheduling allows. The drawing limit lifts while a scene loads or the game displays a loading screen.
+By default, switching tabs or moving focus to another window suspends ordinary scene draws and presentation. A visible game window can lose focus. Click back into the game to resume. Moving between controls in the same document keeps the game active. To keep drawing in an unfocused window, set `hiddenPause=0` under `[Direct3d9]`.
+
+The [game loop](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1298-L1362) still processes input, chat, networking, sound, streaming and UI updates. The first frame, scene loads and loading screens still draw. Browser throttling or freezing a page may delay these updates.
 
 <details>
 <summary><strong>Visibility changes and background waits</strong></summary>
 
-The [visibility handler](../../native/platform/wasm/frame/library_swg_frame.js#L144-L155) registers asynchronously. Its first report can arrive during a refresh wait. An `Atomics.exchange` operation wakes the worker only when visibility changes, so an initial report that the page is visible leaves the wait intact.
+The [page handler](../../native/platform/wasm/frame/library_swg_frame.js#L158-L186) registers asynchronously. It signals a shared word on transitions into or out of the background. A visible page returning from the back-forward cache must also have focus to resume ordinary draws.
 
-A [watchdog](../../native/platform/wasm/frame/library_swg_frame.js#L97-L124) releases a stalled refresh wait after about one second. The worker then aims for a 60 Hz update loop. Showing the page can end a timed wait early. The next refresh callback restores normal pacing.
+During a [background wait](../../native/platform/wasm/frame/library_swg_frame.js#L98-L139), the worker drops its refresh subscription and keeps an interruptible update clock capped at about 60 Hz. Returning to the game wakes that wait. The next foreground wait requests a fresh refresh. The one-second watchdog still covers a stalled display.
 
-Between [draws in a hidden tab](../../native/graphics/webgl/draw/HiddenPause.inc#L15-L31), direct mode uses GPU fences to track outstanding uploads. Copy mode reads back one pixel to synchronize with the GPU and sleeps for the rest of the interval. The game requests [page and network work](../../native/platform/wasm/frame/FrameYield.cpp#L33-L46) about every 250 ms.
+[Pending uploads](../../native/graphics/webgl/draw/HiddenPause.inc) still reach the GPU. Direct mode checks fences. Copy mode synchronizes by reading one pixel. The game requests [page and network work](../../native/platform/wasm/frame/FrameYield.cpp#L33-L46) about every 250 ms. A build without the frame bridge or a failed direct suspension falls back to normal drawing.
 
 </details>
 
