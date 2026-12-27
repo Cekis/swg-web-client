@@ -358,16 +358,15 @@ test('flywheel-eval parses contiguous single-stream trailing summary blocks and 
   assert.equal(sc.gates.tests.todo, 0);
 });
 
-test('the guide describes player states and the public test command', () => {
-  const parity = readFileSync(join(REPO_ROOT, 'docs', 'PARITY.md'), 'utf8');
-  assert.doesNotMatch(parity, /wounds helper/i);
-  assert.doesNotMatch(parity, /effectiveMaxHam/);
-  assert.match(parity, /ALL_CREATURE_STATES/);
-  assert.match(parity, /decodeAllStates/);
-  assert.match(parity, /all 41 `States\.def` bits/i);
-  assert.match(parity, /Health & Action vital pools only/i);
-  assert.doesNotMatch(parity, /maps 18 creature state bits/i);
+test('state decoding preserves all 41 bits and the two active vital pools', async () => {
+  const { ALL_CREATURE_STATES, decodeAllStates } = await import('../lib/status.js');
+  const { VITAL_POOL_INDICES, ATTRIBUTES } = await import('../lib/parity/combat-state-rules.js');
+  assert.equal(Object.keys(ALL_CREATURE_STATES).length, 41);
+  assert.deepEqual(decodeAllStates((1n << 41n) - 1n).names, Object.values(ALL_CREATURE_STATES));
+  assert.deepEqual(VITAL_POOL_INDICES, [ATTRIBUTES.Health, ATTRIBUTES.Action]);
+});
 
+test('the test guide describes the public test command', () => {
   const bench = readFileSync(join(REPO_ROOT, 'docs', 'TESTING-AND-BENCH.md'), 'utf8');
   assert.match(bench, /--test-isolation=process/);
   assert.match(bench, /executes all `test\/\*\.test\.js` files/);

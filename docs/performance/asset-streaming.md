@@ -8,7 +8,7 @@ In a test folder with **64 TRE archives**, selection read **804 bytes** of the T
 
 ## Compare startup costs
 
-Median selection time fell from **84.046 ms to 0.810 ms** on this fixture. The launcher scanned the directory once and read the configuration and TOC prefix once each. It deferred the JavaScript model reader and its mesh and texture checks, which the C++ client does not need.
+Median selection time fell from **84.046 ms to 0.810 ms** on this fixture. The launcher scanned the directory once and read the configuration and TOC prefix once each. The Web Client opens meshes and textures when the game requests them.
 
 The saving was specific to startup. A separate test found no clear change in the latency of a 4 KiB transfer.
 
@@ -81,7 +81,7 @@ The timings exclude loose-file discovery for the full catalog, WebAssembly start
 <details>
 <summary><strong>From folder checks to a sealed catalog</strong></summary>
 
-1. [`GameFiles`](../../lib/game-files.js) remembers a successful native selection. An explicit recheck repeats discovery. The JavaScript model reader starts on demand through `requireAssets`.
+1. [`GameFiles`](../../lib/game-files.js) remembers a successful native selection. An explicit recheck repeats discovery.
 2. [`playerArchives`](../../lib/player-archives.js) resolves the configured search entries and TRE names in each TOC. A full launch also checks for supported loose files.
 3. For a live folder, [`buildCatalog`](../../lib/native-app.js) validates and hashes each TRE’s 36-byte header and each complete TOC. It rejects TOCs larger than 16 MiB. Both path and open descriptor must match the recorded device, inode, size, modification time and change time.
 4. [Browser startup](../../public/native/boot.mjs) uses `X-SWG-Boot` to associate settings and the manifest with the same launch. It registers archive and loose-file IDs with the WebAssembly client and seals the list before play.

@@ -245,17 +245,6 @@ The `OWN` map reserves 21 routes. Files in the build directory cannot replace th
 
 </details>
 
-## Other local endpoints
-
-The JavaScript client uses `GET/POST /api/parity`. The compiled client starts without it.
-
-<details>
-<summary><strong>Session checks and rate limits for the JavaScript client</strong></summary>
-
-The endpoint requires the active `X-World-Session`. The gateway checks JSON POSTs and rejects unsafe keys with `hasForbiddenParityKey`. More than 30 requests per session in one second trigger `429 { error: 'busy' }`.
-
-</details>
-
 ## Verify changes locally
 
 Run these checks with synthetic data from the repository root.

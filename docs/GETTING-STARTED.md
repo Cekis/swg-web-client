@@ -25,8 +25,6 @@ Log out in the game before you stop the gateway with `Ctrl+C`.
 
 On Windows, [Start Web Client.cmd](../Start%20Web%20Client.cmd) detects the build in `native-app/`. If you keep the build elsewhere, [set its path when you start the gateway](TOOLS-CLI-REFERENCE.md#build-or-start-the-web-client).
 
-Starting `node server.js` without a configured native build opens the [legacy JavaScript client](PLAYING.md#legacy-javascript-client). It supports a subset of gameplay and requires `sku0_client.toc`, its archives and a password-free account.
-
 ---
 
 [Contents](README.md) · [Build instructions →](../native/README.md)

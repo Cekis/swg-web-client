@@ -283,7 +283,6 @@ For a slow launch, [choose a check](TOOLS-CLI-REFERENCE.md) based on where the d
 | `npm run build:web` | `node native/build-web.mjs` | Compile | Compile and verify the program pair. |
 | `npm run web` | `node server.js --native-app native-app` | Server | Serve the compiled client on loopback. |
 | `npm run web:multi` | `node server.js --shared-gpu --native-app native-app-multi` | Server | Serve the shared host at `/native/multi.html`. |
-| `npm start` | `node server.js` | Server | Start the gateway. Set `SWG_NATIVE_APP` to serve a compiled build. |
 | `npm test` | `node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-concurrency=6 test/*.test.js` | Synthetic tests | Run repository tests. |
 | `npm run pins` | `node tools/generate-native-pins.mjs` | Writes sidecars | Generate or validate archive pins. |
 | `npm run native:diag` | `node tools/native-diag.mjs` | Read-only loopback | Read status and UDP counters. |

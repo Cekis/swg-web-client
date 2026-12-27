@@ -105,9 +105,8 @@ test('host/PackageClient.ps1 explicit list and folder sweep cover all static run
   assert.deepEqual(missing, [], `Unpackaged static runtime imports: ${JSON.stringify(missing)}`);
 });
 
-test('lib/parity/index.js header counts and exports stay synced with docs/PARITY.md', async () => {
+test('protocol dispatcher counts agree with the exported codecs and overlap lists', async () => {
   const indexSrc = readUtf8('lib/parity/index.js');
-  const parityDoc = readUtf8('docs/PARITY.md');
   const cov = getParityCoverageSummary();
 
   assert.equal(cov.wireMessages, PARITY_WIRE_MESSAGE_NAMES.length);
@@ -122,8 +121,8 @@ test('lib/parity/index.js header counts and exports stay synced with docs/PARITY
   assert.match(indexSrc, new RegExp(`${cov.objectTags} implemented object tags`));
   assert.match(indexSrc, new RegExp(`${cov.uiMediatorModels} SwgCui\\* state models`));
 
-  assert.match(parityDoc, new RegExp(`${cov.wireOverlapsResolved} resolved module overlaps`));
-  assert.match(parityDoc, new RegExp(`${cov.controllerOverlapsResolved} resolved overlaps`));
+  assert.equal(cov.wireOverlapsResolved, 22);
+  assert.equal(cov.controllerOverlapsResolved, 3);
 
   // Every exported UI mediator class matches UI_MEDIATOR_MODEL_NAMES.
   const uiClasses = [];

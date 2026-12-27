@@ -109,7 +109,6 @@ Read the last message before you reload. **Start page** lets you change the game
 | --- | --- |
 | The terminal asks for `npm ci --ignore-scripts` | Run that command from the repository root and restart the gateway. |
 | `Invalid --native-app directory` | Point the gateway to the folder containing [both build files](#turning-it-on). |
-| The JavaScript client opens | Stop the gateway and run `npm run web`. Plain `node server.js` needs `SWG_NATIVE_APP` to find the native build. |
 | `indices.json is invalid` | Move the optional list out of the build folder and restart the gateway. |
 
 | Game message or symptom | First step |

@@ -31,33 +31,27 @@ function runTool(relPath, args, cwd = REPO_ROOT) {
   return res;
 }
 
-test('docs/PARITY.md matches actual lib/parity/*.js file count, test suite count, and helper file list', () => {
-  const parityDoc = readFileSync(join(REPO_ROOT, 'docs/PARITY.md'), 'utf8');
-  const parityFiles = readdirSync(join(REPO_ROOT, 'lib/parity'))
-    .filter((f) => f.endsWith('.js'))
-    .sort();
-  const parityTests = readdirSync(join(REPO_ROOT, 'test'))
-    .filter((f) => f.startsWith('parity-') && f.endsWith('.test.js'))
-    .sort();
+test('the protocol library inventory matches the dispatcher', () => {
+  const modules = readdirSync(join(REPO_ROOT, 'lib/parity')).filter(f => f.endsWith('.js'));
+  const suites = readdirSync(join(REPO_ROOT, 'test')).filter(f => /^parity-.*\.test\.js$/.test(f));
+  assert.equal(modules.length, 59);
+  assert.equal(suites.length, 66);
+  for (const helper of ['protocol-simulator.js', 'world-bridge.js']) assert.ok(modules.includes(helper));
   const cov = getParityCoverageSummary();
+  assert.equal(cov.wireMessages, 250);
+  assert.equal(cov.controllerCodecs, 174);
+  assert.equal(cov.objectTags, 17);
+  assert.equal(cov.uiMediatorModels, 30);
+});
 
-  assert.match(
-    parityDoc,
-    new RegExp(`\\(${parityFiles.length} JS files, unified dispatcher \`lib/parity/index\\.js\`\\) with ${parityTests.length} corresponding unit test suites`),
-  );
-
-  // Subsystem row must list protocol-simulator.js and world-bridge.js and total 14 files.
-  const subRow = /^\| Subsystem stores, domain helpers & Tier-0 math \| (\d+) \| — \| (.+) \|$/m.exec(parityDoc);
-  assert.ok(subRow, 'Expected Subsystem stores row in docs/PARITY.md');
-  const listedHelpers = [...subRow[2].matchAll(/`([^`]+\.js)`/g)].map((m) => m[1]);
-  assert.equal(Number(subRow[1]), listedHelpers.length, 'Subsystem count must match listed helper files');
-  assert.ok(listedHelpers.includes('protocol-simulator.js'), 'docs/PARITY.md must list protocol-simulator.js');
-  assert.ok(listedHelpers.includes('world-bridge.js'), 'docs/PARITY.md must list world-bridge.js');
-
-  assert.match(parityDoc, new RegExp(`\\| ${cov.wireMessages} unique opcodes \\|`));
-  assert.match(parityDoc, new RegExp(`\\| ${cov.controllerCodecs} unique \`CM_\\*\` codes \\|`));
-  assert.match(parityDoc, new RegExp(`\\| ${cov.objectTags} object tags \\|`));
-  assert.match(parityDoc, new RegExp(`\\| ${cov.uiMediatorModels} models \\|`));
+test('the Web Client guides cover the compiled game only', () => {
+  for (const file of readdirSync(join(REPO_ROOT, 'docs')).filter(f => f.endsWith('.md'))) {
+    const text = readFileSync(join(REPO_ROOT, 'docs', file), 'utf8');
+    assert.doesNotMatch(text, /javascript[- ](?:client|gameplay)|lib\/parity\/|\/api\/parity|why-older-feature-lists-differ/i, file);
+  }
+  const support = readFileSync(join(REPO_ROOT, 'docs/PARITY.md'), 'utf8');
+  assert.match(support, /^# What the Web Client supports/m);
+  assert.match(support, /^## What automated tests cover/m);
 });
 
 test('native-repo-summary --check contract mentions OWN routes in USAGE and docs', () => {

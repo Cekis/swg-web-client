@@ -39,7 +39,7 @@ npm run build:web
 npm run web
 ```
 
-For another build directory, run `node server.js --native-app "build-output"`. Plain `npm start` runs `node server.js`, which serves the JavaScript client when no native app is configured. See [startup and game files](NATIVE.md).
+For another build directory, run `node server.js --native-app "build-output"`. See [startup and game files](NATIVE.md).
 
 ## Inspect a checkout
 

@@ -157,10 +157,11 @@ test('RT-25-14: lod.js caps tilesPerChunk <= 1024 in chunkMesh and avoids int32 
   assert.ok(withBias.length >= withoutBias.length);
 });
 
-test('RT-30-04: SECURITY-ISOLATION.md documents GET/POST /api/parity controls', () => {
-  const sec = readFileSync(new URL('../docs/SECURITY-ISOLATION.md', import.meta.url), 'utf8');
-  assert.match(sec, /GET\/POST \/api\/parity/);
-  assert.match(sec, /X-World-Session/);
-  assert.match(sec, /429 \{ error: 'busy' \}/);
-  assert.match(sec, /hasForbiddenParityKey/);
+test('RT-30-04: the parity route checks session, request rate and input keys', () => {
+  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const route = server.split("if (req.url === '/api/parity') {")[1].split("\n      }")[0];
+  assert.match(route, /req.method !== 'GET' && req.method !== 'POST'/);
+  assert.match(route, /req.headers\['x-world-session'\]/);
+  assert.match(route, /json\(429, \{ error: 'busy' \}\)/);
+  assert.match(route, /hasForbiddenParityKey\(data\)/);
 });

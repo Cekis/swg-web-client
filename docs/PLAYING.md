@@ -179,26 +179,6 @@ If the game says it’s waiting, give it a few seconds to recover. After a disco
 | **Go to the start page** after a second loss | Close other graphics-heavy tabs and programs. Try a [lower rendering resolution](#set-up-4k). |
 | The browser has switched off its graphics | Close every browser window and restart the browser. If it happens again, check graphics acceleration. |
 
-## Legacy JavaScript client
-
-If **Password** is disabled and the hint says to leave it blank, you’ve opened the JavaScript client. This happens when you run `node server.js` without a configured native build. To return to the Web Client, stop the gateway and run `npm run web`.
-
-### JavaScript client controls
-
-These shortcuts apply only to the JavaScript client. In the Web Client, [check your keymap](#controls-and-settings).
-
-The JavaScript client needs `sku0_client.toc`, its archives and a password-free account. Select a character, choose **Enter world** and use **Leave world** before closing the tab.
-
-| Key | Action |
-| --- | --- |
-| <kbd>WASD</kbd> | Move |
-| <kbd>Alt</kbd> | Switch between mouse look and the cursor |
-| <kbd>I</kbd> | Open inventory |
-| <kbd>R</kbd> | Open the target menu |
-| <kbd>Enter</kbd> | Chat |
-
-See [JavaScript gameplay support](PARITY.md) for current limits.
-
 ---
 
 [← Build the Web Client](../native/README.md) · [Contents](README.md) · [Game files →](NATIVE.md)

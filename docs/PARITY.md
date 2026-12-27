@@ -1,6 +1,6 @@
 # What the Web Client supports
 
-[Play](#what-you-can-try) · [Known limits](#where-to-expect-limits) · [Test coverage](#what-automated-tests-cover) · [Desktop comparison](#compare-with-desktop) · [JavaScript client](#why-older-feature-lists-differ)
+[Play](#what-you-can-try) · [Known limits](#where-to-expect-limits) · [Test coverage](#what-automated-tests-cover) · [Desktop comparison](#compare-with-desktop)
 
 The Web Client brings the game’s C++ interface and controls to the browser. On a compatible server you can choose a character, enter the world, move around and use the in-game menus. The browser saves your key bindings and window layouts separately for each installation.
 
@@ -53,30 +53,6 @@ These checks use synthetic files and local substitutes for the game or browser. 
 3. Include the revision, browser, operating system, window size, browser zoom and display resolution. Omit account details and game files. [Review screenshots and logs before sharing](SECURITY-ISOLATION.md#protect-sign-in-details).
 
 If you’re fixing the problem, add a [regression test](TESTING-AND-BENCH.md#run-a-focused-test) for that action and a second case that already works.
-
-## Why older feature lists differ
-
-Older feature lists and message counts describe the separate [JavaScript client](PLAYING.md#javascript-client-controls). It supports a subset of gameplay and requires a blank password. Plain `node server.js` opens it when `SWG_NATIVE_APP` is unset. Use `npm run web` to start the Web Client.
-
-<details>
-<summary><strong>How to read the JavaScript coverage counts</strong></summary>
-
-The [JavaScript library](../lib/parity/index.js) decodes messages and models game state. A decoder can pass its tests even if no screen uses its output.
-
-The offline tests cover the library (59 JS files, unified dispatcher `lib/parity/index.js`) with 66 corresponding unit test suites (`test/parity-*.test.js`).
-
-| Layer | Files | Coverage | Notes |
-| --- | ---: | --- | --- |
-| Dispatcher | 1 | — | `getParityCoverageSummary()` reports the counts below |
-| Network messages | 20 | 250 unique opcodes | 22 resolved module overlaps |
-| Object controller messages | 7 | 174 unique `CM_*` codes | 3 resolved overlaps |
-| Object snapshots and updates | 3 | 17 object tags | Initial state and changes |
-| Interface state | 4 | 30 models | Data for game windows |
-| Subsystem stores, domain helpers & Tier-0 math | 24 | — | `_bytes.js`, `combat-state-rules.js`, `gameplay-workflows.js`, `ground-kinematics.js`, `iff-format-helpers.js`, `live-bridge-orchestrator.js`, `live-character.js`, `live-combat.js`, `live-economy.js`, `live-galaxy.js`, `live-hud.js`, `live-interaction.js`, `live-space.js`, `live-world-env.js`, `protocol-simulator.js`, `radial-examine-models.js`, `space-flight-math.js`, `sui-page-model.js`, `swg-archive-codecs.js`, `terrain-flora-water.js`, `terrain-math.js`, `world-bridge.js`, `world-entity-store.js`, `world-tier0.js` |
-
-[status.js](../lib/status.js) exposes all 41 `States.def` bits through `ALL_CREATURE_STATES` and `decodeAllStates`. The older `statusOf()` returns Health, Action and Mind. The [combat rules](../lib/parity/combat-state-rules.js) use Health & Action vital pools only.
-
-</details>
 
 ---
 
