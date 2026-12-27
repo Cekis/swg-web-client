@@ -2518,7 +2518,10 @@ void Audio::alter(float const deltaTime, Object const *listener)
 
 		// Start the new queued sounds that did not get thrown out
 
-#ifndef SWG_MINIAUDIO
+#ifdef SWG_MINIAUDIO
+		if (ConfigClientAudio::getStartSoundsTogether())
+			GameAudio::beginStarts();
+#else
 		Audio::lock();
 #endif
 
@@ -2537,7 +2540,9 @@ void Audio::alter(float const deltaTime, Object const *listener)
 			}
 		}
 
-#ifndef SWG_MINIAUDIO
+#ifdef SWG_MINIAUDIO
+		GameAudio::endStarts();
+#else
 		Audio::unLock();
 #endif
 

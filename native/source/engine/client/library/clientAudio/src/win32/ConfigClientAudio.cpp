@@ -18,6 +18,7 @@ namespace ConfigClientAudioNamespace
 	int   s_maxCached2dSampleSize = 128 * 1024;
 	float s_obstruction = 0.6f;
 	float s_occlusion = 0.95f;
+	bool s_startSoundsTogether = true;
 }
 
 using namespace ConfigClientAudioNamespace;
@@ -36,6 +37,8 @@ void ConfigClientAudio::install()
 	s_maxCached2dSampleSize = 1024 * clamp(0, ConfigFile::getKeyInt("ClientAudio", "maxCached2dSampleSize", 64), 512);
 	s_obstruction = ConfigFile::getKeyFloat("ClientAudio", "obstruction", s_obstruction);
 	s_occlusion = ConfigFile::getKeyFloat("ClientAudio", "occlusion", s_occlusion);
+
+	s_startSoundsTogether = ConfigFile::getKeyBool("ClientAudio", "startSoundsTogether", s_startSoundsTogether);
 
 	ExitChain::add(ConfigClientAudio::remove, "ConfigClientAudio::remove", 0, false);
 }
@@ -61,6 +64,12 @@ float ConfigClientAudio::getObstruction()
 float ConfigClientAudio::getOcclusion()
 {
 	return s_occlusion;
+}
+
+//-----------------------------------------------------------------------------
+bool ConfigClientAudio::getStartSoundsTogether()
+{
+	return s_startSoundsTogether;
 }
 
 // ============================================================================

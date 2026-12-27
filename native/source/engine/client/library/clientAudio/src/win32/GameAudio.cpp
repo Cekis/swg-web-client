@@ -540,6 +540,7 @@ struct GameVoice
     bool autoWet = true;
     Point pos{}, velocity{};
     bool playing = false, pending = false, spatial = false;
+    bool armed = false;   // game thread only: started inside beginStarts()/endStarts(), plays from endStarts()
     Biquad filter; BiquadState filterState[2]; float filterCut = 2; int filterRate = 0; bool filtering = false;
     // AV-01: MP3 voices keep a frame index (end byte and end raw PCM frame of every MP3 frame, from one
     // header-only walk at load), so a loop wrap or position change decodes a few frames before the target
@@ -1837,6 +1838,20 @@ namespace GameAudio
     }
 }
 
+// Native holds the Miles lock while it starts the queued sounds of a frame, so they begin in the same mixing step. Loading
+// a sample here copies and indexes it, too long to keep the mixer waiting: the starts are collected instead and take
+// effect together. Game thread only.
+namespace { bool collectStarts = false; }
+void GameAudio::beginStarts() { collectStarts = true; }
+void GameAudio::endStarts()
+{
+    collectStarts = false;
+    Guard guard;
+    if (!mixer) return;
+    for (GameVoice *s = mixer->head; s; s = s->next)
+        if (s->armed) { s->armed = false; s->playing = true; }
+}
+
 HSAMPLE AIL_allocate_sample_handle(HDIGDRIVER driver)
 {
     if (!driver || driver != mixer) return nullptr;
@@ -1875,19 +1890,20 @@ void AIL_start_sample(HSAMPLE s)
     s->filterState[0] = s->filterState[1] = BiquadState();
     s->remaining = s->repeats;
     s->pending = false;
-    s->playing = true;
+    if (collectStarts && !s->playing) s->armed = true;
+    else s->playing = true;
 }
 
 void AIL_stop_sample(HSAMPLE s)
 {
     Guard guard;
-    if (s) s->playing = s->pending = false;
+    if (s) s->playing = s->pending = s->armed = false;
 }
 
 int AIL_sample_status(HSAMPLE s)
 {
     Guard guard;
-    return s && s->playing ? SMP_PLAYING : SMP_DONE;
+    return s && (s->playing || s->armed) ? SMP_PLAYING : SMP_DONE;
 }
 
 void AIL_register_EOS_callback(HSAMPLE s, GameEndCallback cb)

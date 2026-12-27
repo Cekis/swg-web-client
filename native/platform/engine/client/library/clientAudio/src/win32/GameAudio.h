@@ -83,6 +83,9 @@ namespace GameAudio
     int delay();
     void lock();
     void unlock();
+    // Sounds started between the two begin in the same mixing step (game thread only).
+    void beginStarts();
+    void endStarts();
 }
 
 // Shared operations for resident samples and incrementally decoded music.
