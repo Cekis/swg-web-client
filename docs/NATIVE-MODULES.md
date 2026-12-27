@@ -83,7 +83,7 @@ If you see `cannot seal archive catalog`, count all entries in `files` and any i
   - Functions and objects · `attachUserProfile`, `bindArchives`, `boot`, `checkLaunch`,
     `createBootTelemetry`, `displayOptions`, `hasArchiveExports`, `launchText`, `sameLaunch`,
     `screenSnapshot`
-- **Source size** · 119,822 bytes
+- **Source size** · 119,817 bytes
 
 </details>
 
@@ -441,7 +441,7 @@ Choose **Open first client** or **New client** to create a game frame. The host 
 - **Tests:** [client separation and writes](../test/shared-gl-isolation.test.js)
 
 - **Exports (1):** `createSharedGl`
-- **Source size** · 21,691 bytes
+- **Source size** · 21,704 bytes
 
 </details>
 

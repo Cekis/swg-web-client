@@ -1,4 +1,4 @@
-# Classic shared graphics tests
+# SWG Web Client shared graphics tests
 
 This fixture runs the multi-client host with synthetic WebGL2 programs. It uses the real browser-side registration checks, per-client GL state, native visibility observer, command batching, static resource hints and presentation. It has no game, archive, account, profile, UDP or gateway dependency. The generated site belongs on an isolated local test origin only.
 

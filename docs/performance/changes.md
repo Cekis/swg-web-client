@@ -160,7 +160,7 @@ The trigger axis is left pressure minus right pressure. If no controller is pres
 | Music loops | The Windows client opens a Miles stream. The Web Client indexes MP3 frames to seek close to the loop point. If seeking fails, it decodes from the start. |
 | Sound behind walls | Obstruction lowers volume. Occlusion cuts high frequencies. At a sample rate of 44.1 kHz and an occlusion value of 0.95, the cutoff is about 1,323 Hz. |
 | Audio stalls | After a 200 ms stall the mixer can advance silently by up to one second per call. A short effect can finish before you hear it. |
-| Long file reads | After waiting 250 ms for a file, the Web Client can service the network every 50 ms. The game handles messages later. |
+| Long file reads | During a file read, the Web Client can service UDP once 250 ms have elapsed since the last regular network update. Repeat calls are at least 50 ms apart. The game handles messages later. |
 | Lost connection | After an abnormal WebSocket disconnect, the relay can hold the UDP port for two seconds and buffer up to 4 MiB of replies. A normal close sends any pending disconnect immediately. |
 
 <details>

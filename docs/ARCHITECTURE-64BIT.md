@@ -192,7 +192,7 @@ The [module reference](NATIVE-MODULES.md) lists exports and tests. Use `globalTh
 | Source file | Route | Size | Exports | Role & wiring |
 | --- | --- | ---: | ---: | --- |
 | `public/native/audio-zones.mjs` | `/native/native-audio-zones.mjs` | 13,275 B | 6 | Audio parameters and footstep surfaces. Standalone. |
-| `public/native/boot.mjs` | `/native/native-boot.mjs` | 119,822 B | 10 | Host entry, launch, filesystem, relay and diagnostics. |
+| `public/native/boot.mjs` | `/native/native-boot.mjs` | 119,817 B | 10 | Host entry, launch, filesystem, relay and diagnostics. |
 | `public/native/frustum-hiz-cull.mjs` | `/native/native-frustum-hiz-cull.mjs` | 55,724 B | 39 | Frustum, depth pyramid and sort keys. Standalone. |
 | `public/native/haptics.mjs` | `/native/native-haptics.mjs` | 11,167 B | 2 | Gamepad rumble through `Module.SWGHAPTICS`. |
 | `public/native/stock.mjs` | `/native/native-stock.mjs` | 19,111 B | 3 | Stock settings and profile filters shared with Node. |
@@ -205,7 +205,7 @@ The [module reference](NATIVE-MODULES.md) lists exports and tests. Use `globalTh
 | `public/native/screenshots.mjs` | `/native/native-screenshots.mjs` | 11,835 B | 5 | Exports screenshots from `/swg/screenshots/`. |
 | `public/native/user-files.mjs` | `/native/native-user-files.mjs` | 38,501 B | 21 | Browser saves panel for `/native/#files`. |
 | `public/native/multi-host.mjs` | `/native/native-multi-host.mjs` | 22,614 B | 4 | Shared only. Manages client frames, focus and graphics sessions. |
-| `public/native/shared-gl.mjs` | `/native/native-shared-gl.mjs` | 21,691 B | 1 | Shared only. Routes WebGL 2 calls, separates render targets and presents each view. |
+| `public/native/shared-gl.mjs` | `/native/native-shared-gl.mjs` | 21,704 B | 1 | Shared only. Routes WebGL 2 calls, separates render targets and presents each view. |
 | `public/native/shared-gl-pool.mjs` | `/native/native-shared-gl-pool.mjs` | 14,252 B | 1 | Shared only. Checks static data for exact matches and tracks references. |
 | `public/native/shared-gl-state.mjs` | `/native/native-shared-gl-state.mjs` | 19,255 B | 2 | Shared only. Restores bindings and draw state when clients switch. |
 | `public/native/shared-gl-storage.mjs` | `/native/native-shared-gl-storage.mjs` | 14,169 B | 1 | Shared only. Tracks complete buffer and texture uploads for reuse. |

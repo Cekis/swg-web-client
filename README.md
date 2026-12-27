@@ -1,6 +1,6 @@
 # SWG Web Client
 
-Play Star Wars Galaxies in Chrome or Edge. The original C++ game engine runs as 64-bit WebAssembly, with WebGL 2 rendering the world in Classic graphics mode. You supply a patched SWG installation and an account on a compatible server.
+Play Star Wars Galaxies in Chrome or Edge. The original C++ game engine runs as 64-bit WebAssembly. WebGL 2 renders the world. You supply a patched SWG installation and an account on a compatible server.
 
 **[Read the documentation](docs/README.md)** · [Download the illustrated guide (ZIP)](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip)
 
