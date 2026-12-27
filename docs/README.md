@@ -26,6 +26,8 @@
 
 [**Native and web, side by side**](performance/desktop-and-web.md) · Why the desktop camera changes speed at 240 Hz and how Classic keeps the original 60 Hz feel.
 
+[**What changed in Classic**](performance/changes.md) · Look up 38 changes and defaults, from the startup worker pool to the last settings save.
+
 ### From a click to a frame
 
 1. [Run the C++ engine in a tab](performance/runtime.md)

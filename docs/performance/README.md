@@ -6,7 +6,7 @@ At **60 frames per second**, the next picture is due in **16.67 ms**. In that ti
 
 ## From input to display
 
-[Compare the desktop client and the browser](desktop-and-web.md), or follow a frame through the eight chapters.
+[Compare the desktop client and the browser](desktop-and-web.md) or [look up a change by its effect on play](changes.md). The eight chapters below follow a frame from input to display.
 
 | Chapter | What happens during play |
 | --- | --- |

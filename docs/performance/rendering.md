@@ -53,6 +53,21 @@ WebGL 2 has no polygon line mode, so Classic [draws the three edges of each tria
 
 Text and interface elements that already have screen coordinates stay filled.
 
+### Follow a shadow across a seam
+
+Three triangles meet along a seam. If the shadow builder pairs the wrong two, a thin streak of shadow can stretch across the ground.
+
+When volume shadows are in use, Classic checks which way each triangle runs along the edge. A triangle going from A to B can pair only with one going from B to A. That leaves the third edge available to complete the outline.
+
+<details>
+<summary>Why the direction of an edge matters</summary>
+
+The [desktop builder](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L1077-L1097) accepts either direction. If both faces turn toward the light, the pair can leave a gap. [Classic pairs opposite directions](../../native/source/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L1528-L1545) and [uses the lit face](../../native/source/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L2278-L2295) to orient the side of the shadow.
+
+In `[ClientObject]`, [`closedOutlines` starts on](../../native/source/engine/client/library/clientObject/src/shared/appearance/ShadowVolume.cpp#L324-L346). Allowing larger parts to cast outlines and excluding a body from its own shadow are separate options. Both start off.
+
+</details>
+
 ### Reject invisible work
 
 A doorway frames only part of the room beyond it. The game sets culling
@@ -102,6 +117,21 @@ The [primitive sorter](../../native/source/engine/client/library/clientGraphics/
 
 If the shader cannot use those transforms or the renderer must rewrite
 the indices, Classic draws each mesh separately.
+
+</details>
+
+### Move one icon by a pixel
+
+Picture three icons in a row, each eight pixels wide. The two outside icons share a shader. The middle one uses a different shader.
+
+With the icons side by side, Classic can draw the two outside icons together. **Two batches draw three icons.** Slide the last icon one pixel left over the middle one and the game keeps all three batches. The rightmost icon still lands on top.
+
+<details>
+<summary>Check the drawing order</summary>
+
+The [desktop interface](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L170-L183) flushes the current quads when the shader changes. Classic [looks back through open batches](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L57-L73) for the same shader, stopping at the first intervening overlap. [Touching edges](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L139-L156) are safe.
+
+The example uses left edges of 0, 8 and 16 pixels on one row. Change the last position to 15 to force the overlap. The [interface renderer](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L118-L141) accepts up to [16 batches or 16,384 vertices](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerBatcher.h#L36-L48) before it has to flush. [`[ClientUserInterface] joinSheets`](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiLayerRenderer.cpp#L221-L230) starts on.
 
 </details>
 
@@ -222,6 +252,7 @@ each WebGL call the renderer skips also saves a trip through JavaScript.
 <details>
 <summary>State, framebuffer, uniform and error checks</summary>
 
+- **Lights.** Two objects under the same lamps can reuse the active light list. The [desktop sorter](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1130-L1145) rebuilds that list for each call. Classic [compares the light masks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1438-L1459) first. [`skipEqualLights`](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L241-L258) starts on and the comparison resets at a phase boundary.
 - **Bindings.** Like the [desktop state cache](../../native/source/engine/client/application/Direct3d9/src/win32/Direct3d9_StateCache.cpp), the [WebGL state cache](../../native/graphics/webgl/draw/GlState.h)
   remembers bindings, viewport, masks and other state. It skips duplicates,
   answers known queries locally and asks WebGL for unknown values.
@@ -443,6 +474,19 @@ The [JavaScript bindings](../../native/platform/wasm/webgl/library_swg_webgl_vie
 keeps frequent fence creation from expanding every graphics object table.
 
 [Frame pacing, worker suspension and refresh scheduling](frame-pacing.md)
+
+</details>
+
+### Recover from a lost WebGL context
+
+A lost WebGL context invalidates the textures, buffers and programs that make up the scene. Even if the browser gives the device back, the old picture cannot simply resume.
+
+When the page reports that the game stopped, restart and sign in again. A disconnect can leave your character in the world for a few minutes.
+
+<details>
+<summary>How the page handles a graphics loss</summary>
+
+The [renderer discards device state](../../native/graphics/webgl/draw/State.inc#L44-L61) and requires a scene reload. Its [loss notification](../../native/graphics/webgl/draw/PresentBridge.inc#L114-L124) takes the page’s [stop path](../../public/native/boot.mjs#L2183-L2191). The page [remembers the time](../../public/native/boot.mjs#L1351-L1367) so a second loss within five minutes can offer more specific advice.
 
 </details>
 

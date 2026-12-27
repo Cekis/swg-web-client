@@ -25,7 +25,27 @@ At `N` FPS the loop gets about `1000 / N` milliseconds. Here, 5 ms have elapsed 
 | 120 FPS | 8.33 ms | 3.33 ms |
 | 240 FPS | 4.17 ms | 0 ms |
 
-The [client defaults](../../native/patches/game/client/application/SwgClient/src/win32/ClientMain.cpp#L222-L224) set a 60 FPS limit. The [game configuration](../../native/source/engine/shared/library/sharedFoundation/src/win32/ConfigSharedFoundation.cpp#L96-L101) can override it.
+Check the cap before comparing the two clients. The [Windows reference](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/game/client/application/SwgClient/src/win32/ClientMain.cpp#L165-L167) starts at **144 FPS**, about 6.94 ms per frame. [Classic](../../native/patches/game/client/application/SwgClient/src/win32/ClientMain.cpp#L222-L224) starts at **60 FPS**, about 16.67 ms. Both the [desktop](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedFoundation/src/win32/ConfigSharedFoundation.cpp#L91-L97) and [browser](../../native/source/engine/shared/library/sharedFoundation/src/win32/ConfigSharedFoundation.cpp#L96-L101) clients read `[SharedFoundation] frameRateLimit`. Match that setting before timing the same view.
+
+</details>
+
+### What can run past a deadline?
+
+Suppose a model takes 5 ms to create. The detail queue has a 4 ms target. The game finishes that model and checks the clock before it starts another. The extra millisecond comes out of the time left for the frame.
+
+Ground tiles follow a separate clock. So do the shader programs that Classic prepares for a later frame. Adding up the targets cannot tell you how long a picture takes.
+
+<details>
+<summary>Where each loop checks the clock</summary>
+
+| Work | When it can pause |
+| --- | --- |
+| [Model detail](../../native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L265-L290) | After each request, at 4 ms in play. Scene loading can drain the queue. |
+| [Ground tiles](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L1424-L1486) | Between groups of sibling tiles, at 1 ms in ordinary play. Initial fill and long jumps can bypass the check. |
+| [Early shader links](../../native/graphics/webgl/draw/Ahead.inc#L69-L85) | With parallel compilation, after a step. Below 400 draws in the previous frame, the target is 6 ms. Otherwise it is 1 ms. |
+| [Finished reads](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1784-L1827) | No ordinary count cap at the [default setting](../../native/source/engine/shared/library/sharedFile/src/shared/ConfigSharedFile.cpp#L39-L44). An [optional shared budget](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1129-L1164) can defer some callbacks. |
+
+The optional budget starts off. When enabled, it [estimates the next cost](../../native/source/engine/shared/library/sharedFoundation/src/shared/FrameBudget.h#L85-L123) from earlier work. A single expensive call can still run long. The [world streaming guide](world-streaming.md#finishing-background-work) covers exceptions.
 
 </details>
 

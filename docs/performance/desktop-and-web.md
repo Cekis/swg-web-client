@@ -2,7 +2,7 @@
 
 **Classic keeps the familiar 60 Hz zoom at higher update rates.** It also remembers toolbar positions across display sizes and checks for missing archives before starting the engine.
 
-Follow the Windows and browser code below, [time a single algorithm change](#run-the-same-c-on-two-targets) or [compare two live sessions](#compare-a-desktop-and-browser-session).
+[Browse 38 changes and defaults](changes.md), [time a single algorithm change](#run-the-same-c-on-two-targets) or [compare two live sessions](#compare-a-desktop-and-browser-session).
 
 [Camera timing](#keep-the-same-zoom-at-240-hz) · [Toolbar positions](#take-your-toolbar-back-to-1080p) · [Game files](#before-the-first-frame) · [Rendering](#turn-into-a-busy-street) · [C++ timings](#run-the-same-c-on-two-targets)
 

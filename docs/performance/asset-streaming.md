@@ -180,6 +180,23 @@ When sending 16 KiB or more over a socket, the gateway can send the filled porti
 
 JavaScript still copies the bytes into shared WebAssembly memory. C++ then copies them into cached blocks and the caller’s buffer.
 
+### Start loading a ship before it appears
+
+A message tells the game to put a ship in the scene. While that message waits its turn, a background thread can start looking for the ship’s template, mesh and textures in your local files.
+
+The game still handles the message in order. Only the file requests get a head start. If the queue is short, there may be little time to save.
+
+<details>
+<summary>How a message leads to a texture</summary>
+
+The [desktop queue](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp#L252-L263) stores the incoming bytes. In Classic a [queue observer](../../native/source/engine/shared/library/sharedNetwork/src/shared/NetworkHandler.cpp#L289-L300) also looks for an object creation message carrying a [template name or checksum](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L148-L212). It skips loaded templates and unknown checksums.
+
+The reader [follows names in selected files](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L257-L284), including appearances, meshes and shaders. It can queue [4,096 templates](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L50-L55) and hold eight files for inspection. It stops starting new reads when the outstanding total for queued messages reaches 24 MiB. [The last read can cross that threshold](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L374-L423).
+
+[`[ClientGame] messageReadAhead`](../../native/source/engine/client/library/clientGame/src/shared/network/MessageReadAhead.cpp#L110-L123) and [`[SharedFile] prefetchFiles`](../../native/source/engine/shared/library/sharedFile/src/shared/TreeFile.cpp#L100-L108) both start on. This reader works from incoming messages. The regular loader works from its own queue.
+
+</details>
+
 ### Check read-ahead defaults
 
 Reading ahead can shift work from play to startup. During play, Classic reserves one helper for readers already waiting.
@@ -194,14 +211,22 @@ These are the defaults in `[SharedFile]`.
 - `fetchAhead=true` and `fetchAheadStart=true` let [FetchAhead](../../native/source/engine/shared/library/sharedFile/src/shared/FetchAhead.cpp) record and replay file names. `fetchAheadMB=48` limits how much file data those saved names represent.
 - [SmallFiles](../../native/source/engine/shared/library/sharedFile/src/shared/SmallFiles.cpp) can retain selected fragments separately after ten seconds of play by default. Its limits in MiB are `smallFilesMB=64`, `animationsMB=48`, `namedFilesMB=24` and `soundsMB=0`. The client reserves none of that memory in advance.
 
+How much can the loader hold before it postpones the next listed read? The [desktop threshold](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L113-L119) is **8 MiB**. In Classic it is [**128 MiB**](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L253-L257), or [256 MiB with the optional frame budget](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1531-L1546). Files already in progress can take the total higher. The loader does not reserve that memory in advance.
+
 </details>
 
 ### Distinguish profiles from archive copies
 
 If your settings disappear after a port change, check the address in the browser. Your profile depends on both the folder and the browser origin, which includes the port. Saving the profile leaves the archives in place.
 
+Move a window several times and the client may save only its final position. A newer save for the same file replaces the one still waiting. The browser then has its own work to do before that file reaches persistent storage.
+
 <details>
 <summary><strong>IndexedDB profiles and optional archive copies</strong></summary>
+
+The [desktop interface](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L683-L695) writes the file when it saves. Classic [queues the bytes](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L729-L741). [`[SharedFile] saveLater`](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L51-L59) defaults to on in the browser. The [writer](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L154-L172) skips duplicate bytes.
+
+A file becomes eligible after [one second without another change or three seconds since the first](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L21-L26). Each [update](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L177-L201) takes the oldest eligible file. [An explicit flush](../../native/source/engine/shared/library/sharedFile/src/shared/SettingsWriter.cpp#L204-L225) can write it sooner. These timers govern the game’s file queue. IndexedDB saves run separately.
 
 [Writable files](../../native/platform/wasm/userfs/library_swg_userfs.js) live in memory under `/swg`. Classic saves changes to IndexedDB in batches and refreshes the top-level configuration files at startup. The registry has its own `/profile` mount. Profile names begin with `swg-v1-source-` and include a hash of the selected folder.
 

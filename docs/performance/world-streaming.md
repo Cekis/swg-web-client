@@ -16,12 +16,16 @@ Turn back toward the street and the game may need sharper models of shops it alr
 
 Before you can move, the loading camera turns through **16 positions**. Each step waits for the player object to exist, the terrain to settle, the file loader to go idle and three preloaders to finish.
 
+On a trip between planets, you can see the next planet’s loading screen before the old scene closes. Classic brings that page to the front for one frame while the game prepares to leave.
+
 The world snapshot lists objects, their locations, the templates that describe them and the contents of each room. Classic indexes those records for nearby searches, then prepares the templates.
 
 If the progress display seems stuck, one slow template can explain it. The game checks the clock **between templates**, so a single one can run past the allotted time.
 
 <details>
 <summary><strong>What controls the loading screen</strong></summary>
+
+The [desktop transition](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/network/GameNetwork.cpp#L480-L497) closes the existing ground scene first. With [`[ClientGame] loadingScreenFirst` enabled by default](../../native/source/engine/client/library/clientGame/src/shared/network/GameNetwork.cpp#L694-L707), Classic [asks for the destination page](../../native/source/game/client/library/swgClientUserInterface/src/shared/core/SwgCuiManager.cpp#L185-L222) first. It skips the preview if the page is unavailable, one is already visible or the interface is changing modes.
 
 The [C++ game loop runs on a worker](../../native/app/build-app.sh#L85-L92), so the page can still respond while the game waits for data. Configuration and saved graphics options can change the defaults below.
 
@@ -43,6 +47,8 @@ The [readiness checks](../../native/source/engine/client/library/clientGame/src/
 
 Out on the street, Classic checks up to **1,000 pending entries per update** by default. Each object it creates may need a template and a check of the building layout.
 
+Two buildings can share a floor plan and have entirely different contents. Once Classic has read the layout file’s checksum for the first building, it can check the second against the same number. The game still loads each room’s own objects.
+
 A newly visible room follows a separate loop. Classic checks every object in that room. The 1,000-entry limit applies only to the main loop.
 
 <details>
@@ -51,6 +57,8 @@ A newly visible room follows a separate loop. Classic checks every object in tha
 The engine divides the world into cells, including rooms. [WorldSnapshot can skip a search](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1233-L1306) if you stay in the same cell, move [less than 4 m](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L470-L481) and have no work pending.
 
 Pending deletions can force another search even if you barely move. With [`shortSearch` on by default](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L145-L164), Classic [collects candidates](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1154-L1181) from an area widened by 8 m. It can [check the same list again](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1070-L1088) while the list stays valid and you remain within 7 m of the search center.
+
+The [desktop client](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L149-L158) asks for the layout checksum each time the check applies. Classic [remembers successful reads by filename](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L172-L195), skips empty names and retries failures on the next request. [`rememberLayoutChecksums`](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L136-L139) starts on.
 
 [Main creation loop](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1371-L1415) · [Template and layout checks](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L199-L252) · [Visible interiors](../../native/source/engine/client/library/clientGame/src/shared/core/WorldSnapshot.cpp#L1451-L1484)
 
@@ -135,6 +143,19 @@ The [game loop](../../native/source/engine/client/library/clientGame/src/shared/
 
 </details>
 
+### Pick a point on a model
+
+Click a detailed object and the game may need to find which triangle lies under the pointer. A ray through empty space can rule out hundreds of faces at once.
+
+<details>
+<summary>How a collision mesh narrows the search</summary>
+
+The [desktop collision test](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L525-L573) already divides some meshes into buckets. Classic can [build bounding boxes on the first test](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L584-L620) for [groups of 16 blocks, each holding up to 16 faces](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L76-L82). Missing a full group skips 256 faces.
+
+[Buckets of 32 faces or fewer](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L643-L677) still use the direct test. A box can rule out a hit, but the game still tests the surviving triangles to decide what the ray struck. [`meshPickingBlocks`](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L770-L779) starts on.
+
+</details>
+
 ## Finishing background work
 
 Several reads can finish together. Each can trigger a callback on the game thread, where the engine acts on the result. By default, a single frame can run any number of ordinary callbacks.
@@ -148,7 +169,7 @@ Classic normally [follows dependencies and unpacks files in the background](../.
 
 The [archive reader](../../native/source/engine/shared/library/sharedFile/src/shared/FileStreamer.cpp#L154-L163) and [direct game thread reads](../../native/source/engine/shared/library/sharedFile/src/shared/FileStreamer.cpp#L330-L357) are on by default. They let requests bypass the ordinary queue, reducing competition. A missing block can still [hold up the requesting thread](../../native/platform/engine/shared/library/sharedFile/src/linux/OsFile.cpp#L992-L1028).
 
-The [callback loop](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1784-L1827) reads `asynchronousLoaderCallbacksPerFrame`. Its default of zero sets [no count limit](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1940-L1950). With the frame budget off, lower-priority work gets a [separate 4 ms allowance](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L167-L175) per callback pass.
+Both the [desktop client](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedFile/src/shared/ConfigSharedFile.cpp#L39-L44) and [Classic](../../native/source/engine/shared/library/sharedFile/src/shared/ConfigSharedFile.cpp#L39-L44) default to `asynchronousLoaderCallbacksPerFrame=0`. Zero sets [no count limit](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1940-L1950). A burst of files can finish together and leave the game thread with a long [list of callbacks](../../native/source/engine/shared/library/sharedFile/src/shared/AsynchronousLoader.cpp#L1784-L1827) before it can draw again.
 
 [`[SharedFoundation] frameBudget`](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1129-L1144) defaults to off. When enabled, it assigns targets of 4 ms during play, 8 ms for catch-up and 100 ms during loading.
 
