@@ -1346,6 +1346,8 @@ bool Audio::install()
 	s_localPurgeList.clear();
 
 #ifdef SWG_MINIAUDIO
+	GameAudio::setQuickCalls(ConfigClientAudio::getQuickMixerCalls());
+
 	s_maxDigitalMixerChannels = 64;
 	// The speaker setting picks the configuration as it does for Miles (getProviderSpec); GameAudio opens
 	// the device with that layout or folds it down, and falls back to stereo for configurations it lacks.

@@ -533,13 +533,15 @@ struct GameVoice
     float loopHead[2] = {};
     ma_uint64 loopHeadAt = ~ma_uint64(0);
     double cursor = 0;
+    std::atomic<double> shown{0};   // cursor as of the last finished bus block, for the game thread without the lock
     int rate = 0, repeats = 1, remaining = 1, sourceChannels = 1;
     float left = 1, right = 1, dry = 1, obstruction = 0, occlusion = 0;
     // Miles sample defaults (AIL_sample_3D_distances / reverb levels on a fresh handle).
     float wet = 0, exclusion = 0, lowPass = 1, minDistance = 1, maxDistance = 200;
     bool autoWet = true;
     Point pos{}, velocity{};
-    bool playing = false, pending = false, spatial = false;
+    std::atomic<bool> playing{false};   // written under the lock
+    bool pending = false, spatial = false;
     bool armed = false;   // game thread only: started inside beginStarts()/endStarts(), plays from endStarts()
     Biquad filter; BiquadState filterState[2]; float filterCut = 2; int filterRate = 0; bool filtering = false;
     // AV-01: MP3 voices keep a frame index (end byte and end raw PCM frame of every MP3 frame, from one
@@ -572,6 +574,7 @@ struct GameVoice
         mp3Index = nullptr;
         mp3Frames = 0;
         cursor = 0;
+        shown.store(0, std::memory_order_release);
         rate = bytes = sampleRate = 0;
     }
 
@@ -894,8 +897,8 @@ struct GameVoice
             if (index >= length || !fill(index))
             {
                 cursor = double(length);
-                playing = false;
                 pending = callback != nullptr;
+                playing.store(false, std::memory_order_release);
                 break;
             }
             float frac = static_cast<float>(cursor - index);
@@ -931,6 +934,7 @@ struct GameVoice
             if (sendGain != 0) send[i] += sendGain * 0.5f * (a + b);
             cursor += step;
         }
+        shown.store(cursor, std::memory_order_release);
     }
 };
 
@@ -1838,6 +1842,21 @@ namespace GameAudio
     }
 }
 
+// The game thread is the only writer of a voice's settings and of the scene's, so it may compare and read them without
+// the lock; only a changed value takes it. Without this every volume, pitch, position and muffling call of a frame
+// waits for the running mixing step, changed or not.
+namespace
+{
+    bool quickCalls = true;
+    struct ReadGuard
+    {
+        ReadGuard() : locked(!quickCalls) { if (locked) GameAudio::lock(); }
+        ~ReadGuard() { if (locked) GameAudio::unlock(); }
+        bool const locked;
+    };
+}
+void GameAudio::setQuickCalls(bool on) { quickCalls = on; }
+
 // Native holds the Miles lock while it starts the queued sounds of a frame, so they begin in the same mixing step. Loading
 // a sample here copies and indexes it, too long to keep the mixer waiting: the starts are collected instead and take
 // effect together. Game thread only.
@@ -1887,6 +1906,7 @@ void AIL_start_sample(HSAMPLE s)
     Guard guard;
     if (!s || !s->encoded) return;
     s->cursor = 0;
+    s->shown.store(0, std::memory_order_release);
     s->filterState[0] = s->filterState[1] = BiquadState();
     s->remaining = s->repeats;
     s->pending = false;
@@ -1897,12 +1917,14 @@ void AIL_start_sample(HSAMPLE s)
 void AIL_stop_sample(HSAMPLE s)
 {
     Guard guard;
-    if (s) s->playing = s->pending = s->armed = false;
+    if (!s) return;
+    s->pending = s->armed = false;
+    s->playing = false;
 }
 
 int AIL_sample_status(HSAMPLE s)
 {
-    Guard guard;
+    ReadGuard guard;
     return s && (s->playing || s->armed) ? SMP_PLAYING : SMP_DONE;
 }
 
@@ -1914,25 +1936,27 @@ void AIL_register_EOS_callback(HSAMPLE s, GameEndCallback cb)
 
 void AIL_set_sample_volume_levels(HSAMPLE s, float l, float r)
 {
+    if (quickCalls && s && s->left == l && s->right == r) return;
     Guard guard;
     if (s) { s->left = l; s->right = r; }
 }
 
 void AIL_sample_volume_levels(HSAMPLE s, float *l, float *r)
 {
-    Guard guard;
+    ReadGuard guard;
     *l = s ? s->left : 0;
     *r = s ? s->right : 0;
 }
 
 int AIL_sample_playback_rate(HSAMPLE s)
 {
-    Guard guard;
+    ReadGuard guard;
     return s ? s->rate : 0;
 }
 
 void AIL_set_sample_playback_rate(HSAMPLE s, int rate)
 {
+    if (quickCalls && s && s->rate == rate) return;
     Guard guard;
     if (s && rate > 0) s->rate = rate;
 }
@@ -1964,17 +1988,18 @@ void AIL_set_stream_loop_block(HSTREAM s, int begin, int end)
 
 void AIL_sample_ms_position(HSAMPLE s, int *total, int *current)
 {
-    Guard guard;
+    ReadGuard guard;
     *total = *current = 0;
     if (!s || !s->sampleRate) return;
     *total = int(s->length * 1000 / s->sampleRate);
-    *current = s->cursor >= s->length ? *total : int(s->cursor * 1000 / s->sampleRate);
+    double const at = s->shown.load(std::memory_order_acquire);
+    *current = at >= s->length ? *total : int(at * 1000 / s->sampleRate);
 }
 
 void AIL_set_sample_ms_position(HSAMPLE s, int ms)
 {
     Guard guard;
-    if (s && ms >= 0) s->cursor = double(ms) * s->sampleRate / 1000;
+    if (s && ms >= 0) s->shown.store(s->cursor = double(ms) * s->sampleRate / 1000, std::memory_order_release);
 }
 
 int AIL_sample_position(HSAMPLE s)
@@ -1986,36 +2011,40 @@ int AIL_sample_position(HSAMPLE s)
 void AIL_set_sample_position(HSAMPLE s, int offset)
 {
     Guard guard;
-    if (s && offset >= 0 && s->bytes) s->cursor = double(offset) * s->length / s->bytes;
+    if (s && offset >= 0 && s->bytes) s->shown.store(s->cursor = double(offset) * s->length / s->bytes, std::memory_order_release);
 }
 
 void AIL_set_sample_3D_position(HSAMPLE s, float x, float y, float z)
 {
+    if (quickCalls && s && s->spatial && s->pos.x == x && s->pos.y == y && s->pos.z == z) return;
     Guard guard;
     if (s) { s->spatial = true; s->pos = {x,y,z}; }
 }
 
 void AIL_set_sample_obstruction(HSAMPLE s, float value)
 {
+    if (quickCalls && s && s->obstruction == value) return;
     Guard guard;
     if (s) s->obstruction = value;
 }
 
 void AIL_set_sample_occlusion(HSAMPLE s, float value)
 {
+    if (quickCalls && s && s->occlusion == value) return;
     Guard guard;
     if (s) s->occlusion = value;
 }
 
 void AIL_set_sample_reverb_levels(HSAMPLE s, float dry, float wet)
 {
+    if (quickCalls && s && s->dry == dry && s->wet == wet) return;
     Guard guard;
     if (s) { s->dry = dry; s->wet = wet; }
 }
 
 void AIL_sample_reverb_levels(HSAMPLE s, float *dry, float *wet)
 {
-    Guard guard;
+    ReadGuard guard;
     *dry = s ? s->dry : 0;
     *wet = s ? s->wet : 0;
 }
@@ -2031,7 +2060,7 @@ void AIL_set_sample_3D_distances(HSAMPLE s, float maxDistance, float minDistance
 
 void AIL_sample_3D_distances(HSAMPLE s, float *maxDistance, float *minDistance, int *autoWet)
 {
-    Guard guard;
+    ReadGuard guard;
     if (maxDistance) *maxDistance = s ? s->maxDistance : 0;
     if (minDistance) *minDistance = s ? s->minDistance : 0;
     if (autoWet) *autoWet = s ? int(s->autoWet) : 0;
@@ -2039,6 +2068,7 @@ void AIL_sample_3D_distances(HSAMPLE s, float *maxDistance, float *minDistance, 
 
 void AIL_set_sample_3D_velocity_vector(HSAMPLE s, float x, float y, float z)
 {
+    if (quickCalls && s && s->velocity.x == x && s->velocity.y == y && s->velocity.z == z) return;
     Guard guard;
     if (s) s->velocity = {x,y,z};
 }
@@ -2055,8 +2085,8 @@ void AIL_set_sample_low_pass_cut_off(HSAMPLE s, float value)
     if (s) s->lowPass = value;
 }
 
-float AIL_sample_obstruction(HSAMPLE s) { Guard guard; return s ? s->obstruction : 0; }
-float AIL_sample_occlusion(HSAMPLE s) { Guard guard; return s ? s->occlusion : 0; }
+float AIL_sample_obstruction(HSAMPLE s) { ReadGuard guard; return s ? s->obstruction : 0; }
+float AIL_sample_occlusion(HSAMPLE s) { ReadGuard guard; return s ? s->occlusion : 0; }
 
 void AIL_set_listener_3D_velocity_vector(HDIGDRIVER d, float x, float y, float z)
 {

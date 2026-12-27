@@ -86,6 +86,8 @@ namespace GameAudio
     // Sounds started between the two begin in the same mixing step (game thread only).
     void beginStarts();
     void endStarts();
+    // Unchanged settings and questions about a voice do not wait for the mixer (default on).
+    void setQuickCalls(bool on);
 }
 
 // Shared operations for resident samples and incrementally decoded music.

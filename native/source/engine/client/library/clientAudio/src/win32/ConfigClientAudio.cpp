@@ -18,6 +18,7 @@ namespace ConfigClientAudioNamespace
 	int   s_maxCached2dSampleSize = 128 * 1024;
 	float s_obstruction = 0.6f;
 	float s_occlusion = 0.95f;
+	bool s_quickMixerCalls = true;
 	bool s_startSoundsTogether = true;
 }
 
@@ -39,6 +40,8 @@ void ConfigClientAudio::install()
 	s_occlusion = ConfigFile::getKeyFloat("ClientAudio", "occlusion", s_occlusion);
 
 	s_startSoundsTogether = ConfigFile::getKeyBool("ClientAudio", "startSoundsTogether", s_startSoundsTogether);
+
+	s_quickMixerCalls = ConfigFile::getKeyBool("ClientAudio", "quickMixerCalls", s_quickMixerCalls);
 
 	ExitChain::add(ConfigClientAudio::remove, "ConfigClientAudio::remove", 0, false);
 }
@@ -64,6 +67,12 @@ float ConfigClientAudio::getObstruction()
 float ConfigClientAudio::getOcclusion()
 {
 	return s_occlusion;
+}
+
+//-----------------------------------------------------------------------------
+bool ConfigClientAudio::getQuickMixerCalls()
+{
+	return s_quickMixerCalls;
 }
 
 //-----------------------------------------------------------------------------
