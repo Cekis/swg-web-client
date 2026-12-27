@@ -16,11 +16,14 @@ The address bar says `127.0.0.1` because your computer serves the page. **Your s
 
 ## Before signing in
 
-1. Start a [trusted build](../README.md) with `npm run classic`. Use the exact printed address, normally `http://127.0.0.1:8787/`.
+1. Start a [trusted build](../README.md) with `npm run classic` from the repository root. Open the address beside **SWG Web Client**, normally `http://127.0.0.1:8787/`.
 2. Choose a dedicated installation separate from the build directory. Check the path under **Game files ready**.
-3. Verify **Server address** and **Login port** with the operator, including any second address you’re asked to approve. The address bar shows the local gateway port.
+3. Verify **Server address** and **Login port** with the operator. The port in the browser’s address bar belongs to the local gateway.
+4. For a public server, enter both fields and choose **Use server for play**. Check the IP and port beside **Selected** before entering your account details.
 
-Use a computer, browser profile and extensions you trust. Other programs can contact the gateway. The start page and game share an origin, so another tab can change the selection.
+To test the address without sending account details, choose **Check server**, then **Check connection**. **Server online** confirms a reply. The gateway selects the address for play when you choose **Use server for play** or **Sign in** with both server fields filled in.
+
+Use a computer, browser profile and extensions you trust. Other programs can contact the gateway. Tabs on the same gateway share the server choice.
 
 When you finish, log out, close the tab and press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the gateway terminal.
 
@@ -32,7 +35,7 @@ When you finish, log out, close the tab and press <kbd>Ctrl</kbd> + <kbd>C</kbd>
 
 ### Classic startup files and browser profiles
 
-**Clearing the server fields can leave the previous server active.** [Restart the gateway](PLAYING.md#switch-servers) to use your installation’s login settings again. The gateway changes only the launch copy of your settings.
+**Clearing the server fields leaves a previous choice active.** To use the installation’s login settings again, [restart the gateway](PLAYING.md#switch-servers) and clear both fields on the new start page. The gateway changes only the launch copy of your settings.
 
 On the same gateway origin and browser profile, two servers using one game folder share preferences. A different folder can have its own character layouts.
 
@@ -90,7 +93,7 @@ The gateway holds one pending sign-in in memory for up to five minutes. The game
   <img src="assets/local-and-server.svg" alt="The folder path and layouts stay local. The gateway holds one sign-in in memory for up to five minutes. The game can collect it once. Check the login and game servers that receive sign-in and game traffic over UDP.">
 </picture>
 
-**For support, share the route, status and error code.** For example, `GET /native/archive/manifest` with `409 noMounts` identifies the failed step without exposing filenames.
+**For support, share the last step you reached and the error.** If you have a network log, give the route, status and error code. For example, `GET /native/archive/manifest` with `409 noMounts` identifies the failed step without exposing filenames.
 
 Keep raw network traces private. They can contain request bodies, paths and settings. Remove credentials, paths, server addresses, page tokens, IDs and chat text from shared logs and screenshots.
 
@@ -113,19 +116,24 @@ Log out, leave the gateway running and open `/native/#files` on the same origin.
 
 ## Where game traffic can go
 
-**If sign-in succeeds but the world never opens**, check the [current server choice](NATIVE-HTTP-API.md#choose-a-server). Confirm a `blocked` address with the operator before approving it. A `refused` address failed policy.
+**If your character list loads but the world never opens**, look for a second address in the game tab. The login service can direct you to another machine for the galaxy.
 
-The browser opens a local WebSocket at `/udp`. The gateway relays UDP datagrams to permitted IPv4 addresses. A hostname can trigger a DNS lookup. Every tab using this gateway shares the server choice and relay policy.
+- **“Blocked until you allow it”** — Open the start page in another tab. Verify the **Blocked game server address** with the operator before choosing **Allow game server**. Reconnect in the game tab.
+- **“That address is blocked”** — Give the operator the reason shown in the game. The start page can’t approve a refused destination.
+
+**Using the server in your game files?** On a fresh gateway, blank fields let Classic read the login address from your installation. That alone leaves the default limits in place.
 
 | Server choice | Permitted destinations |
 | --- | --- |
 | No explicit selection | Loopback and RFC 1918 private networks, plus any configured `SWG_UDP_ALLOW` entries |
 | Selected login server | Its resolved IP, eligible addresses it names and one separately approved game IP |
 
-Changing or clearing the selection discards the previous choice, learned addresses and approval.
+Choosing the login server again clears the previous approval and learned addresses. Clearing the selection does the same.
 
 <details>
 <summary><strong>Operator limits and addresses learned from the login server</strong></summary>
+
+The browser opens a local WebSocket at `/udp`. The gateway relays UDP datagrams to permitted IPv4 addresses. A hostname can trigger a DNS lookup. The [current server choice](NATIVE-HTTP-API.md#choose-a-server) reports an address awaiting approval as `blocked` and one outside the permitted destinations as `refused`.
 
 A configured `SWG_UDP_ALLOW` limits server selection, automatic approvals and manual approvals. It accepts up to 32 unique canonical IPv4 addresses or ranges from `/16` to `/32`. Invalid entries stop startup.
 
@@ -140,6 +148,8 @@ The [relay limits](NATIVE-HTTP-API.md#bounds-opcodes-and-error-semantics) includ
 </details>
 
 ## Request checks
+
+For **Invalid or expired page token**, reload the start page and check the server fields before trying again. The page token for selecting or approving an address lasts up to ten minutes.
 
 For `403 origin`, reopen the printed IPv4 loopback address. The gateway checks the exact host and port. A `localhost` bookmark can fail where `127.0.0.1` works. See the [API error guide](NATIVE-HTTP-API.md#diagnose-a-failure).
 

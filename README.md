@@ -27,6 +27,8 @@
 
 [Set up 4K](docs/PLAYING.md#set-up-4k)  ·  [Change servers](docs/PLAYING.md#switch-servers)  ·  [Fix a launch](docs/NATIVE.md#troubleshooting)
 
+**[Download the HTML field guide](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip)** · Unpack the ZIP and open `index.html` to search and read offline.
+
 ## Build Classic
 
 Use **Linux or WSL2** with a case-sensitive filesystem. Keep spaces out of the checkout and SDK paths. You can build and test before you have game files.

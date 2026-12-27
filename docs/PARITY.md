@@ -21,26 +21,26 @@
 
 ## What you can try
 
-[Build Classic](../native/README.md) once. Run `npm run classic` and open the printed address in Chrome or Edge. The client needs shared 64-bit WebAssembly memory (Memory64) and WebGL 2.
+[Build Classic](../native/README.md) once. Run `npm run classic` from the repository root. In Chrome or Edge, open the link beside **SWG Web Client**. Classic needs shared 64-bit WebAssembly memory (Memory64) and WebGL 2.
 
-1. **Choose the folder containing `client.cfg`.** Classic follows local includes and the archives they name, including [patches with server-specific filenames](NATIVE.md).
-2. **Connect.** Enter the server address and login port. On a fresh gateway, leave both blank to use the installation’s settings, usually in `login.cfg`. Select **Sign in** to open `/native/`. If the server accepts the client, choose a character to enter the world.
-3. **Adjust the display.** Classic supports a 3840 × 2160 layout and in-game graphics controls. The browser keeps settings separately for each installation. Use **Change folder** to switch.
+1. Select **Choose client folder**. Find the folder containing `client.cfg` and choose **Use folder**. Classic follows local includes and the archives they name, including [patches with server-specific filenames](NATIVE.md).
+2. For a public server, enter its address and UDP login port even if they appear in `login.cfg`. On a fresh gateway, blank fields use the installation’s settings under the [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go).
+3. Select **Sign in** to open `/native/`. Once you reach character selection, choose a character. Wait for the world to appear, then open your inventory and walk a few steps.
 
-See the [player guide](PLAYING.md) for sign-in, controls and troubleshooting.
+Use the [player guide](PLAYING.md) to adjust controls and graphics or [set up a 3840 × 2160 display](PLAYING.md#set-up-4k). The browser keeps settings separately for each installation. **Change folder** switches installations.
 
 ## Where to expect limits
 
-| What you see | What it confirms |
+| What you see | What to check next |
 | --- | --- |
-| **Game files ready** | The selected folder passed its checks. |
-| **Server online** after **Check connection** | The login service replied. |
-| Character selection | The server supplied a character list. |
+| **Game files ready** | The folder passed its first check. If launch stops, [look up the message](NATIVE.md#troubleshooting). |
+| **Server online** after **Check connection** | The login service replied without checking your account. [Sign in](PLAYING.md#server-and-sign-in) to see your characters. |
+| Character selection | The server supplied a character list. If the world never opens, check for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
 
-World entry depends on the server’s protocol, the game data and the connection to the galaxy. **Combat, crafting and space flight** each need a separate play check on your server.
+The galaxy can use a different address from the login service. World entry depends on that connection, your game data and the server’s protocol. **Combat, crafting and space flight** each need a separate play check on your server.
 
 - **Voice** and **Card Game** are disabled. Your game files can still show their menu entries.
-- **Missing surfaces or effects** can indicate a failed [shader translation](../native/graphics/webgl/README.md). Classic logs the vertex program and skips the affected draw.
+- **Missing surfaces or effects** can indicate a failed [shader translation](../native/graphics/webgl/README.md). Look for `VERTEX PROGRAM NOT UNDERSTOOD` in the browser console. Classic skips the affected draw.
 
 ## What automated tests cover
 
@@ -57,9 +57,10 @@ These checks use synthetic data or stand-ins. They need no installation or game 
 ### Compare with desktop
 
 1. **Match the scene.** Use the same server, files, character, location, camera and settings. Log out between sessions.
-2. **Repeat one action.** Record the first difference. Report character selection and world entry separately.
-3. **Describe the setup.** Include the revision, browser, operating system, window size, zoom and display resolution. Leave account details and game files out of the report.
-4. **Cover both cases.** Add a [regression test](TESTING-AND-BENCH.md#run-a-focused-test) for the failure and a case that already works.
+2. **Repeat one action.** Walk through the same doorway or open the same inventory window. Record the first difference. Report character selection and world entry separately.
+3. **Describe the setup.** Include the revision, browser, operating system, window size, zoom and display resolution. Leave account details and game files out of the report. [Check screenshots and logs before sharing](SECURITY-ISOLATION.md#protect-sign-in-details).
+
+**Contributing a fix?** Add a [regression test](TESTING-AND-BENCH.md#run-a-focused-test) for the failure and a case that already works.
 
 ## Why older feature lists differ
 

@@ -14,29 +14,35 @@
 
 ## Start Classic
 
-[Build Classic from source](../native/README.md) once. Each time you play, start the local gateway from the checkout root.
+[Build Classic from source](../native/README.md) once. Each time you play, start the local gateway from the folder containing `server.js`.
 
 ```sh
 npm run classic
 ```
 
-In **Chrome or Edge**, open the address the terminal prints, usually `http://127.0.0.1:8787/`. Leave the terminal open.
+In Chrome or Edge, open the link beside **SWG Web Client**, usually `http://127.0.0.1:8787/`. Leave the terminal open.
 
-**Returning player?** Check the path under **Game files ready**, confirm the server and [sign in](#server-and-sign-in).
+On your first visit, [choose your game folder](#game-files) to reveal the account fields. Already see **Game files ready**? Check the path underneath and [sign in](#server-and-sign-in).
 
 **To stop**, log out in the game. Once logout finishes, press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal.
 
 ## Game files
 
-Classic reads your local SWG installation. Use your server’s launcher to install patches. Keep separate folders for servers with different patches.
+Patch your SWG installation with your server’s launcher, then close it. Keep different patch sets in separate folders.
 
 ![First launch in the browser. Choose client folder sits under Locate your game files, below the address and port.](assets/launcher.webp)
 
-1. Select **Choose client folder**. Look for `client.cfg` and the game archives in the same folder.
-2. On Windows, browse from **This PC** or paste the full path into **Folder path**. On Linux or macOS, paste an absolute path such as `/Games/SWG`.
-3. Select **Use folder**. When **Game files ready** appears, check the path underneath.
+Select **Choose client folder**. Find the folder containing `client.cfg` and the game archives.
 
-The gateway remembers the folder in `game-folders.json`. Use **Change folder** to switch without rebuilding. If a check fails, verify which folder is still selected.
+| Where the gateway runs | **Folder path** example |
+| --- | --- |
+| Windows | Browse from **This PC** or paste `C:\Games\SWG` |
+| WSL2 | `/mnt/c/Games/SWG` if the C drive mounts at `/mnt/c` |
+| Linux or macOS | An absolute path such as `/Games/SWG` |
+
+Press <kbd>Enter</kbd> to browse. Select **Use folder** to check the archives. Verify the path under **Game files ready**. A failed change can leave the previous folder active.
+
+The gateway normally saves this choice in `game-folders.json`. Use **Change folder** to switch without rebuilding.
 
 <details>
 <summary><strong>Which files does Classic read?</strong></summary>
@@ -49,11 +55,11 @@ Classic follows `client.cfg`, its local `.cfg` and `.inc` includes, and the `.tr
 
 Check **Server address** and **Login port** before entering your account details. The port in the browser’s address bar belongs to the gateway.
 
-- **Use your game files.** On a fresh gateway, clear both fields. Classic reads the settings included by `client.cfg`, usually `login.cfg`.
-- **Choose a server.** Enter its hostname or IPv4 address and UDP login port. Select **Use server for play** to apply it now or let **Sign in** do it.
+- **Public server.** Enter its hostname or IPv4 address and UDP login port. Select **Use server for play** to see the chosen IP and port, or let **Sign in** apply them. Enter both fields even if your files name that server.
+- **Local server.** On a fresh gateway, leave both fields blank to read the settings included by `client.cfg`, usually `login.cfg`. The [default connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go) apply.
 
 > [!IMPORTANT]
-> **Clearing the fields keeps the previous server active.** If you already chose a server, [restart the gateway](#switch-servers) to use the one in your game files.
+> **Clearing the fields keeps the previous server active.** All tabs on this gateway share that choice. [Restart the gateway](#switch-servers) to return to the server in your game files.
 
 | Sign-in method | **Account name** | **Password** |
 | --- | --- | --- |
@@ -65,10 +71,10 @@ Select **Sign in**. Classic opens at `/native/`. Finish signing in if prompted, 
 
 ### Switch servers
 
-Log out and return to the start page. Check the path under **Game files ready**. If the next server uses different patches, choose **Change folder** first.
+Log out and return to the start page. If the next server uses different patches, choose **Change folder** first.
 
-- **To switch by address**, enter the new address and login port, then sign in.
-- **To return to your installation’s settings**, stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> and run `npm run classic` again. Reopen the start page, clear both server fields and sign in. Your `login.cfg` stays unchanged.
+- **New address** — Enter the new address and login port, then sign in.
+- **Installation settings** — Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal and run `npm run classic` again. Reopen the start page, clear both server fields and sign in. Your `login.cfg` stays unchanged.
 
 ## Controls and settings
 
@@ -79,7 +85,7 @@ Open **Options** or type `/ui action options` in chat. Classic uses the key bind
 | In Options | What you can change |
 | --- | --- |
 | **Keymap** | Movement, inventory and chat shortcuts |
-| **Controls** | Mouse sensitivity and inverted look |
+| **Controls** | Mouse sensitivity, inverted look and zoom speed |
 | **Graphics** | View distance, field of view and character detail |
 | **Terrain** | Grass and shrub distance |
 | **Sound** | Music and effects volume |
@@ -90,14 +96,14 @@ If busy scenes feel slow, try lowering view distance in **Graphics** first.
 
 ### Set up 4K
 
-Resizing the browser scales the picture. To render at **3840 × 2160**, close the game and back up your display settings.
+Resizing the browser scales the picture. To render at **3840 × 2160**, log out, close the game and back up your display settings.
 
 <picture>
   <source media="(max-width: 650px)" srcset="assets/render-size-compact.svg">
   <img src="assets/render-size.svg" alt="The same landscape appears at 3840 × 2160 and in a browser area of 1920 × 1080 CSS pixels. The window scales the image to half the width and height while the game still renders at 4K.">
 </picture>
 
-Open a file that `client.cfg` already includes, such as `user.cfg`. Set these values in the matching sections.
+Open a file that `client.cfg` already includes, such as `user.cfg`. Update these values in the matching sections.
 
 ```ini
 [ClientGraphics]
@@ -108,26 +114,30 @@ screenHeight=2160
 uiScalingFactor=2.0
 ```
 
-Relaunch Classic. A scale of `2.0` gives menus roughly the same relative size as `1.0` at 1920 × 1080. If nothing changes, check for overrides in later settings files.
+Relaunch Classic. A scale of `2.0` keeps menus roughly the same relative size as `1.0` at 1920 × 1080. If nothing changes, check for overrides in later files.
+
+**Choose the resolution before arranging windows.** Changing it can reset window positions. To revert, restore your backup and relaunch.
 
 ## Saved profiles
 
-**Missing a toolbar after switching folders?** Classic keeps separate options and character layouts for each installation. Before importing a backup, check the browser profile, gateway address and port, and game folder.
+**Missing your layout?** Check the browser profile, gateway address and port, and game folder. Each installation has its own saves. Check the account, galaxy and character too.
 
 ### Back up or import settings
 
 Log out and leave the gateway running. Open `/native/#files` in a new tab on the same gateway, for example `http://127.0.0.1:8787/native/#files`. Look for **Profile & user files**.
 
-**To back up a file**, select it and choose **Download** before clearing browser site data.
+**Back up before clearing browser site data.** Look under **Other** for character layouts (`.uis`). Select a file, note its path and choose **Download**. The download saves the file alone.
+
+If the list shows `profiles/player/galaxy/123.uis`, save `123.uis` under `profiles/player/galaxy/` in your backup. Match your own path exactly.
 
 **To restore settings**, choose **Import profile folder**.
 
 | What to bring over | Folder to select |
 | --- | --- |
 | Character settings | `profiles` |
-| Machine options too | The folder containing both `profiles/` and `local_machine_options.iff` or its `.bak` backup |
+| Machine options too | The parent of `profiles/` containing `local_machine_options.iff` or its `.bak` backup |
 
-Check the **Ready to import** count. If it’s above zero, choose **Import selected folder** and wait for the **Imported** count. Classic keeps newer browser copies.
+If **Ready to import** shows zero, [check the folder and skipped files](NATIVE.md#profile-layout-and-launch-arguments). Otherwise choose **Import selected folder** and wait for the **Imported** count. Classic keeps newer browser copies.
 
 Choose **Continue to game** when you’re done. Startup settings still come from the selected installation.
 
@@ -135,7 +145,9 @@ Choose **Continue to game** when you’re done. Startup settings still come from
 
 ### Game files are missing or sign-in is disabled
 
-Check the displayed path. Reconnect the drive or repair the installation with your server’s launcher, then choose **Check again**. See [how Classic finds game files](NATIVE.md).
+- **Locate your game files** — Reconnect the drive or [choose the installation](#game-files).
+- **Game files missing** — Repair the listed files with the launcher, close it and select **Check again**.
+- **Game files ready** — If the game stops, [check the launch message](NATIVE.md).
 
 ### The server doesn’t respond
 
@@ -145,7 +157,11 @@ Enter the server address and login port. At the top of the page, select **Check 
 
 ### The gateway blocked a game server address
 
-Open the start page in another tab. Verify the displayed address with your server operator before choosing **Allow game server**, then reconnect.
+1. Keep the game open. Visit the start page in a second tab.
+2. Verify the **Blocked game server address** with the operator before selecting **Allow game server**.
+3. Reconnect in the game tab. Selecting the login server again clears the approval.
+
+No approval button? [Check the connection limits](SECURITY-ISOLATION.md#where-game-traffic-can-go) with the operator.
 
 ### Classic asks you to sign in again
 
@@ -153,7 +169,7 @@ After a reload or failed sign-in, enter your credentials on the game’s own scr
 
 ### A window is off screen
 
-To reset your character’s **window positions and sizes**, enter `/ui hudReset` in chat. Disconnect and reconnect to apply the reset.
+If you just changed resolution, try the previous setting first. To reset your character’s **window positions and sizes**, enter `/ui hudReset` in chat. Disconnect and reconnect to apply the reset.
 
 ### The browser reports a Memory64 or isolation error
 
@@ -161,7 +177,13 @@ Use an up-to-date Chrome or Edge browser. Open the exact address printed by the 
 
 ### The browser lost the graphics card
 
-Choose **Restart the game** and sign in again. If it happens again within a few minutes, choose **Go to the start page**. Close other graphics-heavy tabs or programs and try a lower rendering resolution.
+If the game says it’s waiting, give it a few seconds. After a disconnect, your character may stay in the world for a few minutes.
+
+| What appears | What to do |
+| --- | --- |
+| **Restart the game** | Select it, sign in again and choose your character. |
+| **Go to the start page** after a second loss | Close other graphics-heavy tabs and programs. Try a [lower rendering resolution](#set-up-4k). |
+| The browser has switched off its graphics | Close every browser window and restart the browser. If it recurs, check graphics acceleration. |
 
 ## Legacy JavaScript client
 
