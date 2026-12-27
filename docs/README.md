@@ -8,37 +8,61 @@
 
 # Contents
 
-[**Build Classic**](../native/README.md#toolchain)  ·  [Start the game](PLAYING.md)  ·  [Fix a launch](NATIVE.md#troubleshooting)  ·  [Inside the port](performance/README.md)
+[**Build Classic**](../native/README.md#toolchain)  ·  [Play](PLAYING.md)  ·  [Inside the port](#inside-the-port)  ·  [Developer reference](#reference)
 
 ## Getting started
 
-**First time here?** [Build the web client](../README.md#build-classic) and [choose the folder](PLAYING.md#game-files) your server’s launcher keeps up to date. On later visits, run `npm run classic`.
+**First visit**  [Build the C++ game](../README.md#build-classic), [choose your game folder](PLAYING.md#game-files) and [sign in](PLAYING.md#server-and-sign-in). On later visits, run `npm run classic`.
 
-| I want to… | Open |
+**Set up your screen**  [Choose 4K](PLAYING.md#set-up-4k) · [Adjust controls](PLAYING.md#controls-and-settings) · [Recover a missing window](PLAYING.md#a-window-is-off-screen)
+
+**Move to another server**  [Switch servers](PLAYING.md#switch-servers) · [Check archive order](NATIVE.md#how-classic-finds-game-files) · [Restore a layout](PLAYING.md#saved-profiles)
+
+<details>
+<summary><strong>Something stopped working</strong></summary>
+
+| Where you stopped | Check first |
 | --- | --- |
-| Sign in or change servers | [Login settings](PLAYING.md#server-and-sign-in) · [Switch servers](PLAYING.md#switch-servers) |
-| Choose a different installation | [Game files](PLAYING.md#game-files) · [Archive order](NATIVE.md#how-classic-finds-game-files) |
-| Set up a display or camera | [Controls](PLAYING.md#controls-and-settings) · [4K](PLAYING.md#set-up-4k) |
-| Recover a layout | [Saved profiles](PLAYING.md#saved-profiles) · [Missing windows](PLAYING.md#a-window-is-off-screen) |
-| Find where a launch stopped | [Build](../native/README.md#if-the-build-stops) · [Sign-in](PLAYING.md#troubleshooting) · [Frozen frame](NATIVE.md#diagnose-a-screen-that-stops-updating) |
-| Check current support | [Capabilities and limits](PARITY.md) · [Legacy JavaScript client](PLAYING.md#legacy-javascript-client) |
+| During the build | [Find the first failed step](../native/README.md#if-the-build-stops) |
+| Choosing a folder | [Check files and patches](NATIVE.md#troubleshooting) |
+| At sign-in | [Check the address and login port](PLAYING.md#troubleshooting) |
+| In the world | [Diagnose a frozen frame](NATIVE.md#diagnose-a-screen-that-stops-updating) |
+| Comparing clients | [Capabilities and limits](PARITY.md) · [Legacy JavaScript client](PLAYING.md#legacy-javascript-client) |
+
+</details>
 
 ## Inside the port
 
 [**Follow a frame through a crowded starport →**](performance/README.md)
 
-| [![Two towers across a canyon](assets/comparison.webp)](performance/desktop-and-web.md) | [![Stars above a desert observatory](assets/timing.webp)](performance/measurements.md) |
-| :--- | :--- |
-| [**Native and web**](performance/desktop-and-web.md)<br>Why a faster computer used to change the feel of a zoom. | [**One walk at 4K**](performance/measurements.md)<br>What happened to the slowest two frames out of 470. |
+<div align="center">
+<a href="performance/desktop-and-web.md"><picture>
+  <source media="(max-width: 650px)" srcset="assets/zoom-rates-compact.svg">
+  <img src="assets/zoom-rates.svg" width="100%" alt="Same zoom input, four refresh rates. After 100 ms, the browser camera covers 73.79% of the distance at all four rates. Compare the native and web clients.">
+</picture></a>
+</div>
 
-01  [Run the C++ engine in a tab](performance/runtime.md)<br>
-02  [Turn a mouse movement into a camera turn](performance/input-and-camera.md)<br>
-03  [Choose which buildings to load](performance/world-streaming.md)<br>
-04  [Read just enough of an archive](performance/asset-streaming.md)<br>
-05  [Draw a material with WebGL 2](performance/rendering.md)<br>
-06  [Put the frame on screen](performance/frame-pacing.md)<br>
-07  [Keep packets and audio moving](performance/network-and-audio.md)<br>
-08  [Read a frame timing trace](performance/measurements.md)
+[**Native and web, side by side**](performance/desktop-and-web.md) · Why the desktop camera changes speed at 240 Hz and how Classic keeps the original 60 Hz feel.
+
+### From a click to a frame
+
+1. [Run the C++ engine in a tab](performance/runtime.md)
+2. [Turn a mouse movement into a camera turn](performance/input-and-camera.md)
+3. [Choose which buildings to load](performance/world-streaming.md)
+4. [Read just enough of an archive](performance/asset-streaming.md)
+5. [Draw a material with WebGL 2](performance/rendering.md)
+6. [Put the frame on screen](performance/frame-pacing.md)
+7. [Keep packets and audio moving](performance/network-and-audio.md)
+8. [Read a frame timing trace](performance/measurements.md)
+
+<div align="center">
+<a href="performance/measurements.md"><picture>
+  <source media="(max-width: 650px)" srcset="assets/frame-intervals-compact.svg">
+  <img src="assets/frame-intervals.svg" width="100%" alt="Two of 470 engine intervals exceeded 33.4 ms. See the eight-second 4K recording and its test conditions.">
+</picture></a>
+</div>
+
+[**Eight seconds on Tatooine**](performance/measurements.md) · Two long intervals are easy to miss in an average of 58.8 FPS. Find them on the trace and learn how to record your own.
 
 ## Reference
 

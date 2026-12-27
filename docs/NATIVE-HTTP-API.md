@@ -16,16 +16,18 @@
 
 ## Check readiness
 
-After [building Classic](../README.md), run `npm run classic` from the repository root. Use the printed address, normally `http://127.0.0.1:8787/`. Replace `8787` below if you set `SWG_WEB_PORT`. Both requests leave the launch unchanged.
+After [building Classic](../README.md), run `npm run classic` from the repository root. Use the printed port in a second terminal. The default is `8787` unless you set `SWG_WEB_PORT`. Both requests leave the launch unchanged.
 
 ```sh
 curl -fsS http://127.0.0.1:8787/api/target
 curl -fsS http://127.0.0.1:8787/native/status.json
 ```
 
-1. In `GET /api/target`, look for `"native": "/native/"` alongside the gateway defaults. Without a configured build, `/native/` and its subroutes return `404`.
-2. In `GET /native/status.json`, check `ready`. If false, choose the installation containing `client.cfg` on the [start page](PLAYING.md).
-3. Check `archivesConfigured`. It confirms the service is configured. The [manifest request](#get-nativearchivemanifest) checks the actual files.
+| Result | Next step |
+| --- | --- |
+| `GET /api/target` lacks `"native": "/native/"` | Configure the build directory. Otherwise `/native/` and its subroutes return `404`. |
+| `GET /native/status.json` reports `ready=false` | Choose the installation containing `client.cfg` on the [start page](PLAYING.md). |
+| `ready=true` and `archivesConfigured=true` | The archive service is configured. [Read the manifest](#get-nativearchivemanifest) to check actual files. |
 
 Status also returns `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace` and `udp`. Keep local paths, addresses and raw responses out of public reports.
 
@@ -42,16 +44,21 @@ Status also returns `edition`, `entry`, `present`, `cfgs`, `args`, `profileNames
 
 ### Choose a folder
 
-`POST /api/game-files` accepts one `action`. A `200` response can still report a problem. Check `ready`, `issue` and `missing` before starting the game.
+Send one `action` to `POST /api/game-files`.
 
-| Action | Request |
-| --- | --- |
-| `status`, `choose` or `recheck` | Send only `action`. |
-| `browse` or `use` | Also send `folder`. Only Windows accepts an empty `folder` for the drive list with `browse`. |
+| Action | Purpose | Additional field |
+| --- | --- | --- |
+| `status` | Inspect the selection | None |
+| `choose` | Open the Windows picker | None |
+| `browse` | List folders | Absolute `folder` path, or an empty string for Windows drives |
+| `use` | Select an installation | Absolute `folder` path |
+| `recheck` | Retry the choice or reload the saved folder | None |
+
+**Check `folder` even on `200`.** A failed choice can leave the previous folder active with `ready=true`. Inspect `issue` and `missing` before launching.
 
 ### Choose a server
 
-`GET /api/select-server` returns `selected`, `blocked` and any `refused` reason. With no override, Classic reads the installation’s login settings. Leave the game before switching servers. A change invalidates the launch snapshot.
+Read `GET /api/select-server`. If `selected` is `null`, Classic uses the installation’s login settings. For stalled logins, check `blocked` and any `refused` reason. Leave the game before switching servers. A change invalidates the launch snapshot.
 
 <details>
 <summary>Set, clear or approve an address</summary>
@@ -68,7 +75,7 @@ The start page supplies a single-use `token` valid for ten minutes. Send it with
 
 ### Sign in
 
-With an account name, the start page sends `username` and `password` to `POST /api/native-sign-in` and opens `/native/#sign-in`. The gateway holds **one pending sign-in for five minutes**. The game page can collect it once. Missing or expired details return `{}`. Keep account details out of URLs and logs.
+With an account name, the start page sends `username` and `password` to `POST /api/native-sign-in` and opens `/native/#sign-in`. The gateway holds **one pending sign-in for up to five minutes**. The game collects it once. Missing, expired or previously collected details return `{}`. Keep credentials out of URLs and logs.
 
 ## Read the launch snapshot
 
@@ -79,9 +86,11 @@ With an account name, the start page sends `username` and `password` to `POST /a
   <img src="assets/gateway-snapshot.svg" alt="Poll status.json to check readiness without changing a launch. A ready config.json request without X-SWG-Boot can commit a launch. Send the bootId in that header to probe instead. If the ID is missing or changed, reload even on HTTP 200.">
 </picture>
 
-1. **Start the launch** with `GET /native/config.json` and no `X-SWG-Boot` header. Before folder selection the response is `{"ready":false,"edition":null,"profileNamespace":null}`.
-2. **Load the manifest and settings** with the returned `bootId` in `X-SWG-Boot`. Load the entry script and its WebAssembly companion.
-3. **Confirm the selection** by repeating `GET /native/config.json` with `X-SWG-Boot` before launching. This probe never commits a new launch. Even a `200` can omit `bootId`. If it is missing or changed, discard the partial launch and reload.
+1. **Start** by sending `GET /native/config.json` without `X-SWG-Boot`. Save the returned `bootId`. Before folder selection the response is `{"ready":false,"edition":null,"profileNamespace":null}`.
+2. **Load** the [manifest](#get-nativearchivemanifest) and [settings](#read-settings) with that ID in `X-SWG-Boot`. Load the entry script and its WebAssembly companion.
+3. **Confirm** with `GET /native/config.json` and `X-SWG-Boot` before restoring the profile and again before starting the game. This probe never commits a launch.
+
+**Even a `200` probe can omit `bootId`.** If the ID is missing or the [launch fields](../public/native/boot.mjs#L502-L508) differ, discard the partial launch and reload.
 
 <details>
 <summary>Read the fields of a ready launch</summary>
@@ -104,7 +113,7 @@ The [launch fingerprint](../lib/native-app.js#L936-L941) includes `[profileNames
 
 ### Read settings
 
-`GET /native/cfg/<name>` returns text. Use the exact name in `cfgs`. A selected server can add or override `login.cfg` in memory. The installation stays unchanged.
+`GET /native/cfg/<name>` returns text. Use a name from `cfgs` and send `X-SWG-Boot` for that launch. Without the header, the gateway reads current settings. A server choice can add or override `login.cfg` in memory.
 
 | Request | Result |
 | --- | --- |
@@ -116,11 +125,18 @@ The [launch fingerprint](../lib/native-app.js#L936-L941) includes `[profileNames
 
 ## Archive protocol (`/native/archive/*`)
 
-Send `X-SWG-Archive: range-v1` on **both** requests. The manifest lists file IDs. Each subsequent read returns one slice of one file.
+Send `X-SWG-Archive: range-v1` on **both** requests. A missing or incorrect value returns an empty `403`.
 
 ### `GET /native/archive/manifest`
 
-Send `X-SWG-Boot` to check the launch. Omit `Range`. In the `200` response, find the archive in `files` or a [loose resource](SECURITY-ISOLATION.md#loose-game-resources) in `playerFiles`. A loose file takes precedence over an archive member with the same name.
+For a launch, send `X-SWG-Boot` and omit `Range`. To check the folder separately, print only the status.
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  -H 'X-SWG-Archive: range-v1' http://127.0.0.1:8787/native/archive/manifest
+```
+
+For `409`, omit `-o /dev/null` to inspect the error locally. In a `200` response, look up the ID in `files` for archives or `playerFiles` for [loose resources](SECURITY-ISOLATION.md#loose-game-resources). A loose file wins over the matching archive member.
 
 <details>
 <summary>Inspect a sample manifest and check the limits</summary>
@@ -158,7 +174,7 @@ This example uses invented names and IDs.
 
 ### `GET /native/archive/<id>`
 
-Use the **opaque ID** from the manifest. Provide both offsets in a single inclusive `Range` of 1–524,288 bytes. Both offsets must fall inside the file. For example, the first 36 bytes of the sample archive use offsets 0 through 35.
+Use the **opaque ID** from the manifest. Send one inclusive `Range` of 1–524,288 bytes with both offsets inside the file. For the first 36 bytes of the example archive, the last offset is 35.
 
 ```http
 GET /native/archive/0123456789abcdef0123456789abcdef HTTP/1.1
@@ -181,7 +197,7 @@ Content-Length: 36
 
 ## Diagnose a failure
 
-Check the route and the response body together. Archive errors can have an empty body.
+Read the route, status and body together. An empty `403` and a JSON `403` have different causes.
 
 | Response | Next step |
 | --- | --- |
@@ -191,7 +207,8 @@ Check the route and the response body together. Archive errors can have an empty
 | `404` for an ID | Fetch the manifest again for current IDs. |
 | `405 method` | Use GET on native routes except `POST /native/perf`. |
 | `409 gameFiles` or `409 selection` | Confirm the folder, select **Check again** and reload. |
-| `409 archives`, `damaged` or `noMounts` | Inspect `missing`, local includes and server patches. |
+| `409 archives` or `409 damaged` | Check the names in `missing`, when present, against the installed files and server patches. |
+| `409 noMounts` | Check the archive paths and priorities in `client.cfg` and its includes. |
 | `409 busy` or `409 inWorld` | Wait for the pending operation or leave the game before switching servers. |
 | Empty `409` | Reload after a folder change or file update. |
 | `416` | Remove `Range` from the manifest or correct the byte offsets. |
@@ -242,9 +259,9 @@ The shim reserves `0.0.0.0:0` for local control messages.
 
 ### Inspect the connection
 
-1. Use **Check connection** (`POST /api/check`) to contact the login server without an account name. A successful response includes `latencyMs`. World entry can still fail.
-2. Read `GET /native/udp-stats.json` before and after the attempt. Compare `activeSessions`, `droppedPackets` and `rejectedOrigins`. The other four counters track traffic from the browser (`packetsIn`, `bytesIn`) and replies (`packetsOut`, `bytesOut`). Byte totals exclude the six-byte header.
-3. For name lookup failures, check `GET /native/resolve?name=<host>`. Supply one DNS name of up to 253 characters. It returns up to eight allowed IPv4 addresses and times out after three seconds. A `400` means invalid input, `404` no usable answer and `429` a busy resolver.
+1. **Check connection** (`POST /api/check`) contacts the login server without account details. A successful reply includes `latencyMs`. This check runs separately from the game relay.
+2. **Compare game traffic** with `GET /native/udp-stats.json` before and during sign-in. Check `activeSessions`, `droppedPackets` and `rejectedOrigins`. Browser traffic increments `packetsIn` and `bytesIn`. Replies increment `packetsOut` and `bytesOut`. Byte totals exclude the six-byte header.
+3. **Check DNS** with `GET /native/resolve?name=<host>`. One name of up to 253 characters returns up to eight allowed IPv4 addresses. Timeout is three seconds. Expect `400` for invalid input, `404` for no usable answer and `429` for a busy resolver.
 
 ### Record performance
 
@@ -258,7 +275,7 @@ Open `/native/?perf=1` to start [frame recording](NATIVE-MODULES.md#diagnose-a-s
 | --- | --- | --- |
 | `GET /native/<app-file>` | `200`, `403`, `404`, `405`, `409` or `304` | JavaScript or WebAssembly with an `ETag` |
 
-The gateway scans the build directory at startup. Restart after replacing a build. A file that changes during opening or hashing can return `409 { "error": "changed" }`.
+**Restart the gateway after replacing a build.** It scans the build directory at startup. A file that changes during opening or hashing can return `409 { "error": "changed" }`.
 
 Matching `If-None-Match` returns `304`. With the exact `?v=<tag>` on the entry script, the browser can reuse a private cached copy for five minutes.
 
@@ -292,7 +309,7 @@ The notice routes `/native/THIRD-PARTY-NOTICES.txt` and `/native/COPYING.LGPLv2.
 
 ## Check optional reference files
 
-Classic can play without `indices.json`. If present, this private file must contain valid reference entries and occupy 1–524,288 bytes. The gateway uses it to report differences and still follows your installation’s archive names.
+Classic follows your installation’s archive names. An [optional `indices.json` file](TOOLS-CLI-REFERENCE.md#create-an-optional-archive-list) lets the gateway report differences. If present, this private file must contain valid reference entries and occupy 1–524,288 bytes.
 
 <details>
 <summary>Check a reference entry and its hashes</summary>

@@ -8,15 +8,24 @@
 
 # SWG Web Client
 
-**Play Star Wars Galaxies in your browser.** Classic compiles the C++ game to 64-bit WebAssembly and draws it with WebGL 2. Your patched SWG folder supplies the world, the characters and the sound.
+**Play Star Wars Galaxies in your browser.** The C++ game runs as 64-bit WebAssembly. WebGL 2 draws the scene. Choose the SWG folder your server’s launcher keeps up to date.
 
 <p align="center">
-  <a href="#build-classic"><strong>Build Classic</strong></a>  ·
-  <a href="docs/PLAYING.md">Play</a>  ·
-  <a href="docs/PLAYING.md#set-up-4k">Set up 4K</a>  ·
-  <a href="docs/NATIVE.md#troubleshooting">Troubleshooting</a>  ·
-  <a href="docs/README.md"><strong>Field guide →</strong></a>
+<a href="#build-classic"><picture>
+  <source media="(max-width: 650px)" srcset="docs/assets/route-build-compact.svg">
+  <img src="docs/assets/route-build.svg" width="32%" alt="Build Classic">
+</picture></a> <a href="docs/PLAYING.md"><picture>
+  <source media="(max-width: 650px)" srcset="docs/assets/route-play-compact.svg">
+  <img src="docs/assets/route-play.svg" width="32%" alt="Start playing">
+</picture></a> <a href="docs/README.md"><picture>
+  <source media="(max-width: 650px)" srcset="docs/assets/route-guide-compact.svg">
+  <img src="docs/assets/route-guide.svg" width="32%" alt="Field guide">
+</picture></a>
 </p>
+
+**Already built it?** Run `npm run classic` in the checkout.
+
+[Set up 4K](docs/PLAYING.md#set-up-4k)  ·  [Change servers](docs/PLAYING.md#switch-servers)  ·  [Fix a launch](docs/NATIVE.md#troubleshooting)
 
 ## Build Classic
 
@@ -35,12 +44,11 @@ npm run classic
 
 The build creates `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm`. The gateway prints the address to open. Leave that terminal running.
 
-> [!TIP]
-> **Already built it?** Run `npm run classic` from the checkout. Switching servers or game folders takes effect on the next launch. [When to rebuild](native/README.md#rebuilds)
+[When to rebuild](native/README.md#rebuilds)  ·  [If the build stops](native/README.md#if-the-build-stops)
 
 ## Connect to a server
 
-Use a complete SWG installation patched for the server you want to join. The local gateway reads files from that folder and relays the game connection.
+Your installation supplies the game assets. The local gateway reads those files and relays the connection to your server.
 
 1. Open the printed address, usually `http://127.0.0.1:8787/`, in a recent Chrome or Edge with shared Memory64 support.
 2. Select **Choose client folder**. Open the folder containing `client.cfg` and your server’s game archives. Select **Use folder** and wait for **Game files ready**.
@@ -49,22 +57,16 @@ Use a complete SWG installation patched for the server you want to join. The loc
 
 Log out in the game before stopping the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd>.
 
-| Change or fix | Guide |
-| --- | --- |
-| Change controls, resolution or graphics | [Playing and settings](docs/PLAYING.md#controls-and-settings) |
-| Use a different server’s patched client | [Game folders and archives](docs/NATIVE.md#how-classic-finds-game-files) |
-| Recover a profile or a missing window | [Saved profiles](docs/PLAYING.md#saved-profiles) |
-| Diagnose a blank page or failed start | [Launch troubleshooting](docs/NATIVE.md#troubleshooting) |
-| Check support before testing | [Current capabilities and gaps](docs/PARITY.md) |
+[Controls and settings](docs/PLAYING.md#controls-and-settings)  ·  [Game folders](docs/NATIVE.md#how-classic-finds-game-files)  ·  [Saved profiles](docs/PLAYING.md#saved-profiles)  ·  [Current support](docs/PARITY.md)
 
 ## How a frame reaches the browser
 
-Turn toward a city. C++ picks the buildings, the gateway reads any missing data and WebGL draws the street. At 60 FPS the whole frame has **16.67 milliseconds**.
+Turn toward a city. In the **16.67 ms** between refreshes at 60 Hz, the client has to choose buildings, find their textures and draw the street. What happens when the next model is still on disk?
 
-[**Follow a frame through the port →**](docs/performance/README.md)
+**[Follow a frame through a crowded starport →](docs/performance/README.md)**
 
-- [Native and web, side by side](docs/performance/desktop-and-web.md) shows why a camera zoom used to change speed on faster machines.
-- [A 4K session on Tatooine](docs/performance/measurements.md) shows the pauses an average frame rate can hide.
+- [**Native and web**](docs/performance/desktop-and-web.md) · Why a faster computer used to change the feel of a camera zoom.
+- [**Eight seconds on Tatooine**](docs/performance/measurements.md) · How one 51 ms pause disappears into a 58.8 FPS average at 4K.
 
 <details>
 <summary><strong>Other ways to start</strong></summary>

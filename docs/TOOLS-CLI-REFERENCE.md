@@ -28,18 +28,20 @@ Use **Node.js 24 or newer**. From the repository root, install dependencies once
 
 For display issues, [check frame delivery](#check-frame-delivery) from a recording or [check browser layout](#check-browser-layout) in Chromium.
 
-Pass npm script options after `--`. For clean JSON on standard output, use `npm --silent run` or invoke Node directly.
+Pass options after `--`. For clean JSON, use `npm --silent run` or invoke Node directly. These commands are equivalent.
 
 ```sh
 npm --silent run native:summary -- --json
 node tools/native-repo-summary.mjs --check --json
 ```
 
-These commands are equivalent. The `native:summary` and `native:graph` shortcuts include `--check`. `native:modules` includes `--strict`. Supply these flags yourself with Node.
+With Node, supply the flags npm adds. `native:summary` and `native:graph` use `--check`. `native:modules` uses `--strict`.
 
 ## Build or start Classic
 
-Prepare a case-sensitive Linux checkout with the [native toolchain guide](../native/README.md#toolchain). The first command checks prerequisites without downloading or compiling.
+**Already built Classic?** Run `npm run classic`. It starts `server.js` with `--native-app native-app`. Keep `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` together.
+
+For a first build, prepare a case-sensitive Linux checkout with the [native toolchain](../native/README.md#toolchain). The first command checks prerequisites without downloading or compiling.
 
 ```sh
 npm run build:classic -- --check
@@ -47,9 +49,7 @@ npm run build:classic
 npm run classic
 ```
 
-Keep `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` together. To play again, run `npm run classic`. It passes `--native-app native-app` to `server.js`. For a build in `build-output`, use `node server.js --native-app "build-output"`.
-
-`npm start` runs `node server.js`. With no native app configured, it serves the separate JavaScript client. See [startup and game files](NATIVE.md) to choose an installation.
+For a different build, use `node server.js --native-app "build-output"`. Plain `npm start` runs `node server.js`, which serves the JavaScript client when no native app is configured. See [startup and game files](NATIVE.md).
 
 ## Inspect a checkout
 
@@ -61,7 +61,7 @@ Each tool reads the checkout and accepts `--json` and `--root <dir>`. Use a trus
 npm run native:summary
 ```
 
-The summary counts files, checks documentation links, compares mirrors and checks `OWN` in `lib/native-app.js`. That map connects browser URLs to files in `public/`.
+For a broken link, check `docs.brokenLinks` in the JSON report. For a route failure, compare `OWN` in `lib/native-app.js` with the files in `public/`.
 
 | Direct Node option | Effect |
 | --- | --- |
@@ -69,7 +69,7 @@ The summary counts files, checks documentation links, compares mirrors and check
 | `--json` | The report includes `checkOk` and lists affected paths. |
 | `--root <dir>` | The report describes the selected directory. |
 
-Read `checkOk` in the JSON report. Without `--check`, the script can exit successfully when `checkOk` is false.
+Without `--check`, the script can exit successfully with `checkOk=false`.
 
 ### Audit native browser modules
 
@@ -78,9 +78,9 @@ npm run native:modules
 npm run native:modules -- --glue native-app/SwgClient.mjs
 ```
 
-The first command checks `public/native/*.mjs` for registration, Node-only code and import failures. It calls `validateGraphV3()` and `validateGraphV4()` when exported. The second also checks the generated loader’s `EM_ASM` arguments without starting the game.
+The first command checks `public/native/*.mjs` for registration, Node-only code and import failures. It calls `validateGraphV3()` and `validateGraphV4()` when exported. A graph warning alone can still pass.
 
-Use `--strict` with `tools/native-modules-check.mjs` to fail on an empty module directory, missing route targets, duplicate registrations or wrong MIME types. A module can pass with a graph warning.
+After a build, add `--glue` to check the loader’s `EM_ASM` arguments without launching Classic. With `tools/native-modules-check.mjs`, `--strict` also fails on an empty directory, missing targets, duplicate registrations or wrong MIME types.
 
 ### Inspect the render graph
 
@@ -92,44 +92,56 @@ Choose `1080p`, `1440p` or `4k` with `--preset`. Omit it for all tiers. The repo
 
 ## Diagnose a running gateway
 
-In a second terminal, substitute the gateway’s printed port for `8787` if needed.
+In a second terminal, use the printed port. Choose a summary or JSON.
 
 ```sh
 npm run native:diag -- --port 8787
 node tools/native-diag.mjs --url http://127.0.0.1:8787 --timeout 3000 --json
 ```
 
-**Check readiness separately.** The tool requests `/native/status.json` and `/native/udp-stats.json` in parallel. In JSON, `ok` describes both replies, `status.data.ready` reports client readiness and `udpStats.data` holds packet counters. See the [gateway API](NATIVE-HTTP-API.md) for field definitions.
+**A successful probe can report `ready=false`.** The tool queries `/native/status.json` and `/native/udp-stats.json` in parallel.
 
-Choose `--port` or `--url`. The URL must be an HTTP origin on `127.0.0.1` with an explicit port. The tool rejects credentials, extra paths, query strings and redirects. `--timeout` allows 100–60,000 ms per request, default 3,000 ms.
+- `ok=true` confirms both replies passed validation.
+- If `status.data.ready` is false, select the installation on the start page.
+- Compare `udpStats.data` before and during sign-in. See the [gateway counters](NATIVE-HTTP-API.md#inspect-the-connection).
+
+Use `--port` or `--url`. Only `http://127.0.0.1:<port>` is accepted. Credentials, extra paths, query strings and redirects fail. `--timeout` accepts 100–60,000 ms per request, default 3,000 ms.
 
 ## Compare client folder checks
+
+For slow folder selection, time each step on 64 temporary archives and one table of contents. No installation, gateway or browser is needed.
 
 ```sh
 node tools/bench-classic-start.mjs
 node tools/bench-classic-start.mjs --iterations 25 --json
 ```
 
-The tool generates 64 temporary archives and a table of contents, then removes them. It needs no game installation, gateway or browser.
+Compare `p50Ms` and `p95Ms` across revisions for each phase.
 
-Compare median and p95 times in milliseconds for `selection`, `recheck` and `admission` (archive catalog creation). The tool counts file operations on the Node main thread separately.
+- `selection` checks the generated installation for the first time.
+- `recheck` repeats the check on the selected folder.
+- `admission` builds the archive catalog from the prepared list.
 
-Use `--json` for individual timings. `--iterations` accepts 1–50 timed rounds per checkout, default 15. Invalid options or a failed run return exit code `1`.
+`--json` includes individual timings. `mainThreadIO` counts file operations in a separate untimed pass. `--iterations` accepts 1–50 rounds per checkout, default 15. Invalid options or a failed run return `1`.
 
 <details>
 <summary><strong>Alternate runs between two checkouts</strong></summary>
 
-Add `--baseline <checkout>` to alternate the order. Use a trusted checkout because the tool runs its `lib/game-files.js` and `lib/native-app.js`. Both versions must provide compatible `GameFiles` and `buildCatalog` interfaces.
+Use `--baseline <checkout>` to alternate which revision runs first. Set `BASELINE` to a trusted checkout with compatible `GameFiles` and `buildCatalog` interfaces. This runs its `lib/game-files.js` and `lib/native-app.js`.
+
+```sh
+node tools/bench-classic-start.mjs --baseline "$BASELINE" --iterations 25 --json
+```
 
 </details>
 
 ## Benchmark local transfers
 
 ```sh
-npm run native:bench -- --iterations 200 --warmup 10 --archive-bytes 524288 --json
+npm --silent run native:bench -- --iterations 200 --warmup 10 --archive-bytes 524288 --json
 ```
 
-The benchmark generates data, starts a temporary loopback gateway and cleans up afterward. It needs no player files or running service.
+This run measures 200 requests per endpoint after ten warm-ups. The tool creates and removes its own loopback gateway and data.
 
 | Option | Default | Accepted values |
 | --- | --- | --- |
@@ -144,7 +156,7 @@ The benchmark generates data, starts a temporary loopback gateway and cleans up 
 
 ### `tools/generate-native-pins.mjs`
 
-**You can play without an archive list.** Startup follows your folder’s `client.cfg` and local includes. The pin generator scans a narrower set of settings to create a reference list for archive checks.
+**You can play without an archive list.** Create one to compare archives with a saved reference. Classic follows `client.cfg` and local includes. This tool scans fewer settings.
 
 Set `GAME_DIR` to your installation in a POSIX shell. Build Classic first to create the output directory. Use a new filename to preserve an existing list.
 
@@ -154,7 +166,7 @@ npm run pins -- --stock-dir "$GAME_DIR" --out-indices native-app/indices.json
 
 Choose one input and supply `--out-indices <file>`. The tool validates the list before replacing the output and prints the row count.
 
-- `--stock-dir <game-dir>` follows stock include paths from `client.cfg` through `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`. The game can use mounts in custom includes that this scan skips.
+- `--stock-dir <game-dir>` follows includes from `client.cfg` through `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`. These files can name custom server archives.
 - `--base-indices <file>` validates a saved list and preserves its roles. Only whole-file hashes need game files.
 
 <details>
@@ -168,24 +180,34 @@ npm run pins -- --base-indices native-app/indices.json --hash-dir "$GAME_DIR" --
 
 </details>
 
-The **stock scan** requires at least one `searchTOC` mount and all referenced archives at the folder root. Use lowercase archive filenames on non-Windows systems. The last `maxSearchPriority` in stock include order applies, default 20. Duplicate direct mounts and direct mounts above the limit fail the scan. Normal play skips mounts above the limit.
+If the **stock scan** fails, check these conditions.
+
+1. A `searchTOC` mount must be reachable through stock includes. Normal play can also use custom includes.
+2. All referenced archives must sit at the folder root. Use lowercase filenames on non-Windows systems.
+3. Duplicate direct mounts or priorities above `maxSearchPriority` fail the scan. The last setting in stock include order wins, default 20. Normal play skips mounts above the limit.
 
 The list allows 1–512 distinct archives and up to 512 KiB of JSON. See [the archive rules](NATIVE.md) for names, sizes and table references.
 
 ## Check frame delivery
 
-Use the offline checker for one active display during continuous gameplay. Exclude loading, resizing and restarts.
+Record one active display during continuous gameplay, excluding loading, resizing and restarts.
 
 1. Collect `[Date.now(), globalThis.__swgScreenSnapshot?.()]` on the client page every five seconds for at least 15 seconds.
-2. Save the pairs as one JSON array in `samples.json`. Timestamps must increase. Use integer milliseconds or UTC timestamps with millisecond precision.
+2. Save the pairs as one JSON array in `samples.json`. Use increasing integer milliseconds or UTC timestamps with millisecond precision.
 
 ```sh
 node tools/check-native-presentation.mjs < samples.json
 ```
 
-The checker accepts up to 1 MiB and 10,000 samples, with a 15-second input timeout.
+The offline checker accepts up to 1 MiB and 10,000 samples, with a 15-second input timeout. Read `reason` in the result.
 
-**`advancing` means the display counter progressed.** Check `reason` for short windows, gaps over 7.5 seconds, display errors or a counter flat for ten seconds. The checker measures frame delivery. Assess image quality in the client.
+| Result | Next step |
+| --- | --- |
+| `advancing` | The display counter progressed. Assess image quality in the client. |
+| `sparse` or `insufficient` | Record a longer window with gaps of 7.5 seconds or less. |
+| `resized`, `restarted` or `reset` | Start a fresh recording. |
+| `display-error` | Check the increase in `failed`. |
+| `stalled` | Look for repeated counts. A ten-second freeze still counts after recovery. |
 
 <picture>
   <source media="(max-width: 650px)" srcset="assets/screen-samples-compact.svg">
