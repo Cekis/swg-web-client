@@ -85,3 +85,16 @@ test('the format check fails when it has checked nothing', { skip }, t => {
     assert.doesNotMatch(out, /failed=0 /);
   }
 });
+
+test('the Classic entry point rejects invalid arguments before touching the checkout', t => {
+  const root = folder(t);
+  const check = (args, jobs = '2') => run(process.execPath, ['native/build-classic.mjs', ...args],
+    { env: { ...process.env, JOBS: jobs, EMSDK: root } });
+  assert.match(check(['--check', 'extra']).out, /usage: npm run build:classic/);
+  if (process.platform !== 'linux' || Number(process.versions.node.split('.')[0]) < 24) return;
+  for (const jobs of ['-4', '0', '1.5', '8 other']) assert.match(check(['--check'], jobs).out, /positive integer/);
+  const failure = check(['--check']);
+  assert.equal(failure.code, 2);
+  assert.match(failure.out, /set EMSDK/);
+  assert.deepEqual(readdirSync(root), []);
+});

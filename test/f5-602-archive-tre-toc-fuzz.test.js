@@ -27,7 +27,7 @@ import {
 } from '../lib/assets.js';
 import { GameFiles, installationFolder } from '../lib/game-files.js';
 import { archiveKey, readTree } from '../lib/visual-mounts.js';
-import { buildCatalog, checkLooseProgram, createNativeApp, parsePins, parseRange } from '../lib/native-app.js';
+import { buildCatalog, createNativeApp, parsePins, parseRange } from '../lib/native-app.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -126,13 +126,14 @@ test('F5-602 indexToc commits atomically and rejects truncated/traversal/corrupt
 
   // Non-zero byteOffset Uint8Array view with traversal & valid entries.
   const mixed = buildToc({
-    archives: ['patch_00.tre', 'akilleez_hd_01.tre', '../evil.tre'],
+    archives: ['patch_00.tre', 'Local Server-v3.0.tre', '../evil.tre', 'con.tre'],
     entries: [
       { name: 'appearance/../../etc/passwd.msh', archiveIndex: 0 },
       { name: '/appearance/abs.msh', archiveIndex: 0 },
       { name: 'appearance\\..\\evil.msh', archiveIndex: 0 },
-      { name: 'appearance/replaced.msh', archiveIndex: 1 },
+      { name: 'appearance/server.msh', archiveIndex: 1 },
       { name: 'appearance/bad_arch.msh', archiveIndex: 2 },
+      { name: 'appearance/reserved.msh', archiveIndex: 3 },
       { name: 'appearance/good.msh', archiveIndex: 0, offset: 0, length: 16, packed: 16 },
     ],
   });
@@ -141,7 +142,10 @@ test('F5-602 indexToc commits atomically and rejects truncated/traversal/corrupt
   const view = new Uint8Array(backing.buffer, backing.byteOffset + 7, mixed.length);
   const filtered = new Map();
   assert.equal(indexToc(view, filtered, 0, true), true);
-  assert.deepEqual([...filtered.keys()], ['appearance/good.msh']);
+  assert.deepEqual([...filtered].map(([key, entry]) => [key, entry.archive]), [
+    ['appearance/server.msh', 'Local Server-v3.0.tre'],
+    ['appearance/good.msh', 'patch_00.tre'],
+  ]);
 
   // Deterministic fuzz across malformed TOC binaries.
   const rng = mulberry32(0xf560201);
@@ -191,7 +195,7 @@ test('F5-602 Assets detects sku1 dangling/loop symlinks and catches corrupt zlib
   const loopAssets = new Assets(undefined, loopDir, 'historical');
   assert.deepEqual(loopAssets.verifyInstallation(), { issue: 'index', detail: 'sku1_client.toc' });
 
-  // 3. Corrupt zlib template archive entry in HD mode (with valid loose developer table) returns { issue: 'templates' }.
+  // 3. Corrupt zlib template archive entry in a stock archive (with a valid developer table outside it) returns { issue: 'templates' }.
   const tplDir = join(root, 'tpl-client');
   const tplData = join(root, 'tpl-data');
   mkdirSync(tplDir);
@@ -201,7 +205,7 @@ test('F5-602 Assets detects sku1 dangling/loop symlinks and catches corrupt zlib
     entries: [{ name: 'misc/object_template_crc_string_table.iff', method: 2, offset: 0, length: 128, packed: 16 }],
   }));
   writeFileSync(join(tplDir, 'patch_00.tre'), Buffer.alloc(64, 0xff));
-  const tplAssets = new Assets(tplData, tplDir, 'hd');
+  const tplAssets = new Assets(tplData, tplDir);
   assert.deepEqual(tplAssets.verifyInstallation(), { issue: 'templates' });
 
   // 4. Corrupt zlib / missing archive for environmentTable() returns undefined instead of throwing.
@@ -425,7 +429,7 @@ test('F5-602 GameFiles and installationFolder reject symlink loops, dangling dir
   assert.equal((await gf4.status()).issue, 'settings');
 });
 
-test('F5-602 parsePins, buildCatalog, validateLoose, parseRange, and live HTTP Range enforce bounds and reject traversal', async t => {
+test('F5-602 parsePins, buildCatalog, parseRange, and live HTTP Range enforce bounds and reject traversal', async t => {
   const root = makeTempDir(t, 'f5-602-pins-');
 
   // Direct buildCatalog call with ../ traversal name must fail closed.
@@ -447,7 +451,7 @@ test('F5-602 parsePins, buildCatalog, validateLoose, parseRange, and live HTTP R
     /unavailable or changed/,
   );
 
-  // parsePins / validateLoose / checkLooseProgram negative checks.
+  // Pin names, byte counts, roles and optional index hashes must be valid.
   for (const badPin of [
     '[]',
     JSON.stringify([{ name: '../a.tre', role: 'stock', priority: 0, bytes: 36, head: 36, sha256: '0'.repeat(64) }]),
@@ -456,10 +460,11 @@ test('F5-602 parsePins, buildCatalog, validateLoose, parseRange, and live HTTP R
   ]) {
     assert.throws(() => parsePins(badPin));
   }
-  const ab = new ArrayBuffer(344);
-  const detachedView = new Uint8Array(ab);
-  structuredClone(ab, { transfer: [ab] });
-  assert.throws(() => checkLooseProgram('shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso', detachedView));
+  const pin = { name: 'sample.tre', role: 'stock', priority: 1, bytes: 36, head: 36, sha256: sha256(secret) };
+  for (const role of ['stock', 'source']) {
+    assert.deepEqual(parsePins(JSON.stringify([{ ...pin, role }])), [{ ...pin, role }]);
+  }
+  assert.throws(() => parsePins(JSON.stringify([{ ...pin, role: 'historical' }])));
 
   // parseRange adversarial matrix.
   const badHeaders = [

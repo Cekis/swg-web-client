@@ -6,37 +6,28 @@
 // the native OsFile over /native/archive/<id>; nothing is staged in the virtual FS.
 const BASE = '/native/';
 
-// Files of the player's own folder that the game knows by name, with their length (lib/native-loose.js).
-const fixedLooseSizes = new Map([
-  ['defaultLights.iff', 24],
-  ['footstep_surface_map.json', 22926],
-  ['pbr_materials.json', 27316],
-  ['reverb_zones.json', 2733894],
-  ['shaders_nextgen/gl07_parity/aces_colorgrade_ps30.cso', 8992],
-  ['shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso', 344],
-  ['shaders_nextgen/gl07_parity/ssao_fast_ps30.cso', 8540],
-]);
-const looseProgramAltSizes = new Map([
-  ['shaders_nextgen/gl07_parity/aces_colorgrade_ps30.cso', [5660]],
-]);
-// The player's own separate game files (lib/player-archives.js LOOSE_NAME).
+// Keep the player's game files in sync with LOOSE_NAME in lib/player-archives.js.
 const PLAYER_FILE_RE = /^(?:[a-z0-9_-][a-z0-9_.-]*\/)+[a-z0-9_-][a-z0-9_.-]*\.(?:iff|dds|msh|sht|mgn|stf|ans|wav|snd|lod|cdf|apt|flr|lmg|sat|prt|cef|spr|psh|qst|vsh|eft|pal|mp3|tga|pob|inc|skt|ilf|lat|cmp|sfp|swh|trn|lay|ltn|ssa|lsb|pst|ffe|pln|mkr|ws|ash|trt|ui)$/;
 function validatePlayerFiles(rows, edition) {
   if (rows === undefined) return [];
-  if (edition === 'historical' || !Array.isArray(rows) || !rows.length || rows.length > 3584) throw Error('invalid game file list');
-  for (const { name, bytes } of rows)
-    if (typeof name !== 'string' || name.length >= 260 || name.includes('..') || !Number.isInteger(bytes) || bytes < 1 || bytes > 2147483647 ||
-        (fixedLooseSizes.has(name) ? bytes !== fixedLooseSizes.get(name) && !looseProgramAltSizes.get(name)?.includes(bytes) : !PLAYER_FILE_RE.test(name)))
+  if (edition !== 'source' || !Array.isArray(rows) || !rows.length || rows.length > 3584)
+    throw Error('invalid game file list');
+  for (const row of rows) {
+    const { name, bytes } = row ?? {};
+    if (typeof name !== 'string' || name.length >= 260 || name.includes('..') ||
+        !Number.isInteger(bytes) || bytes < 1 || bytes > 2147483647 ||
+        (name === 'defaultLights.iff' ? bytes !== 24 : !PLAYER_FILE_RE.test(name)))
       throw Error('invalid game file');
+  }
   return rows;
 }
 const ARCHIVE_NAME_RE = /^[a-z0-9_][a-z0-9_.-]{0,90}\.(tre|toc)$/;
 const HEX32_RE = /^[0-9a-f]{32}$/;
-// Players' saved settings have this name since the first versions, so it stays.
-const PROFILE_NS_RE = /^swg-v1-hd-[0-9a-f]{12}$/;
+const PROFILE_NS_RE = /^swg-v1-source-[0-9a-f]{12}$/;
 const PROFILE_NS_HISTORICAL_RE = /^swg-v1-historical-[0-9a-f]{12}$/;
 const PLAYER_CFG_RE = /^[a-z0-9_][a-z0-9_.-]{0,60}\.(cfg|inc)$/;
-const PAGE_CFGS = new Set(['historical.cfg', 'display_fit.cfg', 'start_page_sign_in.cfg']);
+const ACCOUNT_CFG = 'start_page_sign_in.cfg';
+const PAGE_CFGS = new Set(['historical.cfg', 'display_fit.cfg', ACCOUNT_CFG]);
 
 // Same checks as the archive adapter's install.mjs: one sealed, immutable table
 // per module. Returns the mount summary sorted by priority.
@@ -262,26 +253,12 @@ export async function attachUserProfile(Module, config, inputs, { screenshots, s
   const hasUserFs = Boolean(Module.SWGUSERFS && typeof Module.SWGUSERFS.attach === 'function' && ns);
   let detachScreenshots = null;
   if (hasUserFs) {
-    const options = { mountpoint: '/swg', namespace: ns, inputs };
-    // Reserved names may be staged this launch, but never replace those
-    // inputs with a prior save from the profile.
+    // Read startup configuration from this selection on every launch. The
+    // browser keeps the game's IFF settings and per-character layouts.
+    const options = { mountpoint: '/swg', namespace: ns, inputs, ignoreRootConfigs: true };
     if (config.edition === 'historical') {
-      options.ignoredRootNames = ['historical.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg', ...PAGE_ONLY_CFGS];
       const { mapStockRestore } = await (stockPromise ?? loadStockModule());
       options.mapRestoredFile = mapStockRestore;
-    }
-    // nextgen.cfg holds the player's graphics options.
-    if (config.edition === 'source')
-      options.ignoredRootNames = ['historical.cfg', ...PAGE_ONLY_CFGS,
-        ...['custom.cfg', 'remaster_gfx.cfg'].filter(name => !config.cfgs?.includes(name))];
-    if (hasSelectedServer(config)) {
-      if (Array.isArray(options.ignoredRootNames)) {
-        for (const name of [LOGIN_CFG, CLIENT_CFG]) {
-          if (!options.ignoredRootNames.includes(name)) options.ignoredRootNames.push(name);
-        }
-      } else {
-        options.ignoredRootNames = [LOGIN_CFG, CLIENT_CFG];
-      }
     }
     await Module.SWGUSERFS.attach(options);
     if (typeof screenshots?.attachToUserFs === 'function') {
@@ -458,10 +435,10 @@ export const launchText = Object.freeze({ fatalLine, stopReason, blockedServerTe
 // mismatched value must never silently mount the shared fallback profile.
 export function checkLaunch(config) {
   const { edition, profileNamespace, cfgs, args, entry, present, selectedServer, udp } = config ?? {};
-  const allowed = ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg'];
-  if (edition !== 'source') allowed.push('historical.cfg');
-  // The player's own settings files may include others.
-  const mayServe = n => allowed.includes(n) || (edition !== 'historical' && PLAYER_CFG_RE.test(n) && !PAGE_CFGS.has(n));
+  const historicalConfigs = ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg', 'historical.cfg'];
+  const mayServe = name => edition === 'source'
+    ? PLAYER_CFG_RE.test(name) && !name.includes('..') && !PAGE_CFGS.has(name)
+    : historicalConfigs.includes(name);
   const expected = ['--'];
   if (Array.isArray(cfgs) && cfgs.includes('historical.cfg')) expected.push('@historical.cfg');
   const denseStrings = (list, ok) => {
@@ -700,9 +677,6 @@ function gameFileNotes(headers) {
 }
 // The sign-in typed on the start page. The game connects with it once, and shows its own
 // sign-in screen if that fails. The file exists in memory only and is never saved with the profile.
-const ACCOUNT_CFG = 'start_page_sign_in.cfg';
-// Settings of a single start, never taken from the saved profile. Earlier versions wrote the first two.
-const PAGE_ONLY_CFGS = ['hd_environment.cfg', 'display_fit.cfg', ACCOUNT_CFG];
 async function takeStartPageSignIn(signal) {
   if (globalThis.location?.hash !== '#sign-in') return null;
   try { globalThis.history.replaceState(null, '', globalThis.location.pathname + globalThis.location.search); } catch {}
@@ -997,123 +971,6 @@ function carryLayouts(FS, target, units, root = '/swg/profiles') {
   walk(root, 0);
   return changed;
 }
-// Earlier versions of this page could start the game with other graphics options, and kept two sets of them: the values in
-// use in the game's options file, the other set beside it, with a note of whose values are in the file. Here the set of
-// this client goes back into the file before a start. An option that is not named here (sound, keys, camera view) stays.
-const OPTIONS_FILE = '/swg/local_machine_options.iff', OPTIONS_OTHER = '/swg/local_machine_options.other.iff', OPTIONS_BACKUP = OPTIONS_FILE + '.bak';
-// Section and name of the options with two values.
-const OPTIONS_OWN = new Set([
-  ['SharedUtility/WorldSnapshot', ['detailLevelBias']],
-  ['ClientObject', ['forceLowDetailLevels', 'forceHighDetailLevels', 'detailLevelBias', 'crossFadeEnabled', 'fadeInEnabled',
-    'renderShadows', 'meshShadows', 'skeletalShadows', 'shadowDetailLevel', 'volumetricShadowDistanceLevel']],
-  ['ClientSkeletalAnimation', ['lodBias']],
-  ['ClientTerrain', ['staticNonCollidableFloraEnabled', 'staticNonCollidableFloraDistance', 'dynamicNearFloraEnabled', 'dynamicNearFloraDistance',
-    'dynamicFarFloraEnabled', 'specularTerrainEnabled', 'deferredSpecularTerrainEnabled']],
-  ['RemasterFlora', ['staticNonCollidableFloraDistance', 'dynamicNearFloraDistance']],
-  ['ClientProceduralTerrainAppearance_LevelOfDetail', ['threshold', 'forceHighThreshold', 'useHeightBias']],
-  ['ClientGraphics/Antialias', ['enable']],
-  ['ClientGraphics/PostProcessingEffectsManager', ['enable']],
-  ['ClientGame/Bloom', ['enable']],
-  ['ClientGraphics', ['brightness', 'contrast', 'gamma']],
-  ['Game', ['groundBrightness', 'groundContrast', 'groundGamma']],
-  ['ClientGame', ['cameraFarPlane']],
-].flatMap(([section, names]) => names.map(name => section + '\0' + name)));
-// No row in the options changes this one: at 0 it stands in the file only when this client has written it.
-const byUs = row => row.key === 'SharedUtility/WorldSnapshot\0detailLevelBias' && row.value === 0;
-// Only the other start saved these, and this client is never given them.
-const byOther = row => row.key.startsWith('RemasterFlora\0');
-
-// FORM OPTN > FORM 0003 > one BOOL, FLT, INT, STDS or UNIS per option: value, section, name, version (0002 has no version).
-function optionRows(bytes) {
-  if (!(bytes instanceof Uint8Array) || bytes.length < 24 || bytes.length > 1048576) return null;
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), tag = at => String.fromCharCode(...bytes.subarray(at, at + 4));
-  const kind = tag(20);
-  if (tag(0) !== 'FORM' || tag(8) !== 'OPTN' || tag(12) !== 'FORM' || (kind !== '0003' && kind !== '0002') ||
-      v.getUint32(4) !== bytes.length - 8 || v.getUint32(16) !== bytes.length - 20) return null;
-  const rows = [];
-  for (let at = 24; at < bytes.length;) {
-    const end = at + 8 <= bytes.length ? at + 8 + v.getUint32(at + 4) : Infinity;
-    if (end > bytes.length) return null;
-    const type = tag(at), size = { 'BOOL': 1, 'FLT ': 4, 'INT ': 4 }[type];
-    let raw = bytes.slice(at, end), key = '', value;
-    if (kind === '0002') {
-      raw = new Uint8Array(end - at + 4);
-      raw.set(bytes.subarray(at, end));
-      new DataView(raw.buffer).setUint32(4, raw.length - 8);
-    }
-    if (size) {
-      const first = at + 8 + size, mid = bytes.indexOf(0, first), last = mid < 0 ? -1 : bytes.indexOf(0, mid + 1);
-      if (last < 0 || last >= end) return null;
-      key = String.fromCharCode(...bytes.subarray(first, last));
-      value = size === 1 ? bytes[at + 8] : type === 'FLT ' ? v.getFloat32(at + 8, true) : v.getInt32(at + 8, true);
-    }
-    rows.push({ key, value, raw });
-    at = end;
-  }
-  return rows;
-}
-
-function optionBytes(rows) {
-  const size = rows.reduce((sum, row) => sum + row.raw.length, 24), out = new Uint8Array(size), v = new DataView(out.buffer);
-  const tag = (at, text) => { for (let i = 0; i < 4; i++) out[at + i] = text.charCodeAt(i); };
-  tag(0, 'FORM'); v.setUint32(4, size - 8); tag(8, 'OPTN'); tag(12, 'FORM'); v.setUint32(16, size - 20); tag(20, '0003');
-  let at = 24;
-  for (const row of rows) { out.set(row.raw, at); at += row.raw.length; }
-  return out;
-}
-
-function optionNote(name, value) {
-  const text = 'PageOptions\0' + name + '\0', raw = new Uint8Array(16 + text.length), v = new DataView(raw.buffer);
-  for (let i = 0; i < 4; i++) raw[i] = 'INT '.charCodeAt(i);
-  v.setUint32(4, raw.length - 8);
-  v.setInt32(8, value, true);
-  for (let i = 0; i < text.length; i++) raw[12 + i] = text.charCodeAt(i);
-  return { raw };
-}
-
-const savedOptions = FS => [OPTIONS_FILE, OPTIONS_OTHER].map(path => { try { return FS.readFile(path); } catch { return null; } });
-
-// before: the two files as they were before the player could import others.
-// All writes happen in one turn, and the browser's store takes the changes of one turn together or not at all.
-function editionOptions(FS, edition, before) {
-  if (edition !== 'source') return;   // Historical Preservation has a store of its own
-  const now = savedOptions(FS), same = (a, b) => a === b || Boolean(a && b && sameBytes(a, b));
-  if (!now[1]) return;   // there was never a second set
-  const written = [];
-  try {
-    const write = (path, data, old) => {
-      written.push([path, old]);
-      FS.writeFile(path, data);
-      if (!sameBytes(FS.readFile(path), data)) throw Error('saved options not confirmed');
-    };
-    let [disk, side] = now;
-    if (before && !(same(disk, before[0]) && same(side, before[1]))) {
-      if (same(disk, before[0])) side = before[1];        // the note came without the options file it belongs to
-      else if (same(side, before[1])) side = null;        // an options file from elsewhere: nobody knows whose values it has
-    }
-    const rows = optionRows(disk), note = optionRows(side), noted = name => note?.find(row => row.key === 'PageOptions\0' + name)?.value;
-    const common = (rows ?? []).filter(row => !OPTIONS_OWN.has(row.key)), old = (rows ?? []).filter(row => OPTIONS_OWN.has(row.key));
-    let own = old, other = (note ?? []).filter(row => OPTIONS_OWN.has(row.key)), live = noted('live'), cleaned = noted('cleaned') === 1;
-    if (live !== 0 && live !== 1) { live = 0; other = own; cleaned = false; }   // both begin with what is there
-    // Another window, or an earlier version of this page, saved last: the file has the values of the one that wrote it.
-    else if (live === 0 && old.some(byOther)) { live = 1; other = old.some(byUs) ? own : []; }
-    else if (live === 1 && old.some(byUs) && !old.some(byOther)) { live = 0; other = own; }
-    if (live) [own, other] = [other, own];
-    own = own.filter(row => !byOther(row));
-    // A damaged file is left to the game, unless the right values wait beside it.
-    if (!sameBytes(optionBytes(own), optionBytes(old))) disk = optionBytes([...common, ...own]);
-    side = optionBytes([optionNote('live', 0), optionNote('cleaned', +cleaned), ...other]);
-    if (!same(disk, now[0])) {
-      if (now[0]) { try { FS.readFile(OPTIONS_BACKUP); } catch { write(OPTIONS_BACKUP, now[0], null); } }
-      write(OPTIONS_FILE, disk, now[0]);
-    }
-    if (!same(side, now[1])) write(OPTIONS_OTHER, side, now[1]);
-  } catch (error) {
-    for (const [path, data] of written) { try { if (data) FS.writeFile(path, data); else FS.unlink(path); } catch {} }
-    console.warn('native client: the saved graphics options were not prepared:', safeErrorText(error));
-  }
-}
-
 const MAX_CFG = 1024 * 1024;
 
 async function readProfileBytes(response, maxBytes, message, signal) {
@@ -2160,12 +2017,10 @@ export async function boot(doc = document) {
   }
   activeProfileDetach = profileDetach.get(userProfile);
   try {
-    const optionsBefore = hasUserFs ? savedOptions(FS) : null;
     if (await openFilesPanel(doc, Module, config, bootSignal)) {
       assertCurrent();
       input.focus({ preventScroll: true });
     }
-    if (hasUserFs) editionOptions(FS, config.edition, optionsBefore);
     const signIn = await takeStartPageSignIn(bootSignal);
     assertCurrent();
     const size = installedDisplay(['options.cfg', 'user.cfg'].map(n => inputs[n])), k = size.uiScale || 1;

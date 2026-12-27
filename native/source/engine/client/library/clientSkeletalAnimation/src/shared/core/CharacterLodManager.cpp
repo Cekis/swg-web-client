@@ -11,7 +11,6 @@
 
 #include "clientSkeletalAnimation/ConfigClientSkeletalAnimation.h"
 #include "clientSkeletalAnimation/SkeletalAppearance2.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedMath/Vector.h"
 #include "sharedObject/Object.h"
@@ -115,19 +114,16 @@ void CharacterLodManager::install()
 {
 	DEBUG_FATAL(s_installed, ("CharacterLodManager already installed."));
 
-	ConfigFileEdition::read([]
-	{
-		setConfiguration(
-			ConfigClientSkeletalAnimation::getLodManagerEnable(), 
-			ConfigClientSkeletalAnimation::getLodManagerFirstLodCount(), 
-			ConfigClientSkeletalAnimation::getLodManagerEveryOtherFrameSkinningCharacterCount(), 
-			ConfigClientSkeletalAnimation::getLodManagerHardSkinningCharacterCount());
-	
-		LocalMachineOptionManager::registerOption (s_isEnabled, "ClientGame/ClientSkeletalAnimation", "isEnabled");
-		LocalMachineOptionManager::registerOption (s_firstLodCount, "ClientGame/ClientSkeletalAnimation", "firstLodCount");
-		LocalMachineOptionManager::registerOption (s_everyOtherFrameSkinningCharacterCount, "ClientGame/ClientSkeletalAnimation", "everyOtherFrameSkinningCharacterCount");
-		LocalMachineOptionManager::registerOption (s_hardSkinningCharacterCount, "ClientGame/ClientSkeletalAnimation", "hardSkinningCharacterCount");
-	});
+	setConfiguration(
+		ConfigClientSkeletalAnimation::getLodManagerEnable(),
+		ConfigClientSkeletalAnimation::getLodManagerFirstLodCount(),
+		ConfigClientSkeletalAnimation::getLodManagerEveryOtherFrameSkinningCharacterCount(),
+		ConfigClientSkeletalAnimation::getLodManagerHardSkinningCharacterCount());
+
+	LocalMachineOptionManager::registerOption (s_isEnabled, "ClientGame/ClientSkeletalAnimation", "isEnabled");
+	LocalMachineOptionManager::registerOption (s_firstLodCount, "ClientGame/ClientSkeletalAnimation", "firstLodCount");
+	LocalMachineOptionManager::registerOption (s_everyOtherFrameSkinningCharacterCount, "ClientGame/ClientSkeletalAnimation", "everyOtherFrameSkinningCharacterCount");
+	LocalMachineOptionManager::registerOption (s_hardSkinningCharacterCount, "ClientGame/ClientSkeletalAnimation", "hardSkinningCharacterCount");
 
 	s_installed = true;
 	ExitChain::add(remove, "CharacterLodManager");

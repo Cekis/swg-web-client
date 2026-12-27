@@ -103,7 +103,7 @@ function makeFixture(t, { withPins = true, memory64 = false, poisonOwn = false }
     }
   }
 
-  const archive = 'original.tre';
+  const archive = 'data_000.tre';
   const names = Buffer.from('texture/surface.dds\0');
   const toc = Buffer.alloc(36 + archive.length + 1 + 24 + names.length);
   const at = 36 + archive.length + 1;
@@ -122,8 +122,8 @@ function makeFixture(t, { withPins = true, memory64 = false, poisonOwn = false }
   writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n[Client]\nmaxFps=60\n');
   writeFileSync(join(gameDir, 'login.cfg'), '[ClientGame]\nloginServerAddress0=127.0.0.1\n');
   writeFileSync(join(gameDir, 'custom.cfg'), '[ClientGraphics]\nscreenWidth=1280\n');
-  writeFileSync(join(gameDir, 'remaster_gfx.cfg'), '[ClientGraphics]\nscreenHeight=720\n');
-  writeFileSync(join(gameDir, 'nextgen.cfg'), '[NextGen]\nbloom=1\n');
+  writeFileSync(join(gameDir, 'unlisted.cfg'), '[ClientGraphics]\nscreenHeight=720\n');
+  writeFileSync(join(gameDir, 'ignored.cfg'), '[Unused]\nvalue=1\n');
 
   const pins = [
     {
@@ -689,11 +689,11 @@ test('W10-FUZZ/3: Mulberry32 stateful fuzz on unheadered /native/cfg/* non-rotat
   writeFileSync(cfgPath('login.cfg'), makeCfgText('login.cfg', diskVer));
 
   const mutableNames = ['client.cfg', 'login.cfg', 'options.cfg', 'user.cfg'];
-  const hdExcludedNames = ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg'];
+  const sourceExcludedNames = ['custom.cfg', 'unlisted.cfg', 'ignored.cfg'];
   const fixedDisplayInputs = new Map([
     ['custom.cfg', readFileSync(cfgPath('custom.cfg'))],
-    ['remaster_gfx.cfg', readFileSync(cfgPath('remaster_gfx.cfg'))],
-    ['nextgen.cfg', readFileSync(cfgPath('nextgen.cfg'))],
+    ['unlisted.cfg', readFileSync(cfgPath('unlisted.cfg'))],
+    ['ignored.cfg', readFileSync(cfgPath('ignored.cfg'))],
   ]);
   const diskContents = new Map([
     ['client.cfg', Buffer.from(makeCfgText('client.cfg', diskVer))],
@@ -704,6 +704,8 @@ test('W10-FUZZ/3: Mulberry32 stateful fuzz on unheadered /native/cfg/* non-rotat
   const makeRange = len => {
     const mode = randInt(rng, 0, 7);
     if (mode === 0) return { header: null, valid: true, start: 0, end: len - 1, partial: false };
+    // Filtering a config can leave zero bytes. No byte range can cover that file.
+    if (len === 0) return { header: 'bytes=0-', valid: false };
     if (mode === 1) {
       const a = randInt(rng, 0, Math.max(0, len - 1));
       const b = randInt(rng, a, Math.max(0, len - 1));
@@ -770,7 +772,7 @@ test('W10-FUZZ/3: Mulberry32 stateful fuzz on unheadered /native/cfg/* non-rotat
       }
     } else if (op === 2 || op === 3) {
       // Unheadered GET /native/cfg/*: serves live disk snapshot, MUST NOT rotate packet.
-      const name = pick(rng, [...mutableNames, ...hdExcludedNames, 'historical.cfg']);
+      const name = pick(rng, [...mutableNames, ...sourceExcludedNames, 'historical.cfg']);
       const live = expectedFiles(diskContents).get(name);
       const headers = ['Host', srv.host];
       const range = live ? makeRange(live.length) : { header: null, valid: true };

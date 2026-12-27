@@ -137,7 +137,7 @@ test('NET-01 gateway refuses to start with an invalid or open allow-list', () =>
 });
 
 test('NET-01 page drops malformed allow entries and treats a changed list as a different launch', () => {
-  const base = { ready: true, bootId: 'a', edition: 'hd', profileNamespace: 'p', entry: 'e', present: 'draw',
+  const base = { ready: true, bootId: 'a', edition: 'extra', profileNamespace: 'p', entry: 'e', present: 'draw',
     udp: 'u', archives: true, args: [], cfgs: [] };
   assert.equal(sameLaunch(base, { ...base }), true);
   assert.equal(sameLaunch(base, { ...base, udpAllow: ['203.0.113.7/32'] }), false);

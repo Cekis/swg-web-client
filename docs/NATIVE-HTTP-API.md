@@ -41,7 +41,7 @@ All `/native` and `/native/*` responses (including outer-guard `400`/`403` and u
 | `Referrer-Policy` | `no-referrer` |
 | `Cache-Control` | `private, no-store` |
 
-JSON responses use `Content-Type: application/json` and `Content-Length`. No endpoint ever returns host filesystem paths, backslashes, or the sidecar file (`indices.json`).
+JSON responses use `Content-Type: application/json` and `Content-Length`. The native file routes use snapshot names or opaque IDs. The archive manifest exposes virtual names and never lists resolved host paths. The gateway keeps `indices.json` private. Configuration bodies reflect local client settings and can contain client-supplied paths.
 
 ## Route Summary
 
@@ -62,8 +62,8 @@ Query strings are ignored when matching HTTP paths (`req.url.split('?')[0]`).
 | `POST /native/perf` | `204`, `400`, `403`, `404`, `405`, `415`, `500`, `507` | `application/json` (`text/plain; charset=utf-8` empty on `204`) | Frame telemetry sink (`?perf=1` only): `application/json`, ≤ 256 KiB, ≤ 600 allow-listed lines/POST; appends JSONL to `perfDir` (≤ 64 MiB/file, ≤ 512 files, mode `0600`) |
 | `GET /native/<app-file>` | `200`, `403`, `404`, `405`, `409` | `text/javascript` or `application/wasm` | Startup-scanned Emscripten files from `SWG_NATIVE_APP` (`409` on open-time identity mismatch; supports `ETag` / `304`) |
 | `GET /native/cfg/<name>` | `200`, `206`, `403`, `404`, `405`, `409`, `416` | `text/plain; charset=utf-8` | Snapshot config file (≤ 1 MiB, single `Range`; `login.cfg` / `client.cfg` overridden in memory when a server is selected) |
-| `GET /native/archive/manifest` | `200`, `403`, `405`, `409`, `416`, `503` | `application/json` (or `application/octet-stream` on `403`/`416`/bad boot `409`) | Pinned archive catalog with opaque 32-hex IDs (HMAC-SHA256 when key is configured; random fallback) |
-| `GET /native/archive/<id>` | `206`, `403`, `404`, `405`, `409`, `416` | `application/octet-stream` | Bounded single-range read (≤ 512 KiB) of archive or separate game file |
+| `GET /native/archive/manifest` | `200`, `403`, `405`, `409`, `416`, `503` | `application/json` (or `application/octet-stream` on `403`/`416`/bad boot `409`) | Classic archive catalog with opaque 32-hex IDs (HMAC-SHA256 with a local key or random fallback) |
+| `GET /native/archive/<id>` | `206`, `403`, `404`, `405`, `409`, `416` | `application/octet-stream` | Bounded single-range read (≤ 512 KiB) of a cataloged archive or loose game resource |
 | `GET /native/<other>` | `404` | `application/json` | `{ "error": "missing" }` |
 | `GET/POST /api/select-server` | `200`, `400`, `403`, `409` | `application/json` | Single-target server selection; `POST` requires one-time page `token` from root `GET /` |
 | `POST /api/allow-server` | `200`, `400`, `403`, `409` | `application/json` | Approves one blocked game-server IPv4 (`connectionIp`) for the active `selectedServer` (requires one-time page `token`) |
@@ -125,7 +125,7 @@ Commits the current launch snapshot and mints a new 128-bit hex `bootId` wheneve
 }
 ```
 
-**Ready responses contain 10 required keys and up to 3 optional fields (`udpAllow`, `selectedServer`, `memory64`).**
+**A committed ready response has 10 required fields.** It can also carry `udpAllow`, `selectedServer`, `memory64` and `historicalNotUsed`. When the gateway can compute the entry script’s content tag, it sends `X-SWG-Entry-Tag` on this response.
 
 | Key | Type / Bounds | Notes |
 |---|---|---|
@@ -133,19 +133,22 @@ Commits the current launch snapshot and mints a new 128-bit hex `bootId` wheneve
 | `edition` | `"source"` \| `"historical"` | `"source"` with the local gateway (`followGame`), otherwise `"historical"` |
 | `entry` | `string` | Matches `/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\.(?:mjs\|js)$/` (default `"SwgClient.mjs"`) |
 | `present` | `"canvas"` \| `"draw"` | From `SWG_NATIVE_PRESENT` |
-| `cfgs` | `string[]` (≥ 1) | Unique names from the launch snapshot; see `/native/cfg/<name>` |
-| `args` | `string[]` (≥ 1) | `["--"]` (+ `"@historical.cfg"` if present) for historical; `["--"]` with the local gateway |
-| `profileNamespace` | `string` | Matches `^swg-v1-(historical\|hd)-[0-9a-f]{12}$` (hash prefix of resolved folder path; never exposes the path). The local gateway keeps the `hd` name that earlier versions gave it, so saved settings are found again |
+| `cfgs` | `string[]` | Unique names available at `/native/cfg/<name>`. Source reads up to 32 local inputs. A selected login target can add a generated `login.cfg`. Historical serves up to six stock files and optional `historical.cfg`. |
+| `args` | `string[]` | `["--"]` for Source and for Historical without a generated file. Historical uses `["--", "@historical.cfg"]` exactly when `cfgs` includes `historical.cfg` |
+| `profileNamespace` | `string` | Matches `^swg-v1-(historical\|source)-[0-9a-f]{12}$`. The suffix is the first 12 lowercase hex digits of the SHA-256 hash of the resolved game folder path |
 | `udp` | `string` | Exact `"ws://127.0.0.1:<port>/udp"` |
 | `archives` | `boolean` | `true` with the local gateway (`followGame`), otherwise if `indices.json` (or `pins` option) is loaded (when `false`, `boot.mjs` refuses to start with a plain-language message unless `globalThis.SWG_TEST_BOOT_WITHOUT_ARCHIVES === true` is set by stub tests) |
 | `bootId` | `string` | 32 lowercase hex chars (`randomBytes(16)`) |
 | `udpAllow` | optional `string[]` | When `selectedServer` is active, narrowed to `["<ip>/32"]` (plus `"<connectionIp>/32"` when approved via `/api/allow-server`); otherwise normalized `SWG_UDP_ALLOW` entries (`"a.b.c.d/n"`). Emitted on ready `config.json` responses (including `X-SWG-Boot` probes) when non-empty |
 | `selectedServer` | optional `{ host, port }` | Pinned login target (`host` is the resolved IPv4 string, `port` is `1..65535`) from `POST /api/select-server`; emitted on committed ready responses and on matching `X-SWG-Boot` probes |
 | `memory64` | optional `true` | The default launcher’s companion binary imports shared 64-bit memory. |
+| `historicalNotUsed` | optional `true` | The local gateway is using Source for a folder with a saved Historical selection. Only a committed response can include this field |
+
+The browser checks that `edition` matches the namespace prefix, `swg-v1-source-` or `swg-v1-historical-`, before mounting files. It stages the current configs under `/swg/`. With IDBFS and symlink support, `/profile` points to `/profile-<profileNamespace>`. See [profile isolation](SECURITY-ISOLATION.md#classic-startup-files-and-browser-profiles).
 
 The gateway inspects at most 128 KiB of `SwgClient.wasm` and caches the result by file identity. It omits the hint for custom launchers, missing files and unrecognized layouts. The hint describes the guest for telemetry. JavaScript allocation and archive calls keep the pointer type the running module returned. On `X-SWG-Boot` probe requests, `bootId`, `selectedServer`, and `memory64` are included only when the header matches the active packet and snapshot fingerprint. The read-only status response is unchanged.
 
-**Errors:** `409 { "error": "selection" }` if reading the selected folder or building the snapshot fails (e.g., folder disappeared, symlinked/unreadable cfg, or invalid stock mount table in [native-historical.js](../lib/native-historical.js)).
+The gateway returns `409 { "error": "selection" }` if the selected folder disappears, the selection changes during a read or [native-historical.js](../lib/native-historical.js) rejects the stock mount table.
 
 ### `GET /native/status.json`
 
@@ -163,7 +166,7 @@ Read-only launch metadata (`commit: false`). **Never** creates or rotates `bootI
 | `archivesConfigured` | `boolean` (maps from `config.archives`) | `boolean` |
 | `udp` | `"ws://127.0.0.1:<port>/udp"` | `"ws://127.0.0.1:<port>/udp"` |
 
-`bootId`, `archives`, `memory64`, `selectedServer`, and `udpAllow` are never present on `status.json`. **Errors:** `409 { "error": "selection" }` on snapshot read error.
+`bootId`, `archives`, `memory64`, `historicalNotUsed`, `selectedServer`, and `udpAllow` are never present on `status.json`. A snapshot read error returns `409 { "error": "selection" }`.
 
 ### `GET /native/udp-stats.json`
 
@@ -192,18 +195,19 @@ Optional local frame-telemetry sink backed by [native-perf-log.js](../lib/native
 
 ## Config Snapshot Endpoint (`/native/cfg/<name>`)
 
-Serves approved loose config files captured into the launch snapshot (`MAX_CFG = 1048576` bytes / 1 MiB per file).
+Request a name from the snapshot’s `cfgs` list. The gateway limits each input to `MAX_CFG = 1048576` bytes (1 MiB). The stock names are `client.cfg`, `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`. In ordinary play the selected local client can supply additional settings and patches for its server. Choosing a login address does not fetch these files.
 
-- **Allow-listed names:**
-  - Stock: `client.cfg`, `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg`, `user.cfg`
-  - Added by players: `custom.cfg`, `remaster_gfx.cfg` (`historical` reads only the picture size from them)
-  - Generated (historical only): `historical.cfg` (built by [native-historical.js](../lib/native-historical.js) from validated stock mounts and unambiguous display keys)
-- Any other name returns `404 { "error": "missing" }`.
-- Files larger than 1 MiB or non-regular files (including symlinks) are skipped during snapshot capture and therefore return `404 { "error": "missing" }`.
+| Launch | How the gateway selects the files |
+|---|---|
+| Source (`followGame: true` in [server.js](../server.js)) | [playerSettings()](../lib/player-archives.js) starts at `client.cfg` and follows local `.include` directives, up to 32 input files. It resolves case-insensitively and stages lowercase, flat names matching `/^[a-z0-9_][a-z0-9_.-]{0,60}\.(cfg\|inc)$/`. Names containing `..` or reserved for generated settings are excluded. |
+| Historical | The gateway reads the six stock names and `custom.cfg` directly with `discoverCfgIncludes` at `maxDepth: 0`. [historicalFiles()](../lib/native-historical.js) filters the six stock files and can generate `historical.cfg` from active stock pins and validated display overrides from `custom.cfg`. It never serves `custom.cfg` in this launch. |
+
+The configuration route returns `404 { "error": "missing" }` for an unknown name or a file missing from the selected snapshot. Missing or oversized input files are skipped. A selected login server can supply `login.cfg` and `client.cfg` in memory.
+
 - **Optional header `X-SWG-Boot`:**
   - Omitted: calls `readLaunch(chosen)` to read the current snapshot without mutating `bootId`.
   - Present: checks the already-active `packet`; returns `409 { "error": "selection" }` if no packet exists or `packet.bootId !== id`.
-- **In-memory `login.cfg` override (`applyLoginTarget`):** when a server is pinned via `POST /api/select-server`, `readLaunch()` strips any `loginServerAddress*` / `loginServerPort*` lines (and NUL bytes) from all snapshot `.cfg` files, appends `[ClientGame]` with `loginServerAddress0`, `loginServerPort0`, `loginServerAddress`, and `loginServerPort` to `login.cfg` (creating it if absent, subject to `MAX_CFG`), and moves `.include "login.cfg"` to the end of `client.cfg` (creating `client.cfg` if absent). The game directory on disk is never modified.
+- **In-memory `login.cfg` override (`applyLoginTarget`):** when a server is pinned via `POST /api/select-server`, `readLaunch()` strips any `loginServerAddress*` / `loginServerPort*` lines (and NUL bytes) from all snapshot settings, including `.inc` files, appends `[ClientGame]` with `loginServerAddress0`, `loginServerPort0`, `loginServerAddress`, and `loginServerPort` to `login.cfg` (creating it if absent, subject to `MAX_CFG`), and moves `.include "login.cfg"` to the end of `client.cfg` (creating `client.cfg` if absent). The game directory on disk is never modified.
 - **`Range` header (`parseRange`):**
   - Requires `Number.isSafeInteger(length) && length >= 0`; negative, fractional, `NaN`, or unsafe lengths return `null` (`416`).
   - Omitted: `200` full body, `Accept-Ranges: bytes`.
@@ -223,7 +227,12 @@ Missing or mismatched `X-SWG-Archive` returns `403`, `Content-Type: application/
 
 ### `GET /native/archive/manifest`
 
-Builds (or reuses) the pinned catalog for the active game folder (`historical` includes `stock` pins only; `source` with the local gateway uses the archives that the player's settings files name, and `buildCatalog` accepts it for `stock` + `source` pins).
+The catalog describes the game folder selected on the start page. The `source` and `historical` API values identify the lookup rules for the same Classic program.
+
+- **Source** follows `[SharedFile]` declarations in the selected client’s configuration and includes. [playerArchives()](../lib/player-archives.js) accepts local `.tre` and `.toc` files with any flat name that meets the schema below. No server-specific filename list is required. A `searchTOC` mount adds the table’s named TRE members. A member with no direct mount has `priority: null`. A file mounted directly more than once keeps the highest eligible priority. The final `maxSearchPriority` in textual include order applies (default 20). Missing optional mounts and priorities above that limit are skipped. The gateway measures the files it finds and uses an optional `indices.json` for comparison.
+- **Historical** uses only `stock` rows in the pin list. When `buildCatalog()` is called with pins alone for Source, it accepts both `stock` and `source` rows.
+
+The gateway also indexes eligible loose resources under the game folder and eligible relative `searchPath` folders. Only individual files receive IDs. See the [discovery limits](SECURITY-ISOLATION.md#loose-game-resources). The example below uses synthetic archive and resource names.
 
 - **Headers:** requires `X-SWG-Archive: range-v1`. Optional `X-SWG-Boot` must equal the active `packet.bootId` if supplied.
 - **Disallowed header:** any `Range` header returns `416` (`application/octet-stream`, empty body).
@@ -234,12 +243,20 @@ Builds (or reuses) the pinned catalog for the active game folder (`historical` i
   "version": 1,
   "edition": "source",
   "files": [
-    { "name": "sku0_client.toc", "id": "0123456789abcdef0123456789abcdef", "bytes": 1024, "priority": 0 }
+    { "name": "sku0_client.toc", "id": "0123456789abcdef0123456789abcdef", "bytes": 1024, "priority": 0 },
+    { "name": "server_patch.tre", "id": "123456789abcdef0123456789abcdef0", "bytes": 4096, "priority": 8 }
+  ],
+  "playerFiles": [
+    { "name": "defaultLights.iff", "id": "23456789abcdef0123456789abcdef01", "bytes": 24 },
+    { "name": "texture/surface.dds", "id": "3456789abcdef0123456789abcdef012", "bytes": 1024 }
   ]
 }
 ```
 
-- `playerFiles` (`[{ name, id, bytes }]`, omitted when empty): separate game files from the player's folder, see [NATIVE.md](NATIVE.md).
+The gateway omits `playerFiles` for Historical and whenever no eligible loose files are found. For Source, each entry contains `{name,id,bytes}` with a unique ID across the whole catalog. The client resolves loose resources before archive members. There is no separate priority field on these records.
+
+When the gateway has selection notes, `X-SWG-Game-Files` carries URI-encoded JSON with up to 20 names per list. These notes can describe differences from the reference pins, case collisions, skipped entries or a missing server table. The optional `looseMore` value counts additional distinct loose names that did not fit in the catalog.
+
 - **Stable opaque archive IDs:** `archiveIdMinter()` derives each 32-hex ID as `HMAC-SHA256(secret, "swg-archive-id-v1\0" + realPath + "\0" + size + "\0" + mtimeNs).slice(0, 32)` using a 32-byte mode-`0600` local key loaded or created once at `SWG_NATIVE_ID_KEY` (default `runtime/native-archive-id.key`). Unchanged files keep the same ID across gateway restarts, folder changes, and catalog rebuilds without revealing host paths; modified files get a new ID so stale IDs never serve changed bytes. If the key is unavailable or invalid, the gateway falls back to per-process `randomBytes(16)` IDs.
 - **Schema & bounds:**
 
@@ -248,24 +265,27 @@ Builds (or reuses) the pinned catalog for the active game folder (`historical` i
 | `version` | Literal `1` |
 | `edition` | `"historical"` \| `"source"` |
 | `files` | `1..512` rows; unique `name` matching `/^[a-z0-9_][a-z0-9_.-]{0,90}\.(tre\|toc)$/` (no `..`); unique `id` (`[0-9a-f]{32}`); `bytes` integer `36..2147483647`; `priority` `null` or integer `0..99`; optional `sha256` (64 lowercase hex whole-file digest from `fileSha256`) |
-| `indices.json` pin sidecar | Regular non-symlink file, `1..524288` bytes; `role` in `["stock","source","hd"]` (`stock` and `source` rows are used); `head` integer `1..min(bytes, 16777216)` (16 MiB); `sha256` 64 lowercase hex; optional `indexHash` 64 lowercase hex (index block `<= 8388608` bytes / 8 MiB); optional `fileSha256` 64 lowercase hex (must equal `sha256` when `head === bytes`) |
+| `playerFiles` | Optional `1..3584` entries. Each virtual name is under 260 characters, contains no `..` and uses a permitted resource type in a subfolder. The one fixed root name is `defaultLights.iff` (exactly 24 bytes). Each ID has 32 lowercase hexadecimal digits. File sizes are integers in `1..2147483647`. |
+| `indices.json` pin sidecar | Regular, singly linked file of `1..524288` bytes, `role` in `["stock","source"]`, `head` integer `1..min(bytes, 16777216)` (16 MiB), `sha256` 64 lowercase hex, optional `indexHash` 64 lowercase hex (index block `<= 8388608` bytes / 8 MiB), optional `fileSha256` 64 lowercase hex (must equal `sha256` when `head === bytes`) |
 
 - **Errors:**
   - `403` (`application/octet-stream`, empty): missing/wrong `X-SWG-Archive`.
   - `416` (`application/octet-stream`, empty): `Range` header present.
   - `409` JSON `{ "error": "gameFiles" }`: no game folder selected.
   - `409` JSON `{ "error": "selection" }`: active game selection changed while building the catalog.
-  - `409` JSON `{ "error": "archives" | "damaged", "missing": [names] }`: named archives absent or unreadable; `noMounts`: the settings files name none.
+  - `409` JSON with `error` set to `archives` or `damaged` and `missing` listing up to 20 absent or unreadable required archives.
+  - `409` JSON `{ "error": "noMounts" }` when Source has no usable archive declarations.
+  - `503` JSON `{ "error": "noCatalog" }` when Historical has neither `indices.json` nor supplied pins.
   - `409` JSON `{ "error": "archives" }`: pin validation, symlink check, size, or SHA-256 verification failed.
   - `409` (`application/octet-stream`, empty): `X-SWG-Boot` mismatch.
 
 ### `GET /native/archive/<id>`
 
-Reads one explicit byte slice from a cataloged archive or separate game file.
+Reads one explicit byte slice from a cataloged archive or loose game resource. Use the opaque `id` returned by the manifest. This endpoint accepts no filesystem path.
 
 - **Headers:** requires `X-SWG-Archive: range-v1` and a strict `Range` matching `/^bytes=(\d{1,10})-(\d{1,10})$/`.
 - **Bounds:** `a <= b`, `b < entry.length`, and `b - a < 524288` (`MAX_RANGE = 524288`, so response length is `1..524288` bytes / ≤ 512 KiB). Open-ended (`a-`) and suffix (`-n`) ranges are rejected.
-- **Identity check:** each read uses `O_NOFOLLOW` and verifies `dev:ino:size:mtimeNs:ctimeNs` via `lstat`/`fstat` before and after reading, plus checks that the active game selection has not changed.
+The handle pool opens files with `O_NOFOLLOW` where available and verifies `dev:ino:size:mtimeNs:ctimeNs` on the path and handle before and after reading. A folder switch can leave an earlier ID valid for that same file version. Clearing the selection prevents the read.
 - **Success (`206`, `application/octet-stream`):**
   - `Accept-Ranges: bytes`
   - `Content-Range: bytes <a>-<b>/<entry.length>`
@@ -273,10 +293,10 @@ Reads one explicit byte slice from a cataloged archive or separate game file.
 - **Errors (all `application/octet-stream`, empty body):**
   - `403`: missing/wrong `X-SWG-Archive`.
   - `409`: no game folder selected, file changed/unreadable during read, or selection cleared/failed mid-read.
-  - `404`: `id` is not 32 lowercase hex chars or is absent from both the current and retired catalogs (`RETIRED_MAX = 16384`; with stable HMAC IDs, the catalog is warmed once after restart, so a changed file or evicted/unknown ID returns `404`, while random-ID fallback also invalidates IDs across restart).
+  - `404` for an invalid ID or one absent from both current and retired catalogs (`RETIRED_MAX = 16384`). With stable IDs and loaded pins, the gateway can warm the catalog once after a restart. Otherwise fetch the current manifest before issuing range requests.
   - `416`: missing/invalid/oversized/out-of-bounds `Range`; includes `Content-Range: bytes */<entry.length>`.
 
-> **Helper wiring vs pinned-only contract:** `public/native/profile-import.mjs` and `public/native/user-files.mjs` are registered in `OWN` (14 entries) and dynamically imported by `boot.mjs` on `#files`. In `lib/native-app.js`, `createArchiveHandlePool` (with `verifyPathOnRead: true`) is live-wired for `/native/archive/<id>` reads and shutdown cleanup; `normalizeArchiveRelPath`, `FIXED_LOOSE_SIZES`, `FIXED_LOOSE_ALT_SIZES`, and `discoverCfgIncludes` (at `maxDepth: 0`) are live-wired as confined validation/seed-filter helpers. Unpinned `[SharedFile]` archive/loose discovery and recursive `.include` traversal (`maxDepth > 0`) remain intentionally unwired behind the pinned-only (`indices.json`) contract documented above.
+The `#files` panel loads `public/native/profile-import.mjs` and `public/native/user-files.mjs` through `OWN`. Importing a browser profile does not add archives, change the launch snapshot or mount host directories.
 
 ## Single-Target Server Choice (`/api/select-server`, `/api/allow-server`)
 

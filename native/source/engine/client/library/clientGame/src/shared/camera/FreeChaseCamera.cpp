@@ -90,7 +90,7 @@ namespace
 	bool  ms_cameraOffsetChanged = false;
 	float ms_defaultCameraHeight = 1.0f;
 
-	// [ClientGame/FreeChaseCamera] quickTurn, quickGlide: the HD speeds per second; 0 is the original's
+	// The quickTurn and quickGlide speeds are per second. Zero uses the default response.
 	float ms_turnSpeed  = 0.0f;
 	float ms_glideSpeed = 0.0f;
 

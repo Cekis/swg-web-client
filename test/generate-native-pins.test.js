@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parsePins } from '../lib/native-app.js';
+import { smallGame } from './fixtures/small-game.mjs';
 
 const TOOL = fileURLToPath(new URL('../tools/generate-native-pins.mjs', import.meta.url));
 const HEAD_BYTES = 36;
@@ -41,37 +42,40 @@ function runTool(args) {
   return spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8' });
 }
 
-// A game folder whose settings mount one empty table and the given archives.
-function game(root, archives) {
-  const dir = mkdtempSync(join(root, 'game-')), table = Buffer.from('a.tre\0'), head = Buffer.alloc(HEAD_BYTES);
-  head.write(' COT1000', 0, 'latin1');
-  head.writeUInt32LE(1, 28);
-  head.writeUInt32LE(table.length, 32);
-  writeFileSync(join(dir, 'sku0_client.toc'), Buffer.concat([head, table]));
-  writeFileSync(join(dir, 'a.tre'), makeTre5().buf);
-  writeFileSync(join(dir, 'client.cfg'), ['[SharedFile]', 'searchTOC_00_0=sku0_client.toc', ...Object.keys(archives).map((name, i) => `searchTree_00_${i + 1}=${name}`), ''].join('\n'));
-  for (const [name, data] of Object.entries(archives)) writeFileSync(join(dir, name), data);
-  return dir;
-}
+const server = 'swgsource_3.0.tre';
+const game = (root, data) => smallGame(mkdtempSync(join(root, 'game-')), { [server]: data });
 const scan = dir => runTool(['--stock-dir', dir, '--out-indices', join(dir, 'indices.json')]);
 
-test('writes the same list again from --base-indices, without rows of another version', t => {
+test('--base-indices preserves declared roles and rejects invalid names or roles', t => {
   const root = tempRoot(t), tre = makeTre5({ seed: 5 });
   const row = (name, role, priority) => ({ name, role, priority, bytes: tre.bytes, head: HEAD_BYTES, sha256: tre.headHash, indexHash: tre.indexHash });
-  const rows = [row('base_stock_00.tre', 'stock', 1), row('base_source_00.tre', 'source', 8)];
+  const rows = [
+    row('world-core.v2.tre', 'stock', null),
+    row('galaxy.4.tre', 'source', 8),
+    row('patch_00.tre', 'source', 1),
+  ];
   const base = join(root, 'base.json'), out = join(root, 'out.json');
-  writeFileSync(base, JSON.stringify([...rows, row('added_00.tre', 'hd', 60)]));
+  writeFileSync(base, JSON.stringify(rows));
   const res = runTool(['--base-indices', base, '--out-indices', out]);
   assert.equal(res.status, 0, res.stderr || res.stdout);
-  assert.deepEqual(parsePins(readFileSync(out, 'utf8')), rows);
+  const valid = readFileSync(out, 'utf8');
+  assert.deepEqual(parsePins(valid), rows);
+
+  for (const bad of [row('patch_01.tre', 'unknown', 60), row('folder/world.tre', 'source', 9)]) {
+    writeFileSync(base, JSON.stringify([...rows, bad]));
+    const invalid = runTool(['--base-indices', base, '--out-indices', out]);
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /invalid archive pin/);
+    assert.equal(readFileSync(out, 'utf8'), valid);
+  }
 });
 
 test('rejects invalid TRE magic', t => {
   const root = tempRoot(t);
-  assert.equal(scan(game(root, { 'good.tre': makeTre5().buf })).status, 0);
-  const res = scan(game(root, { 'bad.tre': makeTre5({ magic: 'EERT4000' }).buf }));
+  assert.equal(scan(game(root, makeTre5().buf)).status, 0);
+  const res = scan(game(root, makeTre5({ magic: 'EERT4000' }).buf));
   assert.notEqual(res.status, 0);
-  assert.match(res.stderr, /Invalid TRE magic in bad\.tre: EERT4000/);
+  assert.match(res.stderr, /Invalid TRE magic in swgsource_3\.0\.tre: EERT4000/);
 });
 
 test('rejects TRE index larger than 8 MiB, zero-sized, or past EOF', t => {
@@ -82,25 +86,28 @@ test('rejects TRE index larger than 8 MiB, zero-sized, or past EOF', t => {
   head.writeUInt32LE(HEAD_BYTES, 12);
   head.writeUInt32LE(MAX_INDEX, 20);
   head.writeUInt32LE(1, 28);
-  const over = game(root, { 'over.tre': head });
-  truncateSync(join(over, 'over.tre'), HEAD_BYTES + MAX_INDEX + 1);
-  for (const [dir, name] of [[over, 'over'], [game(root, { 'zero.tre': makeTre5({ sizeA: 0, sizeB: 0, totalBytes: 128 }).buf }), 'zero'],
-    [game(root, { 'eof.tre': makeTre5({ indexOffset: 64, sizeA: 64, sizeB: 16, totalBytes: 128 }).buf }), 'eof']]) {
+  const over = game(root, head);
+  truncateSync(join(over, server), HEAD_BYTES + MAX_INDEX + 1);
+  for (const dir of [
+    over,
+    game(root, makeTre5({ sizeA: 0, sizeB: 0, totalBytes: 128 }).buf),
+    game(root, makeTre5({ indexOffset: 64, sizeA: 64, sizeB: 16, totalBytes: 128 }).buf),
+  ]) {
     const res = scan(dir);
     assert.notEqual(res.status, 0);
-    assert.match(res.stderr, new RegExp(`TRE index out of bounds in ${name}\\.tre`));
+    assert.match(res.stderr, /TRE index out of bounds in swgsource_3\.0\.tre/);
   }
 });
 
 test('rejects TRE file size out of bounds (under 36 bytes or over INT_MAX)', t => {
-  const root = tempRoot(t), small = scan(game(root, { 'small.tre': Buffer.alloc(HEAD_BYTES - 1) }));
+  const root = tempRoot(t), small = scan(game(root, Buffer.alloc(HEAD_BYTES - 1)));
   assert.notEqual(small.status, 0);
-  assert.match(small.stderr, /TRE size out of bounds \(35\): small\.tre/);
+  assert.match(small.stderr, /TRE size out of bounds \(35\): swgsource_3\.0\.tre/);
   const head = Buffer.alloc(HEAD_BYTES);
   head.write('EERT5000', 0, 'latin1');
-  const dir = game(root, { 'huge.tre': head });
-  truncateSync(join(dir, 'huge.tre'), INT_MAX + 1);
+  const dir = game(root, head);
+  truncateSync(join(dir, server), INT_MAX + 1);
   const huge = scan(dir);
   assert.notEqual(huge.status, 0);
-  assert.match(huge.stderr, new RegExp(`TRE size out of bounds \\(${INT_MAX + 1}\\): huge\\.tre`));
+  assert.match(huge.stderr, new RegExp(`TRE size out of bounds \\(${INT_MAX + 1}\\): swgsource_3\\.0\\.tre`));
 });

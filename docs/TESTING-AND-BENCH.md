@@ -1,14 +1,26 @@
 # Testing and Benchmarking
 
-This guide indexes the automated test suites, read-only health and diagnostic CLIs, and loopback
-benchmark figures for the 64-bit web client. For `/native/`
-route architecture see [NATIVE.md](NATIVE.md); for the overall 64-bit topology see
-[ARCHITECTURE-64BIT.md](ARCHITECTURE-64BIT.md); for the 13-module `public/native/` reference see
-[NATIVE-MODULES.md](NATIVE-MODULES.md); for security and isolation guarantees see
-[SECURITY-ISOLATION.md](SECURITY-ISOLATION.md); for full CLI flags, exit codes, and mutation
-guarantees across `tools/*.mjs` see [TOOLS-CLI-REFERENCE.md](TOOLS-CLI-REFERENCE.md).
+## Classic source checks
 
-All commands target Node.js `>=24` and run strictly CPU-only without game archives or a GPU:
+Install dependencies with `npm ci --ignore-scripts`. Run `npm test` to exercise the gateway and browser code on synthetic fixtures. Tests that need optional local data report a skip when it is absent.
+
+After [setting up the compiler](../native/README.md#toolchain), check the exact build you intend to run.
+
+```sh
+npm run build:classic -- --check
+npm run build:classic
+npm run native:modules -- --glue native-app/SwgClient.mjs
+SWG_TEST_LOADER="$PWD/native-app/SwgClient.mjs" node --test test/native-start-threads.test.js
+npm run native:graph
+```
+
+The loader test exercises the generated worker-pool code under simulated failures. An actual play check starts with `npm run classic`. Select your game folder through the splash screen, sign in, verify world entry, open inventory, move and turn, then log out. Restart the gateway and confirm that the folder is remembered. These steps require your own files and a reachable server. Record the revision, browser, OS and build checksums with the result.
+
+The gateway checks and loopback timings below do not measure rendering speed. The optional `flywheel` tools apply remote policies specific to their configured fork. A normal Classic build and test run uses no publishing tool.
+
+## Verification tools
+
+See the [native route](NATIVE.md), [architecture](ARCHITECTURE-64BIT.md), [isolation guide](SECURITY-ISOLATION.md) and [CLI reference](TOOLS-CLI-REFERENCE.md). See [NATIVE-MODULES.md](NATIVE-MODULES.md) for the 13-module `public/native/` reference. To select a software-only environment for CPU checks, use these settings in a separate shell.
 
 ```sh
 export CUDA_VISIBLE_DEVICES=""
@@ -21,7 +33,7 @@ export __GLX_VENDOR_LIBRARY_NAME=mesa
 
 | Command | Entrypoint | Mode | Purpose |
 | --- | --- | --- | --- |
-| `npm test` | `node --test --import ./test/real-tmpdir.mjs --test-isolation=none test/*.test.js` | Synthetic fixtures | Run all unit and integration tests. |
+| `npm test` | `node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-concurrency=6 test/*.test.js` | Synthetic fixtures | Run all unit and integration tests. |
 | `npm run flywheel` | `tools/flywheel-eval.mjs` | Writes scorecard | Run the four-gate CPU-only evaluator and record `latest.json` / `history.jsonl`. |
 | `npm run flywheel:doctor` | `tools/flywheel-doctor.mjs` | Read-only | Run 7 fast health checks (Node, remotes, `/native/` assets, tokens, tracked files, syntax). |
 | `npm run flywheel:summary` | `tools/flywheel-summary.mjs` | Read-only | Print a Markdown summary table of recent flywheel runs and `origin=no_push` status. |
@@ -142,7 +154,7 @@ Exit codes: `0` (both endpoints valid), `1` (endpoint unreachable, non-200, or i
 
 Zero-dependency, CPU-only micro-benchmark (`tools/native-bench.mjs`) that starts a temporary
 `gateway()` instance backed by synthetic pinned fixture archives (`sku0_client.toc`,
-`data_bench_00.tre` sized `4 × archiveBytes`), warms a keep-alive loopback `http.Agent`, verifies
+`data_00.tre` sized `4 × archiveBytes`), warms a keep-alive loopback `http.Agent`, verifies
 payloads during warmup, times requests with `process.hrtime.bigint()`, and cleans up all temporary
 files in `finally`.
 

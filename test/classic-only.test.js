@@ -1,51 +1,65 @@
-// This repository offers one version of the game: Classic. An earlier version of the client could also save the choice of
-// another one, download files for it and use them. Whatever is left of that on a player's computer changes nothing, is
-// never written or removed, and no page, route or guide offers it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { Socket } from 'node:net';
+import { Socket as Datagram } from 'node:dgram';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { smallGame } from './fixtures/small-game.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { smallGame, smallTre } from './fixtures/small-game.mjs';
 
 const ROOT = process.env.CLASSIC_ROOT ? process.env.CLASSIC_ROOT + '/' : fileURLToPath(new URL('../', import.meta.url));
-const { gateway } = await import(join(ROOT, 'server.js'));
-const { GameFiles } = await import(join(ROOT, 'lib/game-files.js'));
+const load = file => import(pathToFileURL(join(ROOT, file)).href);
+const { gateway } = await load('server.js');
+const { GameFiles } = await load('lib/game-files.js');
+const { bindArchives, checkLaunch } = await load('public/native/boot.mjs');
 
-const files = dir => readdirSync(dir, { recursive: true }).filter(f => statSync(join(dir, f)).isFile()).sort();
-const picture = dir => Object.fromEntries(files(dir).map(f => {
+// All gateway requests run on loopback. Catch attempts to fetch, contact another
+// host or start an external game session, even if the caller catches the error.
+test.beforeEach(t => {
+  const attempts = [];
+  function block(kind) {
+    attempts.push(kind);
+    throw Error('Unexpected network request in local fixture');
+  }
+  t.mock.method(globalThis, 'fetch', async () => block('fetch'));
+  t.mock.method(Datagram.prototype, 'send', () => block('UDP'));
+  const connect = Socket.prototype.connect;
+  t.mock.method(Socket.prototype, 'connect', function (...args) {
+    const options = Array.isArray(args[0]) ? args[0][0] : args[0];
+    if (options?.host !== '127.0.0.1') block('TCP');
+    return connect.apply(this, args);
+  });
+  t.after(() => assert.deepEqual(attempts, []));
+});
+
+// Directory timestamps also catch transient writes that leave no files behind.
+const picture = dir => Object.fromEntries(['.', ...readdirSync(dir, { recursive: true }).sort()].map(f => {
   const st = statSync(join(dir, f), { bigint: true });
-  return [f, [createHash('sha256').update(readFileSync(join(dir, f))).digest('hex'), String(st.mtimeNs), String(st.ino)]];
+  const hash = st.isFile() ? createHash('sha256').update(readFileSync(join(dir, f))).digest('hex') : null;
+  return [f, [hash, st.mtimeNs, st.ctimeNs, st.ino]];
 }));
+function smallToc(...members) {
+  const table = Buffer.from(members.join('\0') + '\0', 'latin1'), head = Buffer.alloc(36);
+  head.write(' COT1000');
+  head.writeUInt32LE(members.length, 28);
+  head.writeUInt32LE(table.length, 32);
+  return Buffer.concat([head, table]);
+}
+
 const put = (dir, all) => { for (const [f, data] of Object.entries(all)) { mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), data); } };
 
 function player(t) {
   const root = mkdtempSync(join(tmpdir(), 'classic-only-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const app = join(root, 'app'), game = smallGame(join(root, 'game'));
-  // The player's own settings may still name a pack, as they may name any other archive.
-  const cfg = join(game, 'client.cfg');
-  writeFileSync(cfg, readFileSync(cfg, 'latin1') + '\n[SharedFile]\nsearchTree_00_19=akilleez_hd_core_tex_01.tre\n');
   put(app, { 'SwgClient.mjs': 'export default async function SwgClient(){}\n', 'SwgClient.wasm': Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]) });
   put(root, { 'game-folders.json': JSON.stringify({ client: game }) });
   return { root, app, game, settings: join(root, 'game-folders.json') };
 }
-// What an earlier version, its installer or its list of archives can have left behind.
-function leaveOldFiles(p) {
-  const pack = Buffer.alloc(64); pack.write('EERT5000', 0, 'latin1');
-  put(p.game, { 'akilleez_hd_web_starter.tre': pack, 'akilleez_hd_core_tex_01.tre': pack, 'nextgen.cfg': '[NextGen/PostProcessing]\nsceneGrade=1\n',
-    'remaster_gfx.cfg': '[NextGen/Materials]\nremasterBump=1\n', 'custom.cfg': '[SharedFile]\nsearchTree_00_61=akilleez_hd_core_tex_01.tre\n' });
-  put(p.app, { 'loose.json': JSON.stringify([{ name: 'ui/a.ui', bytes: 64, sha256: 'a'.repeat(64) }]), 'indices.json': JSON.stringify([
-    { name: 'akilleez_hd_core_tex_01.tre', role: 'hd', priority: 61, bytes: 64, head: 36, sha256: createHash('sha256').update(pack.subarray(0, 36)).digest('hex') }]),
-    'hd/list.bin': 'x', 'hd/remaster_gfx.cfg': '[NextGen]\n' });
-  put(p.root, { 'runtime/hd-files/chosen': 'on', 'runtime/hd-files/part-1': 'half', 'hd-library.json': JSON.stringify({ version: 1, root: p.game, tier: 'full' }),
-    'game-folders.json': JSON.stringify({ client: p.game, edition: 'hd' }) });
-}
-
 async function gatewayFor(t, p) {
   const game = new GameFiles({ file: p.settings, client: '', native: true });
   const server = gateway({ host: '127.0.0.1', port: 41002 }, game,
@@ -62,121 +76,155 @@ async function gatewayFor(t, p) {
     r.on('error', bad); r.end(body);
   });
   const start = async () => {
-    const config = JSON.parse((await ask('/native/config.json')).text), boot = { 'X-SWG-Boot': config.bootId };
-    const manifest = JSON.parse((await ask('/native/archive/manifest', { headers: boot })).text);
-    const cfg = {};
-    for (const name of config.cfgs) cfg[name] = (await ask('/native/cfg/' + name, { headers: boot })).text;
-    delete config.bootId; delete config.udp;
-    return { config, cfg, archives: manifest.files.map(f => [f.name, f.priority, f.bytes]), separate: (manifest.playerFiles ?? []).map(f => [f.name, f.bytes]) };
+    const response = await ask('/native/config.json');
+    assert.equal(response.status, 200);
+    const config = JSON.parse(response.text);
+    checkLaunch(config);
+    assert.equal(config.edition, 'source');
+    assert.match(config.profileNamespace, /^swg-v1-source-[0-9a-f]{12}$/);
+    assert.deepEqual(config.args, ['--']);
+    const headers = { 'X-SWG-Boot': config.bootId };
+    const catalog = await ask('/native/archive/manifest', { headers });
+    assert.equal(catalog.status, 200, catalog.text);
+    const manifest = JSON.parse(catalog.text), cfg = {};
+    assert.equal(manifest.edition, config.edition);
+    for (const name of config.cfgs) {
+      const file = await ask('/native/cfg/' + name, { headers });
+      assert.equal(file.status, 200, name);
+      cfg[name] = file.text;
+    }
+    // The browser must register only the files served by this local gateway.
+    const heap = new Uint8Array(512), registered = [];
+    const text = ptr => Buffer.from(heap.subarray(Number(ptr), heap.indexOf(0, Number(ptr)))).toString();
+    bindArchives({
+      HEAPU8: heap, _malloc: () => 8n, _free() {}, _swg_archive_count: () => 0,
+      _swg_archive_add(name, id, bytes) { registered.push([text(name), text(id), bytes]); return 1; },
+      _swg_archive_seal: () => registered.length,
+    }, manifest);
+    const rows = [...manifest.files, ...(manifest.playerFiles ?? [])];
+    assert.deepEqual(registered, rows.map(({ name, id, bytes }) => [name, id, bytes]));
+    assert.equal(new Set(rows.map(row => row.name)).size, rows.length);
+    delete config.bootId;
+    delete config.udp;
+    return { config, cfg, manifest };
   };
   return { ask, start };
 }
-// Nothing here may reach out to another computer.
-function noOutside(t) {
-  const calls = [], real = globalThis.fetch;
-  globalThis.fetch = (...a) => { calls.push(String(a[0]?.url ?? a[0])); return Promise.reject(Error('no network in this test')); };
-  t.after(() => { globalThis.fetch = real; });
-  return calls;
-}
 
-test('a saved choice, packs, lists and settings of another version change nothing and stay as they are', async t => {
-  const p = player(t), calls = noOutside(t);
+const mounted = view => Object.fromEntries(view.manifest.files.map(f => [f.name, f.priority]));
+
+test('unreferenced archives, application files and private player files stay out of the game', async t => {
+  const p = player(t);
   const before = await (await gatewayFor(t, p)).start();
-  assert.equal(before.config.edition, 'source');
-  assert.deepEqual(before.config.args, ['--']);
-  assert.ok(before.archives.length > 0);
-  leaveOldFiles(p);
-  const seen = picture(p.root), after = await (await gatewayFor(t, p)).start();
-  assert.deepEqual(after, before);
-  await new Promise(ok => setTimeout(ok, 100));   // a download would begin after the start
+  assert.deepEqual(mounted(before), { 'sku0_client.toc': 0, 'data_00.tre': null });
+  assert.deepEqual(before.config.cfgs, ['client.cfg']);
+  assert.equal(before.manifest.playerFiles, undefined);
+  put(p.game, {
+    'unused.cfg': '[SharedFile]\nsearchTree_00_5=unused.tre\n', 'unused.tre': smallTre(7),
+    'unused.toc': smallToc('unused.tre'), 'notes/private.txt': 'private', 'texture/editor.exe': 'tool',
+    'profiles/pilot/saved.iff': 'saved', 'screenshots/picture.tga': 'image', 'top.iff': 'unknown',
+  });
+  put(p.app, {
+    'client.cfg': '[SharedFile]\nsearchTree_00_5=unused.tre\n', 'unused.tre': smallTre(8),
+    'texture/unused.dds': 'application', 'loose.json': JSON.stringify([{ name: 'texture/unused.dds', bytes: 11 }]),
+  });
+  const seen = picture(p.root), { ask, start } = await gatewayFor(t, p);
+  assert.deepEqual(await start(), before);
+  for (const name of ['unused.cfg', 'unused.tre', 'unused.toc', 'texture/unused.dds'])
+    assert.equal((await ask('/native/cfg/' + name)).status, 404, name);
   assert.deepEqual(picture(p.root), seen);
-  assert.deepEqual(calls, []);
 });
 
-const OLD_ROUTES = ['hd-choice.json', 'hd/list', 'hd/' + 'a'.repeat(32), 'hd-packs/', 'hd-packs/index.html', 'hd-packs/start', 'hd-packs/pause', 'hd-packs/status.json',
-  'terrain.cfg', 'materials.cfg', 'hd_environment.cfg', 'loose.json', 'indices.json', 'native-pbr-profile.mjs', 'native-hd-files.mjs', 'native-hd-packs.mjs',
-  'cfg/nextgen.cfg', 'cfg/remaster_gfx.cfg', 'cfg/custom.cfg', 'cfg/terrain.cfg', 'cfg/materials.cfg', 'archive/akilleez_hd_core_tex_01.tre'];
+test('a custom configuration chain keeps 4K settings, mounted archives and loose game resources', async t => {
+  const p = player(t);
+  const original = readFileSync(join(p.game, 'client.cfg'), 'latin1');
+  const graphics = '[ClientGraphics]\r\nscreenWidth=3840\r\nscreenHeight=2160\r\n[ClientUserInterface]\r\nuiScalingFactor=2\r\n' +
+    '[ClientGame]\r\ncameraFarPlane=2048\r\n[ClientTerrain]\r\ndynamicNearFloraDistance=54\r\n';
+  const mounts = '[SharedFile]\nsearchTree_00_8=lantern_patch.tre\nsearchTOC_00_10=sky_chart.toc\n';
+  const patch = smallTre(6), data = smallTre(7), table = smallToc('Orbital_11.TRE');
+  put(p.game, {
+    'client.cfg': original + '.include "Lantern.CFG"\r\n',
+    'lantern.cfg': graphics + '.include "Charts.inc" // server files\r\n',
+    'charts.inc': mounts, 'lantern_patch.tre': patch, 'sky_chart.toc': table, 'orbital_11.tre': data,
+    'ui/overlay.ui': 'panel', 'texture/star.dds': 'tile', 'defaultLights.iff': Buffer.alloc(24),
+  });
+  const seen = picture(p.root), { start, ask } = await gatewayFor(t, p);
+  const view = await start();
+  assert.deepEqual(view.config.cfgs, ['client.cfg', 'lantern.cfg', 'charts.inc']);
+  assert.deepEqual(view.cfg, {
+    'client.cfg': original + '.include "lantern.cfg"\r\n',
+    'lantern.cfg': graphics + '.include "charts.inc" // server files\r\n',
+    'charts.inc': mounts,
+  });
+  assert.deepEqual(mounted(view), {
+    'sku0_client.toc': 0, 'data_00.tre': null, 'lantern_patch.tre': 8, 'sky_chart.toc': 10, 'orbital_11.tre': null,
+  });
+  assert.deepEqual(Object.fromEntries(view.manifest.playerFiles.map(row => [row.name, row.bytes])),
+    { 'defaultLights.iff': 24, 'texture/star.dds': 4, 'ui/overlay.ui': 5 });
+  for (const row of [...view.manifest.files, ...view.manifest.playerFiles]) {
+    const response = await ask('/native/archive/' + row.id, { headers: { Range: 'bytes=0-' + (row.bytes - 1) } });
+    assert.equal(response.status, 206, row.name);
+    assert.deepEqual(Buffer.from(response.text, 'latin1'), readFileSync(join(p.game, row.name)), row.name);
+  }
+  assert.deepEqual(await start(), view);
+  assert.deepEqual(picture(p.root), seen);
+});
 
-test('requests to the old routes, made by hand, fetch, write and remove nothing', async t => {
-  const p = player(t), calls = noOutside(t);
-  leaveOldFiles(p);
+test('TOC membership never adds another direct mount or duplicate file registration', async t => {
+  const p = player(t);
+  put(p.game, {
+    'client.cfg': '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\nsearchTOC_00_4=orbit.toc\nsearchTree_00_9=beacon.tre\n',
+    'orbit.toc': smallToc('Data_00.tre', 'BEACON.TRE', 'beacon.tre', 'stones.tre'),
+    'beacon.tre': smallTre(3), 'stones.tre': smallTre(4), 'stray.tre': smallTre(5),
+  });
+  const seen = picture(p.root);
+  const view = await (await gatewayFor(t, p)).start();
+  assert.deepEqual(mounted(view), {
+    'sku0_client.toc': 0, 'data_00.tre': null, 'orbit.toc': 4, 'beacon.tre': 9, 'stones.tre': null,
+  });
+  assert.deepEqual(picture(p.root), seen);
+});
+
+test('two running gateways keep their profiles, config files and resource handles separate', async t => {
+  const left = player(t), right = player(t);
+  put(left.game, { 'client.cfg': '.include "left.inc"\n', 'left.inc': '[SharedFile]\nsearchTree_00_1=local.tre\n', 'local.tre': smallTre(1) });
+  put(right.game, { 'client.cfg': '.include "right.inc"\n', 'right.inc': '[SharedFile]\nsearchTree_00_1=local.tre\n', 'local.tre': smallTre(2) });
+  const seen = [picture(left.root), picture(right.root)];
+  const a = await gatewayFor(t, left), b = await gatewayFor(t, right);
+  const [first, second] = await Promise.all([a.start(), b.start()]);
+  assert.notEqual(first.config.profileNamespace, second.config.profileNamespace);
+  for (const [gateway, own, other, foreign] of [[a, first, second, 'right.inc'], [b, second, first, 'left.inc']]) {
+    assert.deepEqual(mounted(own), { 'local.tre': 1 });
+    assert.equal((await gateway.ask('/native/cfg/' + foreign)).status, 404);
+    const path = '/native/archive/' + other.manifest.files[0].id;
+    assert.equal((await gateway.ask(path, { headers: { Range: 'bytes=0-7' } })).status, 404);
+    assert.equal((await gateway.ask('/native/config.json', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+  }
+  assert.deepEqual([picture(left.root), picture(right.root)], seen);
+});
+
+test('requests for unlisted routes cannot write, download, or change the selected installation', async t => {
+  const p = player(t);
   const { ask, start } = await gatewayFor(t, p), before = await start(), seen = picture(p.root);
   const boot = JSON.parse((await ask('/native/config.json')).text).bootId;
-  for (const route of OLD_ROUTES) for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE']) for (const headers of [{}, { 'X-SWG-Boot': boot }]) {
-    const r = await ask('/native/' + route, { method, headers, ...(!['GET', 'HEAD'].includes(method) && { body: '{"hd":true,"paused":false}' }) });
+  const routes = ['edition.json','download/start','download/status.json','overrides/', 'bonus.tre','indices.json','loose.json','cfg/other.cfg','archive/other.tre'];
+  for (const route of routes) for (const method of ['GET','HEAD','POST','PUT','DELETE']) for (const headers of [{}, { 'X-SWG-Boot': boot }]) {
+    const r = await ask('/native/' + route, { method, headers, ...(!['GET','HEAD'].includes(method) && { body: '{"enabled":true}' }) });
     assert.ok(r.status >= 400 && r.status < 500, `${method} ${route}: ${r.status}`);
   }
-  for (const page of ['/hd-packs/', '/hd-packs/index.html', '/hd-actor.js', '/hd/options.inc', '/hd/remaster_gfx.cfg', '/hd/list.bin'])
-    assert.equal((await ask(page)).status, 404, page);
-  for (const edition of ['hd', 'historical'])
+  for (const edition of ['other','historical','source'])
     assert.equal((await ask('/api/game-files', { method: 'POST', body: JSON.stringify({ action: 'edition', edition }) })).status, 400);
-  for (const query of ['?edition=hd', '?hd=1', '?render=hd', '#graphics']) assert.equal((await ask('/native/config.json' + query.replace('#', '%23'))).text.includes('"edition":"hd"'), false);
-  await new Promise(ok => setTimeout(ok, 100));
   assert.deepEqual(await start(), before);
   assert.deepEqual(picture(p.root), seen);
-  assert.deepEqual(calls, []);
 });
 
-// Every word of the other version that may still stand somewhere, and why. A new one turns this test red.
-const WORDS = /\bHD\b|remaster|akilleez[_-]hd|full_hd|\bhd-(?:actor|build|choice|files|index|library|packs|recipe|release|setup|stream)|hdChoice|hdStream|next-?gen|releases\/(?:download|tag)|SWG_HD|EDITION_BUTTON|SWG_NATIVE_ARTWORK/i;
-const SHADERS = /shaders_nextgen\/gl07_parity\//, PLAYER = /'(?:remaster_gfx|nextgen)\.cfg'/;   // file names in a player's folder
-const OLD_NAME = /swg-v1-/, OLD_ROW = /\bhd\b.*rows? of|role [!=]== 'hd'|\['stock', 'source', 'hd'\]|`hd` rows/;   // the settings folder keeps its earlier name; rows of an old list are read and not used
-const ALLOWED = {
-  '.gitignore': [/^hd-library\.json/, /^\.swg-hd-/],               // files an earlier version left are never committed
-  'THIRD-PARTY-NOTICES.txt': [/VideoNextGen/],                      // names of engine folders and classes
-  'docs/ARCHITECTURE-64BIT.md': [/`nextgen\/` \(/, /AudioNextGenFallback/],
-  'docs/NATIVE-HTTP-API.md': [OLD_NAME, /\["stock","source","hd"\]/, /`remaster_gfx\.cfg` \(/],
-  'docs/SECURITY-ISOLATION.md': [/^\| `role` \| Strictly one of/],
-  'lib/assets.js': [/^const replacementArchive = /],                 // such archives are not the original artwork
-  'lib/game-files.js': [/\['historical','hd'\]\.includes\(data\.edition\)/],   // a saved choice does not make the settings file invalid
-  'lib/native-app.js': [SHADERS, PLAYER, OLD_NAME, OLD_ROW, /startsWith\('akilleez_hd_'\)/],
-  'lib/native-cfg-includes.js': [PLAYER],
-  'lib/native-coverage.js': [OLD_ROW, /^const OVERLAY_ROLES = /],
-  'lib/native-historical.js': [PLAYER, /never serves the install's custom or remaster files/],
-  'lib/native-loose.js': [SHADERS],
-  'lib/parity/terrain-flora-water.js': [/HD|'hd'/], 'lib/parity/terrain-math.js': [/HD|'hd'/], 'lib/parity/world-tier0.js': [/HD|'hd'/],   // ratios the measurements compare with; nothing calls them
-  'lib/terrain/generator.js': [/\bhd\b.*(?:HDTA|kids)|if\(hd\)/], 'lib/terrain/lod.js': [/nextgen/],
-  'public/native/boot.mjs': [SHADERS, PLAYER, OLD_NAME, /nextgen\.cfg holds the player's graphics options/, /'RemasterFlora/],
-  'public/native/profile-import.mjs': [PLAYER],
-  'public/native/render-graph-v3.mjs': [/optional_?V2_?NextGen/i], 'public/native/render-graph-v4.mjs': [/optional_?V2_?NextGen/i],
-  'public/native/stock.mjs': [/^const blockedSection = /],           // these sections never reach the engine
-  'tools/flywheel-doctor.mjs': [/hd-library\\\.json/], 'tools/flywheel-eval.mjs': [/'nextgen\.cfg'\)\)\.status === 404/, OLD_NAME],
-  'tools/generate-native-pins.mjs': [/^const EXTRA_ARCHIVE = /, OLD_ROW],     // such archives are left out of the list
-  'tools/native-render-graph-summary.mjs': [/optional_?V2_?NextGen/i], 'tools/native-repo-summary.mjs': [/nextgen_?fallback/i],
-};
-// native/ holds the engine's source, which is shared; its own guides and scripts are read below. Tests name what they refuse.
-const LEFT_OUT = new Set(['.git', 'node_modules', 'native', 'native-app', 'runtime', 'test', '.local', 'game-folders.json']);
-function published(dir, prefix = '') {
-  return readdirSync(dir, { withFileTypes: true }).flatMap(e => LEFT_OUT.has(prefix + e.name) ? [] : e.isDirectory() ? published(join(dir, e.name), prefix + e.name + '/')
-    : e.isFile() ? [prefix + e.name] : []);
-}
-
-test('no page, route, tool or guide offers another version, its files or its addresses', () => {
-  const list = published(ROOT), found = [];
-  assert.ok(list.length > 150 && list.includes('README.md') && list.includes('public/native/boot.mjs'));
-  for (const file of list) {
-    if (WORDS.test(file)) found.push(file);
-    if (/\.(?:png|jpg|ico|bin|recipe|wasm)$/.test(file)) continue;
-    readFileSync(join(ROOT, file), 'utf8').split('\n').forEach((line, i) => {
-      if (WORDS.test(line) && !ALLOWED[file]?.some(re => re.test(line))) found.push(`${file}:${i + 1}: ${line.trim().slice(0, 120)}`);
-    });
-  }
-  // The engine's guides, scripts and tools: its folder named nextgen stays, and one sentence says what the engine is shared with.
-  for (const f of ['README.md', 'HELD.md', ...readdirSync(join(ROOT, 'native')).filter(f => f.endsWith('.sh')), ...published(join(ROOT, 'native/tools'), 'tools/')]) {
-    if (/hd-parity/.test(f)) found.push('native/' + f);
-    readFileSync(join(ROOT, 'native', f), 'utf8').split('\n').forEach((line, i) => {
-      if (/\bHD\b|remaster|hd-parity|akilleez[_-]hd/i.test(line) && !/The engine source is shared with an HD version of the game/.test(line) && !(f === 'HELD.md' && line.startsWith('| `source/')))
-        found.push(`native/${f}:${i + 1}: ${line.trim().slice(0, 120)}`);
-    });
-  }
-  assert.deepEqual(found, []);
-  for (const file of Object.keys(ALLOWED)) assert.ok(WORDS.test(readFileSync(join(ROOT, file), 'utf8')), file + ' needs no exception any more');
-  assert.equal(existsSync(join(ROOT, 'hd')), false);
-});
-
-test('the native page has no switch, no notice and no address of another version', () => {
+test('the splash and browser modules use the local client without a remote file service', () => {
   const html = readFileSync(join(ROOT, 'public/native/index.html'), 'utf8') + readFileSync(join(ROOT, 'public/index.html'), 'utf8');
-  assert.doesNotMatch(html, /\bHD\b|visual-edition|remaster|terrain-|materials-|id="graphics"|github\.com/i);
+  assert.doesNotMatch(html, /visual-edition|edition-options|id="graphics"|(?:href|src)="https?:\/\//i);
   const scripts = ['public/client.js', ...readdirSync(join(ROOT, 'public/native')).filter(f => /\.mjs$/.test(f)).map(f => 'public/native/' + f)];
-  for (const f of scripts) assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), /https?:\/\/(?!127\.0\.0\.1|localhost)[a-z0-9.-]*(?:github|githubusercontent)/i, f);
+  for (const f of scripts) {
+    // An XML namespace identifies markup and does not issue a request.
+    const text = readFileSync(join(ROOT, f), 'utf8').replace(/\bcreateElementNS\(\s*['"][^'"]+['"]/g, 'createElementNS(');
+    assert.doesNotMatch(text, /https?:\/\/(?!127\.0\.0\.1\b|localhost\b)[a-z0-9.-]+/i, f);
+  }
 });

@@ -25,12 +25,7 @@ const STAGE_KEYS = [
   'wasmImportMs',
 ];
 
-const SEPARATE_FILES = [
-  { name: 'defaultLights.iff', id: '10'.repeat(16), bytes: 24 },
-  { name: 'footstep_surface_map.json', id: '20'.repeat(16), bytes: 22926 },
-  { name: 'pbr_materials.json', id: '30'.repeat(16), bytes: 27316 },
-  { name: 'reverb_zones.json', id: '40'.repeat(16), bytes: 2733894 },
-];
+const LIGHTS = { name: 'defaultLights.iff', id: '10'.repeat(16), bytes: 24 };
 
 const FORBIDDEN_TELEMETRY_SUBSTRINGS = [
   '/home',
@@ -44,18 +39,19 @@ const FORBIDDEN_TELEMETRY_SUBSTRINGS = [
   'bootId',
   'profileNamespace',
   'sku0_client.toc',
-  'data_test_00.tre',
-  'hd_test.tre',
+  'data_00.tre',
+  'swgsource_3.0.tre',
   'defaultLights.iff',
-  'footstep_surface_map.json',
-  'pbr_materials.json',
-  'reverb_zones.json',
+  'texture/any.dds',
+  'custom-server.cfg',
+  'display.inc',
   'client.cfg',
   'login.cfg',
   'options.cfg',
   'custom.cfg',
-  'remaster_gfx.cfg',
-  'nextgen.cfg',
+  'live.cfg',
+  'preload.cfg',
+  'user.cfg',
 ];
 
 let fixtureSeq = 0;
@@ -437,7 +433,7 @@ function makeMinimalJpeg() {
   return new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0xff, 0xd9]);
 }
 
-test('full boot() happy path for edition="historical" verifies ["--"] args, no loose files, isolated /profile-<ns>, haptics, telemetry, and onExit', async t => {
+test('full boot() happy path for edition="historical" verifies ["--"] args, archives only, isolated /profile-<ns>, haptics, telemetry, and onExit', async t => {
   const dom = makeFakeDom();
   const env = installGlobalEnv(t, dom.doc);
   const entry = `smoke-historical-${++fixtureSeq}.mjs`;
@@ -465,7 +461,7 @@ test('full boot() happy path for edition="historical" verifies ["--"] args, no l
     edition: 'historical',
     files: [
       { name: 'sku0_client.toc', id: '11'.repeat(16), bytes: 72, priority: 0 },
-      { name: 'data_test_00.tre', id: '22'.repeat(16), bytes: 1024, priority: null },
+      { name: 'data_00.tre', id: '22'.repeat(16), bytes: 1024, priority: null },
     ],
   };
 
@@ -528,7 +524,7 @@ test('full boot() happy path for edition="historical" verifies ["--"] args, no l
   ]);
   assert.deepEqual(state.syncfsOps, [true]);
 
-  // Archive binding: no loose files => staging buffer is 96 + 36 = 132 bytes, BigInt pointers.
+  // Archive binding: archives only => staging buffer is 96 + 36 = 132 bytes, BigInt pointers.
   assert.deepEqual(state.allocSizes, [132]);
   assert.deepEqual(state.freedPtrs, [128n]);
   assert.equal(state.archiveSealCount, 2);
@@ -541,7 +537,7 @@ test('full boot() happy path for edition="historical" verifies ["--"] args, no l
     idOffset: r.idOffset,
   })), [
     { name: 'sku0_client.toc', id: '11'.repeat(16), bytes: 72, namePtrType: 'bigint', idPtrType: 'bigint', idOffset: 96 },
-    { name: 'data_test_00.tre', id: '22'.repeat(16), bytes: 1024, namePtrType: 'bigint', idPtrType: 'bigint', idOffset: 96 },
+    { name: 'data_00.tre', id: '22'.repeat(16), bytes: 1024, namePtrType: 'bigint', idPtrType: 'bigint', idOffset: 96 },
   ]);
 
   // Double config confirmation executed (initial + after cfgs + after archive bind).
@@ -575,17 +571,22 @@ test('full boot() happy path for edition="historical" verifies ["--"] args, no l
   assert.equal(dom.classes.has('error'), false);
 });
 
-test('full boot() happy path for edition="source" verifies the player\'s cfgs, 4 separate game files, SWGUSERFS+IDBFS /profile-<ns>, screenshots, haptics compat, telemetry, and onExit', async t => {
+test('full boot() happy path for edition="source" verifies the player\'s cfgs, loose assets, SWGUSERFS+IDBFS /profile-<ns>, screenshots, haptics compat, telemetry, and onExit', async t => {
   const dom = makeFakeDom();
   const env = installGlobalEnv(t, dom.doc);
   const entry = `smoke-source-${++fixtureSeq}.mjs`;
   const bootId = 'b'.repeat(32);
-  const profileNamespace = 'swg-v1-hd-aabbccddeeff';
+  const profileNamespace = 'swg-v1-source-aabbccddeeff';
   const cfgBytes = {
-    'client.cfg': new TextEncoder().encode('.include "login.cfg"\n'),
+    'client.cfg': new TextEncoder().encode('.include "login.cfg"\n.include "custom-server.cfg"\n'),
+    'custom-server.cfg': new TextEncoder().encode('.include "display.inc"\n'),
+    'display.inc': new TextEncoder().encode('[ClientGraphics]\nscreenWidth=3840\n'),
     'custom.cfg': new TextEncoder().encode('[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n'),
-    'remaster_gfx.cfg': new TextEncoder().encode('[ClientGraphics]\nscreenWidth=1920\n'),
-    'nextgen.cfg': new TextEncoder().encode('[NextGen]\nenabled=true\n'),
+    'login.cfg': new TextEncoder().encode('[ClientGame]\nloginServerPort0=44453\n'),
+    'live.cfg': new TextEncoder().encode('[SharedFile]\nuseFileCaching=1\n'),
+    'preload.cfg': new TextEncoder().encode('[PreloadedAssets]\nenabled=1\n'),
+    'options.cfg': new TextEncoder().encode('[ClientGraphics]\nscreenWidth=3840\nscreenHeight=2160\n'),
+    'user.cfg': new TextEncoder().encode('[ClientUserInterface]\nuiScalingFactor=2\n'),
   };
   const config = {
     ready: true,
@@ -593,7 +594,7 @@ test('full boot() happy path for edition="source" verifies the player\'s cfgs, 4
     edition: 'source',
     entry,
     present: 'draw',
-    cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg'],
+    cfgs: Object.keys(cfgBytes),
     args: ['--'],
     profileNamespace,
     udp: 'ws://127.0.0.1:41002/udp',
@@ -604,10 +605,10 @@ test('full boot() happy path for edition="source" verifies the player\'s cfgs, 4
     edition: 'source',
     files: [
       { name: 'sku0_client.toc', id: 'aa'.repeat(16), bytes: 72, priority: 0 },
-      { name: 'data_test_00.tre', id: 'bb'.repeat(16), bytes: 1024, priority: null },
-      { name: 'hd_test.tre', id: 'cc'.repeat(16), bytes: 64, priority: 60 },
+      { name: 'data_00.tre', id: 'bb'.repeat(16), bytes: 1024, priority: null },
+      { name: 'swgsource_3.0.tre', id: 'cc'.repeat(16), bytes: 64, priority: 60 },
     ],
-    playerFiles: SEPARATE_FILES,
+    playerFiles: [LIGHTS, { name: 'texture/any.dds', id: '20'.repeat(16), bytes: 128 }],
   };
 
   const { state, source } = makeClientFixture(t, { withUserFs: true, simulateHeapGrowth: true });
@@ -632,18 +633,19 @@ test('full boot() happy path for edition="source" verifies the player\'s cfgs, 4
 
   const Module = await boot(dom.doc);
 
-  // The player's cfgs are included by client.cfg and never named on the command line.
+  // Source startup leaves the command line independent of the staged configs.
   assert.deepEqual(state.callMainArgs, ['--']);
   assert.equal(dom.status.textContent, 'Running.');
   assert.equal(dom.status.hidden, true);
   assert.equal(dom.classes.has('error'), false);
 
-  // All 4 cfgs staged in /swg and passed to SWGUSERFS.attach.
+  // Every startup file, including nested includes, reaches /swg and SWGUSERFS.attach.
   for (const [name, expected] of Object.entries(cfgBytes)) {
     assert.deepEqual(state.filesWritten.get('/swg/' + name), expected);
   }
   assert.equal(state.attachArg.mountpoint, '/swg');
   assert.equal(state.attachArg.namespace, profileNamespace);
+  assert.equal(state.attachArg.ignoreRootConfigs, true);
   assert.deepEqual(Object.keys(state.attachArg.inputs).sort(), Object.keys(cfgBytes).sort());
   for (const [name, expected] of Object.entries(cfgBytes)) {
     assert.deepEqual(state.attachArg.inputs[name], expected);
@@ -659,10 +661,10 @@ test('full boot() happy path for edition="source" verifies the player\'s cfgs, 4
   ]);
   assert.deepEqual(state.syncfsOps, [true]);
 
-  // Archive + 4 separate files: staging buffer is 260 + 36 = 296 bytes, BigInt pointers, heap growth safe.
+  // Archives and loose assets use a larger staging buffer and retain BigInt pointers across heap growth.
   assert.deepEqual(state.allocSizes, [296]);
   assert.deepEqual(state.freedPtrs, [128n]);
-  assert.equal(state.archiveSealCount, 7);
+  assert.equal(state.archiveSealCount, 5);
   assert.deepEqual(state.archivesAdded.map(r => ({
     name: r.name,
     id: r.id,
@@ -679,10 +681,8 @@ test('full boot() happy path for edition="source" verifies the player\'s cfgs, 4
       idPtrType: 'bigint',
       idOffset: 260,
     })),
-    ...SEPARATE_FILES.map(l => ({
-      name: l.name,
-      id: l.id,
-      bytes: l.bytes,
+    ...manifest.playerFiles.map(f => ({
+      ...f,
       namePtrType: 'bigint',
       idPtrType: 'bigint',
       idOffset: 260,
@@ -772,15 +772,15 @@ test('full boot() happy path for edition="source" verifies the player\'s cfgs, 4
     params: { startDelay: 0, duration: 2500, strongMagnitude: 0.6, weakMagnitude: 0.5 },
   });
 
-  // Telemetry populated before callMain with memory64=true, userfs+idbfs, archiveCount=7, cfgCount=4.
+  // Telemetry counts files without disclosing the player's names.
   assert.ok(state.telemetryAtCallMain);
   assert.equal(globalThis.__swgBootTelemetry, state.telemetryAtCallMain);
   assertCleanTelemetry(globalThis.__swgBootTelemetry, {
     edition: 'source',
     present: 'draw',
     profileMode: 'userfs+idbfs',
-    archiveCount: 7,
-    cfgCount: 4,
+    archiveCount: 5,
+    cfgCount: 9,
     memory64: true,
   });
 
@@ -812,10 +812,10 @@ test('full boot() happy path for edition="source" verifies the player\'s cfgs, 4
   assert.deepEqual(env.revokedUrls, env.blobs.map(b => b.url));
 });
 
-test('full boot() rejects loose files when edition="historical"', async t => {
+test('full boot() rejects the player lighting file when edition="historical"', async t => {
   const dom = makeFakeDom();
   installGlobalEnv(t, dom.doc);
-  const entry = `smoke-hist-loose-reject-${++fixtureSeq}.mjs`;
+  const entry = `smoke-hist-lights-reject-${++fixtureSeq}.mjs`;
   const config = {
     ready: true,
     bootId: 'c'.repeat(32),
@@ -832,7 +832,7 @@ test('full boot() rejects loose files when edition="historical"', async t => {
     version: 1,
     edition: 'historical',
     files: [{ name: 'sku0_client.toc', id: 'dd'.repeat(16), bytes: 72, priority: 0 }],
-    playerFiles: [SEPARATE_FILES[0]],
+    playerFiles: [LIGHTS],
   };
 
   const { state, source } = makeClientFixture(t, { withUserFs: false });
@@ -846,5 +846,5 @@ test('full boot() rejects loose files when edition="historical"', async t => {
   });
 
   await assert.rejects(() => boot(dom.doc), /invalid game file list/);
-  assert.equal(state.callMainArgs, null, 'callMain must not run when loose validation fails');
+  assert.equal(state.callMainArgs, null, 'callMain must not run when lighting file validation fails');
 });

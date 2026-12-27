@@ -56,12 +56,8 @@ function fixture(t, { withLoose = false } = {}) {
   writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(app, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
-  const toc = tableHeader(pattern(4096, 0x10203040), 'data_range_00.tre');
+  const toc = tableHeader(pattern(4096, 0x10203040), 'data_00.tre');
   const tre = pattern(MAX_RANGE * 3 + 777, 0x51a7c3d9);
-  // Valid TRE index block metadata inside the pinned 36-byte header.
-  tre.writeUInt32LE(4096, 12);
-  tre.writeUInt32LE(200, 20);
-  tre.writeUInt32LE(56, 28);
   const own = pattern(MAX_RANGE + 17, 0x9e3779b9);
   // A start from the player's own settings reads the header of every archive.
   for (const data of [tre, own]) {
@@ -73,14 +69,16 @@ function fixture(t, { withLoose = false } = {}) {
   }
 
   writeFileSync(join(game, 'sku0_client.toc'), toc);
-  writeFileSync(join(game, 'data_range_00.tre'), tre);
-  writeFileSync(join(game, 'own_range_00.tre'), own);
-  writeFileSync(join(game, 'client.cfg'), '[SharedFile]\nmaxSearchPriority=60\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_5=data_range_00.tre\nsearchTree_00_60=own_range_00.tre\n');
-
+  writeFileSync(join(game, 'data_00.tre'), tre);
+  writeFileSync(join(game, 'swgsource_3.0.tre'), own);
+  const config = [
+    '[SharedFile]', 'maxSearchPriority=60', 'searchTOC_00_0=sku0_client.toc',
+    'searchTree_00_60=swgsource_3.0.tre',
+  ];
   const pins = [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
     {
-      name: 'data_range_00.tre',
+      name: 'data_00.tre',
       role: 'stock',
       priority: null,
       bytes: tre.length,
@@ -88,27 +86,32 @@ function fixture(t, { withLoose = false } = {}) {
       sha256: sha(tre.subarray(0, 36)),
       indexHash: sha(tre.subarray(4096, 4096 + 256)),
     },
-    { name: 'own_range_00.tre', role: 'source', priority: 60, bytes: own.length, head: 36, sha256: sha(own.subarray(0, 36)) },
+    { name: 'swgsource_3.0.tre', role: 'source', priority: 60, bytes: own.length, head: 36, sha256: sha(own.subarray(0, 36)) },
   ];
-  writeFileSync(join(app, 'indices.json'), JSON.stringify(pins));
-
-  const looseData = new Map();
+  const extraArchives = new Map();
+  let lights;
   if (withLoose) {
-    const specs = [
-      ['appearance/mesh/range_test.msh', 131072, 0x243f6a88],
-      ['defaultLights.iff', 24, 0x85a308d3],
-      ['texture/range_large.dds', MAX_RANGE * 2 + 137, 0x13198a2e],
-      ['ui/ui_range_edge.ui', 512, 0x03707344],
-    ];
-    for (const [name, bytes, seed] of specs) {
-      if (name.includes('/')) mkdirSync(join(game, ...name.split('/').slice(0, -1)), { recursive: true });
+    lights = pattern(24, 0x85a308d3);
+    writeFileSync(join(game, 'defaultLights.iff'), lights);
+    // Use mounted archives for the larger byte ranges. Only the root file is loose.
+    for (const [name, bytes, seed, priority] of [
+      ['data_01.tre', 131072, 0x243f6a88, 1],
+      ['data_02.tre', MAX_RANGE * 2 + 137, 0x13198a2e, 2],
+      ['data_03.tre', 512, 0x03707344, 3],
+    ]) {
       const data = pattern(bytes, seed);
+      data.fill(0, 0, 36);
+      data.write('EERT5000', 0, 'latin1');
+      data.writeUInt32LE(36, 12);
       writeFileSync(join(game, name), data);
-      looseData.set(name, data);
+      extraArchives.set(name, data);
+      config.push('searchTree_00_' + priority + '=' + name);
+      pins.push({ name, role: 'stock', priority, bytes, head: 36, sha256: sha(data.subarray(0, 36)) });
     }
   }
-
-  return { root, app, game, toc, tre, own, looseData };
+  writeFileSync(join(game, 'client.cfg'), config.join('\n') + '\n');
+  writeFileSync(join(app, 'indices.json'), JSON.stringify(pins));
+  return { root, app, game, toc, tre, own, lights, extraArchives };
 }
 
 async function start(t, { appDir, folder, edition = 'historical' }) {
@@ -163,10 +166,10 @@ test('exact 1-byte ranges succeed at start, interior, and len-1 across archives 
 
   const targets = [
     ['sku0_client.toc', manifest.files.find(x => x.name === 'sku0_client.toc').id, f.toc],
-    ['data_range_00.tre', manifest.files.find(x => x.name === 'data_range_00.tre').id, f.tre],
-    ['own_range_00.tre', manifest.files.find(x => x.name === 'own_range_00.tre').id, f.own],
-    ['defaultLights.iff', manifest.playerFiles.find(x => x.name === 'defaultLights.iff').id, f.looseData.get('defaultLights.iff')],
-    ['texture/range_large.dds', manifest.playerFiles.find(x => x.name === 'texture/range_large.dds').id, f.looseData.get('texture/range_large.dds')],
+    ['data_00.tre', manifest.files.find(x => x.name === 'data_00.tre').id, f.tre],
+    ['swgsource_3.0.tre', manifest.files.find(x => x.name === 'swgsource_3.0.tre').id, f.own],
+    ['defaultLights.iff', manifest.playerFiles.find(x => x.name === 'defaultLights.iff').id, f.lights],
+    ['data_02.tre', manifest.files.find(x => x.name === 'data_02.tre').id, f.extraArchives.get('data_02.tre')],
   ];
 
   for (const [name, id, data] of targets) {
@@ -191,9 +194,9 @@ test('exact MAX_RANGE (524288 bytes) returns 206 while MAX_RANGE + 1 returns 416
   const manifest = await (await archive('manifest')).json();
 
   const targets = [
-    ['data_range_00.tre', manifest.files.find(x => x.name === 'data_range_00.tre').id, f.tre],
-    ['own_range_00.tre', manifest.files.find(x => x.name === 'own_range_00.tre').id, f.own],
-    ['texture/range_large.dds', manifest.playerFiles.find(x => x.name === 'texture/range_large.dds').id, f.looseData.get('texture/range_large.dds')],
+    ['data_00.tre', manifest.files.find(x => x.name === 'data_00.tre').id, f.tre],
+    ['swgsource_3.0.tre', manifest.files.find(x => x.name === 'swgsource_3.0.tre').id, f.own],
+    ['data_02.tre', manifest.files.find(x => x.name === 'data_02.tre').id, f.extraArchives.get('data_02.tre')],
   ];
 
   for (const [name, id, data] of targets) {
@@ -229,12 +232,13 @@ test('concurrent multi-range reads return exact byte slices with zero corruption
   const manifest = await (await archive('manifest')).json();
 
   const tocId = manifest.files.find(x => x.name === 'sku0_client.toc').id;
-  const treId = manifest.files.find(x => x.name === 'data_range_00.tre').id;
-  const ownId = manifest.files.find(x => x.name === 'own_range_00.tre').id;
-  const mshId = manifest.playerFiles.find(x => x.name === 'appearance/mesh/range_test.msh').id;
-  const ddsId = manifest.playerFiles.find(x => x.name === 'texture/range_large.dds').id;
-  const msh = f.looseData.get('appearance/mesh/range_test.msh');
-  const dds = f.looseData.get('texture/range_large.dds');
+  const treId = manifest.files.find(x => x.name === 'data_00.tre').id;
+  const ownId = manifest.files.find(x => x.name === 'swgsource_3.0.tre').id;
+  const smallId = manifest.files.find(x => x.name === 'data_01.tre').id;
+  const largeId = manifest.files.find(x => x.name === 'data_02.tre').id;
+  const lightsId = manifest.playerFiles.find(x => x.name === 'defaultLights.iff').id;
+  const small = f.extraArchives.get('data_01.tre');
+  const large = f.extraArchives.get('data_02.tre');
 
   // Overlapping, adjacent, reversed-order, 1-byte, and full MAX_RANGE reads in flight together.
   const jobs = [
@@ -257,15 +261,16 @@ test('concurrent multi-range reads return exact byte slices with zero corruption
     ['own-head-max', ownId, f.own, 0, MAX_RANGE - 1],
     ['own-tail-17', ownId, f.own, MAX_RANGE, f.own.length - 1],
     ['own-cross', ownId, f.own, 17, MAX_RANGE + 16],
-    ['msh-full', mshId, msh, 0, msh.length - 1],
-    ['msh-mid', mshId, msh, 33333, 99999],
-    ['dds-head-max', ddsId, dds, 0, MAX_RANGE - 1],
-    ['dds-mid-overlap', ddsId, dds, 250000, 250000 + MAX_RANGE - 1],
-    ['dds-tail-max', ddsId, dds, dds.length - MAX_RANGE, dds.length - 1],
-    ['dds-last-1b', ddsId, dds, dds.length - 1, dds.length - 1],
+    ['lights-full', lightsId, f.lights, 0, f.lights.length - 1],
+    ['small-full', smallId, small, 0, small.length - 1],
+    ['small-mid', smallId, small, 33333, 99999],
+    ['large-head-max', largeId, large, 0, MAX_RANGE - 1],
+    ['large-mid-overlap', largeId, large, 250000, 250000 + MAX_RANGE - 1],
+    ['large-tail-max', largeId, large, large.length - MAX_RANGE, large.length - 1],
+    ['large-last-1b', largeId, large, large.length - 1, large.length - 1],
   ];
 
-  // Duplicate into two simultaneous waves (50 concurrent range requests total).
+  // Duplicate into two simultaneous waves (52 concurrent range requests total).
   const allJobs = [...jobs, ...jobs.map((j, i) => [`dup-${i}-${j[0]}`, ...j.slice(1)])];
   await Promise.all(
     allJobs.map(async ([label, id, full, a, b]) => {
@@ -297,19 +302,19 @@ test('file size, mtime, inode, and symlink mutations after manifest admission re
   const cases = [
     [
       'archive size growth (append 1 byte)',
-      'data_range_00.tre',
+      'data_00.tre',
       false,
       path => appendFileSync(path, Buffer.from([0xaa])),
     ],
     [
       'archive size shrink (truncate 1 byte)',
-      'data_range_00.tre',
+      'data_00.tre',
       false,
       path => truncateSync(path, MAX_RANGE * 3 + 776),
     ],
     [
       'archive mtime mutation (same size & content)',
-      'data_range_00.tre',
+      'data_00.tre',
       false,
       path => {
         const past = new Date(Date.now() - 60_000);
@@ -318,7 +323,7 @@ test('file size, mtime, inode, and symlink mutations after manifest admission re
     ],
     [
       'archive unlink and recreate with identical bytes (new inode)',
-      'data_range_00.tre',
+      'data_00.tre',
       false,
       path => {
         const orig = readFileSync(path);
@@ -328,7 +333,7 @@ test('file size, mtime, inode, and symlink mutations after manifest admission re
     ],
     [
       'archive replaced with symlink to identical bytes',
-      'data_range_00.tre',
+      'data_00.tre',
       false,
       (path, root) => {
         const copy = join(root, 'moved.tre');
@@ -339,13 +344,13 @@ test('file size, mtime, inode, and symlink mutations after manifest admission re
     ],
     [
       'loose file size mutation',
-      'ui/ui_range_edge.ui',
+      'defaultLights.iff',
       true,
       path => appendFileSync(path, Buffer.from([0x55])),
     ],
     [
       'loose file mtime mutation (same size & content)',
-      'appearance/mesh/range_test.msh',
+      'defaultLights.iff',
       true,
       path => {
         const future = new Date(Date.now() + 60_000);
@@ -387,15 +392,15 @@ test('file size, mtime, inode, and symlink mutations after manifest admission re
   }
 });
 
-test('loose file range reads match exact SHA-256 slices and full chunked reassembly', async t => {
+test('root file and archive range reads match exact SHA-256 slices and full chunked reassembly', async t => {
   const f = fixture(t, { withLoose: true });
   const { archive, origin } = await start(t, { appDir: f.app, folder: f.game, edition: 'source' });
   const manifest = await (await archive('manifest')).json();
-  assert.equal(manifest.playerFiles.length, f.looseData.size);
-
-  for (const [name, full] of f.looseData) {
-    const row = manifest.playerFiles.find(x => x.name === name);
-    assert.ok(row, `${name} listed in manifest.playerFiles`);
+  assert.deepEqual(manifest.playerFiles.map(row => [row.name, row.bytes]), [['defaultLights.iff', 24]]);
+  const rows = [...manifest.files, ...manifest.playerFiles];
+  for (const [name, full] of [['defaultLights.iff', f.lights], ...f.extraArchives]) {
+    const row = rows.find(x => x.name === name);
+    assert.ok(row, name + ' listed in manifest');
     assert.equal(row.bytes, full.length);
 
     if (full.length <= MAX_RANGE) {

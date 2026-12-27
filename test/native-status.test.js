@@ -38,23 +38,23 @@ function fixture(t, { withPins = true } = {}) {
   tre.writeUInt32LE(4096, 12);
   tre.writeUInt32LE(100, 20);
   tre.writeUInt32LE(28, 28);
-  const hd = Buffer.alloc(64, 7);
+  const extra = Buffer.alloc(64, 7);
   writeFileSync(join(game, 'sku0_client.toc'), toc);
-  writeFileSync(join(game, 'data_test_00.tre'), tre);
-  writeFileSync(join(game, 'hd_test.tre'), hd);
+  writeFileSync(join(game, 'data_00.tre'), tre);
+  writeFileSync(join(game, 'swgsource_3.0.tre'), extra);
   writeFileSync(join(game, 'client.cfg'), '.include "login.cfg"\n');
   writeFileSync(join(game, 'custom.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
-  writeFileSync(join(game, 'remaster_gfx.cfg'), '[ClientGraphics]\n');
-  writeFileSync(join(game, 'nextgen.cfg'), '[NextGen]\n');
+  writeFileSync(join(game, 'unlisted.cfg'), '[ClientGraphics]\n');
+  writeFileSync(join(game, 'ignored.cfg'), '[NextGen]\n');
   writeFileSync(join(game, 'secret.txt'), 'outside the catalog');
   if (withPins) {
     const pins = [
       { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
       {
-        name: 'data_test_00.tre', role: 'stock', priority: null, bytes: tre.length, head: 36,
+        name: 'data_00.tre', role: 'stock', priority: null, bytes: tre.length, head: 36,
         sha256: sha(tre.subarray(0, 36)), indexHash: sha(tre.subarray(4096, 4096 + 128)),
       },
-      { name: 'hd_test.tre', role: 'hd', priority: 60, bytes: hd.length, head: 36, sha256: sha(hd.subarray(0, 36)) },
+      { name: 'swgsource_3.0.tre', role: 'source', priority: 60, bytes: extra.length, head: 36, sha256: sha(extra.subarray(0, 36)) },
     ];
     writeFileSync(join(app, 'indices.json'), JSON.stringify(pins));
   }
@@ -146,7 +146,7 @@ test('GET /native/status.json has the same fields as config.json, without path l
   });
 
   const hist = await (await get('/native/status.json')).json();
-  state.edition = 'hd';
+  state.edition = 'extra';
 
   const r = await get('/native/status.json');
   assert.equal(r.status, 200);

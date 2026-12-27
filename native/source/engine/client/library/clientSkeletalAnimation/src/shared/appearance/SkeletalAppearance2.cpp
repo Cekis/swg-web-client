@@ -1270,8 +1270,7 @@ SkeletalAppearance2::SkeletalAppearance2(const SkeletalAppearanceTemplate *newAp
 	m_blueGlowieShaderTemplate(0),
 	m_blueGlowieBumpShaderTemplate(0),
 	m_holonetShaderTemplate(0),
-	m_holonetBumpShaderTemplate(0),
-	m_fileEdition(FileEdition::getCurrent())
+	m_holonetBumpShaderTemplate(0)
 {
 
 	DEBUG_FATAL(!ms_installed, ("SkeletalAppearance2 not installed"));
@@ -1714,8 +1713,6 @@ DPVS::Object *SkeletalAppearance2::getDpvsObject() const
 
 void SkeletalAppearance2::render() const
 {
-	FileEdition::Scope const editionScope(m_fileEdition);
-
 	//-- Don't render if disabled.
 #if PRODUCTION == 0
 	if (s_disableSkeletalAppearanceRendering)
@@ -2382,8 +2379,6 @@ bool SkeletalAppearance2::rebuildIfDirtyAndAvailable()
 void SkeletalAppearance2::rebuildMesh(int lodIndex)
 {
 	double const buildStart = getBuildMilliseconds() > 0.0f ? getBuildClockSeconds() : 0.0;
-
-	FileEdition::Scope const editionScope(m_fileEdition);
 
 	NP_PROFILER_AUTO_BLOCK_DEFINE("SkeletalAppearance2::rebuildMesh");
 #if defined(PLATFORM_WASM)
@@ -3732,8 +3727,6 @@ void SkeletalAppearance2::getAppearanceTemplateSkeletons(const SkeletalAppearanc
 
 void SkeletalAppearance2::fetchOwnedMeshGeneratorsForDetailLevel(const SkeletalAppearanceTemplate &appearanceTemplate, int lodIndex, MeshGeneratorVector &meshGenerators)
 {
-	FileEdition::Scope const editionScope(m_fileEdition);
-
 	//-- Get the # MeshGeneratorTemplate instances associated with this appearance.
 	const int meshGeneratorCount = appearanceTemplate.getMeshGeneratorCount();
 
@@ -4119,111 +4112,6 @@ void SkeletalAppearance2::addSkeletonSegments(Skeleton &skeleton, int lodIndex)
 
 	// release local SkeletonTemplate references
 	std::for_each(skeletonTemplates.begin(), skeletonTemplates.end(), VoidMemberFunction(&SkeletonTemplate::release));
-}
-
-// ----------------------------------------------------------------------
-/**
- * Find the transform that stands in for a bone the skeleton lacks at the
- * current detail level: the nearest ancestor present in transformNameMap.
- *
- * The parents come from the finest detail level of the skeleton segments of
- * this appearance and its wearables, attached as addSkeletonSegments() does it.
- *
- * @return  the index within transformNameMap, or -1 if there is no such ancestor.
- */
-
-int SkeletalAppearance2::findNearestAncestorTransform(CrcString const &transformName, TransformNameMap const &transformNameMap) const
-{
-	SkeletonSegmentDescriptorVector  descriptorVector;
-	SkeletonSegmentDescriptorSet     descriptorSet;
-
-	{
-		SkeletalAppearanceTemplate const *const appearanceTemplate = safe_cast<SkeletalAppearanceTemplate const*>(getAppearanceTemplate());
-		if (!appearanceTemplate)
-			return -1;
-
-		getAppearanceTemplateSkeletons(*appearanceTemplate, descriptorSet, descriptorVector);
-	}
-
-	if (m_wornAppearanceObjects)
-	{
-		WatcherObjectVectorVector::const_iterator const endIt = m_wornAppearanceObjects->end();
-		for (WatcherObjectVectorVector::const_iterator it = m_wornAppearanceObjects->begin(); it != endIt; ++it)
-		{
-			Object const *const object = (*it).first.getPointer();
-			if (!object)
-				continue;
-
-			SkeletalAppearance2 const *const appearance = safe_cast<SkeletalAppearance2 const*>(object->getAppearance());
-			if (appearance && appearance->getAppearanceTemplate())
-				getAppearanceTemplateSkeletons(*safe_cast<SkeletalAppearanceTemplate const*>(appearance->getAppearanceTemplate()), descriptorSet, descriptorVector);
-		}
-	}
-
-	//-- get the finest detail level of each segment
-	typedef std::vector<BasicSkeletonTemplate const*>  BasicSkeletonTemplateVector;
-
-	BasicSkeletonTemplateVector  segments;
-	int                          jointCount = 0;
-	{
-		segments.reserve(descriptorVector.size());
-
-		SkeletonSegmentDescriptorVector::const_iterator const endIt = descriptorVector.end();
-		for (SkeletonSegmentDescriptorVector::const_iterator it = descriptorVector.begin(); it != endIt; ++it)
-		{
-			SkeletonTemplate const *const skeletonTemplate = SkeletonTemplateList::fetch(it->getSkeletonTemplateName());
-			NOT_NULL(skeletonTemplate);
-
-			segments.push_back(skeletonTemplate->fetchBasicSkeletonTemplate(0));
-			NOT_NULL(segments.back());
-
-			jointCount += segments.back()->getJointCount();
-			skeletonTemplate->release();
-		}
-	}
-
-	//-- walk up.  No way to the root is longer than the number of joints, so faulty data cannot keep us here.
-	int               ancestorIndex = -1;
-	CrcString const  *currentName   = &transformName;
-
-	for (int step = 0; step < jointCount; ++step)
-	{
-		//-- find the joint, in the order in which the skeleton searches its segments
-		int     jointIndex   = -1;
-		bool    found        = false;
-		size_t  segmentIndex = 0;
-
-		for (; segmentIndex < segments.size(); ++segmentIndex)
-		{
-			segments[segmentIndex]->findJointIndex(*currentName, &jointIndex, &found);
-			if (found)
-				break;
-		}
-
-		if (!found)
-			break;
-
-		//-- go to its parent: in the same segment, or the transform to which the segment is attached
-		int const parentIndex = segments[segmentIndex]->getJointParentIndexArray()[jointIndex];
-		if (parentIndex >= 0)
-			currentName = &segments[segmentIndex]->getJointName(parentIndex);
-		else
-			currentName = &descriptorVector[segmentIndex].getAttachmentTransformName();
-
-		if (!currentName->getString() || !*currentName->getString())
-			break;
-
-		found = false;
-		transformNameMap.findTransformIndex(*currentName, &ancestorIndex, &found);
-		if (found && (ancestorIndex >= 0))
-			break;
-
-		ancestorIndex = -1;
-	}
-
-	std::for_each(segments.begin(), segments.end(), VoidMemberFunction(&BasicSkeletonTemplate::release));
-
-	return ancestorIndex;
 }
 
 // ----------------------------------------------------------------------
@@ -4862,8 +4750,6 @@ bool SkeletalAppearance2::buildNextParts(int lodIndex)
 	if (m_skeletons->empty() || m_perLodShaderPrimitives->empty())
 		return true;
 
-	FileEdition::Scope const editionScope(m_fileEdition);
-
 	double start = getBuildClockSeconds();
 	removeDeletedWearables();
 
@@ -5164,16 +5050,6 @@ void SkeletalAppearance2::unloadLevel(int const lodIndex)
 	//-- Mark this lod as dirty so we know we have to rebuild the shader primitives when needed.
 	if (lodIndex < static_cast<int>(m_appearanceDirty.size()))
 		m_appearanceDirty[static_cast<BoolVector::size_type>(lodIndex)] = true; //lint !e1058 // error 1058: (Error -- Initializing a non-const reference '_STL::_Bit_reference &' with a non-lvalue) // This is the class interface. 
-}
-
-// ----------------------------------------------------------------------
-
-void SkeletalAppearance2::changeEdition(FileEdition::Type const edition)
-{
-	m_fileEdition = edition;
-	int const levels = std::max(static_cast<int>(m_ownedMeshGenerators->size()), static_cast<int>(m_perLodShaderPrimitives->size()));
-	for (int i = 0; i < levels; ++i)
-		unloadLevel(i);
 }
 
 // ----------------------------------------------------------------------

@@ -56,15 +56,15 @@ test('W9 generate-native-pins eliminates cross-open TOCTOU, enforces nlink===1n 
   // A hard-linked archive in the game folder is rejected.
   const extraDir = join(work, 'extra');
   mkdirSync(extraDir);
-  const game = smallGame(join(work, 'game'), { 'b.tre': smallTre(2) });
-  linkSync(join(game, 'b.tre'), join(extraDir, 'hardlink.tre'));
+  const game = smallGame(join(work, 'game'), { 'server.42.tre': smallTre(2) });
+  linkSync(join(game, 'server.42.tre'), join(extraDir, 'hardlink.tre'));
   const treLinkRes = spawnSync(
     process.execPath,
     [TOOL('generate-native-pins.mjs'), '--stock-dir', game, '--out-indices', join(work, 'idx.json')],
     { encoding: 'utf8', env: CPU_ENV, timeout: 10000 },
   );
   assert.equal(treLinkRes.status, 1);
-  assert.match(treLinkRes.stderr, /Not a regular file: b\.tre/);
+  assert.match(treLinkRes.stderr, /Not a regular file: server\.42\.tre/);
 
   // Hard-linked --base-indices is rejected.
   const baseIdx = join(work, 'base-indices.json');

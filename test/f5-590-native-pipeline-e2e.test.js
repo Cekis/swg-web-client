@@ -62,9 +62,9 @@ function makeConfig(overrides = {}) {
     memory64: source,
     entry: `f5-590-client-${++clientSeq}.mjs`,
     present: source ? 'draw' : 'canvas',
-    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg', 'historical.cfg'],
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'options.cfg'] : ['client.cfg', 'historical.cfg'],
     args: source ? ['--'] : ['--', '@historical.cfg'],
-    profileNamespace: `swg-v1-${edition === 'source' ? 'hd' : edition}-${source ? '22222222bbbb' : '11111111aaaa'}`,
+    profileNamespace: `swg-v1-${edition}-${source ? '22222222bbbb' : '11111111aaaa'}`,
     udp: 'wss://relay.example.test/udp',
     archives: false,
     ...overrides,
@@ -185,7 +185,6 @@ function makeSyntheticDom({ hash = '', modalChoice = 'installed', modalThrow = n
   };
   for (const id of [
     'stage', 'status', 'canvas', 'draw', 'graphics',
-    'terrain-current', 'terrain-hd', 'materials-hd', 'graphics-note',
   ]) {
     els.set(id, makeEl(id));
   }
@@ -293,7 +292,7 @@ function makeClientSource(stateKey) {
           state.userFsList.push(userFs);
           if (state.onAttach) await state.onAttach(id, arg);
           if (arg.mapRestoredFile) {
-            const dirtyCfg = '[NextGen]\\nsceneGrade=1\\n[ClientGraphics]\\nkeep=1\\n';
+            const dirtyCfg = '[UnknownGroup]\\nprivateSetting=1\\n[ClientGraphics]\\nkeep=1\\n';
             const raw = new Uint8Array(dirtyCfg.length);
             for (let i = 0; i < dirtyCfg.length; i++) raw[i] = dirtyCfg.charCodeAt(i);
             state.restoredResults.push(arg.mapRestoredFile('options.cfg', raw));
@@ -432,9 +431,10 @@ test('F5-590 E2E: Stock -> source (player files + mem64) -> RG v4 validate -> Au
   t.after(() => { delete globalThis[stateKey]; });
 
   const stockCfg = makeConfig({ edition: 'historical', archives: true });
-  const hdCfg = makeConfig({
+  const sourceCfg = makeConfig({
     edition: 'source',
     entry: stockCfg.entry,
+    cfgs: ['client.cfg', 'custom.cfg', 'server-a.cfg', 'zone.inc'],
     memory64: true,
     present: 'draw',
     archives: true,
@@ -442,7 +442,7 @@ test('F5-590 E2E: Stock -> source (player files + mem64) -> RG v4 validate -> Au
   registerClientHook(t, stockCfg.entry, makeClientSource(stateKey));
 
   // 1. Boot Historical (stock)
-  const stockDom = makeSyntheticDom({ hash: '#graphics', modalChoice: 'materials' });
+  const stockDom = makeSyntheticDom();
   const stockManifest = {
     version: 1,
     edition: 'historical',
@@ -471,7 +471,7 @@ test('F5-590 E2E: Stock -> source (player files + mem64) -> RG v4 validate -> Au
   assert.equal(globalThis.__swgScreenSnapshot(), null);
   assert.equal(env.listenerCount('pagehide'), 1);
   assert.equal(stockDom.els.get('graphics').listenerCount('close'), 0);
-  // Stock restore filtered out NextGen/sceneGrade via stock.mjs
+  // The historical profile skips unknown settings sections during restore.
   assert.equal(state.restoredResults.length, 1);
   assert.equal(fromLatin1Bytes(state.restoredResults[0]), '[ClientGraphics]\nkeep=1\n');
   // Preserve Latin-1 high bytes when config is clean
@@ -482,46 +482,45 @@ test('F5-590 E2E: Stock -> source (player files + mem64) -> RG v4 validate -> Au
   const stockUserFs = state.userFsList[0];
   assert.equal(typeof stockUserFs.onFileWritten, 'function');
 
-  // 2. Switch Stock -> HD (memory64 + loose PBR/audio/CSO + materials.cfg + offline artwork warning)
+  // 2. Mount player settings, the retail lighting file and separate game assets with Memory64.
   state.memory64 = true;
-  activeCfg = hdCfg;
+  activeCfg = sourceCfg;
   activeManifest = {
     version: 1,
     edition: 'source',
-    files: [{ name: 'patch_hd.tre', id: '2'.repeat(32), bytes: 2048, priority: 0 }],
+    files: [{ name: 'swgsource_3.0.tre', id: '2'.repeat(32), bytes: 2048, priority: 0 }],
     playerFiles: [
       { name: 'defaultLights.iff', id: '3'.repeat(32), bytes: 24 },
-      { name: 'footstep_surface_map.json', id: '4'.repeat(32), bytes: 22926 },
-      { name: 'pbr_materials.json', id: '5'.repeat(32), bytes: 27316 },
-      { name: 'reverb_zones.json', id: '6'.repeat(32), bytes: 2733894 },
-      { name: 'shaders_nextgen/gl07_parity/aces_colorgrade_ps30.cso', id: '7'.repeat(32), bytes: 8992 },
-      { name: 'shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso', id: '8'.repeat(32), bytes: 344 },
-      { name: 'shaders_nextgen/gl07_parity/ssao_fast_ps30.cso', id: '9'.repeat(32), bytes: 8540 },
+      { name: 'texture/any.dds', id: '4'.repeat(32), bytes: 128 },
+      { name: 'appearance/mesh/vehicle.msh', id: '5'.repeat(32), bytes: 4096 },
+      { name: 'sound/market.wav', id: '6'.repeat(32), bytes: 48000 },
+      { name: 'string/en/market.stf', id: '7'.repeat(32), bytes: 100 },
+      { name: 'ui/buttons.inc', id: '8'.repeat(32), bytes: 200 },
+      { name: 'datatables/items.iff', id: '9'.repeat(32), bytes: 1200 },
     ],
   };
 
-  const hdModInst = await boot(stockDom.doc);
-  assert.equal(hdModInst.options.canvas, stockDom.els.get('draw'));
+  const sourceModInst = await boot(stockDom.doc);
+  assert.equal(sourceModInst.options.canvas, stockDom.els.get('draw'));
   assert.equal(globalThis.__swgBootTelemetry.edition, 'source');
   assert.equal(globalThis.__swgBootTelemetry.memory64, true);
   assert.equal(globalThis.__swgBootTelemetry.archiveCount, 8);
-  assert.equal(env.listenerCount('pagehide'), 1, 'HD reboot must replace stock pagehide listener');
-  assert.equal(stockUserFs.onFileWritten, null, 'stock screenshot wrapper must be detached on HD reboot');
+  assert.equal(globalThis.__swgBootTelemetry.cfgCount, 4);
+  assert.equal(state.attachArgs[1].namespace, sourceCfg.profileNamespace);
+  assert.equal(state.attachArgs[1].ignoreRootConfigs, true);
+  assert.deepEqual(Object.keys(state.attachArgs[1].inputs), sourceCfg.cfgs);
+  assert.equal(env.listenerCount('pagehide'), 1, 'source reboot must replace stock pagehide listener');
+  assert.equal(stockUserFs.onFileWritten, null, 'stock screenshot wrapper must be detached on source reboot');
   assert.deepEqual(state.callMains[1].args, ['--']);
   assert.deepEqual(state.sealedNames[1], [
-    'patch_hd.tre',
-    'defaultLights.iff',
-    'footstep_surface_map.json',
-    'pbr_materials.json',
-    'reverb_zones.json',
-    'shaders_nextgen/gl07_parity/aces_colorgrade_ps30.cso',
-    'shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso',
-    'shaders_nextgen/gl07_parity/ssao_fast_ps30.cso',
+    'swgsource_3.0.tre',
+    ...activeManifest.playerFiles.map(row => row.name),
   ]);
-  const hdSnap = globalThis.__swgScreenSnapshot();
-  assert.ok(Object.isFrozen(hdSnap));
-  assert.equal(hdSnap.width, 1024);
-  assert.equal(hdSnap.height, 768);
+  // 3. Observe the new client's own screen after the profile switch.
+  const sourceSnap = globalThis.__swgScreenSnapshot();
+  assert.ok(Object.isFrozen(sourceSnap));
+  assert.equal(sourceSnap.width, 1024);
+  assert.equal(sourceSnap.height, 768);
 
   // 4. Render-graph v4 validate + cross-module alignment with frustum-hiz-cull & v3/slots
   const v4Check = rgV4.validateGraphV4();
@@ -581,9 +580,9 @@ test('F5-590 E2E: Stock -> source (player files + mem64) -> RG v4 validate -> Au
   const gl = stockDom.els.get('canvas').getContext('webgl2');
   for (const [w, h] of [[1024, 768], [1920, 1080], [3840, 2160], [0, 0]]) {
     gl.viewport(0, 0, w, h);
-    hdModInst.swgScreen.width = w;
-    hdModInst.swgScreen.height = h;
-    const snap = screenSnapshot(hdModInst);
+    sourceModInst.swgScreen.width = w;
+    sourceModInst.swgScreen.height = h;
+    const snap = screenSnapshot(sourceModInst);
     assert.equal(snap.width, w);
     assert.equal(snap.height, h);
     if (w > 0 && h > 0) {
@@ -591,8 +590,8 @@ test('F5-590 E2E: Stock -> source (player files + mem64) -> RG v4 validate -> Au
       assert.ok(hiz.mips.length >= 1);
     }
   }
-  assert.equal(hdModInst.SWGHAPTICS.rumble({ weakMagnitude: 0.4, strongMagnitude: 0.8, durationMs: 2000 }).ok, true);
-  hdModInst.options.onExit(0);
+  assert.equal(sourceModInst.SWGHAPTICS.rumble({ weakMagnitude: 0.4, strongMagnitude: 0.8, durationMs: 2000 }).ok, true);
+  sourceModInst.options.onExit(0);
   await audioCtx.close();
   gl.loseContext();
   assert.equal(padResets.length, 1);
@@ -654,9 +653,12 @@ test('F5-590 REGRESSION-1: concurrent double-init supersedes older boot cleanly 
     throw new Error('Unexpected fetch: ' + url);
   });
 
-  // Start boot #1 (HD), wait until it enters attachUserProfile
+  // Start boot #1 (source), wait until it enters attachUserProfile
   const p1 = boot(dom.doc);
-  while (state.attachArgs.length < 1) await new Promise(r => setImmediate(r));
+  for (let i = 0; state.attachArgs.length < 1; ++i) {
+    assert.ok(i < 10000, 'the first boot must reach its pause point');
+    await new Promise(r => setImmediate(r));
+  }
 
   // Start boot #2 (Stock) while boot #1 is paused inside attachUserProfile
   active = cfg2;
@@ -726,7 +728,10 @@ test('F5-590 REGRESSION-2: abort mid-boot cancels in-flight fetch signal and pre
   });
 
   const p1 = boot(dom.doc);
-  while (!firstSignal) await new Promise(r => setImmediate(r));
+  for (let i = 0; !firstSignal; ++i) {
+    assert.ok(i < 10000, 'the first boot must reach its pause point');
+    await new Promise(r => setImmediate(r));
+  }
   await boot(dom.doc);
   assert.equal(firstSignal.aborted, true, 'superseding boot must abort prior in-flight fetch signal');
   releaseFetch();
@@ -979,12 +984,12 @@ test('F5-590 invariants: stock.mjs has no stateful regexes and file sizes match 
     version: 1,
     edition: 'historical',
     files: [{ name: 'a.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }],
-    playerFiles: [{ name: 'pbr_materials.json', id: '2'.repeat(32), bytes: 27316 }],
+    playerFiles: [{ name: 'defaultLights.iff', id: '2'.repeat(32), bytes: 24 }],
   }), /invalid game file list/);
   assert.throws(() => bindArchives(fakeMod, {
     version: 1,
     edition: 'source',
     files: [{ name: 'a.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }],
-    playerFiles: [{ name: 'pbr_materials.json', id: '2'.repeat(32), bytes: 999 }],
+    playerFiles: [{ name: 'defaultLights.iff', id: '2'.repeat(32), bytes: 23 }],
   }), /invalid game file/);
 });

@@ -43,10 +43,10 @@ public:
 	static void setDistanceFunction(Callback callback, DistanceFunction function);
 
 	// The file itself, also when what was made of it is loaded already, and although the list doesn't name it. The callback
-	// opens it as usual and finds it unpacked. In the edition of the caller.
+	// opens it as usual and finds it unpacked.
 	static void addFile(const char *fileName, Callback callback, void *data);
 
-	// Loads that may take a while, because what they replace is still shown (EditionSwap). Those added in this block, on the
+	// Loads that can wait for higher-priority requests. Those added in this block, on the
 	// game thread: are read after all others; are finished last and within FrameBudget, one texture at a time; and are read by the
 	// loader thread also when the list doesn't name their file, which otherwise loads at once on the game thread.
 	class PatientScope

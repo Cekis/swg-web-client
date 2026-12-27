@@ -54,7 +54,7 @@ function withEnv(overrides, fn) {
   }
 }
 
-function createRepo(t, { branch = 'hd-remaster-64bit' } = {}) {
+function createRepo(t, { branch = 'dev-build' } = {}) {
   const dir = makeTempDir(t);
   const root = join(dir, 'repo');
   const emptyCfg = join(dir, 'empty.gitconfig');

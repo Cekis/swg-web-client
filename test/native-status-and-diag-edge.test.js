@@ -86,8 +86,8 @@ function fixture(t, { withPins = true } = {}) {
   writeFileSync(join(game, 'sku0_client.toc'), toc);
   writeFileSync(join(game, 'client.cfg'), `# ${CANARY_CFG_SECRET}\n.include "login.cfg"\n`);
   writeFileSync(join(game, 'custom.cfg'), `[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n# ${CANARY_CFG_SECRET}\n`);
-  writeFileSync(join(game, 'remaster_gfx.cfg'), `[ClientGraphics]\n# ${CANARY_CFG_SECRET}\n`);
-  writeFileSync(join(game, 'nextgen.cfg'), `[NextGen]\n# ${CANARY_CFG_SECRET}\n`);
+  writeFileSync(join(game, 'unlisted.cfg'), `[ClientGraphics]\n# ${CANARY_CFG_SECRET}\n`);
+  writeFileSync(join(game, 'ignored.cfg'), `[NextGen]\n# ${CANARY_CFG_SECRET}\n`);
   writeFileSync(join(game, 'secret.txt'), CANARY_FILE_SECRET);
   if (withPins) {
     const pins = [
@@ -264,7 +264,7 @@ test('full lifecycle: pre-boot -> folder switch -> cfg rotation -> no native cli
   const second = f.game + '-2';
   cpSync(f.game, second, { recursive: true });
   state.folder = second;
-  state.edition = 'hd';
+  state.edition = 'extra';
   const secondStatusRaw = await (await get('/native/status.json')).text();
   assertNoLeaks(secondStatusRaw, f, [launchA.bootId]);
   const secondStatus = JSON.parse(secondStatusRaw);
@@ -374,8 +374,8 @@ test('edition normalization, symlinked cfgs, and missing folder errors preserve 
   });
 
   const launch0 = await (await get('/native/config.json')).json();
-  // Non-'hd' values normalize to 'historical' without changing profileNamespace or rotating bootId.
-  for (const ed of ['source', 'legacy', 'HD', '', null, undefined]) {
+  // Non-'extra' values normalize to 'historical' without changing profileNamespace or rotating bootId.
+  for (const ed of ['source', 'legacy', 'EXTRA', '', null, undefined]) {
     state.edition = ed;
     const r = await get('/native/status.json');
     assert.equal(r.status, 200, String(ed));
@@ -617,12 +617,12 @@ test('native-diag strips extra fields, sanitizes unsafe tokens, enforces size/ty
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         ready: true,
-        edition: `hd ${CANARY_ERR_SECRET}`,
+        edition: `extra ${CANARY_ERR_SECRET}`,
         entry: 'SwgClient.mjs',
         present: 'canvas\nspoof',
         cfgs: ['client.cfg'],
         args: ['--'],
-        profileNamespace: 'swg-v1-hd-0123456789ab',
+        profileNamespace: 'swg-v1-source-0123456789ab',
         archivesConfigured: true,
         udp: 'ws://127.0.0.1:8787/udp',
         bootId: 'deadbeef'.repeat(4),
@@ -663,7 +663,7 @@ test('native-diag strips extra fields, sanitizes unsafe tokens, enforces size/ty
         present: null,
         cfgs: ['client.cfg'],
         args: ['--'],
-        profileNamespace: 'swg-v1-hd-0123456789ab',
+        profileNamespace: 'swg-v1-source-0123456789ab',
         archivesConfigured: true,
         udp: 'ws://127.0.0.1:8787/udp',
         bootId: 'deadbeef'.repeat(4),
@@ -742,7 +742,7 @@ test('native-diag strips extra fields, sanitizes unsafe tokens, enforces size/ty
         present: 'canvas',
         cfgs: Array.from({ length: 65 }, (_, i) => `c${i}.cfg`),
         args: ['--'],
-        profileNamespace: 'swg-v1-hd-0123456789ab',
+        profileNamespace: 'swg-v1-source-0123456789ab',
         archivesConfigured: false,
         udp: 'ws://127.0.0.1:8787/udp',
       }));

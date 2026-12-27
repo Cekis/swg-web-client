@@ -4,7 +4,7 @@ The short version is in the [README](../README.md). This page has the details: g
 
 **On this page:** [Game files](#game-files) · [Server and sign-in](#server-and-sign-in) · [Troubleshooting](#troubleshooting) · [Settings and packaging](#settings-and-packaging) · [Original client](#original-client-in-the-browser) · [Web client controls](#web-client-controls) · [Checks](#checks) · [Protocol notes](#protocol-notes)
 
-Two clients share the start page. If the gateway runs with the original client (`--native-app`), **Sign in** opens that one. Without it, **Sign in** opens the web client.
+For Classic, [build from source](../native/README.md) once with `npm run build:classic`. Run `npm run classic` to start the gateway. Both clients share the start page. With `--native-app` configured, **Sign in** opens Classic. Otherwise it opens the separate JavaScript client.
 
 ## Game files
 
@@ -13,17 +13,17 @@ Two clients share the start page. If the gateway runs with the original client (
 
 Use **Change folder** to switch installations. If a drive was disconnected or files were missing, restore access and select **Check again**.
 
-**With the original client,** any folder it can start from is accepted:
+**Classic** reads the installation you choose. Start with a complete client patched by your server's launcher.
 
-- It reads `client.cfg` and the settings files it includes, and uses the archives they name. No archive is required by name, and an archive that is named but absent is skipped. An archive that a `.toc` file needs must be there, and so must the `.toc` file that lists the game's start files (usually `sku0_client.toc`); the start page names what is missing, and **Sign in** stays off until it is there.
-- Separate game files in subfolders, such as `texture/` or `string/`, are used and win over the archives.
-- The folder may be a link, or one level above or below the real game folder.
-- On Windows, a shared folder (`\\computer\share\SWG`) or a network drive is accepted.
-- A folder without a usable `client.cfg` is refused, and the page names the missing files.
+- Select the folder containing `client.cfg`. Local `.cfg` and `.inc` includes determine the archive list. Server patches can use their own `.tre` and `.toc` filenames.
+- The game skips a missing optional mount. A missing archive required by a mounted table of contents, or a missing table with the startup files, can prevent sign-in. Use **Check again** after repairing the installation.
+- The client reads supported game resources in subfolders such as `texture/` and `string/`. Keep loose overrides in a separate installation if you want a clean comparison.
+- On Windows, a shared folder (`\\computer\share\SWG`) or a network drive can supply the installation. A link to the game folder also works.
+- The browser stores settings per installation. Recheck the graphics and interface settings the first time you open the new profile. Classic keeps the 3840 × 2160 layout and in-game graphics controls.
 
-**The web client** needs a complete installation: `sku0_client.toc` and the archives it names.
+See [local settings and archive resolution](NATIVE.md) for file limits. Servers that change the archive format or network protocol may require a separate client build.
 
-**Servers with their own files:** some servers add archives, such as `swgsource_3.0.tre`. Without your server's own archives, its added texts, objects and tables are missing. Without `disable_wayfar_dearic_snow.tre`, Wayfar and Dearic show snow instead of their normal ground.
+**The JavaScript client** uses `sku0_client.toc` and its referenced game data.
 
 If you cannot use the folder window, set `SWG_CLIENT` to the full path before starting the gateway, or write it in `game-folders.json` next to `server.js`:
 
@@ -70,7 +70,7 @@ To build a Windows package, install the source dependencies on Windows x64 and r
 
 The [guide to the original client](NATIVE.md) covers its setup, settings import (`/native/#files`) and diagnostics.
 
-- **Built files:** `SwgClient.mjs` and `SwgClient.wasm`, in a folder named `native-app` next to `server.js`. This repository does not contain them. [Start Web Client.cmd](../Start%20Web%20Client.cmd) and [Start Web Client Direct.cmd](../Start%20Web%20Client%20Direct.cmd) find the folder by themselves. From source, use `node server.js --native-app native-app` or set `SWG_NATIVE_APP`.
+- **Built files:** `SwgClient.mjs` and `SwgClient.wasm`, in a folder named `native-app` next to `server.js`. The build writes both files there. [Start Web Client.cmd](../Start%20Web%20Client.cmd) and [Start Web Client Direct.cmd](../Start%20Web%20Client%20Direct.cmd) find the folder by themselves. Use `npm run classic`, `node server.js --native-app native-app` or set `SWG_NATIVE_APP`.
 - **`indices.json`** in the same folder is optional. With it the page can name the game files that differ from the ones this client was tested with, if the game stops.
 - **Browser:** the client needs shared 64-bit WebAssembly memory (`memory64`). Use Chrome or Edge 133 or newer; 137 or newer is recommended. Safari cannot run it. Firefox is untested.
 - **Server:** the server you choose on the start page is used instead of the one in `login.cfg`; the file on disk is not changed. Reload `/native/` after changing the server or editing `login.cfg`.

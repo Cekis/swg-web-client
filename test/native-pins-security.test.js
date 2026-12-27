@@ -222,7 +222,7 @@ test('parsePins enforces name regex, traversal, extension, length, and uniquenes
   assert.throws(
     () => parsePins(JSON.stringify([
       pinRow({ name: 'dup.tre', role: 'stock', priority: 0, bytes: 40 }),
-      pinRow({ name: 'dup.tre', role: 'hd', priority: 60, bytes: 80 }),
+      pinRow({ name: 'dup.tre', role: 'source', priority: 60, bytes: 80 }),
     ])),
     /invalid archive pin/,
   );
@@ -230,10 +230,10 @@ test('parsePins enforces name regex, traversal, extension, length, and uniquenes
 
 test('parsePins enforces role, priority, bytes, head, sha256, and indexHash boundaries', () => {
   // Roles.
-  for (const role of ['stock', 'source', 'hd']) {
+  for (const role of ['stock', 'source']) {
     assert.equal(parsePins(JSON.stringify([pinRow({ role })]))[0].role, role);
   }
-  for (const role of ['historical', 'base', 'STOCK', 'HD', '', 'hd ', null, undefined, 0]) {
+  for (const role of ['historical', 'base', 'STOCK', 'EXTRA', '', 'extra ', null, undefined, 0]) {
     assert.throws(
       () => parsePins(JSON.stringify([pinRow({ role })])),
       /invalid archive pin/,

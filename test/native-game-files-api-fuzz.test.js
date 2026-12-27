@@ -315,7 +315,7 @@ function buildAdversarialPayloads(rng) {
   add('valid-status', '{"action":"status"}', [200]);
   add('valid-status-ws', ' \t\r\n{"action"\n:\t"status"}\r\n ', [200]);
   add('gone-edition-historical', '{"action":"edition","edition":"historical"}', [400]);
-  add('gone-edition-hd', '{"action":"edition","edition":"hd"}', [400]);
+  add('gone-edition-extra', '{"action":"edition","edition":"extra"}', [400]);
   add('valid-recheck', '{"action":"recheck"}', [200]);
   add('valid-choose', '{"action":"choose"}', [200]);
 
@@ -324,7 +324,7 @@ function buildAdversarialPayloads(rng) {
     '{"__proto__":{"polluted":true}}',
     '{"__proto__":{"polluted":true},"action":"status"}',
     '{"action":"status","__proto__":{"polluted":true}}',
-    '{"action":"edition","edition":"hd","__proto__":{"isAdmin":true}}',
+    '{"action":"edition","edition":"extra","__proto__":{"isAdmin":true}}',
     '{"__proto__":{"action":"status"}}',
     '{"__proto__":null,"action":"status"}',
     '{"constructor":{"prototype":{"polluted":true}}}',
@@ -357,10 +357,10 @@ function buildAdversarialPayloads(rng) {
   add('dup-status-then-recheck', '{"action":"status","action":"recheck"}', [200]);
   add('dup-status-then-invalid', '{"action":"status","action":"bogus"}', [400]);
   add('dup-invalid-then-status', '{"action":"bogus","action":"status"}', [200]);
-  add('dup-edition-hd-then-bad', '{"action":"edition","edition":"hd","edition":"bad"}', [400]);
-  add('dup-edition-bad-then-hd', '{"action":"edition","edition":"bad","edition":"hd"}', [400]);
-  add('dup-action-and-edition', '{"action":"status","action":"edition","edition":"hd"}', [400]);
-  add('dup-edition-and-extra', '{"action":"edition","edition":"hd","extra":1,"extra":2}', [400]);
+  add('dup-edition-extra-then-bad', '{"action":"edition","edition":"extra","edition":"bad"}', [400]);
+  add('dup-edition-bad-then-extra', '{"action":"edition","edition":"bad","edition":"extra"}', [400]);
+  add('dup-action-and-edition', '{"action":"status","action":"edition","edition":"extra"}', [400]);
+  add('dup-edition-and-extra', '{"action":"edition","edition":"extra","extra":1,"extra":2}', [400]);
   add('dup-proto-and-status', '{"__proto__":{},"__proto__":{"polluted":true},"action":"status"}', [400]);
   add('dup-folder-keys', '{"action":"use","folder":"C:\\\\A","folder":"C:\\\\B"}', [400]);
 
@@ -422,11 +422,11 @@ function buildAdversarialPayloads(rng) {
     '{"action":"browse","folder":"..\\\\.."}',
     '{"action":"edition"}',
     '{"action":"edition","edition":""}',
-    '{"action":"edition","edition":"HD"}',
+    '{"action":"edition","edition":"EXTRA"}',
     '{"action":"edition","edition":"nextgen"}',
     '{"action":"edition","edition":null}',
-    '{"action":"edition","edition":["hd"]}',
-    '{"action":"edition","edition":"hd","extra":1}',
+    '{"action":"edition","edition":["extra"]}',
+    '{"action":"edition","edition":"extra","extra":1}',
     '{"action":"status","extra":1}',
     '{"action":"choose","folder":"C:\\\\SWG"}',
     '{"action":"choose","path":"C:\\\\SWG"}',
@@ -519,7 +519,7 @@ function buildAdversarialPayloads(rng) {
     '"edition"',
     '"use"',
     '"browse"',
-    '"hd"',
+    '"extra"',
     '"historical"',
     '"C:\\\\SWG\\\\Install"',
     '"\\\\\\\\server\\\\share"',
@@ -1192,7 +1192,7 @@ test('concurrent POST /api/game-files action flips serialize mutations, handle t
     { body: '{"action":"status"}', allowed: [200] },
     { body: '{"action":"choose"}', allowed: [200, 409] },
     { body: '{"action":"recheck"}', allowed: [200, 409] },
-    { body: '{"action":"edition","edition":"hd"}', allowed: [400] },
+    { body: '{"action":"edition","edition":"extra"}', allowed: [400] },
     { body: '{"action":"edition","edition":"historical"}', allowed: [400] },
     { body: '{"action":"use","folder":"C:\\\\SWG"}', allowed: [400] },
     { body: '{"action":"browse","folder":""}', allowed: [400] },

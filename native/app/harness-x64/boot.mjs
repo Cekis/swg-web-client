@@ -1,5 +1,5 @@
 // Page side of the SwgClient boot trial (win32 worker).
-// Lays out the game directory as the native launcher sees it (/swg = game/client-x64,
+// Lays out the game directory as the native launcher sees it (/swg,
 // the loose cfgs only; TRE archives are not mounted at this stage), mounts the per-account
 // profile (/profile, IDBFS: registry hive), makes /swg the current directory and runs
 // the launcher's command line: SwgClient_r.exe --
@@ -26,7 +26,7 @@ export async function start(options) {
   const FS = Module.FS;
   FS.mkdir('/swg');
   for (const name of options.cfgs) {
-    const r = await fetch('/cfg/' + name);
+    const r = await fetch('/native/cfg/' + name, {headers: {'X-SWG-Boot': options.bootId}});
     if (!r.ok) throw Error('cfg ' + name + ' ' + r.status);
     FS.writeFile('/swg/' + name, new Uint8Array(await r.arrayBuffer()));
   }
@@ -35,7 +35,7 @@ export async function start(options) {
   await new Promise((ok, bad) => FS.syncfs(true, e => e ? bad(e) : ok()));
   // Bind the sealed archive catalog before callMain, as the gateway page does.
   // The native cfgs' own searchTOC/searchTree keys name these archives.
-  const r = await fetch('/native/archive/manifest', {mode: 'same-origin', credentials: 'omit', cache: 'no-store', headers: {'X-SWG-Archive': 'range-v1'}});
+  const r = await fetch('/native/archive/manifest', {mode: 'same-origin', credentials: 'omit', cache: 'no-store', headers: {'X-SWG-Archive': 'range-v1', 'X-SWG-Boot': options.bootId}});
   if (!r.ok) throw Error('archive manifest ' + r.status);
   const catalog = await r.json();
   if (!hasArchiveExports(Module)) throw Error('build has no archive exports');

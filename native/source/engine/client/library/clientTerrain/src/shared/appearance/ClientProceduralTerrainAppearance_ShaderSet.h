@@ -45,7 +45,6 @@ public:
 	void          chooseIndexBuffer(unsigned newHasLargerNeighborFlags, int numberOfTilesPerChunk);
 
 	const Shader* getShader (void) const;
-	void          setShader (const Shader* shader); // the same material in the other edition
 	void          render (const Camera* camera, const Shader* lotShader, const Shader* terrainCloudShader) const;
 	void          renderNormals (void) const;
 
@@ -90,22 +89,6 @@ public:
 		PackedArgb const * getColorList() const;
 		int getNumberOfTextureCoordinateSets() const;
 		float getBaseUvScale() const;
-		void offsetMaterialUv(Shader const * shader, int index, float & u, float & v) const
-		{
-			if (shader == m_materialShader)
-			{
-				// Match the orientation of tile UV0, keeping the integer part for
-				// stochastic material selection. Never change overlay coordinates.
-				if (m_worldUvScale > 0.f)
-				{
-					u = m_positionList[index].x * m_worldUvScale;
-					v = -m_positionList[index].z * m_worldUvScale;
-					return;
-				}
-				u += m_materialOffset[index][0] * (1.f / 32768.f);
-				v += m_materialOffset[index][1] * (1.f / 32768.f);
-			}
-		}
 		RotationType const * getRotationType() const;
 		SystemIndexBuffer const * getIndexBuffer() const;
 		Sphere const & getSphere() const;
@@ -121,9 +104,6 @@ public:
 		PackedArgb m_colorList[9];
 		int m_numberOfTextureCoordinateSets;
 		float m_baseUvScale;
-		float m_worldUvScale;
-		Shader const * m_materialShader; // non-owning, identical to the parent ShaderSet material
-		short m_materialOffset[9][2];
 		RotationType m_rotationType[4];
 		const SystemIndexBuffer*  m_indexBuffer;
 		PlaneArray*               m_planeArray;

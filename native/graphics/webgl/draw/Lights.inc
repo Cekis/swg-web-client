@@ -23,14 +23,8 @@ void setLights(stdvector<const Light*>::fwd const&lights){
   }
   SourceLight e;
   if(type==Light::T_parallel){
-#if defined(SWG_GRADE_PROVIDER) && defined(SWG_CONTACT)
- Grade::key(*l);
-#endif
 
    const auto v=l->getObjectFrameK_w();
-#ifdef SWG_CONTACT
-   Contact::key(*l);
-#endif
    vec(e.position,-v.x,-v.y,-v.z,0);
   }else if(type==Light::T_point||type==Light::T_point_multicell){
    const auto v=l->getPosition_w();

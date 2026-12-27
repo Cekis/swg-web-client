@@ -59,7 +59,6 @@ LightningAppearanceTemplate::LightningAppearanceTemplate()
  , m_soundPath()
  , m_startAppearanceCount(AC_single)
  , m_endAppearanceCount(AC_single)
- , m_fileEdition(FileEdition::getCurrent())
 {
 }
 
@@ -89,7 +88,6 @@ LightningAppearanceTemplate::LightningAppearanceTemplate(const char *name, Iff *
  , m_soundPath()
  , m_startAppearanceCount(AC_single)
  , m_endAppearanceCount(AC_single)
- , m_fileEdition(FileEdition::getCurrent())
 {
 	if (iff != NULL)
 	{

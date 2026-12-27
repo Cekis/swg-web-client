@@ -1073,7 +1073,7 @@ test('6. Boot launch configs and archive catalogs reject mutations cleanly and a
     ready: true,
     bootId: rngHex(rng, 32),
     edition: 'source',
-    profileNamespace: `swg-v1-hd-${rngHex(rng, 12)}`,
+    profileNamespace: `swg-v1-source-${rngHex(rng, 12)}`,
     present: 'canvas',
     entry: 'client.js',
     udp: 'wss://localhost:44463',
@@ -1101,8 +1101,8 @@ test('6. Boot launch configs and archive catalogs reject mutations cleanly and a
     else if (mut === 5) cfg.cfgs = ['historical.cfg'];
     else if (mut === 6) cfg.args = ['--', '@extra.cfg'];
     else if (mut === 7) cfg.args = ['--', '@custom.cfg']; // the player's own files are included by client.cfg, never named here
-    else if (mut === 8) cfg.profileNamespace = 'swg-v1-hd-../escape';
-    else cfg.edition = i % 20 < 10 ? 'unknown' : 'hd';
+    else if (mut === 8) cfg.profileNamespace = 'swg-v1-source-../escape';
+    else cfg.edition = i % 20 < 10 ? 'unknown' : 'extra';
     assert.throws(() => checkLaunch(cfg), /Invalid native selection/);
 
     // Archive catalog mutations

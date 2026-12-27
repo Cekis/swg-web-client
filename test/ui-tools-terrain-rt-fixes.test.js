@@ -376,7 +376,7 @@ test('RT-25-01: flywheel guards reject url.*.insteadOf and pushInsteadOf targeti
   writeRel(repo, 'README.md', 'seed\n');
   mkdirSync(join(repo, 'tools'), { recursive: true });
   copyFileSync(SHIP_SCRIPT, join(repo, 'tools', 'flywheel-ship.mjs'));
-  git('init', '-q', '-b', 'hd-remaster-64bit');
+  git('init', '-q', '-b', 'dev-build');
   git('config', 'user.name', 'Test');
   git('config', 'user.email', 'test@example.invalid');
   git('add', '-A');

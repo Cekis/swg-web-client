@@ -61,18 +61,16 @@ static Ahead::Key const*source(Program const&r){
  return nullptr;
 }
 static void remember(Program&r,Ahead::Key const&k){
- if(!on||k.cloud||k.terrain)return;
+ if(!on||k.cloud)return;
  r.recipe=new BendRecipe{k,std::string((char const*)k.v,k.nv),std::string((char const*)k.p,k.np)};
  r.recipe->key.v=r.recipe->v.data();r.recipe->key.p=r.recipe->p.data();
 }
 static BendVariant*begin(Program&r,unsigned mask,double now){
  BendVariant*const v=new BendVariant{mask,0,0,0,0,nullptr,true,now+(asks?0.:1000.),r.bent};r.bent=v;
  Ahead::Key const*const k=source(r);
- if(!k||k->cloud||k->terrain)return v;
- SwgGLSL vs,ps;vs.place=k->room||(k->material&&NativeMaterial::wantsPlace(*static_cast<NativeMaterial::Case const*>(k->material)));vs.room=k->room;if(k->material)vs.frame=NativeMaterial::frameFor(*static_cast<NativeMaterial::Case const*>(k->material),k->mode);ps.cubes=k->cubes;ps.volumes=k->volumes;
+ if(!k||k->cloud)return v;
+ SwgGLSL vs,ps;ps.cubes=k->cubes;ps.volumes=k->volumes;
  if(!swg_convert_vs(vs,(unsigned char const*)k->v,k->nv)||!swg_convert_ps(ps,(unsigned char const*)k->p,k->np))return v;
- if(k->room&&!Rooms::apply(ps))return v;
- if(k->material&&!NativeMaterial::convert(ps,*static_cast<NativeMaterial::Case const*>(k->material),k->mode))return v;
  std::string t(vs.bytes,vs.used);
  if(!text(t,mask))return v;
  for(int i=0;i<16;i++)if(ps.samplers[i])v->samplers|=1u<<i;
@@ -91,7 +89,7 @@ static bool finish(Program const&r,BendVariant&v,double now){
   fprintf(stderr,"SWG WebGL: no card bending for program %u: %s\n",r.id,why);
  }
  glDetachShader(v.id,v.vsh);glDetachShader(v.id,v.psh);glDeleteShader(v.vsh);glDeleteShader(v.psh);v.vsh=v.psh=0;
- if(block!=GL_INVALID_INDEX&&(v.program=makeProgram(v.id,r.mode,r.role,v.samplers))){
+ if(block!=GL_INVALID_INDEX&&(v.program=makeProgram(v.id,v.samplers))){
   glUniformBlockBinding(v.id,block,1);v.program->rigid=glGetUniformLocation(v.id,"boneRigid");
   return true;
  }

@@ -1,37 +1,19 @@
-# WebGL renderer and shader translator (browser port)
+# Classic WebGL renderer and shader translator
 
-This folder is the source of the browser port's graphics layer: `libswg_webgl.a` (draw/, program/, source/) and
-`libswg_shader.a` (translator/), as built for build E2. `build.sh SRC OUT` builds both.
+Run `graphics/webgl/build.sh graphics/webgl OUT` from the native directory with
+`SWG_PORT_ROOT` and the frozen `SWG_SRC_TREE` used for the rest of the wasm64 client.
+Keep `SWG_JSPI` the same for the renderer and app link. It defaults to 1.
 
-## What is missing here, and why
+The script builds `OUT/screen2/libswg_webgl.a` and `OUT/shader1/libswg_shader.a`.
+`build-graphics-set.sh` copies them to the locations used by the app link.
+The renderer uses the game's original terrain, material and water passes, gamma
+ramp and presentation path. All four translation units use `SWG_CLASSIC_ONLY`.
 
-Six files are not published. One is needed to build the layer (`GradeShader.inc`), so this folder does not build as it stands.
+## Vertex programs
 
-The vertex programs are not among them: `translator/VertexSource.inc` translates them, assembler and HLSL, from the player's own
-game files while the client starts. A program it does not understand is named in the log and what uses it is not drawn. Set
-`vertexProgramText` in `[ClientGraphics]` matters only in a build that also has prepared versions.
+Classic translates assembly and HLSL from the player's own files at startup.
+If translation fails, the client logs the program and skips the affected draw.
 
-| File | Included by | What it is |
-|---|---|---|
-| `draw/GradeCatalog.inc` | `draw/Grade.inc`, only with `SWG_GRADE_PINNED_QA` (a test build) | A table of the original game's archive and asset file names with sizes |
-| `draw/GradeShader.inc` | `draw/Grade.inc` | GLSL translated from the remaster's compiled color grading programs |
-| `draw/Published.frag` | - | A single-file GLSL translation of the same kind as `GradeShader.inc` |
-| `draw/Reference.frag` | - | A remaster shader program in GLSL |
-| `draw/Fullscreen.vert` | - | A remaster full-screen vertex program in GLSL |
-| `THIRD-PARTY-NOTICES.md` | - | Licence notices for methods by others used in this layer |
-
-Why each is held:
-
-- `GradeShader.inc` and `Published.frag` are translations of the remaster's own compiled programs. The owner decides whether
-  they are published.
-- `Reference.frag`, `Fullscreen.vert` and `THIRD-PARTY-NOTICES.md` are held until their release review is done.
-The two terrain files that carry undecided QA controls (`ClientDynamicRadialFloraManager.cpp`,
-`ClientProceduralTerrainAppearance.cpp`) are also held back until the owner decides on those controls.
-
-Methods by others used in this layer and their licences will be listed in `THIRD-PARTY-NOTICES.md` once it is published.
-
-## Checking the compiled programs
-
-The color grading and contact shadow programs run only if the installed files are exactly the ones this layer was translated
-from. `source/Identity.h` compares their length and SHA-256. `tests/identity_test.sh` checks that with the C++ compiler of
-this computer: one wrong byte, a wrong length, a cut-off read and a missing file are all refused.
+Run `graphics/webgl/tests/classic_vertex_test.sh` with a host C++14 compiler.
+It exercises synthetic assembly, HLSL, includes and the translation cache.
+When available, `glslangValidator` checks both generated shaders.

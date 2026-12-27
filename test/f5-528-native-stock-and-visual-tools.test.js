@@ -79,7 +79,9 @@ test('F5-528 STOCK-2: exports, arity, no /g or /y regexes, BOM/NUL/CRLF and prot
   assert.equal(filterStockConfig('user.cfg', '[ClientGame]\nfoo=1\0bar\nkeep=2\n'), '[ClientGame]\nkeep=2\n');
 
   const protoInput = '[__proto__]\nconstructor=1\nprototype=2\ntoString=3\nhasOwnProperty=4\n';
-  assert.equal(filterStockConfig('user.cfg', protoInput), protoInput);
+  assert.equal(filterStockConfig('user.cfg', protoInput), '');
+  const inGame = protoInput.replace('__proto__', 'ClientGame');
+  assert.equal(filterStockConfig('user.cfg', inGame), inGame);
   assert.equal(({}).constructor, Object);
   assert.equal(Object.prototype.polluted, undefined);
 });

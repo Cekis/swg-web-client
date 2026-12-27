@@ -240,11 +240,17 @@ test('F5-516: ParityEntityStore preserves Uint8Array subsystems and breaks cycli
 });
 
 test('F5-516: EnvironmentClock.fromSnapshot validates finite epoch and uint16 weather indices', () => {
-  const clk = new EnvironmentClock({ renderProfile: 'hd' });
+  const clk = new EnvironmentClock();
   clk.applyServerTime({ timeSeconds: 100 });
   clk.applyServerEpoch({ epoch: 1700000000 }, 5);
   clk.applyServerWeather({ index: 2, wind: [1, 2, 3] }, 10);
   const base = clk.snapshot();
+  assert.throws(() => EnvironmentClock.fromSnapshot({
+    ...base, renderSettings: { mode: 'unknown' },
+  }), RangeError);
+  base.renderSettings.shadowCascadeCount = 4;
+  assert.equal(EnvironmentClock.fromSnapshot(base).renderSettings.shadowCascadeCount, 1);
+  assert.equal(clk.renderSettings.shadowCascadeCount, 1);
 
   for (const field of ['epochSeconds', 'epochAnchorLocal']) {
     for (const bad of [NaN, Infinity, -Infinity]) {

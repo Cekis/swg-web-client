@@ -27,7 +27,6 @@
 #include "sharedUtility/FileName.h"
 #include "sharedMath/IndexedTriangleList.h"
 
-#include "DetailError.h"
 
 #include "dpvsModel.hpp"
 
@@ -115,14 +114,12 @@ DetailAppearanceTemplate::DetailAppearanceTemplate(const char *newName, Iff *iff
 	m_dpvsTestShape (0),
 	m_dpvsWriteShape (0),
 	m_usePivotPoint(false),
-	m_disableLodCrossFade(false),
-	m_fileEdition(FileEdition::getCurrent())
+	m_disableLodCrossFade(false)
 #ifdef __EMSCRIPTEN__
 	, m_preparing(false)
 #endif
 {
 	std::fill(m_numberMade, m_numberMade + MaximumLevels, 0);
-	m_hasMeasuredDistances = false;
 
 	DEBUG_FATAL(!ms_installed, ("DetailAppearanceTemplate not installed"));
 	NOT_NULL (iff);
@@ -269,7 +266,6 @@ void DetailAppearanceTemplate::createAppearanceTemplate(int detailLevel) const
 {
 	if (!getAppearanceTemplate (detailLevel))
 	{
-		FileEdition::Scope const editionScope(m_fileEdition);
 
 		bool reenableAsynchronousLoading = false;
 		if (!m_dpvsTestShape && detailLevel == 0 && AsynchronousLoader::isEnabled())
@@ -297,7 +293,6 @@ bool DetailAppearanceTemplate::prepare() const
 
 	if (!m_preparing)
 	{
-		FileEdition::Scope const editionScope(m_fileEdition);
 		m_preparing = true;
 		AsynchronousLoader::add(getAppearanceTemplateName(0), prepareCallback, const_cast<DetailAppearanceTemplate *>(this));
 	}
@@ -324,7 +319,6 @@ void DetailAppearanceTemplate::prepareCallback(void *data)
 
 Appearance* DetailAppearanceTemplate::createAppearance(int detailLevel) const
 {
-	FileEdition::Scope const editionScope(m_fileEdition);
 	createAppearanceTemplate(detailLevel);
 	return getAppearanceTemplate (detailLevel)->createAppearance ();
 }
@@ -695,27 +689,6 @@ void DetailAppearanceTemplate::load (Iff& iff)
 	// Fixup near/far distances if required.
 	if (requiresNearFarFix)
 		fixNearFarDistance ();
-
-	// the rebuilding below spreads the distances for the fades; the measured ones are limits
-	int const numberOfLevels = static_cast<int>(m_childList->size());
-	m_hasMeasuredDistances = m_fileEdition == FileEdition::Hd && !requiresNearFarFix && numberOfLevels > 1 && numberOfLevels <= MaximumLevels;
-	if (m_hasMeasuredDistances)
-	{
-		float farthest[MaximumLevels];
-		int numbers[MaximumLevels];
-		for (int level = 0; level < numberOfLevels; ++level)
-		{
-			Child const &child = (*m_childList)[static_cast<uint>(level)];
-			m_measuredDistances[level] = child.nearDistance;
-			farthest[level] = child.farDistance;
-			numbers[level] = DetailError::getNumber(child.appearanceTemplateName);
-		}
-		m_hasMeasuredDistances = DetailError::areValid(m_measuredDistances, farthest, numbers, numberOfLevels, getExtent() ? getExtent()->getSphere().getRadius() : 0.f);
-	}
-
-	// a level that is not there would be the default model
-	for (int level = 0; m_hasMeasuredDistances && level < numberOfLevels - 1; ++level)
-		m_hasMeasuredDistances = TreeFile::exists((*m_childList)[static_cast<uint>(level)].appearanceTemplateName);
 
 	// Rebuild near/far distances with better algorithm.
 #if 0

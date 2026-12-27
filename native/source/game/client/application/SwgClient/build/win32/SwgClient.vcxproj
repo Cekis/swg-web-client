@@ -350,21 +350,11 @@
     <ClCompile Include="..\..\src\win32\WinMain.cpp">
       <Optimization Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">MaxSpeed</Optimization>
     </ClCompile>
-    <ClCompile Include="..\..\..\..\..\..\nextgen\NextGenConfig\NextGenConfig.cpp">
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
-      <Optimization Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">MaxSpeed</Optimization>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\src\shared\FirstSwgClient.h" />
     <ClInclude Include="..\..\src\win32\ClientMain.h" />
     <ClInclude Include="..\..\src\win32\resource.h" />
-    <ClInclude Include="..\..\..\..\..\..\nextgen\NextGenConfig\NextGenConfig.h" />
-    <ClInclude Include="..\..\..\..\..\..\nextgen\NextGenConfig\NextGenConfigOverlaySpec.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\..\src\win32\SwgClient.rc" />

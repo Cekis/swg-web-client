@@ -1,5 +1,5 @@
 // drive.mjs (worker): persist_probe across real page reloads in headless Chromium (guarded launcher).
-import {chromium} from '${SWG_LAB}/evidence/cekis-web/node_modules/playwright-core/index.mjs';
+import {chromium} from 'playwright-core';
 import {createServer} from 'node:http';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {join, dirname} from 'node:path';
@@ -20,7 +20,7 @@ const base = `http://127.0.0.1:${srv.address().port}/index.html`;
 const rec = {steps: []};
 let browser;
 try {
-  browser = await chromium.launch({headless: true, executablePath: '${HOME}/.local/bin/chromium-automation',
+  browser = await chromium.launch({headless: true, executablePath: join(process.env.HOME, '.local/bin/chromium-automation'),
     env: {...process.env, CHROMIUM_AUTOMATION_GPU: '0'},
     args: ['--mute-audio', '--disable-background-networking', '--disable-extensions', '--disable-sync', '--no-first-run',
       '--js-flags=--max-old-space-size=2048', '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1']});
@@ -36,24 +36,23 @@ try {
     rec.steps.push({label, qs, code: done.code, error: done.error, attach: done.attach, probe, written: done.written, list: done.list, stats: done.stats});
     return probe;
   };
-  const ng1 = 'ng=' + encodeURIComponent('[NextGen]\nfolder=1\n'), ng2 = 'ng=' + encodeURIComponent('[NextGen]\nfolder=2\n');
-  const fresh = await run('fresh read (empty store)', 'phase=read&' + ng1);
-  const wrote = await run('write', 'phase=write&' + ng1);
-  const back = await run('read after reload', 'phase=read&' + ng1);
-  const changed = await run('read after the folder nextgen.cfg changed', 'phase=read&' + ng2);
-  const again = await run('read again', 'phase=read&' + ng2);
+  const fresh = await run('fresh read (empty store)', 'phase=read');
+  const wrote = await run('write settings and old startup files', 'phase=write');
+  const back = await run('read after reload', 'phase=read');
+  const changed = await run('launch at 4K', 'phase=read&width=3840');
+  const again = await run('restore original display size', 'phase=read');
   // The user gets a written screenshot out of the folder.
   const [dl] = await Promise.all([page.waitForEvent('download', {timeout: 10000}),
     page.evaluate(() => Module.SWGUSERFS.download('screenshots/screenShot0001.tga'))]);
   const dlPath = await dl.path();
   rec.download = {name: dl.suggestedFilename(), bytes: readFileSync(dlPath).toString()};
   const expect = {
-    fresh: fresh?.options === -1 && fresh?.uis === '<missing>' && fresh?.nextgen === '[NextGen]|folder=1|',
-    wrote: wrote?.ok === true && rec.steps[1].written.filter(p => p === 'screenshots/screenShot0001.tga').length === 1 && rec.steps[1].written.length === 4,
+    fresh: fresh?.options === -1 && fresh?.uis === '<missing>' && fresh?.width === 1920 && !fresh.stale,
+    wrote: wrote?.ok === true && rec.steps[1].written.filter(p => p === 'screenshots/screenShot0001.tga').length === 1,
     back: back?.options === 1234 && back?.key === 'ClientGraphics.screenShotNumber' && back?.uis === 'ui-settings' &&
-          back?.shot === 'TGA-BYTES' && back?.nextgen === '[NextGen]|client=1|' && rec.steps[2].attach.restored === 4,
-    changed: changed?.nextgen === '[NextGen]|folder=2|' && changed?.options === 1234 && rec.steps[3].attach.skipped === 1,
-    again: again?.nextgen === '[NextGen]|folder=2|' && again?.uis === 'ui-settings' && rec.steps[4].attach.skipped === 0,
+          back?.shot === 'TGA-BYTES' && back?.width === 1920 && !back.stale && rec.steps[2].attach.restored === 3,
+    changed: changed?.width === 3840 && !changed.stale && changed.options === 1234 && rec.steps[3].attach.skipped === 0,
+    again: again?.width === 1920 && !again.stale && again.uis === 'ui-settings' && rec.steps[4].attach.restored === 3,
     download: rec.download.name === 'screenShot0001.tga' && rec.download.bytes === 'TGA-BYTES',
   };
   rec.expect = expect;

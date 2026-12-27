@@ -34,8 +34,8 @@ async function setup(t) {
   const app = join(root, 'app'), folder = join(root, 'game'), toc = Buffer.alloc(200_000, 7); toc.write('TOCS');
   mkdirSync(app); mkdirSync(folder);
   writeFileSync(join(app, 'SwgClient.mjs'), 'export default 1;'); writeFileSync(join(app, 'SwgClient.wasm'), Buffer.alloc(3_000_000, 1));
-  writeFileSync(join(folder, 'a.toc'), toc); writeFileSync(join(folder, 'client.cfg'), '[Client]\n');
-  writeFileSync(join(app, 'indices.json'), JSON.stringify([{ name: 'a.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) }]));
+  writeFileSync(join(folder, 'sku0_client.toc'), toc); writeFileSync(join(folder, 'client.cfg'), '[Client]\n');
+  writeFileSync(join(app, 'indices.json'), JSON.stringify([{ name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) }]));
   const running = new Set(), errors = [], note = e => errors.push(e); process.on('uncaughtException', note); process.on('unhandledRejection', note);
   t.after(async () => {
     at = null; for (const s of running) await s.stop();
@@ -87,7 +87,7 @@ test('no file stays open when the browser breaks off, or a read fails, at any st
         const res = s.res(); a.socket.destroy(); if (!res.closed) await once(res, 'close');
       };
       a = ask(s.port, path, headers); await Promise.race([hit.promise, a.answer]); await a.answer; at = null;
-      const left = () => [...live].filter(h => !h.where.endsWith('a.toc'));
+      const left = () => [...live].filter(h => !h.where.endsWith('sku0_client.toc'));
       assert.ok(await settle(() => !left().length), `${name}, ${how} at step ${k} of ${count}: still open: ${left().map(h => h.where)}`);
       assert.ok([...live].length <= 1, `${name}, ${how} at step ${k}: more than the one kept archive`);
       const next = await ask(s.port, path, headers).answer; assert.equal(next.status, status, `${name}, ${how} at step ${k}: the next request`);

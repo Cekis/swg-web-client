@@ -3,7 +3,7 @@ import os
 import sys,re,glob,struct,hashlib,pefile
 from unicorn import *; from unicorn.x86_const import *
 M=os.path.expandvars('${SWG_PORT_ROOT}'); U=M+'/logs/perf-fanout/ub'
-EXE=os.path.expandvars('${SWG_LAB}/evidence/akhd-audio-20261219/SwgClient_r.exe')
+EXE=os.environ['SWG_REFERENCE_EXE']  # x64 reference executable matching the addresses below
 pe=pefile.PE(EXE,fast_load=True); base=pe.OPTIONAL_HEADER.ImageBase
 mu=Uc(UC_ARCH_X86,UC_MODE_64); img=pe.get_memory_mapped_image(); sz=(max(len(img),pe.OPTIONAL_HEADER.SizeOfImage)+0xffff)&~0xffff
 mu.mem_map(base,sz); mu.mem_write(base,img)

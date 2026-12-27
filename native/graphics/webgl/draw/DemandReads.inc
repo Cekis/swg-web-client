@@ -27,7 +27,6 @@
 {0x13987339b8515c8eull,0xfff0ffffffff10f0ull}, // envmask_specmap_detail_c + envmask_specmap_detail_emismap
 {0x140681f5af842dfaull,0xfffffffffffffff0ull}, // a_vertexlit + e_nebula_emisadd
 {0x1667d254db3ef289ull,0xfffffffffffffff0ull}, // terrain_vs20_blend0 + terrain_ps20_blend0
-{0x169f1b0bc8265ac5ull,0x000ffffffffff210ull}, // w2_c_detail_specmap_bump_vs20 + a_specmap_bump_detail_ps20
 {0x17b56e3ac6727207ull,0xf00fffffffffff10ull}, // a_simple_bump_vs20_for_ps20 + a_simple_cbmp_ps20
 {0x17c9b853e31b8f5cull,0x0000ffffffffff00ull}, // a_spec_pp_vs20_for_ps20 + a_specmap_emismap_bloom_ps20
 {0x17f8c974571a6c9aull,0xfffffffffffffff0ull}, // specmap_light_pass_pp_vs20 + specmap_light_pass_pp_ps20
@@ -58,7 +57,6 @@
 {0x304d6ccbdaf19a58ull,0xfffffffffffffff0ull}, // video_blit + video_blit
 {0x34a86fbf45652ab4ull,0x000fffffffff0010ull}, // a_specmap_bump_vs20_for_ps20 + h_color2w_specmap_bump_ps20
 {0x3731d39b7d59b808ull,0xffffffffffffff10ull}, // tfcl_2uv + c_punchout_detail_ps20_nodot3
-{0x37e59452836bfd69ull,0x000fffffffffff10ull}, // w2_c_specmap_bump_vs20 + a_specmap_bump_ps20
 {0x383feb2a139300a7ull,0x000fffffffffff10ull}, // a_specmap_bump_vs20_for_ps20 + a_specmap_bump_aniso_ps20
 {0x386f4b83848cb34cull,0xfffffffffffffff0ull}, // a_vertexlit_no_fog + e_particle_alpha_emis_full_ps11
 {0x38fdd6a1214ee8ddull,0xfff0fffffffff210ull}, // c_detail_dirt + a_detail_dirt
@@ -107,7 +105,6 @@
 {0x68e2078af8b62af0ull,0xfff0ffffffff10f0ull}, // envmask_specmap_detail_c + envmask_specmap_detail
 {0x699c1b615d78edbeull,0xfffffffffffffff0ull}, // a_emis_full_ps11 + a_emis_full_ps11
 {0x699f3738b28ef6b0ull,0xfffffffffffffff0ull}, // a_lava_alpha_vs11 + a_lava_alpha_ps14
-{0x6aefa03f567747a5ull,0x000fffffffffff10ull}, // w2_c_spec_bump_vs20 + w2_c_spec_bump_ps20
 {0x6c8dba1fd080132eull,0xf000fffffffffff0ull}, // a_envmask_vs20_for_ps20 + h_envmask_pp_ps20
 {0x6e5e50581a776063ull,0x0ffffffffff43210ull}, // a_2blend_specmap_dirt_vs20 + a_2blend_specmap_dirt_ps20
 {0x6fdbc723c1a25ef6ull,0xfffffffffffffff0ull}, // a_nolighting + a_emisadd
@@ -125,7 +122,6 @@
 {0x7de9a7fd802169b0ull,0x000ffffffffff210ull}, // a_specmap_bump_detail_vs20 + a_specmap_bump_detail_ps20
 {0x7df47936003dd0bdull,0xfffffffffffffff0ull}, // ui_membrane_color2_ps20 + a_alpha_emis_full_soft_ps20
 {0x7e079484310cb844ull,0xfffffffffffffff0ull}, // ui + ui_overlay
-{0x7e88a229dc8c137cull,0xf00fffffffffff10ull}, // w2_c_simple_bump_vs20 + a_simple_bump_ps20
 {0x7f68bb5969c08ba6ull,0xfffffffffffffff0ull}, // 2d_texture + 2d_downsample_4x4
 {0x7fa0542fdba99de9ull,0xfffffffffffff210ull}, // a_2blend_vs20 + a_2blend_ps20
 {0x807ce6949d35b9f1ull,0xfffffffffffffff0ull}, // a_emis_full_ps11 + a_alpha_emis_full_ps11
@@ -252,9 +248,7 @@
 {0xf3e17eaf1d9b9f30ull,0x0ffffffffffff100ull}, // a_envmask_spec_bump_vs20 + h_color2_envmask_specmap_cbmp_ps20
 {0xf6afe083c8d3dafaull,0xfffffffffffff210ull}, // a_detail_bump_vs20_for_ps20 + a_punchout_detail_cbmp_ps20
 {0xfa78ce73b748bc38ull,0xffffffffffffff00ull}, // 2d_texture + 2d_bloom
-{0xfaec5583fdd51797ull,0xf00ffffffff43210ull}, // w2_c_2blend_dirt_bump_vs20 + a_2blend_dirt_bump_ps20
 {0xfb358fb447909adbull,0xfffffffffffffff0ull}, // e_planet_tile_singlelight + a_simple
 {0xfc2d78d8fddad9ecull,0xf000fffffffffff0ull}, // a_simple_vs20_for_ps20 + a_emismap_bloom_ps20
 {0xfc4d07993c8116a7ull,0xffffffffffffff10ull}, // specmap_bump_light_pass_vs20 + specmap_bump_light_pass_ps20
 {0xfd2ff30fd8787267ull,0xfffffffffffffff0ull}, // a_scroll + a_simple
-{0xff540410d65eec70ull,0xf00ffffffffff2f0ull}, // w2_c_detail_bump_vs20 + a_detail_bump_ps20

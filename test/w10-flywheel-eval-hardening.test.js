@@ -410,7 +410,6 @@ test('W10-EVAL #3: runGateNativeProbe returns ok:false cleanly on null srv, non-
       writeFileSync,
       Buffer,
       process: Object.assign(new EventEmitter(), { exit: () => {} }),
-      sha256: (b) => createHash('sha256').update(b).digest('hex'),
       gateway: gatewayImpl,
       httpGet: httpGetImpl,
     });
@@ -458,6 +457,11 @@ test('W10-EVAL #3: runGateNativeProbe returns ok:false cleanly on null srv, non-
       assert.equal(res.ok, false);
       assert.equal(res.checks.cfg200, false);
       assert.equal(res.checks.manifest200, false);
+      assert.equal(res.checks.includedConfig, false);
+      assert.equal(res.checks.includedMounts, false);
+      assert.equal(res.checks.noExtraConfig, false);
+      assert.equal(res.checks.noExtraArchive, false);
+      assert.equal(res.checks.classicManifest, false);
       assert.equal(res.checks.args, false);
       assert.equal(res.checks.otherManifest, false);
       assert.equal(res.checks.restored, false);
@@ -486,9 +490,56 @@ test('W10-EVAL #3: runGateNativeProbe returns ok:false cleanly on null srv, non-
       const res = await probe();
       assert.equal(res.ok, false);
       assert.equal(res.checks.edition, false);
+      assert.equal(res.checks.classicManifest, false);
       assert.equal(res.checks.args, false);
       assert.equal(res.checks.otherManifest, false);
       assert.equal(res.checks.restored, false);
+    } finally { cleanup(); }
+  }
+
+  // A successful HTTP response still needs a valid archive identifier.
+  {
+    const launch = { edition: 'source', bootId: 'a'.repeat(32), args: ['--'] };
+    const file = { name: 'starlance_patch_17.tre', id: 'invalid', priority: 1, bytes: 64 };
+    const { probe, cleanup } = makeStubProbe(
+      () => makeMockServer({ port: 12345 }),
+      async (_port, path) => {
+        assert.notEqual(path, '/native/archive/invalid');
+        const value = path === '/native/config.json' ? launch : { edition: 'source', files: [file] };
+        return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(value)) };
+      },
+    );
+    try {
+      const res = await probe();
+      assert.equal(res.ok, false);
+      assert.equal(res.checks.manifest200, true);
+      assert.equal(res.checks.classicManifest, false);
+      assert.equal(res.checks.archiveRange, false);
+    } finally { cleanup(); }
+  }
+  // A folder scan that publishes unused files must fail even when the selected patch is valid.
+  {
+    const launch = { edition: 'source', bootId: 'a'.repeat(32), args: ['--'],
+      cfgs: ['client.cfg', 'starlance.cfg', 'sector-7.inc', 'spare.cfg'] };
+    const files = [
+      { name: 'starlance_patch_17.tre', id: '1'.repeat(32), priority: 1, bytes: 64 },
+      { name: 'starlance_patch_16.tre', id: '2'.repeat(32), priority: 0, bytes: 64 },
+    ];
+    const { probe, cleanup } = makeStubProbe(
+      () => makeMockServer({ port: 12345 }),
+      async (_port, path) => {
+        const json = value => ({ status: 200, headers: {}, body: Buffer.from(JSON.stringify(value)) });
+        if (path === '/native/config.json') return json(launch);
+        if (path === '/native/archive/manifest') return json({ edition: 'source', files });
+        return { status: 404, headers: {}, body: Buffer.alloc(0) };
+      },
+    );
+    try {
+      const { ok, checks } = await probe();
+      assert.equal(ok, false);
+      assert.equal(checks.noExtraConfig, false);
+      assert.equal(checks.noExtraArchive, false);
+      assert.equal(checks.classicManifest, false);
     } finally { cleanup(); }
   }
 });

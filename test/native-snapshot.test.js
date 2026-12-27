@@ -74,13 +74,13 @@ test('a Historical launch synthesizes stock mounts without serving raw overrides
   const { folder, launch, get, state } = setup(t);
   state.edition = 'historical';
   writeFileSync(join(folder, 'historical.cfg'), 'ignored');
-  writeFileSync(join(folder, 'custom.cfg'), '[SharedFile]\nsearchTree_00_9=more.tre\n');
-  writeFileSync(join(folder, 'remaster_gfx.cfg'), '[ClientGraphics]\nwindowed=1\n');
+  writeFileSync(join(folder, 'custom.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0.toc\n[ClientGraphics]\nwindowed=1\n');
+  writeFileSync(join(folder, 'unlisted.cfg'), '[ClientGraphics]\nwindowed=0\n');
   const { bootId, args, cfgs } = await launch();
   assert.deepEqual(args, ['--', '@historical.cfg']);
   assert.deepEqual(cfgs, ['historical.cfg']);
   const generated = await get('cfg/historical.cfg', bootId);
   assert.equal(generated.body, '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0.toc\n[ClientGraphics]\nwindowed=1\n');
-  for (const file of ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg'])
+  for (const file of ['custom.cfg', 'unlisted.cfg', 'ignored.cfg'])
     assert.equal((await get('cfg/' + file, bootId)).status, 404);
 });

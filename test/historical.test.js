@@ -37,7 +37,7 @@ function fixture(t) {
   const root=mkdtempSync(join(tmpdir(),'historical-assets-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const install=join(root,'client'),data=join(root,'dev');
-  archive(install,0,'older_patch_00.tre','stock ');
+  archive(install,0,'patch_00.tre','stock ');
   put(install,'custom.cfg','[SharedFile]\nsearchPath_00_99=mods\n');
   for (const path of [...names,external]) {
     put(data,path,'extracted');put(install,path,'local');put(join(install,'mods'),path,'mod');
@@ -49,31 +49,27 @@ test('Historical accepts only archival scene data and artwork, including on miss
   const a=new Assets(data,install);
   for (const path of names) {
     assert.equal(a.file(path).toString(),'stock '+path);
-    assert.equal(a.sourceInfo(path).archive,'older_patch_00.tre');
+    assert.equal(a.sourceInfo(path).archive,'patch_00.tre');
   }
   assert.equal(a.file(external),undefined);
   assert.equal(a.sourceInfo(external),undefined);
-  rmSync(join(install,'older_patch_00.tre'));
+  rmSync(join(install,'patch_00.tre'));
   assert.equal(a.file(names[0]),undefined);
   assert.equal(a.file('clientdata/test.cdf'),undefined);
   assert.equal(new Assets(data,null).file(names[0]),undefined);
-  assert.equal(new Assets(data,null,'hd').file(names[0]),undefined);
 });
-test('A later SKU cannot inject known replacement packs into Historical',t=>{
+test('A later SKU can update scene files from a registered custom server archive',t=>{
   const {install,data}=fixture(t);
-  for (const filename of ['Akilleez_HD_core_tex_15.tre','akilleez_hd_wave2_geom_05.tre',
-    'AKILLEEZ_hd_compat_source.TRE','akhd_ps_hemi97.tre','AKHD_miner_continuity_v2.tre',
-    'ILM_visuals.tre','disable_wayfar_dearic_snow.tre','swgsource_30.tre']) {
-    archive(install,1,filename,'replacement ',[...names,external]);
+  for (const filename of ['local-assets.tre','Custom Server 1.2.tre','server_patch_01.tre']) {
+    archive(install,1,filename,'server ',[...names,external]);
     const a=new Assets(data,install);
-    for (const path of names) {
-      assert.equal(a.file(path).toString(),'stock '+path);
-      assert.equal(a.sourceInfo(path).archive,'older_patch_00.tre');
+    for (const path of [...names,external]) {
+      assert.equal(a.file(path).toString(),'server '+path);
+      assert.equal(a.sourceInfo(path).archive,filename);
     }
-    assert.equal(a.file(external),undefined);
   }
-  archive(install,1,'previous_revision_03.tre','later ',[...names,external]);
+  archive(install,1,'patch_sku1_03.tre','later ',[...names,external]);
   const b=new Assets(data,install);
   assert.equal(b.file(external).toString(),'later '+external);
-  assert.equal(b.sourceInfo(names[0]).archive,'previous_revision_03.tre');
+  assert.equal(b.sourceInfo(names[0]).archive,'patch_sku1_03.tre');
 });

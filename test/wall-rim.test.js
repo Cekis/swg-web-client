@@ -8,7 +8,7 @@ const portal='object/building/general/shared_npe_space_dungeon.iff';
 
 test('the R28 lower walkway keeps its grate texture and its cutout',
   {skip:!game && 'set RIVERBANK_TEST_GAME to a game folder to run this check'},()=>{
-    for(const edition of process.env.SWG_HD_LIBRARY?['historical','hd']:['historical']){
+    for(const edition of process.env.SWG_UNKNOWN_LIBRARY?['historical','extra']:['historical']){
       const a=new Assets(undefined,game,edition);
       const parts=JSON.parse(gunzipSync(a.resource(a.building(portal)[28].model).bytes));
       const grate=parts[8];

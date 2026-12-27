@@ -25,7 +25,6 @@
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/ConfigFile.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 #include <cmath>
 #include "sharedFoundation/MemoryBlockManager.h"
 #include "sharedMath/IndexedTriangleList.h"
@@ -43,8 +42,6 @@ namespace ClientProceduralTerrainAppearanceShaderSetNamespace
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 	static int const TRIANGLE_INDIRECTION_ARRAY_SIZE = 8;
-	float s_materialWarp = 0.f;
-	float s_worldUvScale = 0.f;
 	bool  s_quickGroundPicking = true;
 
 	// Tells a tile the line certainly misses, from the ball stored with the tile. No edge is longer than the ball is wide and
@@ -53,17 +50,6 @@ namespace ClientProceduralTerrainAppearanceShaderSetNamespace
 	{
 		float const width = 2.f * ball.getRadius();
 		return line.missesSphere(ball.getCenter(), ball.getRadius(), 4.f * width * width / ((tile.x1 - tile.x0) * (tile.y1 - tile.y0)));
-	}
-
-	// Phase is world-locked across all LOD levels. Only the wrapping
-	// material set moves. Keep both masks and non-material passes untouched.
-	// The summed derivative stays below the base 0.25 cycles/m.
-	void buildMaterialOffset(Vector const & p, short (&offset)[2])
-	{
-		float const u = 0.31f * std::sin(0.157f*p.x + 0.089f*p.z) + 0.10f * std::sin(0.407f*p.z - 0.191f*p.x);
-		float const v = 0.31f * std::sin(0.137f*p.z - 0.121f*p.x) + 0.10f * std::sin(0.389f*p.x + 0.211f*p.z);
-		offset[0] = static_cast<short>(u * s_materialWarp * 32768.f);
-		offset[1] = static_cast<short>(v * s_materialWarp * 32768.f);
 	}
 
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -375,13 +361,7 @@ void ClientProceduralTerrainAppearance::ShaderSet::install ()
 	installMemoryBlockManager();
 
 	Primitive::install ();
-	ConfigFileEdition::read([]
-	{
-		s_worldUvScale = ConfigFile::getKeyBool("ClientTerrain", "terrainHexBlend", false)
-			? (ConfigFile::getKeyInt("ClientTerrain", "materialRepeat", 1) == 2 ? .5f : .25f) : 0.f;
-		s_quickGroundPicking = ConfigFile::getKeyBool("ClientTerrain", "quickGroundPicking", true);
-		s_materialWarp = 0.01f * clamp(0, ConfigFile::getKeyInt("ClientTerrain", "materialWarpPercent", 0), 100);
-	});
+	s_quickGroundPicking = ConfigFile::getKeyBool("ClientTerrain", "quickGroundPicking", true);
 
 	ms_indexBufferList = new IndexBufferList;
 
@@ -461,30 +441,6 @@ ClientProceduralTerrainAppearance::ShaderSet::~ShaderSet ()
 
 //-------------------------------------------------------------------
 
-void ClientProceduralTerrainAppearance::ShaderSet::setShader (const Shader* const shader)
-{
-	for (uint i = 0; i < m_primitiveList.size(); ++i)
-		if (m_primitiveList[i]->m_materialShader == m_shader)
-			m_primitiveList[i]->m_materialShader = shader;
-
-#if defined(PLATFORM_WASM)
-	// Both are kept by material. The tiles are packed again when a frame has time; until then they are drawn the original way.
-	if (m_staticWaiting)
-		ClientTerrainStaticBatches::wait(this, m_shader, false);
-	m_staticWaiting = false;
-	ClientTerrainStaticBatches::release(static_cast<ClientTerrainStaticBatches::Blocks *>(m_staticBlocks));
-	m_staticBlocks = 0;
-#endif
-
-	m_shader = shader;
-
-#if defined(PLATFORM_WASM)
-	waitForPacking();
-#endif
-}
-
-//-------------------------------------------------------------------
-
 void ClientProceduralTerrainAppearance::ShaderSet::addPrimitive(int const primitiveX, int const primitiveZ, Vector const * const primitivePositionList, Vector const * primitiveNormalList, PackedArgb const * primitiveColorList, int numberOfTextureCoordinateSets, float const baseUvScale, RotationType const * const rotationType, const Sphere& primitiveSphere, const Rectangle2d& primitiveExtent2d, const bool excluded)
 {
 	Primitive * const primitive = NON_NULL(new Primitive());
@@ -496,17 +452,6 @@ void ClientProceduralTerrainAppearance::ShaderSet::addPrimitive(int const primit
 	memcpy(&primitive->m_colorList, primitiveColorList, sizeof(primitive->m_colorList));
 	primitive->m_numberOfTextureCoordinateSets = numberOfTextureCoordinateSets;
 	primitive->m_baseUvScale = baseUvScale;
-	if (s_worldUvScale > 0.f)
-	{
-		primitive->m_materialShader = m_shader;
-		primitive->m_worldUvScale = s_worldUvScale;
-	}
-	else if (s_materialWarp > 0.f)
-	{
-		primitive->m_materialShader = m_shader;
-		for (int i = 0; i < 9; ++i)
-			buildMaterialOffset(primitivePositionList[i], primitive->m_materialOffset[i]);
-	}
 	memcpy(&primitive->m_rotationType, rotationType, sizeof(primitive->m_rotationType));
 	primitive->m_indexBuffer    = 0;
 	primitive->m_planeArray     = new Primitive::PlaneArray ();
@@ -1113,9 +1058,6 @@ ClientProceduralTerrainAppearance::ShaderSet::Primitive::Primitive () :
 	m_colorList(),
 	m_numberOfTextureCoordinateSets(0),
 	m_baseUvScale(1.f),
-	m_worldUvScale(0.f),
-	m_materialShader(0),
-	m_materialOffset(),
 	m_indexBuffer (0),
 	m_planeArray (0),
 	m_sphere (),

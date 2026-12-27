@@ -18,6 +18,6 @@ emconfigure $S/configure --prefix=$P --target-os=none --arch=x86_32 --enable-cro
   --disable-doc --disable-debug --disable-iconv --disable-runtime-cpudetect \
   --enable-demuxer=bink --enable-decoder=bink,binkaudio_rdft,binkaudio_dct \
   --extra-cflags="-pthread -O2 -fwasm-exceptions$W64" --extra-ldflags="-pthread$W64"
-emmake make -j8
+emmake make -j"${JOBS:-8}"
 emmake make install
 ls -l $P/lib

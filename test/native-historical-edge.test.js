@@ -28,7 +28,6 @@ function makeNativeFixture(t, { symlinkArchive = false, dirArchive = false } = {
   writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   const toc = Buffer.from('TOC stock synthetic\n'.repeat(4));
   const sourceTre = Buffer.alloc(64, 0x22);
-  const hdTre = Buffer.alloc(64, 0x33);
 
   const realOutsideToc = join(outside, 'sku0_client.toc');
   writeFileSync(realOutsideToc, toc);
@@ -40,20 +39,14 @@ function makeNativeFixture(t, { symlinkArchive = false, dirArchive = false } = {
     writeFileSync(join(game, 'sku0_client.toc'), toc);
   }
   writeFileSync(join(game, 'source_only.tre'), sourceTre);
-  writeFileSync(join(game, 'hd_overlay.tre'), hdTre);
 
   const pins = [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
     { name: 'source_only.tre', role: 'source', priority: 20, bytes: sourceTre.length, head: 36, sha256: sha(sourceTre.subarray(0, 36)) },
-    { name: 'hd_overlay.tre', role: 'hd', priority: 60, bytes: hdTre.length, head: 36, sha256: sha(hdTre.subarray(0, 36)) },
   ];
   writeFileSync(join(app, 'indices.json'), JSON.stringify(pins));
 
-  const looseContent = Buffer.alloc(48, 0x44);
-  mkdirSync(join(game, 'shader'), { recursive: true });
-  writeFileSync(join(game, 'shader', 'hd_only.sht'), looseContent);
-  const loosePins = [{ name: 'shader/hd_only.sht', bytes: looseContent.length, sha256: sha(looseContent) }];
-  return { root, app, game, outside, toc, pins, loosePins };
+  return { app, game, outside, pins };
 }
 
 async function startServer(t, appDir, folder, edition = 'historical') {
@@ -68,7 +61,7 @@ async function startServer(t, appDir, folder, edition = 'historical') {
   return { origin, get };
 }
 
-test('stock-only filtering: omitted, empty, source/hd-only, and null-priority pins emit no historical.cfg', () => {
+test('only stock pins with an active priority contribute to the generated mount table', () => {
   const input = () => mapOf({
     'live.cfg': '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\nmaxSearchPriority=9\n',
   });
@@ -76,7 +69,6 @@ test('stock-only filtering: omitted, empty, source/hd-only, and null-priority pi
     undefined,
     [],
     [{ role: 'source', name: 'src.tre', priority: 1 }],
-    [{ role: 'hd', name: 'hd.tre', priority: 9 }],
     [{ role: 'stock', name: 'payload.tre', priority: null }],
   ]) {
     const out = historicalFiles(input(), pins);
@@ -169,28 +161,25 @@ test('stock-only filtering: retail TOC bounds, case-insensitivity, and discovery
   }
 });
 
-test('zero HD cfg leakage: excluded filenames, remaster keys, directives, paths, NUL, and audio scoping', () => {
+test('Classic keeps approved includes, engine preferences, and validated custom display values', () => {
   const inputs = mapOf({
     'client.cfg': [
       '.include "custom.cfg"',
-      '.include "remaster_gfx.cfg"',
-      '.include "nextgen.cfg"',
-      '.include "evil.cfg"',
+      '.include "historical.cfg"',
       '.include "../login.cfg"',
       '.arbitraryDirective',
       '.include "login.cfg"',
     ].join('\n'),
     'live.cfg': '.include "login.cfg"\n',
     'options.cfg': [
-      '[Remaster]',
-      'toneMap=1',
-      '[Remaster/Lighting]',
-      'hemi=1',
+      '[UnknownGroup]',
+      'screenWidth=400',
+      '[UnknownGroup/Settings]',
+      'screenHeight=300',
       '[ClientGraphics]',
-      'sceneGrade=2',
-      'SCENECONTACT=1',
-      'shadowMapTier=3',
-      'cloudHorizon=1',
+      'screenWidth=1024',
+      'screenHeight=768',
+      'windowed=1',
       'winPath=C:\\swg\\mod',
       'unixPath=/etc/passwd',
       'uncPath=\\\\share\\mod',
@@ -208,9 +197,7 @@ test('zero HD cfg leakage: excluded filenames, remaster keys, directives, paths,
       '[ClientGame]',
       'chatHost=127.0.0.1',
     ].join('\n'),
-    'custom.cfg': '[ClientGraphics]\nscreenWidth=1280\n',
-    'remaster_gfx.cfg': '[ClientGraphics]\nscreenHeight=720\n',
-    'nextgen.cfg': '[NextGen]\nenabled=1\n',
+    'custom.cfg': '[ClientGraphics]\nscreenWidth=3840\nscreenHeight=2160\n',
     'unknown.cfg': 'foo=bar\n',
     '../client.cfg': 'escape=1\n',
     'CLIENT.CFG': 'upper=1\n',
@@ -224,6 +211,7 @@ test('zero HD cfg leakage: excluded filenames, remaster keys, directives, paths,
     out.get('options.cfg').toString('latin1'),
     [
       '[ClientGraphics]',
+      'windowed=1',
       'safeUrl=http://example.com',
       'quotedNote="A&B" // comment',
       '[ClientAudio]',
@@ -233,19 +221,18 @@ test('zero HD cfg leakage: excluded filenames, remaster keys, directives, paths,
       '',
     ].join('\n')
   );
-  const all = [...out.values()].map(b => b.toString('latin1')).join('\n');
-  assert.doesNotMatch(
-    all,
-    /Remaster|NextGen|toneMap|hemi|sceneGrade|sceneContact|shadowMapTier|cloudHorizon|swg\\mod|passwd|share\\mod|\.\.\\mods|nulKey|quotedSlashAssign|quotedExtra|providerHost|PROVIDERDLL|streamUploadBudget|custom\.cfg|remaster_gfx\.cfg|nextgen\.cfg|evil\.cfg|escape|upper/i
+  assert.equal(
+    out.get('historical.cfg').toString('latin1'),
+    '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n' +
+      '[ClientGraphics]\nscreenWidth=3840\nscreenHeight=2160\n'
   );
-  assert.match(out.get('historical.cfg').toString('latin1'), /screenWidth=1280\nscreenHeight=720\n/);
 });
 
-test('display validation boundaries, duplicate rejection, and custom.cfg vs remaster_gfx.cfg precedence', () => {
+test('custom.cfg accepts display boundaries and matching stock mounts as a single validated file', () => {
   const pins = [{ role: 'stock', name: 'sku0_client.toc', priority: 0 }];
   const hist = entries => historicalFiles(mapOf(entries), pins).get('historical.cfg').toString('latin1');
 
-  // Valid boundary values + remaster_gfx.cfg overriding custom.cfg per-key.
+  // Matching mount declarations are emitted once, in catalog order.
   const merged = hist({
     'custom.cfg': [
       '[SharedFile]',
@@ -259,7 +246,6 @@ test('display validation boundaries, duplicate rejection, and custom.cfg vs rema
       '[ClientUserInterface]',
       'uiScalingFactor=1.12345678',
     ].join('\n'),
-    'remaster_gfx.cfg': '[ClientGraphics]\nscreenWidth=1920\n[ClientUserInterface]\nuiScalingFactor=3\n',
   });
   assert.equal(
     merged,
@@ -268,36 +254,41 @@ test('display validation boundaries, duplicate rejection, and custom.cfg vs rema
       'maxSearchPriority=0',
       'searchTOC_00_0=sku0_client.toc',
       '[ClientGraphics]',
-      'screenWidth=1920',
+      'screenWidth=10',
       'screenHeight=32768',
       'windowed=TRUE',
       'useHardwareMouseCursor=False',
       '[ClientUserInterface]',
-      'uiScalingFactor=3',
+      'uiScalingFactor=1.12345678',
       '',
     ].join('\n')
   );
 
-  // Invalid values, duplicate keys, [SharedFile] in remaster_gfx.cfg, and mismatched mount in custom.cfg.
+  for (const scale of [1, 3]) {
+    const display = `[ClientUserInterface]\nuiScalingFactor=${scale}\n`;
+    assert.equal(hist({ 'custom.cfg': display }), hist({}) + display);
+  }
+
+  // A malformed value or extra group rejects the entire display file.
   const rejected = [
-    ['remaster_gfx.cfg', '[ClientGraphics]\nscreenWidth=9\n'],
-    ['remaster_gfx.cfg', '[ClientGraphics]\nscreenWidth=0\n'],
-    ['remaster_gfx.cfg', '[ClientGraphics]\nscreenWidth=0800\n'],
-    ['remaster_gfx.cfg', '[ClientGraphics]\nscreenHeight=32769\n'],
-    ['remaster_gfx.cfg', '[ClientGraphics]\nscreenWidth=1920px\n'],
-    ['remaster_gfx.cfg', '[ClientGraphics]\nwindowed=2\n'],
-    ['remaster_gfx.cfg', '[ClientGraphics]\nuseHardwareMouseCursor=yes\n'],
-    ['remaster_gfx.cfg', '[ClientUserInterface]\nuiScalingFactor=0.99\n'],
-    ['remaster_gfx.cfg', '[ClientUserInterface]\nuiScalingFactor=3.00000001\n'],
-    ['remaster_gfx.cfg', '[ClientUserInterface]\nuiScalingFactor=1.123456789\n'],
-    ['remaster_gfx.cfg', '[ClientGraphics]\nscreenWidth=1280\nscreenWidth=1920\n'],
-    ['remaster_gfx.cfg', '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n[ClientGraphics]\nscreenWidth=1920\n'],
-    ['remaster_gfx.cfg', '[Remaster]\nfoo=1\n[ClientGraphics]\nscreenWidth=1920\n'],
-    ['custom.cfg', '[SharedFile]\nsearchTree_00_9=hd_overlay.tre\n[ClientGraphics]\nscreenWidth=1920\n'],
+    '[ClientGraphics]\nscreenWidth=9\n',
+    '[ClientGraphics]\nscreenWidth=0\n',
+    '[ClientGraphics]\nscreenWidth=0800\n',
+    '[ClientGraphics]\nscreenHeight=32769\n',
+    '[ClientGraphics]\nscreenWidth=1920px\n',
+    '[ClientGraphics]\nwindowed=2\n',
+    '[ClientGraphics]\nuseHardwareMouseCursor=yes\n',
+    '[ClientUserInterface]\nuiScalingFactor=0.99\n',
+    '[ClientUserInterface]\nuiScalingFactor=3.00000001\n',
+    '[ClientUserInterface]\nuiScalingFactor=1.123456789\n',
+    '[ClientGraphics]\nscreenWidth=1280\nscreenWidth=1920\n',
+    '[SharedFile]\nmaxSearchPriority=9\n[ClientGraphics]\nscreenWidth=1920\n',
+    '[ClientGame]\ncameraFarPlane=512\n[ClientGraphics]\nscreenWidth=1920\n',
+    '[SharedFile]\nsearchTOC_00_9=sku0_client.toc\n[ClientGraphics]\nscreenWidth=1920\n',
   ];
-  for (const [file, body] of rejected) {
-    const cfg = hist({ [file]: body });
-    assert.equal(cfg, '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n', `${file}: ${body}`);
+  for (const body of rejected) {
+    const cfg = hist({ 'custom.cfg': body });
+    assert.equal(cfg, '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n', body);
   }
 });
 
@@ -306,7 +297,6 @@ test('missing and undefined cfg entries are handled cleanly in historicalFiles',
     new Map([
       ['client.cfg', undefined],
       ['custom.cfg', undefined],
-      ['remaster_gfx.cfg', undefined],
     ]),
     [{ role: 'stock', name: 'sku0_client.toc', priority: 0 }]
   );
@@ -319,11 +309,10 @@ test('missing and undefined cfg entries are handled cleanly in historicalFiles',
   assert.equal(historicalFiles(new Map(), []).size, 0);
 });
 
-test('integration: zero overlay/loose leakage and symlink/directory/missing cfg handling under createNativeApp', async t => {
+test('the Historical gateway serves regular startup files and the generated stock catalog', async t => {
   const f = makeNativeFixture(t);
-  writeFileSync(join(f.app, 'loose.json'), JSON.stringify(f.loosePins));
 
-  // Missing live.cfg & preload.cfg; symlinked options.cfg & custom.cfg; directory user.cfg, remaster_gfx.cfg, nextgen.cfg.
+  // The fixture omits live.cfg and preload.cfg and supplies a directory for user.cfg.
   const secretCfg = join(f.outside, 'secret_options.cfg');
   const secretCustom = join(f.outside, 'secret_custom.cfg');
   writeFileSync(secretCfg, '[ClientGraphics]\nscreenWidth=2560\n');
@@ -331,8 +320,6 @@ test('integration: zero overlay/loose leakage and symlink/directory/missing cfg 
   symlinkSync(secretCfg, join(f.game, 'options.cfg'));
   symlinkSync(secretCustom, join(f.game, 'custom.cfg'));
   mkdirSync(join(f.game, 'user.cfg'));
-  mkdirSync(join(f.game, 'remaster_gfx.cfg'));
-  mkdirSync(join(f.game, 'nextgen.cfg'));
   writeFileSync(join(f.game, 'client.cfg'), '.include "options.cfg"\n');
 
   const { get } = await startServer(t, f.app, f.game, 'historical');
@@ -344,10 +331,9 @@ test('integration: zero overlay/loose leakage and symlink/directory/missing cfg 
 
   const histCfg = await (await get('/native/cfg/historical.cfg')).text();
   assert.equal(histCfg, '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n');
-  assert.doesNotMatch(histCfg, /2560|1440|source_only|hd_overlay|hd_only/);
   assert.equal((await get('/native/cfg/options.cfg')).status, 404);
   assert.equal((await get('/native/cfg/custom.cfg')).status, 404);
-  assert.equal((await get('/native/cfg/nextgen.cfg')).status, 404);
+  assert.equal((await get('/native/cfg/user.cfg')).status, 404);
 
   const manifestRes = await get('/native/archive/manifest', {
     'X-SWG-Archive': 'range-v1',
@@ -357,13 +343,11 @@ test('integration: zero overlay/loose leakage and symlink/directory/missing cfg 
   const manifest = await manifestRes.json();
   assert.equal(manifest.edition, 'historical');
   assert.deepEqual(manifest.files.map(row => row.name), ['sku0_client.toc']);
-  assert.equal('loose' in manifest, false);
-
+  assert.equal('playerFiles' in manifest, false);
 });
 
-test('integration: symlinked or directory stock archives and symlinked loose.json fail closed in historical mode', async t => {
+test('Historical mounts require regular stock archives and omit server-only files', async t => {
   const sym = makeNativeFixture(t, { symlinkArchive: true });
-  symlinkSync(join(sym.outside, 'missing_loose.json'), join(sym.app, 'loose.json'));
   assert.throws(() => buildCatalog(sym.game, 'historical', sym.pins, undefined));
 
   const { get } = await startServer(t, sym.app, sym.game, 'historical');
@@ -379,9 +363,8 @@ test('integration: symlinked or directory stock archives and symlinked loose.jso
   const dir = makeNativeFixture(t, { dirArchive: true });
   assert.throws(() => buildCatalog(dir.game, 'historical', dir.pins, undefined));
 
-  // A dangling symlinked loose.json is ignored completely in historical mode.
+  // A regular stock pin is enough for the Historical manifest.
   const ok = makeNativeFixture(t);
-  symlinkSync(join(ok.outside, 'missing_loose.json'), join(ok.app, 'loose.json'));
   const okSrv = await startServer(t, ok.app, ok.game, 'historical');
   const okCfg = await (await okSrv.get('/native/config.json')).json();
   const okManifestRes = await okSrv.get('/native/archive/manifest', {
@@ -390,7 +373,7 @@ test('integration: symlinked or directory stock archives and symlinked loose.jso
   });
   assert.equal(okManifestRes.status, 200);
   const okManifest = await okManifestRes.json();
-  assert.equal('loose' in okManifest, false);
+  assert.equal('playerFiles' in okManifest, false);
   assert.deepEqual(okManifest.files.map(row => row.name), ['sku0_client.toc']);
 });
 
@@ -457,18 +440,18 @@ test('deterministic ordering across repeated calls, shuffled display keys, and s
 
 test('immutability and isolation: frozen pins accepted, mutations do not cross call boundaries', () => {
   const row0 = Object.freeze({ role: 'stock', name: 'sku0_client.toc', priority: 2 });
-  const row1 = Object.freeze({ role: 'hd', name: 'hd.tre', priority: 9 });
+  const row1 = Object.freeze({ role: 'stock', name: 'payload.tre', priority: null });
   const frozenPins = Object.freeze([row0, row1]);
 
   const mutablePins = [{ role: 'stock', name: 'sku0_client.toc', priority: 2 }];
   const optionsBuf = Buffer.from('[ClientGraphics]\nscreenWidth=800\nkeep=1\n');
   const optionsSnapshot = Buffer.from(optionsBuf);
   const clientBuf = Buffer.from('.include "options.cfg"\n');
-  const remasterBuf = Buffer.from('[ClientGraphics]\nscreenWidth=1920\n');
+  const customBuf = Buffer.from('[ClientGraphics]\nscreenWidth=1920\n');
   const inputs = new Map([
     ['options.cfg', optionsBuf],
     ['client.cfg', clientBuf],
-    ['remaster_gfx.cfg', remasterBuf],
+    ['custom.cfg', customBuf],
   ]);
 
   // Frozen pins work without attempting mutation.
@@ -477,7 +460,7 @@ test('immutability and isolation: frozen pins accepted, mutations do not cross c
 
   const out1 = historicalFiles(inputs, mutablePins);
   // Inputs map and input buffers are untouched.
-  assert.deepEqual([...inputs.keys()], ['options.cfg', 'client.cfg', 'remaster_gfx.cfg']);
+  assert.deepEqual([...inputs.keys()], ['options.cfg', 'client.cfg', 'custom.cfg']);
   assert.deepEqual(inputs.get('options.cfg'), optionsSnapshot);
 
   // Post-call mutation of inputs & pins does not alter returned Map or fresh buffers.
@@ -504,7 +487,7 @@ test('immutability and isolation: frozen pins accepted, mutations do not cross c
     new Map([
       ['options.cfg', optionsBuf],
       ['client.cfg', clientBuf],
-      ['remaster_gfx.cfg', remasterBuf],
+      ['custom.cfg', customBuf],
     ]),
     frozenPins
   );
@@ -541,17 +524,14 @@ test('displayFile normalizeFirstEq linear time, single-pass slash reject, and st
   assert.ok(performance.now() - t0 < 500, 'displayFile normalizeFirstEq must stay linear');
 
   // Single-pass displayFile still rejects entire file if '//' appears after valid display keys.
-  const lateSlash = historicalFiles(
-    mapOf({
-      'custom.cfg': '[ClientGraphics]\nscreenWidth=1920\n// trailing slash comment\n',
-      'remaster_gfx.cfg': '[ClientGraphics]\nscreenHeight=1080\n\u200e// bidi slash\n',
-    }),
-    retailPins,
-  );
-  assert.equal(
-    lateSlash.get('historical.cfg').toString('latin1'),
-    '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n',
-  );
+  for (const prefix of ['', '\xe2\x80\x8e']) {
+    const text = '[ClientGraphics]\nscreenWidth=1920\n' + prefix + '// trailing comment\n';
+    const lateSlash = historicalFiles(mapOf({ 'custom.cfg': text }), retailPins);
+    assert.equal(
+      lateSlash.get('historical.cfg').toString('latin1'),
+      '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n',
+    );
+  }
 
   // Priority validation still runs when all active pins are retail TOCs (activeIndex.size === 0).
   for (const badPriority of [-1, 1.5, Number.NaN, '0']) {

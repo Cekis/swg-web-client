@@ -169,7 +169,7 @@ test('Corellia selection at a native standing point',{skip:!installed&&
   const assets=new Assets(undefined,game);
   const terrain=await loadTerrain(p=>assets.file(p),'terrain/corellia.trn');
   const cfg={};
-  for(const name of ['client','login','live','preload','options','user','custom','remaster_gfx']){
+  for(const name of ['client','login','live','preload','options','user','custom','unlisted']){
     const file=join(game,name+'.cfg');
     if(existsSync(file))parseCfg(readFileSync(file,'utf8'),cfg);
   }

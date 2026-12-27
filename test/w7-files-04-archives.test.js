@@ -104,7 +104,7 @@ test('resolves flat and subfolder .tre/.toc archives with normalized relPath, st
 
   writeArchive(root, 'sku0_client.toc', tocBuf);
   writeArchive(root, 'base.tre', treBuf);
-  writeArchive(root, 'Packs/HD_01.TRE', subTreBuf);
+  writeArchive(root, 'Packs/EXTRA_01.TRE', subTreBuf);
   writeArchive(root, 'Custom/Mixed V3.0.TRE', mixedTreBuf);
 
   writeFileSync(join(root, 'client.cfg'), [
@@ -114,7 +114,7 @@ test('resolves flat and subfolder .tre/.toc archives with normalized relPath, st
     'maxSearchPriority=80',
     'searchTree_00_10=base.tre # inline hash comment',
     'searchTOC_00_0=sku0_client.toc ; semicolon comment',
-    'searchTree_00_60=Packs\\HD_01.TRE // slash comment',
+    'searchTree_00_60=Packs\\EXTRA_01.TRE // slash comment',
     'searchTree_00_70="Custom/Mixed V3.0.TRE" # quoted space',
     'searchTree_00_85=over_max.tre',
   ].join('\r\n'));
@@ -129,7 +129,7 @@ test('resolves flat and subfolder .tre/.toc archives with normalized relPath, st
   assert.deepEqual(res.archives.map(a => [a.relPath, a.name, a.priority, a.kind, a.bytes]), [
     ['sku0_client.toc', 'sku0_client.toc', 0, 'toc', tocBuf.length],
     ['base.tre', 'base.tre', 10, 'tre', treBuf.length],
-    ['packs/hd_01.tre', 'hd_01.tre', 60, 'tre', subTreBuf.length],
+    ['packs/extra_01.tre', 'extra_01.tre', 60, 'tre', subTreBuf.length],
     ['custom/mixed v3.0.tre', 'mixed v3.0.tre', 70, 'tre', mixedTreBuf.length],
   ]);
 

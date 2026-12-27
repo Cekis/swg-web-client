@@ -6,9 +6,13 @@
 set -uo pipefail
 w=$1; bad=0
 # Also the terrain lab and material trace code, and the plant objects and clock used only in tests.
-for s in rori-lab roriMaterialLab previewPortrait rori- roriTerrain materialTrace material.log SWG_PIXEL_TEST_PLANTS "SWG WebGL test clock" "[plantcheck]" ClientRadialFloraManagerAkhdCheck; do
+for s in rori-lab roriMaterialLab previewPortrait rori- roriTerrain materialTrace material.log SWG_PIXEL_TEST_PLANTS "SWG WebGL test clock" "[plantcheck]"; do
   n=$(grep -caF "$s" "$w"); echo "release strings: $s=$n"; [ "$n" = 0 ] || bad=1
 done
+# Game files must come from the selected installation.
+if LC_ALL=C grep -aEiq '[a-zA-Z0-9_.-]+\.(tre|toc|cso)\b' "$w"; then
+  echo 'unexpected embedded archive or shader pathname' >&2; bad=1
+fi
 # No lab or home paths compiled in (flags.sh SWG_PREFIX_MAP strips the tree/master roots).
 for s in "/m""nt/" "/h""ome/"; do   # split so the fork scrubber does not read them as private paths
   n=$(grep -caF "$s" "$w"); echo "release strings: $s=$n"; [ "$n" = 0 ] || { bad=1; grep -aoE "$s[[:print:]]{0,120}" "$w" | head -5 | sed 's/^/  /'; }

@@ -11,7 +11,7 @@ obj=$B/obj/$grp/$lib; log=$B/log/$grp/$lib; rm -rf $obj $log; mkdir -p $obj $log
 INC="$(lib_inc $lib $grp) $INC"
 CXXFLAGS="$CXXFLAGS -O2 -DNDEBUG ${EXTRA:-}"   # NDEBUG: every native Release project defines it (shipping builds only; tests keep assert)
 export CXXFLAGS INC obj log R
-lib_files $lib $grp | xargs -r -P 8 -I{} sh -c 'f="{}"; n=$(echo "${f#$R/}" | sed "s|/|__|g; s|\.cpp$||"); em++ $CXXFLAGS $INC -c "$f" -o "$obj/$n.o" 2>"$log/$n.err" || echo "$f" >> "$log/FAILED"'
+lib_files $lib $grp | xargs -r -P "${JOBS:-8}" -I{} sh -c 'f="{}"; n=$(echo "${f#$R/}" | sed "s|/|__|g; s|\.cpp$||"); em++ $CXXFLAGS $INC -c "$f" -o "$obj/$n.o" 2>"$log/$n.err" || echo "$f" >> "$log/FAILED"'
 n=$(ls $obj/*.o 2>/dev/null | wc -l)
 if [ -s $log/FAILED ]; then echo "$lib FAILED $(wc -l < $log/FAILED) of $((n + $(wc -l < $log/FAILED)))"; exit 1; fi
 [ $n -eq 0 ] && { echo "$lib no sources (header-only)"; exit 0; }

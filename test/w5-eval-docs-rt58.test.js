@@ -64,7 +64,7 @@ function makeFakeRepo(t, { setupTestDir } = {}) {
     );
   }
 
-  runGit(repo, ['init', '-b', 'hd-remaster-64bit']);
+  runGit(repo, ['init', '-b', 'dev-build']);
   runGit(repo, ['config', 'user.name', 'Test User']);
   runGit(repo, ['config', 'user.email', 'test@example.invalid']);
   runGit(repo, ['commit', '--allow-empty', '-m', 'init synthetic repo']);

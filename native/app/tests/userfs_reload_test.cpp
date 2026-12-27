@@ -41,6 +41,9 @@ int main(int argc, char **argv)
 	bool const write = argc > 1 && !strcmp(argv[1], "write");
 	if (write) {
 		CHECK(!OsFile::exists(kName));
+		// Simulate an old profile with a stale launch file and an include no longer staged.
+		CHECK(Os::writeFile("CLIENT.CFG", "stale", 5));
+		CHECK(Os::writeFile("Options.INC", "stale", 5));
 		std::string const defaults = bytes('d'), ok = bytes('k');
 		CHECK(Os::writeFile(kName, defaults.data(), static_cast<int>(defaults.size())));
 		usleep(100000);
@@ -56,6 +59,8 @@ int main(int argc, char **argv)
 		std::string const a = viaOsFile(), b = viaStdio();
 		printf("load 2: OsFile %zu bytes (%s), fopen %zu bytes (%s)\n", a.size(), a == ok ? "OK bytes" : a[a.size() > 4 ? 4 : 0] == 'd' ? "DEFAULTS" : "other",
 		       b.size(), b == ok ? "OK bytes" : "not OK bytes");
+		CHECK(viaOsFile("client.cfg") == "[SharedFile]\n");
+		CHECK(!OsFile::exists("options.inc"));
 		CHECK(a == ok);
 		CHECK(b == ok);
 		CHECK(viaOsFile(kSmall) == bytes('s', 600));

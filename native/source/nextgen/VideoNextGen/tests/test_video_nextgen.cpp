@@ -8,7 +8,7 @@
 // Covers:
 //   - Missing DLL graceful fallback (isAvailable() == false, zero crash)
 //   - Incomplete API table / ABI bridge rejection
-//   - HD Override Resolver ([.webm, .mp4, orig .bik]) + edge/invalid paths
+//   - Exact movie selection, path normalization and invalid paths
 //   - Custom TreeFile VFS open/read/seek/close ownership & error handling
 //   - BGRA frame callback + copyLastBgraTo() (VideoBlit seam)
 //   - Interleaved PCM16 audio callback + volume / Bink scale / saturation
@@ -1075,64 +1075,30 @@ static bool testMissingDllsGracefulFallback()
 	return true;
 }
 
-static bool testHdOverrideResolver()
+static bool testVideoVfsPaths()
 {
-	std::vector<std::string> c = buildVideoCandidatePaths("video/intro.bik");
-	CHECK(c.size() == 3);
-	CHECK(c[0] == "video/intro.webm");
-	CHECK(c[1] == "video/intro.mp4");
-	CHECK(c[2] == "video/intro.bik");
-
-	c = buildVideoCandidatePaths("video\\INTRO.BIK");
-	CHECK(c.size() == 3);
-	CHECK(c[0] == "video/INTRO.webm");
-	CHECK(c[1] == "video/INTRO.mp4");
-	CHECK(c[2] == "video/INTRO.BIK");
-
-	c = buildVideoCandidatePaths("video/intro.webm");
-	CHECK(c.size() == 2);
-	CHECK(c[0] == "video/intro.webm");
-	CHECK(c[1] == "video/intro.mp4");
-
-	c = buildVideoCandidatePaths("video/intro.mp4");
-	CHECK(c.size() == 2);
-	CHECK(c[0] == "video/intro.webm");
-	CHECK(c[1] == "video/intro.mp4");
-
-	c = buildVideoCandidatePaths("video/dir.v1/intro");
-	CHECK(c.size() == 3);
-	CHECK(c[0] == "video/dir.v1/intro.webm");
-	CHECK(c[1] == "video/dir.v1/intro.mp4");
-	CHECK(c[2] == "video/dir.v1/intro");
-
-	c = buildVideoCandidatePaths("video/a..b.bik");
-	CHECK(c.size() == 3);
-	CHECK(c[0] == "video/a..b.webm");
-	CHECK(c[1] == "video/a..b.mp4");
-	CHECK(c[2] == "video/a..b.bik");
-
-	c = buildVideoCandidatePaths("video/.bik");
-	CHECK(c.size() == 3);
-	CHECK(c[0] == "video/.bik.webm");
-	CHECK(c[1] == "video/.bik.mp4");
-	CHECK(c[2] == "video/.bik");
+	CHECK(normalizeVideoVfsPath("video/intro.bik") == "video/intro.bik");
+	CHECK(normalizeVideoVfsPath("video\\INTRO.BIK") == "video/INTRO.BIK");
+	CHECK(normalizeVideoVfsPath("video/dir.v1/intro") == "video/dir.v1/intro");
+	CHECK(normalizeVideoVfsPath("video/a..b.bik") == "video/a..b.bik");
+	CHECK(normalizeVideoVfsPath("video/.bik") == "video/.bik");
 
 	// Reject invalid / traversal paths
-	CHECK(buildVideoCandidatePaths(0).empty());
-	CHECK(buildVideoCandidatePaths("").empty());
-	CHECK(buildVideoCandidatePaths("   ").empty());
-	CHECK(buildVideoCandidatePaths("video/../secret.bik").empty());
-	CHECK(buildVideoCandidatePaths("../intro.bik").empty());
-	CHECK(buildVideoCandidatePaths("video/..").empty());
-	CHECK(buildVideoCandidatePaths("video/bad\nname.bik").empty());
-	CHECK(buildVideoCandidatePaths("video/").empty());
+	CHECK(normalizeVideoVfsPath(0).empty());
+	CHECK(normalizeVideoVfsPath("").empty());
+	CHECK(normalizeVideoVfsPath("   ").empty());
+	CHECK(normalizeVideoVfsPath("video/../secret.bik").empty());
+	CHECK(normalizeVideoVfsPath("../intro.bik").empty());
+	CHECK(normalizeVideoVfsPath("video/..").empty());
+	CHECK(normalizeVideoVfsPath("video/bad\nname.bik").empty());
+	CHECK(normalizeVideoVfsPath("video/").empty());
 	std::string overlong(1025u, 'a');
-	CHECK(buildVideoCandidatePaths(overlong.c_str()).empty());
+	CHECK(normalizeVideoVfsPath(overlong.c_str()).empty());
 
 	return true;
 }
 
-static bool testVfsHdOverridePriorityAndCallbacks()
+static bool testVfsRequestedFileAndCallbacks()
 {
 	MockFfmpegConfig cfg;
 	g_mockCfg = &cfg;
@@ -1145,12 +1111,10 @@ static bool testVfsHdOverridePriorityAndCallbacks()
 	CHECK(dec.isAvailable());
 	CHECK(dec.isAudioResamplerAvailable());
 
-	// 1. All three exist -> .webm wins immediately
+	// 1. The VFS receives exactly one request for the named movie.
 	{
 		MockVfs vfs;
-		vfs.addFile("video/cut.webm", "WEBM_HD_HDR");
-		vfs.addFile("video/cut.mp4",  "MP4_HD_HDR");
-		vfs.addFile("video/cut.bik",  "BIK_SD_HDR");
+		vfs.addFile("video/cut.bik", "BIK_HEADER");
 		VideoVfsStreamCallbacks cb;
 		cb.userData = &vfs;
 		cb.open     = &MockVfs::openCb;
@@ -1158,21 +1122,19 @@ static bool testVfsHdOverridePriorityAndCallbacks()
 		cb.seek     = &MockVfs::seekCb;
 		cb.close    = &MockVfs::closeCb;
 
-		CHECK(dec.openFromVfs("video/cut.bik", cb));
-		CHECK(dec.getInfo().resolvedPath == "video/cut.webm");
+		CHECK(dec.openFromVfs("video\\cut.bik", cb));
+		CHECK(dec.getInfo().resolvedPath == "video/cut.bik");
 		CHECK(vfs.attemptedPaths.size() == 1);
-		CHECK(vfs.attemptedPaths[0] == "video/cut.webm");
-		CHECK(cfg.lastAvioHeader == "WEBM_HD_HDR");
-		CHECK(cfg.avioQueriedSize == static_cast<int64_t>(std::strlen("WEBM_HD_HDR")));
+		CHECK(vfs.attemptedPaths[0] == "video/cut.bik");
+		CHECK(cfg.lastAvioHeader == "BIK_HEADER");
+		CHECK(cfg.avioQueriedSize == static_cast<int64_t>(std::strlen("BIK_HEADER")));
 		dec.close();
-		CHECK(vfs.files["video/cut.webm"].closeCalls == 1);
+		CHECK(vfs.files["video/cut.bik"].closeCalls == 1);
 	}
 
-	// 2. Only .mp4 and .bik exist -> .mp4 wins over .bik
+	// 2. A missing movie fails without probing other file names.
 	{
 		MockVfs vfs;
-		vfs.addFile("video/cut.mp4", "MP4_HD_HDR");
-		vfs.addFile("video/cut.bik", "BIK_SD_HDR");
 		VideoVfsStreamCallbacks cb;
 		cb.userData = &vfs;
 		cb.open     = &MockVfs::openCb;
@@ -1180,14 +1142,11 @@ static bool testVfsHdOverridePriorityAndCallbacks()
 		cb.seek     = &MockVfs::seekCb;
 		cb.close    = &MockVfs::closeCb;
 
-		CHECK(dec.openFromVfs("video/cut.bik", cb));
-		CHECK(dec.getInfo().resolvedPath == "video/cut.mp4");
-		CHECK(vfs.attemptedPaths.size() == 2);
-		CHECK(vfs.attemptedPaths[0] == "video/cut.webm");
-		CHECK(vfs.attemptedPaths[1] == "video/cut.mp4");
-		CHECK(cfg.lastAvioHeader == "MP4_HD_HDR");
-		dec.close();
-		CHECK(vfs.files["video/cut.mp4"].closeCalls == 1);
+		CHECK(!dec.openFromVfs("video/missing.bik", cb));
+		CHECK(!dec.isOpen());
+		CHECK(dec.getLastStatus() == VDS_openFailed);
+		CHECK(vfs.attemptedPaths.size() == 1);
+		CHECK(vfs.attemptedPaths[0] == "video/missing.bik");
 	}
 
 	// 3. Pre-opened caller-owned VFS handle (open == NULL, close must NOT be called)
@@ -1494,8 +1453,8 @@ static bool testAdversarialInputsAndTruncatedStreams()
 int main()
 {
 	RUN_TEST(testMissingDllsGracefulFallback);
-	RUN_TEST(testHdOverrideResolver);
-	RUN_TEST(testVfsHdOverridePriorityAndCallbacks);
+	RUN_TEST(testVideoVfsPaths);
+	RUN_TEST(testVfsRequestedFileAndCallbacks);
 	RUN_TEST(testBgraBlitAndPcmCallbacks);
 	RUN_TEST(testPauseLoopCatchUpVolumeAndToggles);
 	RUN_TEST(testAdversarialInputsAndTruncatedStreams);

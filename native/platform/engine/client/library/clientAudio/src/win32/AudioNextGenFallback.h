@@ -1,7 +1,7 @@
 // AudioNextGenFallback.h
-// Native HD Audio::install reads [NextGen/AudioAnimation] audioBackend from ConfigFile. When it is not "legacy" it
+// Audio::install reads [NextGen/AudioAnimation] audioBackend from ConfigFile. When it is not "legacy" it
 // reads the seven backend keys and calls AudioNextGenWireBridge::initialize, whose first step loads OpenAL Soft
-// (openAlDllPath, else soft_oal.dll then OpenAL32.dll). The shipped x64 HD install carries neither DLL (nor
+// (openAlDllPath, else soft_oal.dll then OpenAL32.dll). The x64 client carries neither DLL (nor
 // phonon.dll), so on native that load fails, initialize returns false, the client logs
 // "Audio: NextGen backend (<value>) unavailable, falling back to legacy Miles" and stays on the legacy path
 // (the bridge is inactive: no listener mirror, no room mirror, wet reverb send 0). Steam Audio is never tried

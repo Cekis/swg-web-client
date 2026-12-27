@@ -254,7 +254,7 @@ function makeCatalog(folder, {
   const tocRef = register('sku0_client.toc', 'stock', 0, toc, toc.length);
   const stockRef = register('original.tre', 'stock', null, Buffer.alloc(archiveBytes), 36);
   const built = buildTre([{ key, offset: 36, length: 40 }], 64);
-  const hdRef = register('hd.tre', 'hd', 60, built.buf, 36, built.index);
+  const sourceRef = register('swgsource_2.0.tre', 'source', 60, built.buf, 36, built.index);
 
   const loose = [];
   for (const item of looseEntries) {
@@ -273,7 +273,7 @@ function makeCatalog(folder, {
     lookup,
     manifest: manifestRaw !== null ? manifestRaw : JSON.stringify({ files, playerFiles: loose }),
   };
-  return { catalog, rows, tocRef, stockRef, hdRef, loose };
+  return { catalog, rows, tocRef, stockRef, sourceRef, loose };
 }
 
 function oracleCoverage(ranges, offset, packed, allowEmpty = false) {
@@ -627,7 +627,7 @@ test('native-coverage: symlink, dangling symlink, FIFO, directory, and /dev/null
 
   // Post-start() FIFO replacement of pinned .tre and .toc must not block (O_NONBLOCK + fstatSync).
   if (hasFifo) {
-    for (const targetFile of ['hd.tre', 'sku0_client.toc']) {
+    for (const targetFile of ['swgsource_2.0.tre', 'sku0_client.toc']) {
       const sub = mkdtempSync(join(dir, 'fifo-idx-'));
       const fx = makeCatalog(sub);
       const cap = nativeCoverage(['texture/surface.dds']);
@@ -762,11 +762,11 @@ test('native-coverage: invalid UTF-8, BOM asymmetry, oversized reports, duplicat
     keys512[0] = 'texture/surface.dds';
     const cap = nativeCoverage(keys512);
     cap.start(fx.catalog, fx.rows);
-    for (let i = 0; i < 65536; i++) cap.read(fx.hdRef.record, 36, 76);
+    for (let i = 0; i < 65536; i++) cap.read(fx.sourceRef.record, 36, 76);
     const report = cap.report();
     assert.ok(report.startsWith('Native coverage source, completed ranges 65536\n'));
     assert.equal(report.split('\n').length, 513);
-    cap.read(fx.hdRef.record, 36, 76);
+    cap.read(fx.sourceRef.record, 36, 76);
     assert.equal(cap.report(), 'Coverage unavailable: missing manifest or range limit');
   }
 
@@ -820,14 +820,14 @@ test('native-coverage: Mulberry32 range-algebra fuzz matches reference interval 
   const offset = 36;
   const packed = 40;
   const fx = makeCatalog(dir, { key, archiveBytes: 200 });
-  // Replace hd.tre with matching fuzz key entry.
+  // Replace extra.tre with matching fuzz key entry.
   const built = buildTre([{ key, offset, length: packed }], 80);
-  writeFileSync(join(dir, 'hd.tre'), built.buf);
-  fx.hdRef.record.length = built.buf.length;
-  fx.hdRef.record.stamp = fileStamp(join(dir, 'hd.tre'));
-  fx.hdRef.row.bytes = built.buf.length;
-  fx.hdRef.row.sha256 = sha256(built.buf.subarray(0, 36));
-  fx.hdRef.row.indexHash = sha256(built.index);
+  writeFileSync(join(dir, 'swgsource_2.0.tre'), built.buf);
+  fx.sourceRef.record.length = built.buf.length;
+  fx.sourceRef.record.stamp = fileStamp(join(dir, 'swgsource_2.0.tre'));
+  fx.sourceRef.row.bytes = built.buf.length;
+  fx.sourceRef.row.sha256 = sha256(built.buf.subarray(0, 36));
+  fx.sourceRef.row.indexHash = sha256(built.index);
   fx.catalog.files[2].bytes = built.buf.length;
   fx.catalog.manifest = JSON.stringify({ files: fx.catalog.files, playerFiles: [] });
 
@@ -841,14 +841,14 @@ test('native-coverage: Mulberry32 range-algebra fuzz matches reference interval 
       const a = randInt(rng, 25, 85);
       const b = randInt(rng, a, 90);
       ranges.push([a, b]);
-      cap.read(fx.hdRef.record, a, b);
+      cap.read(fx.sourceRef.record, a, b);
     }
     const expectedState = oracleCoverage(ranges, offset, packed);
-    const expectedStatus = expectedState === 'bounded' ? 'hd' : expectedState === 'none' ? 'unobserved' : 'ambiguous';
+    const expectedStatus = expectedState === 'bounded' ? 'source' : expectedState === 'none' ? 'unobserved' : 'ambiguous';
     const report = cap.report();
     assert.equal(
       report,
-      `Native coverage source, completed ranges ${n}\nTarget 1 ${expectedStatus} stock#1=none hd#2=${expectedState}`,
+      `Native coverage source, completed ranges ${n}\nTarget 1 ${expectedStatus} stock#1=none source#2=${expectedState}`,
       `range fuzz #${i} ranges=${JSON.stringify(ranges)}`,
     );
   }

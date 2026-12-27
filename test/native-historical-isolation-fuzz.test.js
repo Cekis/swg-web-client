@@ -30,27 +30,12 @@ function maybeCase(rng, value) {
     .join('');
 }
 
-const ENHANCED_TERRAIN_KEYS = [
-  'outdoorSkyFillPercent', 'outdoorKeySeparationPercent', 'distanceFogPercent', 'layeredHazePercent',
-  'previewCyclePercent', 'previewClearWeather', 'farTerrainDetailPercent', 'farTerrainRadius',
-  'marshUnderstoryMeters', 'marshUnderstoryLimit', 'rememberFloraRanges', 'materialRepeat',
-  'materialWarpPercent', 'terrainFanNormals', 'terrainCavityPercent', 'keepMaterialVariants',
-  'terrainHexBlend', 'terrainLandscape', 'terrainFlightResponse', 'terrainReliefFilter',
-  'terrainDetailContinuity', 'terrainPreserveVariance', 'terrainBatchPacking', 'terrainPackTrace',
-  'farTreeProfile', 'stableFloraPlacement', 'groundCoverBakedRootPercent', 'groundCoverBatch',
-  'groundCoverContinuity', 'groundCoverCrossMeters', 'groundCoverDepthSort', 'groundCoverDrawCache',
-  'groundCoverHorizon', 'groundCoverHorizonTrace', 'groundCoverLighting', 'groundCoverNormalPercent',
-  'groundCoverRootShadePercent', 'groundCoverRootTrace', 'groundCoverSingleShade',
-  'groundCoverSpacingPercent', 'groundCoverTrimZero', 'groundCoverVaried',
-];
-const ENHANCED_TERRAIN_SET = new Set(ENHANCED_TERRAIN_KEYS.map(k => k.toLowerCase()));
-
-const GLOBAL_HD_KEYS = ['sceneGrade', 'sceneContact', 'shadowMapTier', 'cloudHorizon'];
+const TERRAIN_PREFERENCES = ['radialFlora', 'threshold', 'floraDistance', 'forceHighThreshold'];
 const MOUNT_KEYS = [
   'searchPath_00_0', 'searchTree_00_1', 'searchTOC_00_0',
   'searchAbsolute', 'searchCache', 'maxSearchPriority',
 ];
-const AUDIO_HD_KEYS = ['audioHost', 'mixer_host', 'decoderDll', 'custom_dll', 'uploadBudget'];
+const AUDIO_PROVIDER_KEYS = ['audioHost', 'mixer_host', 'decoderDll', 'custom_dll', 'uploadBudget'];
 const STOCK_KEYS = ['radialFlora', 'threshold', 'floraDistance', 'music', 'label', 'screenHeight', 'useFileCaching'];
 
 const EOL_STYLES = ['\n', '\r\n', '\r'];
@@ -61,7 +46,7 @@ const STOCK_SECTIONS_WITH_PUNCT = [
   'ClientGame#Debug',
   'ClientGame/Bloom',
   'ClientGraphics/PostProcessingEffectsManager',
-  'Custom&Section;1#2',
+  'SharedGame&Section;1#2',
 ];
 
 function padWS(rng, text) {
@@ -79,7 +64,6 @@ function buildAdversarialCase(rng, index) {
   const rawLines = [];
   const expectedLines = [];
   let expectedChanged = false;
-  let currentSection = undefined;
   let emittedCount = 0;
 
   // Optionally add an empty section header or stock include at top.
@@ -96,8 +80,8 @@ function buildAdversarialCase(rng, index) {
   // Optionally inject smuggled include (always dropped).
   if (rng() < 0.4) {
     const bad = pick(rng, [
-      '.include "nextgen.cfg"',
-      '.include "remaster_gfx.cfg"',
+      '.include "client.cfg"',
+      '.include "../options.cfg"',
       '.include "custom.cfg"',
       '.include "historical.cfg"',
       '.INCLUDE "login.cfg"',
@@ -116,14 +100,13 @@ function buildAdversarialCase(rng, index) {
     if (sKind === 0) {
       sectionName = padWS(rng, maybeCase(rng, 'ClientTerrain'));
     } else if (sKind === 1) {
-      sectionName = padWS(rng, pick(rng, ['NextGen', 'NextGen/PostProcessing', 'NextGen&Sky', 'Remaster', 'Remaster/V2', 'Remaster#HDR']));
-      sectionName = maybeCase(rng, sectionName);
+      sectionName = padWS(rng, maybeCase(rng, pick(rng, ['UnknownGroup', 'UnknownGroup/Settings', 'Unlisted&UI', 'Other#ClientGame'])));
       isDroppedSection = true;
     } else if (sKind === 2) {
       sectionName = padWS(rng, maybeCase(rng, 'ClientGraphics/PostProcessing'));
       isDroppedSection = true;
     } else if (sKind === 3) {
-      sectionName = padWS(rng, 'ClientGraphics'); // exact case for squarePixelWorldCamera policy
+      sectionName = padWS(rng, 'ClientGraphics');
     } else if (sKind === 4) {
       sectionName = padWS(rng, 'SharedFile'); // exact case for TOCTreePath policy
     } else if (sKind === 5) {
@@ -141,8 +124,7 @@ function buildAdversarialCase(rng, index) {
     const fullHeader = padWS(rng, headerBase + headerTrailer);
     rawLines.push(fullHeader);
 
-    const trimmedSection = sectionName.trim();
-    currentSection = trimmedSection;
+    const currentSection = sectionName.trim();
     if (isDroppedSection) {
       expectedChanged = true;
     } else {
@@ -162,8 +144,8 @@ function buildAdversarialCase(rng, index) {
         const slashLine = padWS(rng, pick(rng, [
           '// notes=example & searchTOC_00_0=sku2_client.toc',
           '//key=1',
-          '// terrainHexBlend=1',
-          '// squarePixelWorldCamera=1',
+          '// floraDistance=60',
+          '// screenWidth=3840',
         ]));
         rawLines.push(slashLine);
         expectedChanged = true;
@@ -171,20 +153,19 @@ function buildAdversarialCase(rng, index) {
         // Benign comment line without '='.
         rawLines.push(padWS(rng, pick(rng, ['; plain note', '# another note', '// harmless remark'])));
       } else if (eKind === 2) {
-        // Enhanced terrain/sky/vegetation key (only dropped inside ClientTerrain or dropped sections).
-        const key = maybeCase(rng, pick(rng, ENHANCED_TERRAIN_KEYS));
+        // Stock preferences survive in recognized groups, including mixed case.
+        const key = maybeCase(rng, pick(rng, TERRAIN_PREFERENCES));
         const line = padWS(rng, `${key}=${Math.floor(rng() * 100)}`);
         rawLines.push(line);
-        if (isDroppedSection || currentSection.toLowerCase() === 'clientterrain') {
+        if (isDroppedSection) {
           expectedChanged = true;
         } else {
           expectedLines.push(line.trim());
           emittedCount++;
         }
       } else if (eKind === 3) {
-        // Global HD key (always dropped).
-        const key = maybeCase(rng, pick(rng, GLOBAL_HD_KEYS));
-        rawLines.push(padWS(rng, `${key}=${Math.floor(rng() * 5)}`));
+        // Only client.cfg may include other startup files, never itself.
+        rawLines.push(padWS(rng, '.include "client.cfg"'));
         expectedChanged = true;
       } else if (eKind === 4) {
         // Mount / search override key (always dropped).
@@ -192,18 +173,15 @@ function buildAdversarialCase(rng, index) {
         rawLines.push(padWS(rng, `${key}=sku2_client.toc`));
         expectedChanged = true;
       } else if (eKind === 5) {
-        // TOCTreePath in SharedFile or squarePixelWorldCamera in ClientGraphics or audio keys in ClientAudio.
+        // The catalog supplies archive locations, and audio providers are restricted.
         if (currentSection === 'SharedFile') {
-          rawLines.push(padWS(rng, `${maybeCase(rng, 'TOCTreePath')}=alternate`));
-          expectedChanged = true;
-        } else if (currentSection === 'ClientGraphics') {
-          rawLines.push(padWS(rng, `${maybeCase(rng, 'squarePixelWorldCamera')}=1`));
+          rawLines.push(padWS(rng, `${maybeCase(rng, 'TOCTreePath')}=local`));
           expectedChanged = true;
         } else if (currentSection === 'ClientAudio') {
-          rawLines.push(padWS(rng, `${maybeCase(rng, pick(rng, AUDIO_HD_KEYS))}=bad`));
+          rawLines.push(padWS(rng, `${maybeCase(rng, pick(rng, AUDIO_PROVIDER_KEYS))}=bad`));
           expectedChanged = true;
         } else {
-          const line = `enableHdr=${Math.floor(rng() * 2)}`;
+          const line = `windowed=${Math.floor(rng() * 2)}`;
           rawLines.push(padWS(rng, line));
           if (isDroppedSection) expectedChanged = true;
           else {
@@ -214,7 +192,7 @@ function buildAdversarialCase(rng, index) {
       } else if (eKind === 6) {
         // Absolute / traversal path smuggling (no leading space inside quotes).
         const pathVal = pick(rng, [
-          'C:\\Local\\hd.tre',
+          'C:\\Local\\sku0_client.toc',
           '"C:\\Local Folder\\day"',
           '/absolute/path',
           '"/absolute/path"',
@@ -228,7 +206,7 @@ function buildAdversarialCase(rng, index) {
         // Chained '&' assignment (always dropped).
         const line = pick(rng, [
           'label=ok & searchTOC_00_0=evil.toc',
-          'x=1 & terrainHexBlend=1',
+          'x=1 & floraDistance=100',
           'label="a" & b=2',
           'label="unclosed&value',
         ]);
@@ -296,7 +274,7 @@ function buildAdversarialCase(rng, index) {
   return { index, fileName, text, expectedText, expectedChanged, emittedCount };
 }
 
-function assertNoHdLeak(label, outputText) {
+function assertStockLines(label, outputText) {
   let section = '';
   for (const rawLine of outputText.split(/\r\n?|\n/)) {
     const line = rawLine.trim();
@@ -309,10 +287,10 @@ function assertNoHdLeak(label, outputText) {
     const header = /^\[([^\]\0]*)\]/.exec(line);
     if (header) {
       section = header[1].trim();
-      assert.equal(
-        /^(?:NextGen|Remaster|ClientGraphics\/PostProcessing$)/i.test(section),
-        false,
-        `${label}: dropped HD section leaked: ${JSON.stringify(line)}`,
+      assert.ok(
+        !section || /^(?:ClientTerrain|ClientGraphics|ClientAudio|ClientGame|SharedFile)$/i.test(section) ||
+          STOCK_SECTIONS_WITH_PUNCT.includes(section),
+        `${label}: unexpected section ${JSON.stringify(line)}`,
       );
       continue;
     }
@@ -323,26 +301,11 @@ function assertNoHdLeak(label, outputText) {
         false,
         `${label}: mount key leaked: ${JSON.stringify(line)}`,
       );
-      assert.equal(
-        /^(?:sceneGrade|sceneContact|shadowMapTier|cloudHorizon)$/i.test(key),
-        false,
-        `${label}: global HD key leaked: ${JSON.stringify(line)}`,
-      );
-      if (section.toLowerCase() === 'clientterrain') {
-        assert.equal(
-          ENHANCED_TERRAIN_SET.has(key.toLowerCase()),
-          false,
-          `${label}: enhancedTerrain key leaked in ClientTerrain: ${JSON.stringify(line)}`,
-        );
-      }
       if (section === 'SharedFile') {
         assert.equal(/^TOCTreePath$/i.test(key), false, `${label}: TOCTreePath leaked`);
       }
-      if (section === 'ClientGraphics') {
-        assert.equal(/^squarePixelWorldCamera$/i.test(key), false, `${label}: squarePixelWorldCamera leaked`);
-      }
       if (section === 'ClientAudio') {
-        assert.equal(/(?:host|dll|uploadBudget)$/i.test(key), false, `${label}: ClientAudio HD key leaked: ${line}`);
+        assert.equal(/(?:host|dll|uploadBudget)$/i.test(key), false, `${label}: audio provider key leaked: ${line}`);
       }
     }
     if (line.includes('&')) {
@@ -353,11 +316,10 @@ function assertNoHdLeak(label, outputText) {
   }
 }
 
-test('Mulberry32 deterministic fuzz (300 adversarial configs): zero HD leaks, exact section boundaries, parity', () => {
+test('300 deterministic configs preserve Classic groups and keep installation and restore in sync', () => {
   const rng = mulberry32(0xf5301a55);
   const FUZZ_CASES = 300;
   let changedCount = 0;
-  let unchangedCount = 0;
 
   for (let i = 0; i < FUZZ_CASES; i++) {
     const tc = buildAdversarialCase(rng, i);
@@ -367,11 +329,10 @@ test('Mulberry32 deterministic fuzz (300 adversarial configs): zero HD leaks, ex
     // Direct filterStockConfig oracle check.
     const filtered = filterStockConfig(tc.fileName, tc.text);
     assert.equal(filtered, tc.expectedText, `${label}: filterStockConfig mismatch`);
+    assert.equal(stockLines(filtered).length, tc.emittedCount, `${label}: retained line count`);
     if (tc.expectedChanged) {
       changedCount++;
-      assertNoHdLeak(label, filtered);
-    } else {
-      unchangedCount++;
+      assertStockLines(label, filtered);
     }
 
     // Byte-level parity between mapStockRestore and historicalFiles for Latin-1 representable inputs.
@@ -392,7 +353,6 @@ test('Mulberry32 deterministic fuzz (300 adversarial configs): zero HD leaks, ex
   }
 
   assert.ok(changedCount > 200, `expected >200 filtered cases, got ${changedCount}`);
-  assert.ok(unchangedCount >= 0);
 });
 
 test('Mulberry32 binary/Latin-1 fuzz (120 arbitrary 0x00..0xFF buffers): zero crashes and parity', () => {
@@ -415,16 +375,38 @@ test('Mulberry32 binary/Latin-1 fuzz (120 arbitrary 0x00..0xFF buffers): zero cr
   }
 });
 
-test('all 42 enhancedTerrain keys are stripped in ClientTerrain and preserved in ClientGame', () => {
-  assert.equal(ENHANCED_TERRAIN_KEYS.length, 42);
-  const terrainBlock = ['[ClientTerrain]', 'threshold=4', ...ENHANCED_TERRAIN_KEYS.map((k, i) => `${k}=${i}`), 'radialFlora=1'];
-  const gameBlock = ['[ClientGame]', ...ENHANCED_TERRAIN_KEYS.map((k, i) => `${k}=${i}`)];
-  const raw = Buffer.from([...terrainBlock, ...gameBlock].join('\r\n') + '\r\n', 'latin1');
-  const expected = ['[ClientTerrain]', 'threshold=4', 'radialFlora=1', ...gameBlock, ''].join('\n');
-
+test('Classic engine preferences survive unchanged across all six startup files', () => {
+  const stock = [
+    '[ClientTerrain]', 'radialFlora=1', 'floraDistance=87',
+    '[ClientProceduralTerrainAppearance_LevelOfDetail]', 'threshold=4', 'forceHighThreshold=4.5',
+    '[ClientGame]', 'cameraFarPlane=1024',
+    '[ClientGraphics]', 'screenWidth=3840', 'screenHeight=2160',
+    '[ClientUserInterface]', 'uiScalingFactor=2',
+    '[ClientAudio]', 'music=1',
+    '[SharedFile]', 'useFileCaching=1',
+    '[SwgClientUserInterface]', 'enabled=1',
+  ];
   for (const name of STARTUP_FILES) {
-    assert.equal(Buffer.from(mapStockRestore(name, raw)).toString('latin1'), expected);
-    assert.equal(historicalFiles(new Map([[name, raw]])).get(name).toString('latin1'), expected);
+    for (const eol of EOL_STYLES) {
+      const raw = Buffer.from(stock.join(eol) + eol, 'latin1');
+      assert.equal(mapStockRestore(name, raw), raw);
+      assert.equal(historicalFiles(new Map([[name, raw]])).get(name), raw);
+      const mixed = Buffer.from('[Unlisted]' + eol + 'enabled=0' + eol + raw.toString('latin1'), 'latin1');
+      const expected = Buffer.from(stock.join('\n') + '\n', 'latin1');
+      assert.deepEqual(Buffer.from(mapStockRestore(name, mixed)), expected);
+      assert.deepEqual(historicalFiles(new Map([[name, mixed]])).get(name), expected);
+    }
+  }
+});
+
+test('client.cfg includes all stock startup dependencies in declaration order', () => {
+  const rows = STARTUP_FILES.slice(1).map(name => `.include "${name}"`);
+  const raw = Buffer.from(rows.map(row => row + ' ; note').join('\r\n'));
+  for (const name of STARTUP_FILES) {
+    const expected = name === 'client.cfg' ? rows.join('\n') + '\n' : '';
+    assert.equal(filterStockConfig(name, raw.toString()), expected);
+    assert.equal(Buffer.from(mapStockRestore(name, raw)).toString(), expected);
+    assert.equal(historicalFiles(new Map([[name, raw]])).get(name).toString(), expected);
   }
 });
 
@@ -433,23 +415,22 @@ test('chunk boundaries (8192 B), long lines (160 KB), empty input, and non-zero 
   const empty = new Uint8Array(0);
   assert.equal(mapStockRestore('user.cfg', empty), empty);
 
-  // HD tail placed past multiple 8192-byte decode chunks.
+  // Check the final section after multiple 8192-byte decode chunks.
   const pad = 'label="' + 'a'.repeat(160000) + '"\r\n';
-  const withTail = Buffer.from(pad + '[NextGen]\r\nwaterMirror=1\r\n', 'latin1');
+  const withTail = Buffer.from(pad + '[UnknownGroup]\r\nenabled=1\r\n', 'latin1');
   const mappedTail = Buffer.from(mapStockRestore('options.cfg', withTail)).toString('latin1');
   assert.equal(mappedTail, 'label="' + 'a'.repeat(160000) + '"\n');
 
   // Non-zero byteOffset subarray view.
-  const backing = Buffer.from('XXXX[ClientTerrain]\nterrainHexBlend=1\nthreshold=5\nYYYY', 'latin1');
+  const backing = Buffer.from('XXXX[ClientTerrain]\nmaxSearchPriority=1\nthreshold=5\nYYYY', 'latin1');
   const slice = new Uint8Array(backing.buffer, backing.byteOffset + 4, backing.length - 8);
   assert.equal(Buffer.from(mapStockRestore('user.cfg', slice)).toString('latin1'), '[ClientTerrain]\nthreshold=5\n');
 
   // Non-root paths and non-startup files pass through untouched.
-  const hd = Buffer.from('[NextGen]\nwaterMirror=1\n', 'latin1');
-  assert.equal(mapStockRestore('profiles/user.cfg', hd), hd);
-  assert.equal(mapStockRestore('characters/options.cfg', hd), hd);
-  assert.equal(mapStockRestore('profile.iff', hd), hd);
-  assert.equal(mapStockRestore('macros.txt', hd), hd);
+  const payload = Buffer.from('[UnknownGroup]\nenabled=1\n', 'latin1');
+  for (const path of ['profiles/user.cfg', 'characters/options.cfg', 'profile.iff', 'macros.txt']) {
+    assert.equal(mapStockRestore(path, payload), payload);
+  }
 });
 
 test('section boundaries preserve bloom and PostProcessingEffectsManager and strip trailing header junk', () => {
@@ -457,17 +438,15 @@ test('section boundaries preserve bloom and PostProcessingEffectsManager and str
     '[ClientGame] # ok & fine',
     'label=first',
     '[ClientGraphics/PostProcessing] ; drop section',
-    'enableHdr=1',
-    'exposureEV=2',
-    'aaMode=2',
+    'enabled=0',
     '[ClientGraphics/PostProcessingEffectsManager] # keep stock',
     'enabled=1',
     '[ClientGame/Bloom] ; keep stock',
     'enabled=1',
-    '[NextGen] [ClientGame]',
-    'waterMirror=1',
+    '[UnknownGroup] [ClientGame]',
+    'label=second',
     '[ClientTerrain] & searchTOC_00_0=evil.toc',
-    'terrainHexBlend=1',
+    'maxSearchPriority=1',
     'floraDistance=87',
     '[ClientGame&UI]',
     'label="a&#;b"',
@@ -502,7 +481,7 @@ test('stockLines handles CRLF, CR, LF, UTF-16 BOM, whitespace, and comment prefi
 test('Latin-1 high bytes 0x80..0x9F are preserved verbatim without Windows-1252 remapping', () => {
   const prefix = Buffer.from('[ClientGame]\nlabel="', 'latin1');
   const high = Buffer.from(Array.from({ length: 0x20 }, (_, i) => 0x80 + i));
-  const suffix = Buffer.from('"\n[NextGen]\nwaterMirror=1\n', 'latin1');
+  const suffix = Buffer.from('"\n[UnknownGroup]\nenabled=1\n', 'latin1');
   const input = Buffer.concat([prefix, high, suffix]);
   const out = Buffer.from(mapStockRestore('user.cfg', input));
   const expected = Buffer.concat([prefix, high, Buffer.from('"\n', 'latin1')]);
@@ -511,11 +490,11 @@ test('Latin-1 high bytes 0x80..0x9F are preserved verbatim without Windows-1252 
 
 test('BUG-1: case-insensitive section matching for SharedFile, ClientGraphics, and ClientAudio', () => {
   assert.equal(
-    filterStockConfig('user.cfg', '[sharedfile]\nTOCTreePath=alternate\nuseFileCaching=1\n'),
+    filterStockConfig('user.cfg', '[sharedfile]\nTOCTreePath=local\nuseFileCaching=1\n'),
     '[sharedfile]\nuseFileCaching=1\n',
   );
   assert.equal(
-    filterStockConfig('user.cfg', '[clientgraphics]\nsquarePixelWorldCamera=1\nscreenHeight=1080\n'),
+    filterStockConfig('user.cfg', '[clientgraphics]\nmaxSearchPriority=1\nscreenHeight=1080\n'),
     '[clientgraphics]\nscreenHeight=1080\n',
   );
   assert.equal(
@@ -526,10 +505,11 @@ test('BUG-1: case-insensitive section matching for SharedFile, ClientGraphics, a
 
 test('BUG-2: case-insensitive displayKeys override matching in historicalFiles', () => {
   const out = historicalFiles(new Map([
-    ['user.cfg', Buffer.from('[clientgraphics]\nscreenWidth=800\n')],
-    ['remaster_gfx.cfg', Buffer.from('[ClientGraphics]\nscreenWidth=1920\n')],
+    ['user.cfg', Buffer.from('[clientgraphics]\nSCREENWIDTH=800\nscreenHeight=1080\n')],
+    ['custom.cfg', Buffer.from('[ClientGraphics]\nscreenWidth=1920\n')],
   ]));
-  assert.equal(out.get('user.cfg').toString('latin1'), '[clientgraphics]\n');
+  assert.equal(out.get('user.cfg').toString('latin1'), '[clientgraphics]\nscreenHeight=1080\n');
+  assert.equal(out.get('historical.cfg').toString('latin1'), '[ClientGraphics]\nscreenWidth=1920\n');
 });
 
 test('BUG-3: quoted absolute paths with leading whitespace and paths after a second "="', () => {
@@ -540,32 +520,38 @@ test('BUG-3: quoted absolute paths with leading whitespace and paths after a sec
 });
 
 test('BUG-4: raw UTF-8 BOM bytes (0xEF 0xBB 0xBF) in mapStockRestore', () => {
-  const bom = Buffer.from([0xef, 0xbb, 0xbf, ...Buffer.from('[NextGen]\nwaterMirror=1\n', 'latin1')]);
-  assert.equal(Buffer.from(mapStockRestore('user.cfg', bom)).toString('latin1'), '');
-  const bomInclude = Buffer.from([0xef, 0xbb, 0xbf, ...Buffer.from('.include "nextgen.cfg"\n', 'latin1')]);
-  assert.equal(Buffer.from(mapStockRestore('client.cfg', bomInclude)).toString('latin1'), '');
+  const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+  const mixed = Buffer.concat([bom, Buffer.from('[Unlisted]\nenabled=0\n[ClientGame]\nlabel=ok\n')]);
+  assert.equal(Buffer.from(mapStockRestore('user.cfg', mixed)).toString(), '[ClientGame]\nlabel=ok\n');
+  const includes = Buffer.concat([bom, Buffer.from('.include "custom.cfg"\n.include "user.cfg"\n')]);
+  assert.equal(Buffer.from(mapStockRestore('client.cfg', includes)).toString(), '.include "user.cfg"\n');
 });
 
-test('BUG-5: leading "//" directive or section header without "=" survives fast path', () => {
-  assert.equal(filterStockConfig('client.cfg', '//.include "nextgen.cfg"\n'), '');
-  assert.equal(filterStockConfig('user.cfg', '// [NextGen]\nwaterMirror=1\n'), '');
+test('BUG-5: leading "//" directives and unknown groups require filtering', () => {
+  assert.equal(filterStockConfig('client.cfg', '//.include "user.cfg"\n'), '');
+  assert.equal(filterStockConfig('user.cfg', '// [Unlisted]\nenabled=1\n'), '');
 });
 
 test('BUG-6: PostProcessing sub-section / embedded comment characters / inner spaces', () => {
-  assert.equal(filterStockConfig('user.cfg', '[ClientGraphics/PostProcessing/HDR]\nenableHdr=1\n'), '');
-  assert.equal(filterStockConfig('user.cfg', '[ClientGraphics/PostProcessing;x]\nenableHdr=1\n'), '');
-  assert.equal(filterStockConfig('user.cfg', '[ClientGraphics/PostProcessing#x]\nenableHdr=1\n'), '');
-  assert.equal(filterStockConfig('user.cfg', '[ClientGraphics / PostProcessing]\nenableHdr=1\n'), '');
+  for (const group of [
+    'ClientGraphics/PostProcessing/Settings',
+    'ClientGraphics/PostProcessing;x',
+    'ClientGraphics/PostProcessing#x',
+    'ClientGraphics / PostProcessing',
+  ]) {
+    const text = `[${group}]\nenabled=0\n[ClientGame/Bloom]\nenabled=1\n`;
+    assert.equal(filterStockConfig('user.cfg', text), '[ClientGame/Bloom]\nenabled=1\n');
+  }
 });
 
 test('BUG-7: malformed NUL-containing section header should not leave previous section active', () => {
   assert.equal(
-    filterStockConfig('user.cfg', '[ClientGame]\n[ClientTerrain\0x]\nterrainHexBlend=1\n'),
+    filterStockConfig('user.cfg', '[ClientGame]\n[ClientTerrain\0x]\nfloraDistance=100\n'),
     '[ClientGame]\n',
   );
 });
 
-test('BUG-8: benign quoted "&" value followed by "//" comment is dropped', () => {
+test('BUG-8: quoted "&" values with ordinary trailing comments survive', () => {
   assert.equal(
     filterStockConfig('user.cfg', '[ClientGame]\nlabel="a&b" // note\n'),
     '[ClientGame]\nlabel="a&b" // note\n',

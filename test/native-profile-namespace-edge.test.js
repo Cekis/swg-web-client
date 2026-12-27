@@ -16,7 +16,7 @@ import { createNativeApp } from '../lib/native-app.js';
 
 const PORT = 41008;
 const LOCAL = `127.0.0.1:${PORT}`;
-const NS_RE = /^swg-v1-(historical|hd)-[0-9a-f]{12}$/;
+const NS_RE = /^swg-v1-(historical|source)-[0-9a-f]{12}$/;
 const HEX12_RE = /^[0-9a-f]{12}$/;
 const BOOT_ID_RE = /^[0-9a-f]{32}$/;
 
@@ -24,8 +24,7 @@ const sha256 = value => createHash('sha256').update(value).digest('hex');
 
 function expectedNamespace(folder, edition) {
   const canonical = realpathSync.native(folder);
-  // the name of a player's saved settings; the part 'hd' is as old as the first versions
-  const normalizedEdition = edition === 'source' ? 'hd' : 'historical';
+  const normalizedEdition = edition === 'source' ? 'source' : 'historical';
   return `swg-v1-${normalizedEdition}-${sha256(Buffer.from(canonical, 'utf8')).slice(0, 12)}`;
 }
 
@@ -160,11 +159,11 @@ test('profileNamespace collision resistance, determinism, and format invariants 
     'a b',
     'a  b',
     'historical',
-    'hd',
-    'swg-v1-hd',
+    'extra',
+    'swg-v1-source',
     'swg-v1-historical',
     'swg-v1-historical-000000000000',
-    'swg-v1-hd-000000000000',
+    'swg-v1-source-000000000000',
     '.hidden-install',
     '..double-dot-prefix',
     'install..two',
@@ -189,10 +188,10 @@ test('profileNamespace collision resistance, determinism, and format invariants 
     'both spaces ',
     'with#hash',
     'with%20percent',
-    'with?query=hd',
+    'with?query=extra',
     'with&amp=1',
     'with+plus@at',
-    'with(1)[hd]{v1}',
+    'with(1)[extra]{v1}',
     'with,comma;semi',
     "with'single'quote",
     'with"double"quote',
@@ -223,50 +222,50 @@ test('profileNamespace collision resistance, determinism, and format invariants 
   const seenSuffixes = new Set();
 
   const histHarness = makeHarness({ appDir: ws.appDir, folder: folders[0].dir, edition: 'historical' });
-  const hdHarness = makeHarness({ appDir: ws.appDir, folder: folders[0].dir, edition: 'source' });
+  const sourceHarness = makeHarness({ appDir: ws.appDir, folder: folders[0].dir, edition: 'source' });
 
   for (const { rel, dir, real } of folders) {
     histHarness.state.folder = dir;
-    hdHarness.state.folder = dir;
+    sourceHarness.state.folder = dir;
 
-    const [histCfg, histStatus, hdCfg, hdStatus] = await Promise.all([
+    const [histCfg, histStatus, sourceCfg, sourceStatus] = await Promise.all([
       histHarness.getJson('config.json'),
       histHarness.getJson('status.json'),
-      hdHarness.getJson('config.json'),
-      hdHarness.getJson('status.json'),
+      sourceHarness.getJson('config.json'),
+      sourceHarness.getJson('status.json'),
     ]);
 
-    for (const res of [histCfg, histStatus, hdCfg, hdStatus]) {
+    for (const res of [histCfg, histStatus, sourceCfg, sourceStatus]) {
       assert.equal(res.status, 200, `expected 200 for ${rel}`);
       assertNoHostLeakage(res, [ws.root, corpusRoot, dir, real]);
     }
 
     const expHist = expectedNamespace(dir, 'historical');
-    const expHd = expectedNamespace(dir, 'source');
+    const expSource = expectedNamespace(dir, 'source');
 
     assert.equal(histCfg.json.profileNamespace, expHist, `hist config mismatch for ${rel}`);
     assert.equal(histStatus.json.profileNamespace, expHist, `hist status mismatch for ${rel}`);
-    assert.equal(hdCfg.json.profileNamespace, expHd, `hd config mismatch for ${rel}`);
-    assert.equal(hdStatus.json.profileNamespace, expHd, `hd status mismatch for ${rel}`);
+    assert.equal(sourceCfg.json.profileNamespace, expSource, `extra config mismatch for ${rel}`);
+    assert.equal(sourceStatus.json.profileNamespace, expSource, `extra status mismatch for ${rel}`);
 
     assert.match(expHist, NS_RE);
-    assert.match(expHd, NS_RE);
+    assert.match(expSource, NS_RE);
     assert.ok(expHist.startsWith('swg-v1-historical-'));
-    assert.ok(expHd.startsWith('swg-v1-hd-'));
+    assert.ok(expSource.startsWith('swg-v1-source-'));
 
     const histSuffix = expHist.slice('swg-v1-historical-'.length);
-    const hdSuffix = expHd.slice('swg-v1-hd-'.length);
+    const sourceSuffix = expSource.slice('swg-v1-source-'.length);
     assert.match(histSuffix, HEX12_RE);
-    assert.equal(histSuffix, hdSuffix, `edition suffix must match for same canonical dir ${rel}`);
+    assert.equal(histSuffix, sourceSuffix, `edition suffix must match for same canonical dir ${rel}`);
 
     assert.equal(seenSuffixes.has(histSuffix), false, `hash suffix collision for ${rel}: ${histSuffix}`);
     seenSuffixes.add(histSuffix);
     suffixByReal.set(real, histSuffix);
 
     assert.equal(allNamespaces.has(expHist), false, `duplicate historical ns for ${rel}`);
-    assert.equal(allNamespaces.has(expHd), false, `duplicate hd ns for ${rel}`);
+    assert.equal(allNamespaces.has(expSource), false, `duplicate extra ns for ${rel}`);
     allNamespaces.add(expHist);
-    allNamespaces.add(expHd);
+    allNamespaces.add(expSource);
   }
 
   assert.equal(allNamespaces.size, folders.length * 2);
@@ -281,9 +280,9 @@ test('profileNamespace collision resistance, determinism, and format invariants 
   // Fresh app instances yield identical namespaces for unicode and punctuated folders.
   const sample = folders.find(f => f.rel === '銀河戦記');
   const freshHist = makeHarness({ appDir: ws.appDir, folder: sample.dir, edition: 'historical' });
-  const freshHd = makeHarness({ appDir: ws.appDir, folder: sample.dir, edition: 'source' });
+  const freshSource = makeHarness({ appDir: ws.appDir, folder: sample.dir, edition: 'source' });
   assert.equal((await freshHist.getJson('config.json')).json.profileNamespace, expectedNamespace(sample.dir, 'historical'));
-  assert.equal((await freshHd.getJson('status.json')).json.profileNamespace, expectedNamespace(sample.dir, 'source'));
+  assert.equal((await freshSource.getJson('status.json')).json.profileNamespace, expectedNamespace(sample.dir, 'source'));
 });
 
 test('symlink canonicalization handles multi-hop chains, relative links, parent links, retargeting, and loops', async t => {
@@ -347,7 +346,7 @@ test('symlink canonicalization handles multi-hop chains, relative links, parent 
     assertNoHostLeakage(status, [ws.root, realParent, nestedTarget, parentLink, alias]);
   }
 
-  // Symlink pointing to unicode + space folder canonicalizes identically in hd edition.
+  // Symlink pointing to unicode + space folder canonicalizes identically in extra edition.
   const uReal = await makeHarness({ appDir: ws.appDir, folder: targetUnicode, edition: 'source' }).getJson('config.json');
   const uLink = await makeHarness({ appDir: ws.appDir, folder: unicodeLink, edition: 'source' }).getJson('status.json');
   assert.equal(uReal.json.profileNamespace, expUnicode);
@@ -426,25 +425,25 @@ test('symlink canonicalization handles multi-hop chains, relative links, parent 
 test('the two ways to start keep their own stores, whatever edition the saved state names', async t => {
   const ws = makeWorkspace(t);
   writeFileSync(join(ws.gameDir, 'client.cfg'), '; stock client\n');
-  writeFileSync(join(ws.gameDir, 'custom.cfg'), '; hd custom\n');
-  writeFileSync(join(ws.gameDir, 'remaster_gfx.cfg'), '; hd remaster\n');
-  writeFileSync(join(ws.gameDir, 'nextgen.cfg'), '; hd nextgen\n');
+  writeFileSync(join(ws.gameDir, 'custom.cfg'), '; extra custom\n');
+  writeFileSync(join(ws.gameDir, 'unlisted.cfg'), '; extra external\n');
+  writeFileSync(join(ws.gameDir, 'ignored.cfg'), '; extra nextgen\n');
 
   const histNs = expectedNamespace(ws.gameDir, 'historical');
-  const hdNs = expectedNamespace(ws.gameDir, 'source');
-  assert.notEqual(histNs, hdNs);
-  assert.equal(histNs.slice('swg-v1-historical-'.length), hdNs.slice('swg-v1-hd-'.length));
+  const sourceNs = expectedNamespace(ws.gameDir, 'source');
+  assert.notEqual(histNs, sourceNs);
+  assert.equal(histNs.slice('swg-v1-historical-'.length), sourceNs.slice('swg-v1-source-'.length));
 
   // What the game folder's state says about an edition is not asked: the way the page was started decides, and a saved
   // choice of an earlier version changes neither the settings files nor the name of the store.
-  for (const [started, ns, cfgs, args] of [['source', hdNs, ['client.cfg'], ['--']], ['historical', histNs, ['client.cfg', 'historical.cfg'], ['--', '@historical.cfg']]]) {
-    for (const saved of ['historical', 'hd', 'HD', 'hd\n', 'remaster', ['hd'], { toString: () => 'hd' }, true, 1, undefined]) {
+  for (const [started, ns, cfgs, args] of [['source', sourceNs, ['client.cfg'], ['--']], ['historical', histNs, ['client.cfg', 'historical.cfg'], ['--', '@historical.cfg']]]) {
+    for (const saved of ['historical', 'extra', 'EXTRA', 'extra\n', 'external', ['extra'], { toString: () => 'extra' }, true, 1, undefined]) {
       const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: started });
       h.state.edition = saved;
       const cfg = await h.getJson('config.json'), status = await h.getJson('status.json');
       for (const { json } of [cfg, status]) assert.deepEqual([json.edition, json.profileNamespace, json.cfgs, json.args], [started, ns, cfgs, args], `${started} ${JSON.stringify(saved)}`);
       const get = async name => (await h.request('cfg/' + name, { headers: { 'X-SWG-Boot': cfg.json.bootId } })).status;
-      assert.deepEqual([await get('nextgen.cfg'), await get('custom.cfg'), await get('historical.cfg')], [404, 404, started === 'historical' ? 200 : 404]);
+      assert.deepEqual([await get('ignored.cfg'), await get('custom.cfg'), await get('historical.cfg')], [404, 404, started === 'historical' ? 200 : 404]);
       assertNoHostLeakage(cfg, [ws.root, ws.appDir, ws.gameDir]);
       assertNoHostLeakage(status, [ws.root, ws.appDir, ws.gameDir]);
       h.state.ready = false;
@@ -455,12 +454,12 @@ test('the two ways to start keep their own stores, whatever edition the saved st
 
   // Parallel independent instances on the same folder remain isolated per edition.
   const hHist = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'historical' });
-  const hHd = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'source' });
+  const hSource = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'source' });
   const results = await Promise.all(
-    Array.from({ length: 12 }, (_, i) => (i % 2 === 0 ? hHist : hHd).getJson(i % 4 < 2 ? 'config.json' : 'status.json')),
+    Array.from({ length: 12 }, (_, i) => (i % 2 === 0 ? hHist : hSource).getJson(i % 4 < 2 ? 'config.json' : 'status.json')),
   );
   for (let i = 0; i < results.length; i++) {
-    const expected = i % 2 === 0 ? histNs : hdNs;
+    const expected = i % 2 === 0 ? histNs : sourceNs;
     assert.equal(results[i].json.profileNamespace, expected);
     assert.equal(results[i].json.edition, i % 2 === 0 ? 'historical' : 'source');
   }
@@ -472,7 +471,7 @@ test('trailing slashes, redundant separators, spaces, and unicode directory name
     'Star Wars Galaxies',
     '  leading-and-trailing  ',
     'café naïve résumé',
-    '銀河戦記 HD',
+    '銀河戦記 EXTRA',
     'Звёздные Войны',
     '🚀 SWG #1?a=b&c=d %20',
   ];
@@ -481,7 +480,7 @@ test('trailing slashes, redundant separators, spaces, and unicode directory name
     const dir = join(ws.root, name);
     mkdirSync(dir);
     writeFileSync(join(dir, 'client.cfg'), `; ${name}\n`);
-    writeFileSync(join(dir, 'nextgen.cfg'), '; nextgen\n');
+    writeFileSync(join(dir, 'ignored.cfg'), '; nextgen\n');
 
     const variants = [
       dir,

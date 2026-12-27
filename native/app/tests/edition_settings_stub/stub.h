@@ -46,7 +46,12 @@ inline DWORD GetFileSize(HANDLE h,void*) { FILE*f=(FILE*)h; fseek(f,0,SEEK_END);
 inline BOOL ReadFile(HANDLE h,void*b,DWORD n,DWORD*r,void*) { *r=DWORD(fread(b,1,n,(FILE*)h)); return 1; }
 inline BOOL CloseHandle(HANDLE h) { return !fclose((FILE*)h); }
 template<int N> struct FormattedString { char t[256]; char const * sprintf(char const * f,...) { va_list v; va_start(v,f); vsnprintf(t,sizeof t,f,v); va_end(v); return t; } };
-struct ExitChain { static void add(void(*)(),char const*) {} };
+struct ExitChain
+{
+	inline static void (*callback)() = nullptr;
+	static void add(void (*fn)(), char const *) { assert(!callback); callback = fn; }
+	static void run() { assert(callback); callback(); callback = nullptr; }
+};
 struct Os { static char * getLastError() { return DuplicateString("missing"); } };
 struct PointerDeleter { template<class T> void operator()(T*p) const { delete p; } };
 struct ArrayPointerDeleter { template<class T> void operator()(T*p) const { delete [] p; } };

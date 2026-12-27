@@ -1,7 +1,6 @@
 // JobTrace.h
 // For finding a stop or a crash: what every thread did last. It stands in the memory that all threads share, so the page can
-// still ask for it (swg_job_trace) when the game's thread has gone. Off for players: only [EditionSwap] flips, sharpen or
-// [EditionSwap] trace turn it on, and then a mark costs two looks at the clock and a copied name; otherwise one test.
+// still ask for it (swg_job_trace) when the game thread has stopped. Disabled during normal play.
 
 #ifndef INCLUDED_JobTrace_H
 #define INCLUDED_JobTrace_H
@@ -87,7 +86,7 @@ namespace JobTrace
 			if (m_now->ms >= 0.1) // short ones would push the rest out
 				data.ring[static_cast<unsigned>(__atomic_fetch_add(&data.next, 1, __ATOMIC_RELAXED)) % cms_jobs] = *m_now;
 			if (m_tell && m_now->ms >= data.longMs)
-				printf("EDITIONSTEP long %s %s ms=%.1f frame=%d\n", m_now->kind, m_now->name, m_now->ms, m_now->frame);
+				printf("JOBTRACE long %s %s ms=%.1f frame=%d\n", m_now->kind, m_now->name, m_now->ms, m_now->frame);
 			if (m_outer.kind && m_outer.ms < 0.0)
 				*m_now = m_outer;
 		}

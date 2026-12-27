@@ -442,7 +442,7 @@ test('FILES-07: detached-buffer byteLength accounting across multi-file batch en
     omitStat: true,
     onAnalyzePath: () => ({ exists: true, object: { timestamp: 9000, contents: detachedContents } }),
   });
-  const detPlan = planProfileImport([makeDescriptor('options.cfg', 'x', { lastModified: 1000 })], {
+  const detPlan = planProfileImport([makeDescriptor('local_machine_options.iff.bak', 'x', { lastModified: 1000 })], {
     targetFs: detMem.fs,
   });
   assert.equal(detPlan.skipped.length, 1);
@@ -465,7 +465,7 @@ test('FILES-07: probeExisting when analyzePath returns { exists: true } with mis
 
   for (const [label, analyzeVal, srcMtime, expectedAction, expectedReason] of cases) {
     const mem = makeMemoryFs({ omitStat: true, onAnalyzePath: () => analyzeVal });
-    const plan = planProfileImport([makeDescriptor('options.cfg', 'x', { lastModified: srcMtime })], {
+    const plan = planProfileImport([makeDescriptor('local_machine_options.iff.bak', 'x', { lastModified: srcMtime })], {
       targetFs: mem.fs,
       conflictPolicy: 'skip-newer',
     });
@@ -481,7 +481,7 @@ test('FILES-07: probeExisting when analyzePath returns { exists: true } with mis
 
   // Missing object still allows overwrite policy.
   const overwriteMem = makeMemoryFs({ omitStat: true, onAnalyzePath: () => ({ exists: true }) });
-  const overwritePlan = planProfileImport([makeDescriptor('options.cfg', 'x', { lastModified: 100 })], {
+  const overwritePlan = planProfileImport([makeDescriptor('local_machine_options.iff.bak', 'x', { lastModified: 100 })], {
     targetFs: overwriteMem.fs,
     conflictPolicy: 'overwrite',
   });
@@ -492,7 +492,7 @@ test('FILES-07: probeExisting when analyzePath returns { exists: true } with mis
     omitStat: true,
     onAnalyzePath: () => { throw Object.assign(new Error('boom'), { code: 'EACCES' }); },
   });
-  const errPlan = planProfileImport([makeDescriptor('options.cfg', 'x', { lastModified: 9999 })], {
+  const errPlan = planProfileImport([makeDescriptor('local_machine_options.iff.bak', 'x', { lastModified: 9999 })], {
     targetFs: errMem.fs,
   });
   assert.equal(errPlan.skipped.length, 1);
@@ -503,7 +503,7 @@ test('FILES-07: probeExisting when analyzePath returns { exists: true } with mis
     omitStat: true,
     onAnalyzePath: () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); },
   });
-  const enoentPlan = planProfileImport([makeDescriptor('options.cfg', 'x', { lastModified: 1000 })], {
+  const enoentPlan = planProfileImport([makeDescriptor('local_machine_options.iff.bak', 'x', { lastModified: 1000 })], {
     targetFs: enoentMem.fs,
   });
   assert.equal(enoentPlan.toImport.length, 1);
@@ -511,8 +511,8 @@ test('FILES-07: probeExisting when analyzePath returns { exists: true } with mis
 
 test('FILES-07: normalizeExistingMap handles null, undefined, boolean, NaN, Date, and weird keys fail-closed', () => {
   const existingObj = {
-    'options.cfg': null,
-    'user.cfg': undefined,
+    'local_machine_options.iff.bak': null,
+    'profiles/alice/window.uis': undefined,
     'local_machine_options.iff': false,
     'profiles/alice/bool_true.txt': true,
     'profiles/alice/nan_val.txt': NaN,
@@ -526,8 +526,8 @@ test('FILES-07: normalizeExistingMap handles null, undefined, boolean, NaN, Date
   };
 
   const entries = [
-    makeDescriptor('options.cfg', 'x', { lastModified: 9999 }),
-    makeDescriptor('user.cfg', 'x', { lastModified: 9999 }),
+    makeDescriptor('local_machine_options.iff.bak', 'x', { lastModified: 9999 }),
+    makeDescriptor('profiles/alice/window.uis', 'x', { lastModified: 9999 }),
     makeDescriptor('local_machine_options.iff', 'x', { lastModified: 9999 }),
     makeDescriptor('profiles/alice/bool_true.txt', 'x', { lastModified: 9999 }),
     makeDescriptor('profiles/alice/nan_val.txt', 'x', { lastModified: 9999 }),
@@ -550,8 +550,8 @@ test('FILES-07: normalizeExistingMap handles null, undefined, boolean, NaN, Date
 
   const byPath = new Map(plan.skipped.map((s) => [s.relativePath, s.reason]));
   for (const unknownPath of [
-    'options.cfg',
-    'user.cfg',
+    'local_machine_options.iff.bak',
+    'profiles/alice/window.uis',
     'local_machine_options.iff',
     'profiles/alice/bool_true.txt',
     'profiles/alice/nan_val.txt',
@@ -641,7 +641,7 @@ test('FILES-07: custom plan with limits: {}, duplicate paths, maxFiles overflow,
 
   // Stricter plan limit overrides looser caller limit.
   const tightPlan = {
-    toImport: [makeItem('options.cfg', 'a=1'), makeItem('user.cfg', 'b=2')],
+    toImport: [makeItem('local_machine_options.iff.bak', 'a=1'), makeItem('profiles/alice/window.uis', 'b=2')],
     skipped: [],
     rejected: [],
     totalBytes: 6,
@@ -835,7 +835,7 @@ test('FILES-07: Mulberry32 path fuzzer (C1 controls, bidi, ADS, reserved, login.
   const RESERVED_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
   const FORBIDDEN_SET = new Set([
     'client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'historical.cfg',
-    'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg', 'terrain.cfg', 'server.cfg',
+    'custom.cfg', 'terrain.cfg', 'display_fit.cfg', 'materials.cfg', 'server.cfg',
     'registry.dat', 'autorun.inf',
   ]);
 
@@ -851,6 +851,9 @@ test('FILES-07: Mulberry32 path fuzzer (C1 controls, bidi, ADS, reserved, login.
     'profiles/alice/login.cfg\u202e',
     'mail_bria_luke/login.cfg',
     'options.cfg:Zone.Identifier',
+    'OPTIONS.CFG',
+    'user.cfg',
+    'startup.InC',
     'profiles/alice/a.txt:$DATA',
     'profiles/__proto__/macros.txt',
     '__proto__/options.cfg',
@@ -878,6 +881,7 @@ test('FILES-07: Mulberry32 path fuzzer (C1 controls, bidi, ADS, reserved, login.
       assert.ok(res.relativePath.length <= 512);
       const segs = res.relativePath.split('/');
       assert.ok(segs.length <= 12);
+      if (segs.length === 1) assert.ok(['local_machine_options.iff', 'local_machine_options.iff.bak'].includes(segs[0]));
       for (const seg of segs) {
         assert.ok(seg.length > 0 && seg.length <= 128);
         assert.notEqual(seg, '.');

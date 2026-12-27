@@ -12,7 +12,7 @@ typedef GameMixer *HDIGDRIVER;
 typedef GameVoice *HSAMPLE;
 typedef GameVoice *HSTREAM;
 typedef unsigned int U32;
-// nextgen (HD x64) clientAudio uses the pointer-sized Miles integer types for file handles.
+// The x64 audio client uses pointer-sized Miles integers for file handles.
 typedef __PTRDIFF_TYPE__ SINTa;
 typedef unsigned __PTRDIFF_TYPE__ UINTa;
 typedef int S32;

@@ -85,7 +85,6 @@ public:
 	/// A jump to another posture forgets a loop that still waits for its start.  Off: as the original, the old loop
 	/// starts up to a quarter second later and replaces the new posture.
 	static bool  getSkipDropsWaitingLoop();
-	static bool  getReplaceMissingBones();
 
 private:
 

@@ -34,7 +34,7 @@ function makeDds(pixel = 42) {
   return dds;
 }
 
-function makeToc({ archives = ['demo.tre'], entries = [] }) {
+function makeToc({ archives = ['patch_00.tre'], entries = [] }) {
   const archiveTable = Buffer.from(archives.join('\0') + '\0', 'latin1');
   const records = [];
   const names = [];
@@ -84,10 +84,10 @@ function makeInstall(dir, pixel = 33) {
     names.push(name + '\0');
     offset += payload.length;
   }
-  const archive = 'demo.tre\0';
+  const archive = 'patch_00.tre\0';
   writeFileSync(join(dir, 'sku0_client.toc'), cat(' COT1000', word(0), word(names.length),
     Buffer.alloc(16), word(archive.length), archive, ...records, ...names));
-  writeFileSync(join(dir, 'demo.tre'), cat(...payloads));
+  writeFileSync(join(dir, 'patch_00.tre'), cat(...payloads));
   return dir;
 }
 
@@ -151,7 +151,7 @@ test('W10 Assets: archiveFile blocks Windows reserved names while allowing valid
     assert.equal(entries.has('texture/panel.dds'), false, `should reject reserved archive ${name}`);
   }
 
-  const allowed = ['console.tre', 'com0.tre', 'com10.tre', 'demo.tre', 'patch.v1.tre'];
+  const allowed = ['console.tre', 'com0.tre', 'com10.tre', 'patch_00.tre', 'patch.v1.tre'];
   for (const name of allowed) {
     const entries = new Map();
     const toc = makeToc({ archives: [name], entries: [{ name: 'texture/panel.dds' }] });
@@ -180,7 +180,7 @@ test('W10 Assets: fromArchive rejects unsafe offset + packed and a missing archi
   const assets = new Assets(undefined, client, 'historical');
 
   // Remove archive file after construction to confirm environmentTable/file handle missing archive cleanly.
-  rmSync(join(client, 'demo.tre'));
+  rmSync(join(client, 'patch_00.tre'));
   assert.equal(assets.file('texture/demo.dds'), undefined);
   assert.equal(assets.environmentTable('tatooine'), undefined);
 });
@@ -229,7 +229,7 @@ test('W10 Assets: fromArchive rejects trailing zlib bytes and indexToc avoids re
 
   const tre = cat(cleanDeflated, trailedDeflated, doubledDeflated);
   const toc = makeToc({
-    archives: ['demo.tre'],
+    archives: ['patch_00.tre'],
     entries: [
       { name: 'texture/clean.dds', method: 2, offset: 0, length: dds.length, packed: cleanDeflated.length },
       { name: 'texture/trailed.dds', method: 2, offset: cleanDeflated.length, length: dds.length, packed: trailedDeflated.length },
@@ -237,7 +237,7 @@ test('W10 Assets: fromArchive rejects trailing zlib bytes and indexToc avoids re
     ],
   });
   writeFileSync(join(root, 'sku0_client.toc'), toc);
-  writeFileSync(join(root, 'demo.tre'), tre);
+  writeFileSync(join(root, 'patch_00.tre'), tre);
 
   const assets = new Assets(undefined, root, 'historical');
   assert.deepEqual(assets.file('texture/clean.dds'), dds);
@@ -375,9 +375,9 @@ test('W10 Assets: resource() refreshes LRU order on cache hit without inflating 
     offset += data.length;
     return entry;
   });
-  const archive = join(client, 'demo.tre');
+  const archive = join(client, 'patch_00.tre');
   writeFileSync(archive, Buffer.concat(Object.values(files)));
-  writeFileSync(join(client, 'sku0_client.toc'), makeToc({ archives: ['demo.tre'], entries }));
+  writeFileSync(join(client, 'sku0_client.toc'), makeToc({ archives: ['patch_00.tre'], entries }));
 
   const assets = new Assets(undefined, client);
   const hotKey = assets.register('texture/hot.dds');
@@ -417,27 +417,29 @@ test('W10 Assets dbab116e: indexToc sku/prefilter, crcNames bounded NUL scan, al
   assert.match(src, /Buffer\.allocUnsafe\(size\)/);
   assert.match(src, /Buffer\.allocUnsafe\(packed\)/);
 
-  // 1. indexToc preserves exact sku property presence/omission and pre-filters invalid/historical archives and bad metadata.
+  // 1. Preserve the sku property for custom server entries and filter invalid names and metadata.
   const toc = makeToc({
-    archives: ['demo.tre', 'con.tre', 'akilleez_hd_core_tex_01.tre'],
+    archives: ['patch_00.tre', 'con.tre', 'server-art_3.0.tre'],
     entries: [
       { name: 'texture/good.dds', archiveIndex: 0, method: 0, offset: 0, length: 16, packed: 16 },
       { name: 'texture/reserved.dds', archiveIndex: 1, method: 0, offset: 0, length: 16, packed: 16 },
-      { name: 'texture/hd_pack.dds', archiveIndex: 2, method: 0, offset: 0, length: 16, packed: 16 },
+      { name: 'texture/server.dds', archiveIndex: 2, method: 0, offset: 0, length: 16, packed: 16 },
       { name: 'texture/bad_method.dds', archiveIndex: 0, method: 1, offset: 0, length: 16, packed: 16 },
       { name: 'texture/zero_len.dds', archiveIndex: 0, method: 0, offset: 0, length: 0, packed: 0 },
     ],
   });
   const withSku = new Map();
   assert.equal(indexToc(toc, withSku, 0, true), true);
-  assert.deepEqual([...withSku.keys()], ['texture/good.dds']);
+  assert.deepEqual([...withSku.keys()], ['texture/good.dds', 'texture/server.dds']);
+  assert.equal(withSku.get('texture/server.dds').archive, 'server-art_3.0.tre');
+  assert.equal(withSku.get('texture/server.dds').sku, 0);
   assert.equal(Object.hasOwn(withSku.get('texture/good.dds'), 'sku'), true);
   assert.equal(withSku.get('texture/good.dds').sku, 0);
 
   const withoutSku = new Map();
   assert.equal(indexToc(toc, withoutSku, undefined, false), true);
   assert.equal(Object.hasOwn(withoutSku.get('texture/good.dds'), 'sku'), false);
-  assert.equal(withoutSku.has('texture/hd_pack.dds'), true);
+  assert.equal(withoutSku.has('texture/server.dds'), true);
   assert.equal(withoutSku.has('texture/reserved.dds'), false);
 
   // Truncated name table on a skipped entry still rejects the entire TOC.
@@ -465,8 +467,8 @@ test('W10 Assets dbab116e: indexToc sku/prefilter, crcNames bounded NUL scan, al
   const client = makeInstall(join(root, 'client'));
   const outsideTre = join(root, 'outside.tre');
   const altTre = join(root, 'alt.tre');
-  copyFileSync(join(client, 'demo.tre'), outsideTre);
-  copyFileSync(join(client, 'demo.tre'), altTre);
+  copyFileSync(join(client, 'patch_00.tre'), outsideTre);
+  copyFileSync(join(client, 'patch_00.tre'), altTre);
 
   const assetsUrl = new URL('../lib/assets.js', import.meta.url).href;
   const childScript = `
@@ -478,7 +480,7 @@ import { join } from 'node:path';
 const client = process.argv[1];
 const outsideTre = process.argv[2];
 const altTre = process.argv[3];
-const trePath = join(client, 'demo.tre');
+const trePath = join(client, 'patch_00.tre');
 const origOpenSync = fs.openSync;
 let treOpens = 0;
 let swapOnOpen = false;
@@ -503,15 +505,15 @@ assert.equal(assets.verifyInstallation().count, 5);
 fs.rmSync(trePath);
 fs.symlinkSync(outsideTre, trePath);
 treOpens = 0;
-assert.deepEqual(assets.checkFiles(true), { issue: 'archive', detail: 'demo.tre' });
+assert.deepEqual(assets.checkFiles(true), { issue: 'archive', detail: 'patch_00.tre' });
 assert.equal(treOpens, 0, 'lstatSync must reject symlinked archive before openSync');
-assert.deepEqual(assets.verifyInstallation(), { issue: 'archive', detail: 'demo.tre' });
+assert.deepEqual(assets.verifyInstallation(), { issue: 'archive', detail: 'patch_00.tre' });
 assert.equal(treOpens, 0);
 
 fs.rmSync(trePath);
 fs.copyFileSync(outsideTre, trePath);
 swapOnOpen = true;
-assert.deepEqual(assets.checkFiles(true), { issue: 'archive', detail: 'demo.tre' });
+assert.deepEqual(assets.checkFiles(true), { issue: 'archive', detail: 'patch_00.tre' });
 `;
   const res = spawnSync(process.execPath, ['--input-type=module', '-e', childScript, client, outsideTre, altTre], {
     encoding: 'utf8',

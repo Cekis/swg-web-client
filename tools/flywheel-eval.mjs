@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Rapid local CPU-only flywheel evaluator for the 64-bit web client.
 import { spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,6 @@ import { parseUniqueJson } from '../lib/unique-json.js';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const defaultReport = join(repoRoot, '.local', 'flywheel', 'latest.json');
-const sha256 = b => createHash('sha256').update(b).digest('hex');
 
 function safeText(value) {
   if (typeof value === 'string') return value;
@@ -539,16 +538,28 @@ async function runGateNativeProbe() {
     mkdirSync(app);
     writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
     writeFileSync(join(app, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
-    // Two installations of one archive each, whose client.cfg names it.
+    // Follow this server's own include chain without supplying an archive list.
+    // A second patch sits beside it, referenced only by an unused config.
+    const archiveName = 'starlance_patch_17.tre', spareArchive = 'starlance_patch_16.tre';
+    const serverCfg = 'starlance.cfg', mountsInc = 'sector-7.inc', spareCfg = 'spare.cfg';
+    const settings = new Map([
+      ['client.cfg', '.include "' + serverCfg + '"\n'],
+      [serverCfg, '[ClientGraphics]\nscreenWidth=3840\n.include "' + mountsInc + '"\n'],
+      [mountsInc, '[SharedFile]\nmaxSearchPriority=1\nsearchTree_00_1=' + archiveName + '\n'],
+    ]);
     const archive = Buffer.alloc(64), folders = ['first', 'second'].map(name => join(root, name));
     archive.write('EERT5000', 0, 'latin1');
+    archive.writeUInt32LE(36, 12);
+    archive[36] = 17;
+    const spare = Buffer.from(archive);
+    spare[36] = 16;
     for (const folder of folders) {
       mkdirSync(folder);
-      writeFileSync(join(folder, 'detail.tre'), archive);
-      writeFileSync(join(folder, 'client.cfg'), '[SharedFile]\nmaxSearchPriority=1\nsearchTree_00_1=detail.tre\n');
+      for (const [name, text] of settings) writeFileSync(join(folder, name), text);
+      writeFileSync(join(folder, archiveName), archive);
+      writeFileSync(join(folder, spareArchive), spare);
+      writeFileSync(join(folder, spareCfg), '[SharedFile]\nsearchTree_00_0=' + spareArchive + '\n');
     }
-    writeFileSync(join(app, 'indices.json'), JSON.stringify([
-      { name: 'detail.tre', role: 'stock', priority: 1, bytes: archive.length, head: archive.length, sha256: sha256(archive) }]));
 
     let folder = folders[0];
     const gameApi = {
@@ -622,7 +633,7 @@ async function runGateNativeProbe() {
     const cfg = parseJson200(cfgRes);
     checks.cfg200 = cfgRes.status === 200;
     checks.edition = cfg?.edition === 'source';
-    checks.hasProfileNs = /^swg-v1-hd-[0-9a-f]{12}$/.test(cfg?.profileNamespace ?? '');
+    checks.hasProfileNs = /^swg-v1-source-[0-9a-f]{12}$/.test(cfg?.profileNamespace ?? '');
     checks.args = Array.isArray(cfg?.args) && cfg.args.join(' ') === '--';
 
     const manifest = launch => launch?.bootId
@@ -631,41 +642,52 @@ async function runGateNativeProbe() {
     const cfgRead = (launch, name) => launch?.bootId
       ? httpGet(port, '/native/cfg/' + name, { 'X-SWG-Boot': launch.bootId })
       : Promise.resolve({ status: 0, headers: {}, body: Buffer.alloc(0) });
-    const readFirst = file => file?.id
-      ? httpGet(port, '/native/archive/' + file.id, { 'X-SWG-Archive': 'range-v1', Range: 'bytes=0-0' })
+    const hasSetting = async (launch, name) => {
+      if (!Array.isArray(launch?.cfgs) || !launch.cfgs.includes(name)) return false;
+      const response = await cfgRead(launch, name);
+      return response.status === 200 && response.body.toString('latin1') === settings.get(name);
+    };
+    const readPatch = file => file?.id
+      ? httpGet(port, '/native/archive/' + file.id, { 'X-SWG-Archive': 'range-v1', Range: 'bytes=36-36' })
       : Promise.resolve({ status: 0, headers: {}, body: Buffer.alloc(0) });
     const manRes = await manifest(cfg);
     const man = parseJson200(manRes);
-    const manFiles = Array.isArray(man?.files) ? man.files : [];
+    const isProbeManifest = value => value?.edition === 'source' && Array.isArray(value.files) &&
+      value.files.length === 1 && value.files[0]?.name === archiveName && value.files[0].priority === 1 &&
+      value.files[0].bytes === archive.length && /^[0-9a-f]{32}$/.test(value.files[0].id);
     checks.manifest200 = manRes.status === 200;
-    const played = manFiles.find(file => file?.name === 'detail.tre');
-    const first = played && await readFirst(played);
-    checks.archiveRange = first?.status === 206 && first.body.equals(archive.subarray(0, 1));
+    checks.classicManifest = isProbeManifest(man);
+    checks.includedConfig = await hasSetting(cfg, 'client.cfg') && await hasSetting(cfg, serverCfg);
+    checks.includedMounts = await hasSetting(cfg, mountsInc);
+    const played = checks.classicManifest && man.files[0];
+    const first = played && await readPatch(played);
+    checks.archiveRange = first?.status === 206 && first.body.equals(archive.subarray(36, 37));
 
     // Choose another folder in the same gateway, and come back. The previous profile does not follow
     // the switch; opaque file handles stay valid while their files are unchanged.
     folder = folders[1];
     const readConfig = async () => parseJson200(await httpGet(port, '/native/config.json'));
     const other = await readConfig();
-    checks.otherProfile = /^swg-v1-hd-[0-9a-f]{12}$/.test(other?.profileNamespace ?? '') &&
+    checks.otherProfile = /^swg-v1-source-[0-9a-f]{12}$/.test(other?.profileNamespace ?? '') &&
       other.profileNamespace !== cfg?.profileNamespace && other.bootId !== cfg?.bootId;
     checks.retiredBoot = !!cfg?.bootId && (await manifest(cfg)).status === 409 && (await cfgRead(cfg, 'client.cfg')).status === 409;
     const otherMan = parseJson200(await manifest(other));
-    const otherFiles = Array.isArray(otherMan?.files) ? otherMan.files : [];
-    checks.otherManifest = otherFiles.length === 1 && otherFiles[0]?.name === 'detail.tre' && otherFiles[0].id !== played?.id;
-    checks.retiredRange = !!played && (await readFirst(played)).status === 206;
-    const mounts = await cfgRead(other, 'client.cfg');
-    checks.mounts = mounts.status === 200 && mounts.body.toString().includes('searchTree_00_1=detail.tre');
-    checks.noExtraConfig = !!other?.bootId && (await cfgRead(other, 'nextgen.cfg')).status === 404;
+    checks.otherManifest = isProbeManifest(otherMan) && otherMan.files[0].id !== played?.id;
+    checks.retiredRange = !!played && (await readPatch(played)).status === 206;
+    checks.mounts = await hasSetting(other, 'client.cfg') && await hasSetting(other, serverCfg) && await hasSetting(other, mountsInc);
+    checks.noExtraConfig = [cfg, other].every(launch => Array.isArray(launch?.cfgs) && !launch.cfgs.includes(spareCfg)) &&
+      (await cfgRead(other, spareCfg)).status === 404;
+    checks.noExtraArchive = [man, otherMan].every(value => Array.isArray(value?.files) &&
+      value.files.length > 0 && !value.files.some(file => file?.name === spareArchive)) &&
+      (await readPatch({ id: spareArchive })).status === 404;
 
     folder = folders[0];
     const again = await readConfig();
-    const restoredFiles = parseJson200(await manifest(again))?.files;
+    const restored = parseJson200(await manifest(again));
     checks.restored = !!again && !!cfg && !!other &&
       again.profileNamespace === cfg.profileNamespace && again.bootId !== cfg.bootId &&
-      (await manifest(other)).status === 409 && (await cfgRead(again, 'client.cfg')).status === 200 &&
-      Array.isArray(restoredFiles) && restoredFiles.some(file => file?.name === 'detail.tre') &&
-      otherFiles.length === 1 && (await readFirst(otherFiles[0])).status === 206;
+      (await manifest(other)).status === 409 && await hasSetting(again, 'client.cfg') && await hasSetting(again, mountsInc) &&
+      isProbeManifest(restored) && checks.otherManifest && (await readPatch(otherMan.files[0])).status === 206;
 
     const ok = Object.values(checks).every(Boolean);
     return { ok, checks };

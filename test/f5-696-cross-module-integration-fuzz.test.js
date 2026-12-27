@@ -54,24 +54,7 @@ function encodeUleb128(value) {
   return Buffer.from(bytes);
 }
 
-const ENV_TERRAIN_MARKERS = [
-  'ClientTerrain', 'distanceFogPercent', 'outdoorSkyFillPercent', 'outdoorKeySeparationPercent',
-  'materialRepeat', 'keepMaterialVariants', 'terrainFanNormals', 'cloudHorizon',
-  'terrainHexBlend', 'terrainLandscape', 'terrainFlightResponse',
-  'terrainReliefFilter', 'terrainDetailContinuity', 'terrainPreserveVariance',
-  'NextGen/Renderer', 'anisotropyLevel',
-  'NextGen/Materials', 'groundIrradiance', 'groundFilter', 'groundFilterMode',
-];
-const ENV_MATERIAL_KEYS = [
-  'remasterBump', 'remasterBrdf', 'remasterLighting', 'sceneRadiance',
-  'farProgramLighting', 'leafTransmission', 'leafContinuity', 'surfaceResponse',
-  'canopyLighting', 'leafProjectedLobe', 'stockMaterialFeatures', 'mipRoughness',
-  'surfaceMaskFiltering', 'masonryIrradiance', 'masonryFilter', 'masonryInteriors',
-  'windowIrradiance', 'signedMasonrySky', 'masonryRelief', 'masonryLedgeGuard',
-  'masonryDistrictTrim', 'masonryDistricts', 'lampEmissionShoulder',
-];
-
-function makeMem64WasmWithEnv() {
+function makeMemory64Module() {
   const header = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]);
   const importPayload = Buffer.concat([
     Buffer.from([1, 3]), Buffer.from('env'),
@@ -81,17 +64,7 @@ function makeMem64WasmWithEnv() {
   const importSection = Buffer.concat([
     Buffer.from([2]), encodeUleb128(importPayload.length), importPayload,
   ]);
-  const envBlob = Buffer.concat([
-    Buffer.from('\0' + ENV_TERRAIN_MARKERS.join('\0') + '\0'),
-    Buffer.from('vec2 tileOffset(a){return vec4 terrainValue();}\0'),
-    Buffer.from(ENV_MATERIAL_KEYS.join('\0') + '\0'),
-    Buffer.from('float surfaceRoughness( vec3 surfaceSpecular( AK_MASONRY_IRRADIANCE AK_SCENE_RADIANCE AK_MIP_ROUGHNESS defined(AK_LEAF_CONTINUITY)\0'),
-  ]);
-  const customPayload = Buffer.concat([Buffer.from([3]), Buffer.from('env'), envBlob]);
-  const customSection = Buffer.concat([
-    Buffer.from([0]), encodeUleb128(customPayload.length), customPayload,
-  ]);
-  return Buffer.concat([header, importSection, customSection]);
+  return Buffer.concat([header, importSection]);
 }
 
 function makeClientFrame(payload, opcode = 2, fin = true, mask = Buffer.from([0x12, 0x34, 0x56, 0x78]), lenMode = 0) {
@@ -125,25 +98,25 @@ function makeFixture(t) {
 
   const stockTre = Buffer.alloc(64, 0x41);
   stockTre.write('EERT', 0, 'latin1');
-  const hdTre = Buffer.alloc(64, 0x42);
-  hdTre.write('EERT', 0, 'latin1');
-  writeFileSync(join(gameDir, 'stock.tre'), stockTre);
-  writeFileSync(join(gameDir, 'hd.tre'), hdTre);
+  const sourceTre = Buffer.alloc(64, 0x42);
+  sourceTre.write('EERT', 0, 'latin1');
+  writeFileSync(join(gameDir, 'patch_00.tre'), stockTre);
+  writeFileSync(join(gameDir, 'swgsource_3.0.tre'), sourceTre);
   writeFileSync(
     join(gameDir, 'client.cfg'),
-    '[SharedFile]\nsearchTree_00_0=stock.tre\n[ClientGraphics]\nscreenWidth=1024\n[NextGen]\nenabled=1\n',
+    '[SharedFile]\nsearchTree_00_0=patch_00.tre\n[ClientGraphics]\nscreenWidth=1024\n[UnknownSection]\nenabled=1\n',
   );
-  writeFileSync(join(gameDir, 'custom.cfg'), '[ClientGraphics]\nscreenWidth=1920\n');
-  writeFileSync(join(gameDir, 'remaster_gfx.cfg'), '[ClientGraphics]\nscreenHeight=1080\n');
+  writeFileSync(join(gameDir, 'custom.cfg'), '[ClientGraphics]\nscreenWidth=3840\nscreenHeight=2160\n');
+  writeFileSync(join(gameDir, 'unlisted.cfg'), '[ClientGraphics]\nscreenHeight=1080\n');
 
-  const wasmBytes = makeMem64WasmWithEnv();
+  const wasmBytes = makeMemory64Module();
   writeFileSync(join(appDir, 'SwgClient.wasm'), wasmBytes);
   writeFileSync(join(appDir, 'SwgClient.mjs'), 'export default async () => ({});\n');
   writeFileSync(
     join(appDir, 'indices.json'),
     JSON.stringify([
       {
-        name: 'stock.tre',
+        name: 'patch_00.tre',
         role: 'stock',
         priority: 0,
         bytes: stockTre.length,
@@ -151,12 +124,12 @@ function makeFixture(t) {
         sha256: sha256(stockTre.subarray(0, 32)),
       },
       {
-        name: 'hd.tre',
-        role: 'hd',   // a row of another version, never served
+        name: 'swgsource_3.0.tre',
+        role: 'source',   // not used for the retail-only index
         priority: 60,
-        bytes: hdTre.length,
+        bytes: sourceTre.length,
         head: 32,
-        sha256: sha256(hdTre.subarray(0, 32)),
+        sha256: sha256(sourceTre.subarray(0, 32)),
       },
     ]),
   );
@@ -202,8 +175,6 @@ function makeFakeDoc(hash = '') {
     ['draw', mkEl('draw')],
     ['graphics', mkEl('graphics')],
     ['terrain-current', mkEl('terrain-current')],
-    ['terrain-hd', mkEl('terrain-hd')],
-    ['materials-hd', mkEl('materials-hd')],
     ['graphics-note', mkEl('graphics-note')],
   ]);
   return {
@@ -237,7 +208,7 @@ test('F5-696: stock.mjs mapStockRestore strips interleaved trailing dots/invisib
   const src = readFileSync(join(REPO_ROOT, 'public/native/stock.mjs'), 'utf8');
   assert.doesNotMatch(src, /\/(?:\\.|[^/\\\r\n])+\/[a-z]*[gy][a-z]*/, 'stock.mjs must not contain /g or /y regexes');
 
-  const dirty = Buffer.from('[NextGen]\nsecret=1\n[ClientGraphics]\nscreenWidth=1024\n', 'latin1');
+  const dirty = Buffer.from('[UnknownSection]\nsecret=1\n[ClientGraphics]\nscreenWidth=1024\n', 'latin1');
   for (const path of [
     'client.cfg',
     'CLIENT.CFG',
@@ -288,7 +259,7 @@ test('F5-696: cross-boundary stock.mjs + native-historical.js deterministic fuzz
     '\xef\xbb\xbf', '\xe2\x80\x8b', '\xe2\x80\x8c', '\xe2\x80\x8d', '\xe2\x81\xa0', '\xc2\x85', '\xc2\xa0',
     '[', ']', '//', '#', ';', '=', '&', '"', "'", '.', '..', '\\', '/', ':',
     'SharedFile', 'ClientGraphics', 'ClientUserInterface', 'ClientAudio', 'ClientTerrain',
-    'NextGen', 'Remaster', 'PostProcessing', 'screenWidth', 'screenHeight', 'windowed',
+    'UnknownSection', 'ThirdParty', 'PostProcessing', 'screenWidth', 'screenHeight', 'windowed',
     'uiScalingFactor', 'searchTree_00_0', 'searchTOC_00_1', 'searchPath', 'maxSearchPriority',
     'farTerrainRadius', 'soundDll', 'audioHost', 'uploadBudget',
     'bottom.tre', 'sku0_client.toc', '1920', '1080', '1.5', 'true', '0', 'evil.tre',
@@ -311,7 +282,7 @@ test('F5-696: cross-boundary stock.mjs + native-historical.js deterministic fuzz
     const inputs = new Map([
       ['client.cfg', cliBuf],
       ['custom.cfg', custBuf],
-      ['remaster_gfx.cfg', remBuf],
+      ['unlisted.cfg', remBuf],
     ]);
     let out;
     try {
@@ -322,8 +293,8 @@ test('F5-696: cross-boundary stock.mjs + native-historical.js deterministic fuzz
     }
     okCount++;
     assert.equal(out.has('custom.cfg'), false);
-    assert.equal(out.has('remaster_gfx.cfg'), false);
-    assert.equal(out.has('nextgen.cfg'), false);
+    assert.equal(out.has('unlisted.cfg'), false);
+    assert.equal(out.has('ignored.cfg'), false);
 
     const outCli = out.get('client.cfg').toString('latin1');
     const outHist = out.get('historical.cfg')?.toString('latin1') ?? '';
@@ -333,8 +304,8 @@ test('F5-696: cross-boundary stock.mjs + native-historical.js deterministic fuzz
       }
     }
     assert.equal(outHist.includes('evil.tre'), false);
-    assert.equal(outHist.includes('NextGen'), false);
-    assert.equal(outHist.includes('Remaster'), false);
+    assert.equal(outHist.includes('UnknownSection'), false);
+    assert.equal(outHist.includes('ThirdParty'), false);
     assert.equal(outHist.includes('..'), false);
 
     const restored = Buffer.from(mapStockRestore('client.cfg. \u200b.', out.get('client.cfg'))).toString('latin1');
@@ -438,13 +409,15 @@ test('F5-696: server.js + native-app.js + native-coverage.js + boot.mjs end-to-e
 
   const cliText = await (await fetch(`${base}/native/cfg/client.cfg`, { headers: { 'X-SWG-Boot': histCfg.bootId } })).text();
   assert.equal(cliText.includes('searchTree'), false);
-  assert.equal(cliText.includes('NextGen'), false);
+  assert.equal(cliText.includes('UnknownSection'), false);
   assert.equal(cliText.includes('screenWidth=1024'), false);
 
   const histText = await (await fetch(`${base}/native/cfg/historical.cfg`, { headers: { 'X-SWG-Boot': histCfg.bootId } })).text();
-  assert.equal(histText.includes('searchTree_00_0=stock.tre'), true);
-  assert.equal(histText.includes('screenWidth=1920'), true);
-  assert.equal(histText.includes('screenHeight=1080'), true);
+  assert.equal(histText.includes('searchTree_00_0=patch_00.tre'), true);
+  assert.equal(histText.includes('screenWidth=3840'), true);
+  assert.equal(histText.includes('screenHeight=2160'), true);
+  assert.equal(histText.includes('screenHeight=1080'), false);
+  assert.equal((await fetch(base + '/native/cfg/unlisted.cfg', { headers: { 'X-SWG-Boot': histCfg.bootId } })).status, 404);
 
   // Superseded boot.mjs returns null silently when a newer boot starts mid-flight.
   const origFetch = globalThis.fetch;

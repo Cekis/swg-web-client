@@ -42,16 +42,16 @@ test('Historical ignores alternate mounts, chained commands, mixed renderer over
     'live.cfg': '[SharedFile]\nsearchTOC_07_7=sku2_client.toc\nsearchTree_00_0=payload.tre\nsearchPath_00_0=other\n',
     'custom.cfg': '[SharedFile]\nsearchTree_00_9=detail.tre\n[ClientGraphics]\nscreenWidth=3000\n',
     'options.cfg': '[ClientGraphics]\nscreenHeight=900&testFlag=1\n[NextGen/Materials]\noverride=1\n',
-    'remaster_gfx.cfg': '[ClientGraphics]\nscreenWidth=3840\n[NextGen]\nshader=other\n',
-    'nextgen.cfg': '[Display]\nshader=other',
+    'unlisted.cfg': '[ClientGraphics]\nscreenWidth=3840\n[NextGen]\nshader=other\n',
+    'ignored.cfg': '[Display]\nshader=other',
   });
-  assert.ok(!result.has('custom.cfg') && !result.has('nextgen.cfg') && !result.has('remaster_gfx.cfg'));
+  assert.ok(!result.has('custom.cfg') && !result.has('ignored.cfg') && !result.has('unlisted.cfg'));
   const body = [...result.values()].join('\n');
   assert.doesNotMatch(body, /testFlag|\.tre|searchPath|_07_7|nextgen|other|override|screenWidth|screenHeight/i);
   assert.match(body, /searchTOC_02_5=sku2_client.toc/);
 });
 
-test('mixed login files cannot add a second search order or enable HD water', () => {
+test('mixed login files cannot add a second search order or enable EXTRA water', () => {
   const login = '[ClientGame]\nloginServerAddress0=127.0.0.1\nlabel="A&B"\n';
   const endpoint = '[LoginServer]\nport=44453\n';
   const inputs = {
@@ -80,11 +80,11 @@ test('unmodified login bytes survive including quoted punctuation and CRLF', () 
 test('only an entire validated display section supplies a single screen and UI override', () => {
   const display = '[ClientGraphics]\nscreenWidth=3840\nscreenHeight=2160\nwindowed=0\n[ClientUserInterface]\nuiScalingFactor=2.0\n';
   const original = '[ClientGraphics]\nscreenWidth=1600\nscreenHeight=900\nwindowed=1\nuseHardwareMouseCursor=0\n';
-  const valid = files({ 'options.cfg': original, 'remaster_gfx.cfg': display });
+  const valid = files({ 'options.cfg': original, 'custom.cfg': display });
   assert.ok(String(valid.get('historical.cfg')).endsWith(display));
   assert.equal(String(valid.get('options.cfg')), '[ClientGraphics]\nuseHardwareMouseCursor=0\n');
   for (const bad of ['uiScalingFactor=1', 'unknown=1', '.include "more.cfg"', '[ClientGraphics]\nwindowed=1&testFlag=1']) {
-    const result = files({ 'options.cfg': original, 'remaster_gfx.cfg': display + bad });
+    const result = files({ 'options.cfg': original, 'custom.cfg': display + bad });
     assert.equal(String(result.get('options.cfg')), original);
     assert.doesNotMatch(String(result.get('historical.cfg')), /screenWidth|uiScalingFactor/);
   }
@@ -96,7 +96,7 @@ test('the generated launch file is exclusive to Historical and must match the ar
   checkLaunch(c);
   assert.throws(() => checkLaunch({ ...c, args: ['--'] }), /selection/);
   assert.throws(() => checkLaunch({ ...c, cfgs: [] }), /selection/);
-  assert.throws(() => checkLaunch({ ...c, profileNamespace: 'swg-v1-hd-123456789abc', edition: 'source' }), /selection/);
+  assert.throws(() => checkLaunch({ ...c, profileNamespace: 'swg-v1-source-123456789abc', edition: 'source' }), /selection/);
 });
 
 test('legacy mounts require an explicit SKU and the pinned type and priority', () => {

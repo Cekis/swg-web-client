@@ -14,7 +14,6 @@
 #endif
 #include "sharedFile/ConfigSharedFile.h"
 #ifdef __EMSCRIPTEN__
-#include "sharedFile/FileEdition.h"
 #include "sharedFile/FileStreamer.h"
 #endif
 #include "sharedFile/Iff.h"
@@ -73,7 +72,7 @@ namespace AsynchronousLoaderNamespace
 	struct FileRecord
 	{
 	public:
-		int8          alreadyCached;     // one bit per edition, see cachedBit()
+		int8          alreadyCached;     // separate bits for immediate and deferred requests
 		const int8    extensionFunctionsIndex;
 		const char    fileName[2];
 
@@ -124,7 +123,6 @@ namespace AsynchronousLoaderNamespace
 		void                           *data;
 		CachedFiles                    *cachedFiles;
 #ifdef __EMSCRIPTEN__
-		FileEdition::Type               edition;    // of the object that asked: read and create it with these files
 		double                          completedAt;
 		float                           urgency;
 		float                           reach;      // see AsynchronousLoader::setDistanceFunction
@@ -150,7 +148,7 @@ namespace AsynchronousLoaderNamespace
 	NamedRecords                                ms_namedRecords;       // loader thread only, until it has exited
 	std::vector<char *>                         ms_addedRecords;
 	// what the shaders read for patient requests name: a request that shares one needs these too, and doesn't read it
-	typedef std::map<std::pair<FileRecord *, int>, std::vector<FileRecord *> > NamedFiles;
+	typedef std::map<FileRecord *, std::vector<FileRecord *> > NamedFiles;
 	NamedFiles                                  ms_namedFiles;         // loader thread only, until it has exited
 	bool                                        ms_loadNamedFiles = false;
 	bool                                        ms_unpackFiles = false;
@@ -183,7 +181,7 @@ namespace AsynchronousLoaderNamespace
 	void                                        addRecords(std::vector<FileRecord *> const &from, std::vector<FileRecord *> &to);
 	void                                        noteSharedFile(Request *request, FileRecord *fileRecord);
 	bool                                        findSharedFiles(Request *request, std::vector<FileRecord *> &records);
-	CachedFile *findCachedFile(FileRecord const *fileRecord, FileEdition::Type edition, bool shared, bool &aside);
+	CachedFile *findCachedFile(FileRecord const *fileRecord, bool shared, bool &aside);
 	void                                        getSharedFiles(Request *request);
 	void                                        passSharedFiles(Request *request);
 
@@ -208,7 +206,6 @@ namespace AsynchronousLoaderNamespace
 		FileRecord *fileRecord;
 		void const *resource;    // in memory already, with a reference for this request
 		int         bytes;       // on their way
-		FileEdition::Type edition;
 	};
 	typedef std::vector<Ahead> AheadList;
 	int const                                   cms_prefetchBytes = 16 * 1024 * 1024;     // start nothing more above this
@@ -571,14 +568,14 @@ bool AsynchronousLoaderNamespace::findSharedFiles(Request * const request, std::
 // Call with ms_mutex held: of the patient requests that are read, one that holds this file, or one that noted it. A holder
 // whose file is still being unpacked needs no waiting for: it was read before those that noted it, so it is completed first.
 
-AsynchronousLoaderNamespace::CachedFile *AsynchronousLoaderNamespace::findCachedFile(FileRecord const * const fileRecord, FileEdition::Type const edition, bool const shared, bool &aside)
+AsynchronousLoaderNamespace::CachedFile *AsynchronousLoaderNamespace::findCachedFile(FileRecord const * const fileRecord, bool const shared, bool &aside)
 {
 	for (int list = 0; list < 3; ++list)
 	{
 		aside = list == 0;
 		Requests &requests = aside ? ms_patientRequests : list == 1 ? ms_completedRequests : ms_unpackingRequests;
 		for (Requests::iterator i = requests.begin(); i != requests.end(); ++i)
-			if ((*i)->wasPatient && (*i)->cachedFiles && (*i)->edition == edition && (!shared || (*i)->callback))
+			if ((*i)->wasPatient && (*i)->cachedFiles && (!shared || (*i)->callback))
 				for (CachedFiles::iterator j = (*i)->cachedFiles->begin(); j != (*i)->cachedFiles->end(); ++j)
 					if (j->fileRecord == fileRecord && j->shared == shared && (shared ? !j->resource : j->file != NULL))
 						return &*j;
@@ -603,7 +600,7 @@ void AsynchronousLoaderNamespace::getSharedFiles(Request * const request)
 
 			ms_mutex.enter();
 				bool aside;
-				if (CachedFile * const holder = findCachedFile(i->fileRecord, request->edition, false, aside))
+				if (CachedFile * const holder = findCachedFile(i->fileRecord, false, aside))
 				{
 					if (aside)
 						ms_patientBytes -= bytesOf(*holder);
@@ -622,12 +619,11 @@ void AsynchronousLoaderNamespace::passSharedFiles(Request * const request)
 	if (!request->wasPatient || !request->cachedFiles)
 		return;
 
-	FileEdition::Scope const edition(request->edition);
 	for (CachedFiles::iterator i = request->cachedFiles->begin(); i != request->cachedFiles->end(); ++i)
 	{
 		ms_mutex.enter();
 			bool aside;
-			CachedFile *other = findCachedFile(i->fileRecord, request->edition, true, aside);
+			CachedFile *other = findCachedFile(i->fileRecord, true, aside);
 			if (other && i->file)
 			{
 				if (aside)
@@ -659,7 +655,6 @@ bool AsynchronousLoaderNamespace::createNextResource(Request * const request)
 		if (!i->file || i->resource || !createFunction)
 			continue;
 
-		FileEdition::Scope const edition(request->edition);
 		int const bytes = i->file->isZlibCompressed() ? i->file->getZlibCompressedLength() : i->file->length();
 		TreeFile::addCachedFile(i->fileRecord->fileName, i->file);
 		i->file = NULL;
@@ -899,7 +894,7 @@ void AsynchronousLoaderNamespace::addNamedFiles(byte const * const data, int con
 
 void AsynchronousLoaderNamespace::prefetchNextFiles(Request const * const request, std::vector<FileRecord *> const &records, size_t const current, AheadList &ahead)
 {
-	Ahead const nothing = { NULL, NULL, 0, request->edition };
+	Ahead const nothing = { NULL, NULL, 0 };
 	if (ahead.size() <= current)
 		ahead.resize(current + 1, nothing);
 
@@ -935,7 +930,6 @@ void AsynchronousLoaderNamespace::prefetchNextFiles(Request const * const reques
 			{
 				Ahead next = nothing;
 				next.fileRecord = ms_pendingRequests[i]->fileRecordList->front();
-				next.edition = ms_pendingRequests[i]->edition;
 				first.push_back(next);
 			}
 	ms_mutex.leave();
@@ -945,16 +939,15 @@ void AsynchronousLoaderNamespace::prefetchNextFiles(Request const * const reques
 	{
 		Ahead &next = first[kept];
 		size_t i = 0;
-		while (i < ms_firstFiles.size() && (ms_firstFiles[i].fileRecord != next.fileRecord || ms_firstFiles[i].edition != next.edition))
+		while (i < ms_firstFiles.size() && ms_firstFiles[i].fileRecord != next.fileRecord)
 			++i;
 		if (i < ms_firstFiles.size())
 			next.bytes = ms_firstFiles[i].bytes;
 		else if (bytes >= cms_prefetchBytes)
 			break;
-		else if (!(next.fileRecord->alreadyCached & (1 << next.edition)) && !ms_extensionFunctionsList[next.fileRecord->extensionFunctionsIndex].fetchFunction)
+		else if (!(next.fileRecord->alreadyCached & 1) && !ms_extensionFunctionsList[next.fileRecord->extensionFunctionsIndex].fetchFunction)
 		{
 			// with the files of the one that asked, not of the request that is read now
-			FileEdition::Scope const edition(next.edition);
 			next.bytes = TreeFile::prefetch(next.fileRecord->fileName);
 		}
 		if (next.bytes < 0)
@@ -1102,7 +1095,6 @@ void AsynchronousLoaderNamespace::remove()
 	request->data = NULL;
 	request->cachedFiles = NULL;
 #ifdef __EMSCRIPTEN__
-	request->edition = FileEdition::Original;
 	request->haste = Request::H_now;
 	request->wasPatient = false;
 	request->unpackJobs = NULL;
@@ -1320,7 +1312,6 @@ void AsynchronousLoader::add(const char *fileName, Callback callback, void *data
 		request->data = data;
 		request->cachedFiles = NULL;
 #ifdef __EMSCRIPTEN__
-		request->edition = FileEdition::getCurrent();
 		request->urgency = -1.0f;
 		request->reach = -1.0f;
 		request->haste = ms_patient ? Request::H_patient : Request::H_now;
@@ -1483,12 +1474,12 @@ void AsynchronousLoader::bindCreateFunction(const char *extension, FetchFunction
 
 // ----------------------------------------------------------------------
 
-// A file that waits in a finished load of one edition is no use to a load of the other: its bytes may differ.
+// Cache deferred work separately so it never blocks a foreground request.
 
 int8 AsynchronousLoaderNamespace::cachedBit(Request const * const request)
 {
 #ifdef __EMSCRIPTEN__
-	return static_cast<int8>(1 << (request->edition + (request->wasPatient ? 2 : 0)));
+	return request->wasPatient ? 2 : 1;
 #else
 	UNREF(request);
 	return 1;
@@ -1569,7 +1560,6 @@ void AsynchronousLoaderNamespace::threadRoutine()
 		{
 			// load all the resource
 #ifdef __EMSCRIPTEN__
-			FileEdition::Scope const edition(request->edition);
 			std::vector<FileRecord *> records(fileRecordList->begin(), fileRecordList->end());
 			AheadList ahead;
 			for (size_t j = 0; ; ++j)
@@ -1644,7 +1634,7 @@ void AsynchronousLoaderNamespace::threadRoutine()
 									request->reach = reachOfMesh(data, length);
 								if (namesFiles && request->wasPatient && strcmp(extension, "sht") == 0)
 								{
-									std::vector<FileRecord *> &named = ms_namedFiles[std::make_pair(fileRecord, static_cast<int>(request->edition))];
+									std::vector<FileRecord *> &named = ms_namedFiles[fileRecord];
 									named.clear();
 									addNamedFiles(data, length, named);
 									addRecords(named, records);
@@ -1717,7 +1707,7 @@ void AsynchronousLoaderNamespace::threadRoutine()
 				else if (request->wasPatient)
 				{
 					noteSharedFile(request, fileRecord);
-					NamedFiles::const_iterator const named = ms_namedFiles.find(std::make_pair(fileRecord, static_cast<int>(request->edition)));
+					NamedFiles::const_iterator const named = ms_namedFiles.find(fileRecord);
 					if (named != ms_namedFiles.end())
 						addRecords(named->second, records);
 				}
@@ -1852,7 +1842,6 @@ void AsynchronousLoader::processCallbacks()
 			{
 #ifdef __EMSCRIPTEN__
 				// until the files are cleared from the cache
-				FileEdition::Scope const edition(request->edition);
 				JobTrace::Scope const trace("game takes loaded", request->fileRecordList && !request->fileRecordList->empty() ? request->fileRecordList->front()->fileName : 0, true);
 				getSharedFiles(request);
 #endif

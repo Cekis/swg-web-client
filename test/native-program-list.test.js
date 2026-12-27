@@ -22,8 +22,7 @@ struct I { std::vector<Web::Pass*> *m_pass; };
 int main() {
   Web::Pass a{1}, b{2}; std::vector<Web::Pass*> v{&a, &b}; I i{&v}; std::vector<Web::Pair> passes;
   ${fill[0]}
-  Web::Pair const d;
   printf("%d %d %d\\n", int(passes.size()), passes[0].p == &a, passes[1].p == &b);
-  for (auto &x : passes) printf("%llu %u %d %d\\n", x.reads, x.id, x.attempted, x.ground == d.ground);
+  for (auto &x : passes) printf("%llu %u %d %d\\n", x.reads, x.id, x.attempted, !x.cloud);
 }`), ['2 1 1', '1 0 0 1', '1 0 0 1']);
 });

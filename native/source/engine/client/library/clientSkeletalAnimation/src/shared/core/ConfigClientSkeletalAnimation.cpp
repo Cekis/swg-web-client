@@ -11,7 +11,6 @@
 #include "clientSkeletalAnimation/AnimationCompressor.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFoundation/ConfigFile.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 
 #include <cstdlib>
 
@@ -71,7 +70,6 @@ namespace
 	float s_blendTime;
 	bool  s_blendMovingStateChange;
 	bool  s_skipDropsWaitingLoop;
-	bool  s_replaceMissingBones;
 }
 
 // ======================================================================
@@ -140,7 +138,7 @@ void ConfigClientSkeletalAnimation::install()
 	KEY_BOOL      (logSameTrackTrumping, false);
 	REGISTER_FLAG (logSameTrackTrumping);
 
-	ConfigFileEdition::read([] { KEY_BOOL(lodManagerEnable, true); });
+	KEY_BOOL      (lodManagerEnable, true);
 	KEY_FLOAT     (lodManagerFirstLodCount, 2.5f);
 	KEY_INT       (lodManagerEveryOtherFrameSkinningCharacterCount, 10);
 	KEY_INT       (lodManagerHardSkinningCharacterCount, 5);
@@ -159,7 +157,6 @@ void ConfigClientSkeletalAnimation::install()
 	KEY_FLOAT     (blendTime, 0.25f);
 	KEY_BOOL      (blendMovingStateChange, true);
 	KEY_BOOL      (skipDropsWaitingLoop, true);
-	KEY_BOOL      (replaceMissingBones, true);
 
 	// A test may change these two while the game runs.  Both are read only when a change of state is asked for: a blend that
 	// waits or runs goes on as it began, the next change goes the other way.
@@ -433,13 +430,6 @@ bool ConfigClientSkeletalAnimation::getWarningTooManyLods()
 bool ConfigClientSkeletalAnimation::getBlendMovingStateChange()
 {
 	return s_blendMovingStateChange;
-}
-
-// ----------------------------------------------------------------------
-
-bool ConfigClientSkeletalAnimation::getReplaceMissingBones()
-{
-	return s_replaceMissingBones;
 }
 
 // ----------------------------------------------------------------------

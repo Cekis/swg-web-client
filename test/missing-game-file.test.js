@@ -82,6 +82,11 @@ test('an index that the game can do without is skipped, as the game does', t => 
   assert.deepEqual(missing(t, { ...files, 'sku1_client.toc': toc(['data_01.tre'], names, true) }), [], 'another index has it, compressed');
   assert.deepEqual(missing(t, { ...files, ['Datatables/Manifest/skufree.iff']: 'x' }), [], 'it lies unpacked in the folder');
   assert.deepEqual(missing(t, { ...files, 'client.cfg': files['client.cfg'] + 'searchPath_00_9=own\n', ['own/' + START_TABLE]: 'x' }), [], 'it lies unpacked in a named folder');
+  for (const priority of [7, 21]) {
+    const path = 'searchPath_00_' + priority + '=own';
+    assert.deepEqual(missing(t, { ...files, 'client.cfg': files['client.cfg'] + path + '\n', ['own/' + START_TABLE]: 'x' }),
+      ['sku0_client.toc'], 'an inactive loose search path cannot supply the startup table');
+  }
   assert.deepEqual(missing(t, { ...files, 'client.cfg': cfg('maxSearchPriority=5', 'searchTOC_00_9=sku0_client.toc', 'searchTree_00_1=server.tre') }), [], 'the game never looks at that line');
 });
 

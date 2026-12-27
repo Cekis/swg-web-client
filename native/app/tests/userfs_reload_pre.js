@@ -1,7 +1,7 @@
 // userfs_reload_test page side (node): a page load. IndexedDB is an in-memory mock whose databases are loaded from and
 // saved to $SWG_IDB_FILE (v8 serialization) after every committed transaction, so a second process is a page reload of
 // the same origin: a new module instance over the same IndexedDB. The folder is attached at /swg as the fork's
-// boot.mjs stageProfile does (cfg inputs, ignoredRootNames = every input but nextgen.cfg), then chdir('/swg'), then main.
+// boot.mjs does. Root configuration files come from this launch only, then chdir('/swg') and run main.
 if (typeof ENVIRONMENT_IS_PTHREAD === 'undefined' || !ENVIRONMENT_IS_PTHREAD) {
   const fs = require('fs'), v8 = require('v8'), file = process.env.SWG_IDB_FILE;
   const dbs = file && fs.existsSync(file) ? v8.deserialize(fs.readFileSync(file)) : new Map();
@@ -33,11 +33,10 @@ if (typeof ENVIRONMENT_IS_PTHREAD === 'undefined' || !ENVIRONMENT_IS_PTHREAD) {
       return req;
     },
   };
-  const inputs = [['client.cfg', new TextEncoder().encode('[SharedFile]\n')], ['nextgen.cfg', new TextEncoder().encode('[NextGen]\n')]];
+  const inputs = [['client.cfg', new TextEncoder().encode('[SharedFile]\n')]];
   Module.preRun = (Module.preRun || []).concat([() => {
     addRunDependency('userfs');
-    Module.SWGUSERFS.attach({ mountpoint: '/swg', namespace: 'swg-v1-hd-reload-test', inputs,
-                              ignoredRootNames: inputs.map(([k]) => k).filter(k => k !== 'nextgen.cfg') })
+    Module.SWGUSERFS.attach({ mountpoint: '/swg', namespace: 'swg-v1-source-0123456789ab', inputs, ignoreRootConfigs: true })
       .then(r => { FS.chdir('/swg'); console.log('[userfs] attached ' + JSON.stringify(r)); removeRunDependency('userfs'); },
             e => { console.error('[userfs] attach failed', e); throw e; });
   }]);

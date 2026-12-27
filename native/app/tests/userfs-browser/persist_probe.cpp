@@ -1,6 +1,6 @@
 // persist_probe (worker): the client's own write/read code across a real page reload.
 // argv[1] == "write": OptionManager-style Iff::write of local_machine_options.iff, a profiles/ settings file via
-// Os::writeFile, a screenshot-named file via fopen, and a rewrite of the staged nextgen.cfg (as SwgCuiOpt does).
+// Os::writeFile, a screenshot-named file via fopen, and stale root configuration files from a previous launch.
 // Otherwise: read them back through TreeFile (SearchAbsolute -> OsFile) and print one JSON line.
 #include "sharedFoundation/FirstSharedFoundation.h"
 #include "sharedFoundation/ExitChain.h"
@@ -51,7 +51,8 @@ int main(int argc, char **argv)
 		ok = Os::createDirectories("screenshots/") && ok;
 		FILE *const f = fopen("./screenshots/screenShot0001.tga", "wb");
 		ok = f && fwrite("TGA-BYTES", 1, 9, f) == 9 && fclose(f) == 0 && ok;
-		ok = Os::writeFile("nextgen.cfg", "[NextGen]\nclient=1\n", 19) && ok;
+		ok = Os::writeFile("OPTIONS.CFG", "stale", 5) && ok;
+		ok = Os::writeFile("Options.INC", "stale", 5) && ok;
 		printf("PROBE {\"phase\":\"write\",\"ok\":%s}\n", ok ? "true" : "false");
 		return ok ? 0 : 1;
 	}
@@ -71,8 +72,10 @@ int main(int argc, char **argv)
 		}
 	}
 	std::string const uis = slurp("PROFILES/acct/galaxy/1234567.UIS"), shot = slurp("screenshots/screenshot0001.tga");
-	std::string ng = slurp("nextgen.cfg");
-	for (char &c : ng) if (c == '\n') c = '|';
-	printf("PROBE {\"phase\":\"read\",\"options\":%d,\"key\":\"%s\",\"uis\":\"%s\",\"shot\":\"%s\",\"nextgen\":\"%s\"}\n", value, key, uis.c_str(), shot.c_str(), ng.c_str());
+	std::string const settings = slurp("options.cfg");
+	int width = 0;
+	sscanf(settings.c_str(), "[ClientGraphics]\nscreenWidth=%d", &width);
+	printf("PROBE {\"phase\":\"read\",\"options\":%d,\"key\":\"%s\",\"uis\":\"%s\",\"shot\":\"%s\",\"width\":%d,\"stale\":%s}\n",
+	       value, key, uis.c_str(), shot.c_str(), width, TreeFile::exists("options.inc") ? "true" : "false");
 	return 0;
 }

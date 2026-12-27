@@ -51,10 +51,10 @@ function readJsonLines(path) {
 
 function makeIndexPins() {
   const stock = Buffer.alloc(64, 1);
-  const hd = Buffer.alloc(64, 2);
+  const source = Buffer.alloc(64, 2);
   return [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: stock.length, head: stock.length, sha256: sha256(stock), indexHash: null },
-    { name: 'hd_patch.toc', role: 'source', priority: 10, bytes: hd.length, head: hd.length, sha256: sha256(hd), indexHash: null },
+    { name: 'starlance_patch_17.tre', role: 'source', priority: 10, bytes: source.length, head: source.length, sha256: sha256(source), indexHash: null },
   ];
 }
 
@@ -182,8 +182,8 @@ test('CLI writes valid scorecard JSON, appends history.jsonl, and prints summary
   assert.equal(typeof scorecard.gates.tests.durationMs, 'number');
 
   assert.equal(scorecard.gates.nativeProbe.ok, true);
-  for (const gate of ['archiveRange', 'otherProfile', 'retiredBoot', 'otherManifest', 'retiredRange', 'mounts',
-    'noExtraConfig', 'restored']) {
+  for (const gate of ['classicManifest', 'archiveRange', 'includedConfig', 'includedMounts', 'otherProfile', 'retiredBoot',
+    'otherManifest', 'retiredRange', 'mounts', 'noExtraConfig', 'noExtraArchive', 'restored']) {
     assert.equal(scorecard.gates.nativeProbe.checks[gate], true, gate);
   }
   for (const [k, v] of Object.entries(scorecard.gates.nativeProbe.checks)) {

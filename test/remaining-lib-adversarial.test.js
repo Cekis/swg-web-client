@@ -249,7 +249,7 @@ test('indexToc ignores entries with unknown compression methods', () => {
   assert.equal(zEntries.size, 1);
 });
 
-test('Assets in HD mode refuses to follow symlinked loose files outside client/data roots', t => {
+test('Assets in EXTRA mode refuses to follow symlinked loose files outside client/data roots', t => {
   const root = withTempDir(t, 'f5-356-assets-');
   const client = join(root, 'client');
   const data = join(root, 'data');
@@ -260,7 +260,7 @@ test('Assets in HD mode refuses to follow symlinked loose files outside client/d
   symlinkSync(secret, join(client, 'string', 'en', 'leak.stf'));
   symlinkSync(secret, join(data, 'string', 'en', 'leak2.stf'));
 
-  const assets = new Assets(data, client, 'hd');
+  const assets = new Assets(data, client, 'extra');
   assert.equal(assets.file('string/en/leak.stf'), undefined, 'symlinked client loose file must be rejected');
   assert.equal(assets.file('string/en/leak2.stf'), undefined, 'symlinked clientdata loose file must be rejected');
 });

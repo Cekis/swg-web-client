@@ -12,8 +12,7 @@ const relaySockets = [];
 const orig = dgram.createSocket;
 dgram.createSocket = (...a) => { const s = orig(...a); s.on('listening', () => relaySockets.push(s.address().port)); return s; };
 syncBuiltinESMExports();
-const live = process.env.SWG_WEB_CLIENT_LIVE || '${SWG_LAB}/source/swg-web-client-live';
-const { attachUdpRelay } = await import(live + '/lib/udp-relay.js');
+const { attachUdpRelay } = await import('../../../../lib/udp-relay.js');
 // (kept patched: the relay creates its sockets at each WebSocket upgrade)
 
 const [prog, mode, nArg] = process.argv.slice(2);

@@ -99,7 +99,6 @@ namespace ClientTerrainSorterNamespace
 }
 using namespace ClientTerrainSorterNamespace;
 
-extern bool akhdReflectingWater;
 namespace TerrainPack42
 {
     typedef ClientProceduralTerrainAppearance::ShaderSet::Primitive Primitive;
@@ -152,10 +151,10 @@ namespace TerrainPack42
             return;
         if (!started)
         {
-            std::fprintf(out,"frame\tmirror\tenabled\tqueued\tdescriptors\tlanes\tbatches\tprepared\tpacked\tfallback\tvertices\tindices\tbytes\n");
+            std::fprintf(out,"frame\tenabled\tqueued\tdescriptors\tlanes\tbatches\tprepared\tpacked\tfallback\tvertices\tindices\tbytes\n");
             started = true;
         }
-        std::fprintf(out,"%d\t%d\t%d\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\n",f,int(akhdReflectingWater),int(enabled),
+        std::fprintf(out,"%d\t%d\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\n",f,int(enabled),
             c.queued,c.descriptors,c.lanes,c.batches,c.prepared,c.packed,c.fallback,c.vertices,c.indices,c.bytes);
         std::fclose(out);
     }
@@ -176,9 +175,8 @@ namespace TerrainPack42
     }
 
     // Copy only live data. This does not read GPU memory, cache a vertex or
-    // depend on prior mirror or player visibility. Preserve material UV0 for
-    // world-aligned detail and unshifted UV0 for cloud/lot overlays.
-    template<int Sets> static bool pack(unsigned char *dest, Primitive const *p, Shader const *shader)
+    // All passes use the original tile UV0 regardless of earlier visibility.
+    template<int Sets> static bool pack(unsigned char *dest, Primitive const *p)
     {
         UV const *layers[4] = { 0,0,0,0 };
         for (int k=1; k<Sets; ++k)
@@ -196,7 +194,6 @@ namespace TerrainPack42
         {
             VertexIndirectionData const &v = constructionIndirectionArray[j];
             UV uv = {v.u*scale,v.v*scale};
-            p->offsetMaterialUv(shader,j,uv.u,uv.v);
             std::memcpy(dest,positions+j,12);
             std::memcpy(dest+12,normals+j,12);
             std::memcpy(dest+24,colors+j,4);
@@ -208,14 +205,14 @@ namespace TerrainPack42
         return true;
     }
 
-    static bool write(int n,unsigned char *dst,Primitive const *p,Shader const *shader)
+    static bool write(int n,unsigned char *dst,Primitive const *p)
     {
         switch(n)
         {
-        case 1: return pack<1>(dst,p,shader);
-        case 2: return pack<2>(dst,p,shader);
-        case 3: return pack<3>(dst,p,shader);
-        case 4: return pack<4>(dst,p,shader);
+        case 1: return pack<1>(dst,p);
+        case 2: return pack<2>(dst,p);
+        case 3: return pack<3>(dst,p);
+        case 4: return pack<4>(dst,p);
         default:return false;
         }
     }
@@ -462,7 +459,7 @@ void ClientTerrainSorter::PrimitiveNode::prepareToDraw () const
 			{
 				const ClientProceduralTerrainAppearance::ShaderSet::Primitive* const primitive = (*primitiveList) [i];
 
-                if (packed && TerrainPack42::write(sets,static_cast<unsigned char *>(vi.getDataPointer()),primitive,m_shader))
+                if (packed && TerrainPack42::write(sets,static_cast<unsigned char *>(vi.getDataPointer()),primitive))
                 {
                     vi+=9;
                     if (TerrainPack42::trace)
@@ -488,10 +485,7 @@ void ClientTerrainSorter::PrimitiveNode::prepareToDraw () const
 							vi.setColor0(colorList[j]);
 
 							int uvset = 0;
-							float materialU = vid.u * uvScale;
-							float materialV = vid.v * uvScale;
-							primitive->offsetMaterialUv(m_shader, j, materialU, materialV);
-							vi.setTextureCoordinates(uvset++, materialU, materialV);
+							vi.setTextureCoordinates(uvset++, vid.u * uvScale, vid.v * uvScale);
 
 							int const numberOfTextureCoordinateSets = vertexBufferFormat.getNumberOfTextureCoordinateSets();
 							for (int k = 1; k < numberOfTextureCoordinateSets; ++k)

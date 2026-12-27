@@ -84,8 +84,6 @@
 
 #include "Resource.h"
 
-#include "NextGenConfig/NextGenConfig.h"
-
 #include "sharedGame/PlatformFeatureBits.h"
 
 #include <dinput.h>
@@ -116,141 +114,6 @@ extern "C"
 
 namespace ClientMainNamespace
 {
-	char const * const kNextGenConfigFileName = "nextgen.cfg";
-	float const        kNextGenConfigPollIntervalSeconds = 0.5f;
-
-	swg::nextgen::config::NextGenConfigWatcher s_nextGenConfigWatcher;
-
-	void applyNextGenStockSafeDefaults(swg::nextgen::config::NextGenConfig & cfg)
-	{
-		swg::nextgen::config::NextGenConfigLoader::setDefaults(cfg);
-		cfg.schemaVersion = swg::nextgen::config::NEXTGEN_CONFIG_SCHEMA_VERSION;
-		cfg.presetName = "stock_safe";
-
-		cfg.renderer.mode = swg::nextgen::config::RENDERER_GL07_D3D9EX;
-		cfg.renderer.uiScalingFactor = 1.0f;
-		cfg.renderer.enableHardwareInstancing = false;
-		cfg.renderer.dynamicVertexBufferSizeMB = 32;
-		cfg.renderer.anisotropyLevel = 4;
-
-		cfg.post.enableHdr = false;
-		cfg.post.tonemapOperator = swg::nextgen::config::TONEMAP_NONE;
-		cfg.post.exposureEV = 0.0f;
-		cfg.post.autoExposure = false;
-		cfg.post.enableBloom = false;
-		cfg.post.bloomIntensity = 0.0f;
-		cfg.post.bloomThreshold = 1.0f;
-		cfg.post.bloomKnee = 0.5f;
-		cfg.post.anamorphic = false;
-		cfg.post.lutTexture.clear();
-		cfg.post.aaMode = swg::nextgen::config::AA_OFF;
-		cfg.post.enableDof = false;
-		cfg.post.dofFocusDist = 20.0f;
-		cfg.post.dofFStop = 2.8f;
-		cfg.post.enableCas = false;
-		cfg.post.casStrength = 0.0f;
-		cfg.post.vignetteStrength = 0.0f;
-		cfg.post.whiteBalanceKelvin = 6500.0f;
-		cfg.post.filmGrain = 0.0f;
-		cfg.post.chromaticAberration = 0.0f;
-
-		cfg.shadowsAo.shadowMode = swg::nextgen::config::SHADOW_CLASSIC;
-		cfg.shadowsAo.shadowAtlasSize = 1024;
-		cfg.shadowsAo.csmCascadeCount = 1;
-		cfg.shadowsAo.csmMaxDistance = 100.0f;
-		cfg.shadowsAo.pcss = false;
-		cfg.shadowsAo.contactShadows = false;
-		cfg.shadowsAo.cloudShadows = false;
-		cfg.shadowsAo.aoMode = swg::nextgen::config::AO_OFF;
-		cfg.shadowsAo.aoIntensity = 0.0f;
-		cfg.shadowsAo.aoRadius = 0.5f;
-
-		cfg.envWater.ssrMode = swg::nextgen::config::SSR_OFF;
-		cfg.envWater.boxProjectedProbes = false;
-		cfg.envWater.planarWaterReflections = false;
-		cfg.envWater.physicalSky = false;
-		cfg.envWater.volumetricFog = false;
-		cfg.envWater.godRays = false;
-		cfg.envWater.gerstnerWaves = false;
-		cfg.envWater.waterCaustics = false;
-		cfg.envWater.waterRefraction = false;
-		cfg.envWater.wetness = false;
-		cfg.envWater.snowAccumulation = false;
-		cfg.envWater.enableFoliageWind = false;
-		cfg.envWater.enableProjectedDecals = false;
-
-		cfg.audioAnim.audioBackend = swg::nextgen::config::AUDIO_LEGACY;
-		cfg.audioAnim.hrtf = false;
-		cfg.audioAnim.convolutionReverb = false;
-		cfg.audioAnim.doppler = false;
-		cfg.audioAnim.footIk = false;
-		cfg.audioAnim.secondaryMotion = false;
-		cfg.audioAnim.cpuCloth = false;
-		cfg.audioAnim.cosmeticRagdoll = false;
-		cfg.audioAnim.dynamicMorphs = false;
-		cfg.audioAnim.eyeSkinShaders = false;
-
-		cfg.gameFeel.traumaShake = false;
-		cfg.gameFeel.traumaShakeIntensity = 0.0f;
-		cfg.gameFeel.cameraLag = false;
-		cfg.gameFeel.cameraLookAhead = false;
-		cfg.gameFeel.cosmeticHitStop = false;
-		cfg.gameFeel.xinputRumble = false;
-
-		cfg.gl08.clusteredLighting = false;
-		cfg.gl08.volumetricClouds = false;
-		cfg.gl08.froxelFog = false;
-		cfg.gl08.fftOcean = false;
-		cfg.gl08.rtShadows = false;
-		cfg.gl08.rtReflections = false;
-		cfg.gl08.ddgi = false;
-		cfg.gl08.nrd = false;
-		cfg.gl08.frameGen = swg::nextgen::config::FRAMEGEN_OFF;
-	}
-
-	void onNextGenConfigReloaded(swg::nextgen::config::NextGenConfig const & config, uint32_t const dirtyFlags, void *)
-	{
-		REPORT_LOG(true, ("NextGenConfig: active preset=\"%s\" renderer=%s dirty=0x%08x reloads=%u\n",
-			config.presetName.c_str(),
-			swg::nextgen::config::rendererModeToString(config.renderer.mode),
-			static_cast<unsigned int>(dirtyFlags),
-			static_cast<unsigned int>(s_nextGenConfigWatcher.getReloadCount())));
-	}
-
-	void installNextGenConfig()
-	{
-		swg::nextgen::config::NextGenConfig stockSafe;
-		applyNextGenStockSafeDefaults(stockSafe);
-
-		s_nextGenConfigWatcher.clearListeners();
-		IGNORE_RETURN(s_nextGenConfigWatcher.addListener(&onNextGenConfigReloaded, 0));
-
-		// Always watch nextgen.cfg; never read or write user.cfg.
-		swg::nextgen::config::LoadReport initialReport;
-		if (!s_nextGenConfigWatcher.attach(kNextGenConfigFileName, &initialReport))
-		{
-			IGNORE_RETURN(s_nextGenConfigWatcher.applyInMemory(stockSafe, 0));
-			REPORT_LOG(true, ("NextGenConfig: \"%s\" not loaded; using stock_safe defaults (watching for live-reload)\n", kNextGenConfigFileName));
-		}
-	}
-
-	void removeNextGenConfig()
-	{
-		s_nextGenConfigWatcher.clearListeners();
-		s_nextGenConfigWatcher.detach();
-	}
-
-	void updateCuiAndNextGenConfig(float const elapsedTime)
-	{
-#if defined(__EMSCRIPTEN__)
-		// Browser build: no poll. Its stat waits for the page's main thread twice a second, and a reload has no effect
-		// but one console line (onNextGenConfigReloaded). The options page reads nextgen.cfg itself (SwgCuiOpt.cpp).
-#else
-		IGNORE_RETURN(s_nextGenConfigWatcher.poll(elapsedTime, kNextGenConfigPollIntervalSeconds, 0));
-#endif
-		SwgCuiManager::update(elapsedTime);
-	}
-
 #if defined(__EMSCRIPTEN__)
 	void helperPoolFault(char const *what)
 	{
@@ -448,8 +311,6 @@ int ClientMain(
 
 		SetupSharedLog::install("SwgClient");
 
-		//-- next-gen config loader and live-reload watcher (watches nextgen.cfg, never user.cfg)
-		installNextGenConfig();
 #if defined(__EMSCRIPTEN__)
 		swgInstallControllerVibration();
 #endif
@@ -549,7 +410,7 @@ int ClientMain(
 			SetupClientGame::setupGameData(data);
 			SetupClientGame::install(data);
 
-			CuiManager::setImplementationInstallFunctions(SwgCuiManager::install, SwgCuiManager::remove, updateCuiAndNextGenConfig);
+			CuiManager::setImplementationInstallFunctions(SwgCuiManager::install, SwgCuiManager::remove, SwgCuiManager::update);
 			CuiManager::setImplementationTestFunction(SwgCuiManager::test);
 
 			SetupClientBugReporting::install();
@@ -582,8 +443,6 @@ int ClientMain(
 			CurrentUserOptionManager::save();
 			LocalMachineOptionManager::save();
 		}
-
-		removeNextGenConfig();
 	}
 
 	SetupSharedFoundation::remove();

@@ -24,18 +24,18 @@ function fixture(t) {
   const tre = Buffer.alloc(4096 + 2000);
   for (let i = 0; i < tre.length; i++) tre[i] = (i * 31 + (i >> 8)) & 255;
   tre.writeUInt32LE(4096, 12); tre.writeUInt32LE(100, 20); tre.writeUInt32LE(28, 28);
-  const hd = Buffer.alloc(64, 7);
+  const extra = Buffer.alloc(64, 7);
   writeFileSync(join(game, 'sku0_client.toc'), toc);
-  writeFileSync(join(game, 'data_test_00.tre'), tre);
-  writeFileSync(join(game, 'hd_test.tre'), hd);
+  writeFileSync(join(game, 'data_00.tre'), tre);
+  writeFileSync(join(game, 'swgsource_3.0.tre'), extra);
   writeFileSync(join(game, 'client.cfg'), '\n');
   writeFileSync(join(app, 'indices.json'), JSON.stringify([
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
-    { name: 'data_test_00.tre', role: 'stock', priority: null, bytes: tre.length, head: 36, sha256: sha(tre.subarray(0, 36)),
+    { name: 'data_00.tre', role: 'stock', priority: null, bytes: tre.length, head: 36, sha256: sha(tre.subarray(0, 36)),
       indexHash: sha(tre.subarray(4096, 4096 + 128)) },
-    { name: 'hd_test.tre', role: 'hd', priority: 60, bytes: hd.length, head: 36, sha256: sha(hd.subarray(0, 36)) },
+    { name: 'swgsource_3.0.tre', role: 'source', priority: 60, bytes: extra.length, head: 36, sha256: sha(extra.subarray(0, 36)) },
   ]));
-  return { root, app, game, tre, hd };
+  return { root, app, game, tre, extra };
 }
 
 async function start(t, f, { secret, edition = 'historical', port = 0 } = {}) {
@@ -89,7 +89,7 @@ test('R2-FILES-08 a running client keeps its files after another tab switches to
   const f = fixture(t);
   const s = await start(t, f, { secret: randomBytes(32) });
   const first = await (await s.archive('manifest')).json();
-  const id = first.files.find(x => x.name === 'data_test_00.tre').id;
+  const id = first.files.find(x => x.name === 'data_00.tre').id;
   s.state.folder = f.game + '-2';
   cpSync(f.game, s.state.folder, { recursive: true });
   const second = await (await s.archive('manifest')).json();
@@ -99,7 +99,7 @@ test('R2-FILES-08 a running client keeps its files after another tab switches to
   const again = await (await s.archive('manifest')).json();
   assert.equal((await s.archive(second.files[1].id, range)).status, 206);
   // An unchanged file keeps one id.
-  assert.equal(again.files.find(x => x.name === 'data_test_00.tre').id, id);
+  assert.equal(again.files.find(x => x.name === 'data_00.tre').id, id);
 });
 
 test('R2-FILES-08 a changed file never serves new bytes under its old id', async t => {
@@ -109,7 +109,7 @@ test('R2-FILES-08 a changed file never serves new bytes under its old id', async
   const id = (await (await s.archive('manifest')).json()).files[1].id;
   const changed = Buffer.from(f.tre);
   changed[0] ^= 0xff;
-  writeFileSync(join(f.game, 'data_test_00.tre'), changed);
+  writeFileSync(join(f.game, 'data_00.tre'), changed);
   const r = await s.archive(id, range);
   assert.notEqual(r.status, 206);
   assert.equal((await r.arrayBuffer()).byteLength, 0);

@@ -41,9 +41,11 @@ static std::vector<std::string> callsIn(std::string const &t, size_t from, size_
 	return out;
 }
 
-int main()
+int main(int argc, char **argv)
 {
-	std::string const up = slurp("${SWG_NEXTGEN_SRC}/engine/client/library/clientAudio/src/win32/SetupClientAudio.cpp");
+	if (argc != 2) return 2;
+	std::string const audioDir(argv[1]);
+	std::string const up = slurp((audioDir + "/SetupClientAudio.cpp").c_str());
 	CHECK(!up.empty());
 	size_t const ib = up.find("void SetupClientAudio::install()"), ie = up.find("ExitChain::add", ib);
 	size_t const rb = up.find("void SetupClientAudio::remove()");
@@ -67,7 +69,7 @@ int main()
 	for (size_t i = 0; i < calls.size(); ++i) printf("exit %u: %s\n", (unsigned)i, calls[i].c_str());
 
 	// The wasm Audio.cpp side of the pairing: cache released in removeAudioCache, not in Audio::remove.
-	std::string const w = slurp("${SWG_PORT_ROOT}/replacement/clientAudio/src/engine/client/library/clientAudio/src/win32/Audio.cpp");
+	std::string const w = slurp((audioDir + "/Audio.cpp").c_str());
 	size_t const ar = w.find("void Audio::remove()"), ae = w.find("\n}\n", ar);
 	size_t const cc = w.find("clearSampleCache();", ar);
 	CHECK(ar != std::string::npos && cc != std::string::npos && cc < ae);

@@ -164,7 +164,7 @@ export function mapEfxToWebAudio(
 }
 
 /**
- * Create a footstep surface resolver mirroring footstep_surface_map.json semantics.
+ * Resolve footstep sounds by surface.
  * Checks match_priority (prefix then token, honoring exclude_substrings) before
  * falling back to global prefix_lookup.
  *

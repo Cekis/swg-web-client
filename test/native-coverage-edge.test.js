@@ -108,9 +108,8 @@ function makeSyntheticCatalog(folder, {
   edition = 'source',
   stockEntries = [{ key: 'texture/filler.dds', offset: 36, length: 40 }],
   sourceEntries = null,
-  hdEntries = null,
   looseEntries = [],
-  stockArchiveName = 'original.tre',
+  stockArchiveName = 'data_00.tre',
   stockArchiveBytes = 128,
   tocBuffer = null,
   treOverrides = {},
@@ -158,11 +157,6 @@ function makeSyntheticCatalog(folder, {
     const built = treOverrides['source.tre'] ?? buildTre(sourceEntries, 64);
     sourceRef = register('source.tre', 'source', 8, built.buf, 36, built.index);
   }
-  let hdRef = null;
-  if (hdEntries) {
-    const built = treOverrides['hd.tre'] ?? buildTre(hdEntries, 64);
-    hdRef = register('hd.tre', 'hd', 60, built.buf, 36, built.index);
-  }
 
   const looseManifest = [];
   for (const item of looseEntries) {
@@ -184,14 +178,14 @@ function makeSyntheticCatalog(folder, {
     manifest: manifestRaw ?? JSON.stringify({ files, playerFiles: looseManifest }),
   };
 
-  return { catalog, rows, tocRef, stockRef, sourceRef, hdRef, looseManifest };
+  return { catalog, rows, tocRef, stockRef, sourceRef, looseManifest };
 }
 
 async function startGatewayFixture(t, {
   edition = 'source',
   key = 'texture/surface.dds',
   looseKey = 'texture/gear.dds',
-  archiveName = 'original.tre',
+  archiveName = 'data_00.tre',
   topArchiveName = 'top.tre',
   sourceArchiveName = 'middle.tre',
   payloadCanary = '',
@@ -230,6 +224,7 @@ async function startGatewayFixture(t, {
   const looseData = Buffer.alloc(64);
   if (payloadCanary) looseData.write(payloadCanary, 0, Math.min(payloadCanary.length, 64));
   writeFileSync(join(folder, looseKey), looseData);
+  writeFileSync(join(folder, 'defaultLights.iff'), looseData.subarray(0, 24));
   writeFileSync(join(folder, 'client.cfg'), `[SharedFile]
 maxSearchPriority=60
 searchTOC_00_0=sku0_client.toc
@@ -330,7 +325,7 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
   const looseZero = 'texture/zero.dds';
   const makeCase = (entries = [{ key, offset: 36, length: 40 }], looseEntries = []) => {
     const sub = mkdtempSync(join(folder, 'case-'));
-    const f = makeSyntheticCatalog(sub, { hdEntries: entries, looseEntries });
+    const f = makeSyntheticCatalog(sub, { sourceEntries: entries, looseEntries });
     return f;
   };
 
@@ -339,9 +334,9 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const f = makeCase();
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
-    cap.read(f.hdRef.record, 0, 36);   // ends exactly at offset
-    cap.read(f.hdRef.record, 76, 100); // starts exactly at last
-    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 unobserved hd#2=none');
+    cap.read(f.sourceRef.record, 0, 36);   // ends exactly at offset
+    cap.read(f.sourceRef.record, 76, 100); // starts exactly at last
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 unobserved source#2=none');
   }
 
   // Unsorted contiguous chunks -> bounded.
@@ -349,9 +344,9 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const f = makeCase();
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
-    cap.read(f.hdRef.record, 56, 76);
-    cap.read(f.hdRef.record, 36, 56);
-    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 hd hd#2=bounded');
+    cap.read(f.sourceRef.record, 56, 76);
+    cap.read(f.sourceRef.record, 36, 56);
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 source source#2=bounded');
   }
 
   // Overlapping inner chunks -> bounded.
@@ -359,9 +354,9 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const f = makeCase();
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
-    cap.read(f.hdRef.record, 36, 60);
-    cap.read(f.hdRef.record, 50, 76);
-    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 hd hd#2=bounded');
+    cap.read(f.sourceRef.record, 36, 60);
+    cap.read(f.sourceRef.record, 50, 76);
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 source source#2=bounded');
   }
 
   // 1-byte inner gap -> partial (ambiguous).
@@ -369,9 +364,9 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const f = makeCase();
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
-    cap.read(f.hdRef.record, 36, 55);
-    cap.read(f.hdRef.record, 56, 76);
-    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 ambiguous hd#2=partial');
+    cap.read(f.sourceRef.record, 36, 55);
+    cap.read(f.sourceRef.record, 56, 76);
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 ambiguous source#2=partial');
   }
 
   // 1-byte trailing overrun -> overlap (ambiguous).
@@ -379,8 +374,8 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const f = makeCase();
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
-    cap.read(f.hdRef.record, 36, 77);
-    assert.equal(cap.report(), 'Native coverage source, completed ranges 1\nTarget 1 ambiguous hd#2=overlap');
+    cap.read(f.sourceRef.record, 36, 77);
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 1\nTarget 1 ambiguous source#2=overlap');
   }
 
   // 1-byte leading overrun -> overlap (ambiguous).
@@ -388,8 +383,8 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const f = makeCase();
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
-    cap.read(f.hdRef.record, 35, 76);
-    assert.equal(cap.report(), 'Native coverage source, completed ranges 1\nTarget 1 ambiguous hd#2=overlap');
+    cap.read(f.sourceRef.record, 35, 76);
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 1\nTarget 1 ambiguous source#2=overlap');
   }
 
   // Overlap bridging inner boundary -> stays overlap (never bounded).
@@ -397,9 +392,9 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const f = makeCase();
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
-    cap.read(f.hdRef.record, 35, 56);
-    cap.read(f.hdRef.record, 56, 76);
-    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 ambiguous hd#2=overlap');
+    cap.read(f.sourceRef.record, 35, 56);
+    cap.read(f.sourceRef.record, 56, 76);
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 ambiguous source#2=overlap');
   }
 
   // Outer overlap plus exact inner range -> bounded.
@@ -407,9 +402,9 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const f = makeCase();
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
-    cap.read(f.hdRef.record, 35, 77);
-    cap.read(f.hdRef.record, 36, 76);
-    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 hd hd#2=bounded');
+    cap.read(f.sourceRef.record, 35, 77);
+    cap.read(f.sourceRef.record, 36, 76);
+    assert.equal(cap.report(), 'Native coverage source, completed ranges 2\nTarget 1 source source#2=bounded');
   }
 
   // Single-byte member (packed === 1).
@@ -417,18 +412,18 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
     const f = makeCase([{ key, offset: 40, length: 1 }]);
     const exact = nativeCoverage([key]);
     exact.start(f.catalog, f.rows);
-    exact.read(f.hdRef.record, 40, 41);
-    assert.equal(exact.report(), 'Native coverage source, completed ranges 1\nTarget 1 hd hd#2=bounded');
+    exact.read(f.sourceRef.record, 40, 41);
+    assert.equal(exact.report(), 'Native coverage source, completed ranges 1\nTarget 1 source source#2=bounded');
 
     const over = nativeCoverage([key]);
     over.start(f.catalog, f.rows);
-    over.read(f.hdRef.record, 40, 42);
-    assert.equal(over.report(), 'Native coverage source, completed ranges 1\nTarget 1 ambiguous hd#2=overlap');
+    over.read(f.sourceRef.record, 40, 42);
+    assert.equal(over.report(), 'Native coverage source, completed ranges 1\nTarget 1 ambiguous source#2=overlap');
   }
 
   // Zero-byte loose file resolves as bounded immediately (inner === last === 0).
   {
-    const f = makeCase([{ key: 'texture/filler_hd.dds', offset: 36, length: 40 }], [{ name: looseZero, bytes: 0 }]);
+    const f = makeCase([{ key: 'texture/filler_source.dds', offset: 36, length: 40 }], [{ name: looseZero, bytes: 0 }]);
     const cap = nativeCoverage([looseZero]);
     cap.start(f.catalog, f.rows);
     assert.equal(cap.report(), 'Native coverage source, completed ranges 0\nTarget 1 loose loose=bounded');
@@ -438,12 +433,12 @@ test('range algebra handles half-open edges, unsorted/overlapping chunks, 1-byte
 test('state machine enforces manifest-first, single manifest, 65536 range cap, and selection ownership', t => {
   const folder = makeTempDir(t);
   const key = 'texture/state.dds';
-  const f = makeSyntheticCatalog(folder, { hdEntries: [{ key, offset: 36, length: 40 }] });
+  const f = makeSyntheticCatalog(folder, { sourceEntries: [{ key, offset: 36, length: 40 }] });
 
   // read() before start() permanently invalidates.
   const beforeStart = nativeCoverage([key]);
   assert.equal(beforeStart.report(), 'Coverage unavailable: no manifest');
-  beforeStart.read(f.hdRef.record, 36, 76);
+  beforeStart.read(f.sourceRef.record, 36, 76);
   beforeStart.start(f.catalog, f.rows);
   assert.equal(beforeStart.report(), 'Coverage unavailable: missing manifest or range limit');
 
@@ -451,18 +446,18 @@ test('state machine enforces manifest-first, single manifest, 65536 range cap, a
   const multi = nativeCoverage([key]);
   multi.start(f.catalog, f.rows);
   multi.start(f.catalog, f.rows);
-  multi.read(f.hdRef.record, 36, 76);
+  multi.read(f.sourceRef.record, 36, 76);
   assert.equal(multi.report(), 'Coverage unavailable: multiple manifests');
 
   // Exact range cap: 65536 succeeds; 65537th invalidates.
   const capped = nativeCoverage([key]);
   capped.start(f.catalog, f.rows);
-  for (let i = 0; i < 65536; i++) capped.read(f.hdRef.record, 36, 76);
-  assert.equal(capped.report(), 'Native coverage source, completed ranges 65536\nTarget 1 hd hd#2=bounded');
-  capped.read(f.hdRef.record, 36, 76);
+  for (let i = 0; i < 65536; i++) capped.read(f.sourceRef.record, 36, 76);
+  assert.equal(capped.report(), 'Native coverage source, completed ranges 65536\nTarget 1 source source#2=bounded');
+  capped.read(f.sourceRef.record, 36, 76);
   assert.equal(capped.report(), 'Coverage unavailable: missing manifest or range limit');
   // Further reads remain ignored after invalidation.
-  capped.read(f.hdRef.record, 0, 1);
+  capped.read(f.sourceRef.record, 0, 1);
   assert.equal(capped.report(), 'Coverage unavailable: missing manifest or range limit');
 
   // Foreign entry not present in catalog.lookup.values() fails closed.
@@ -472,50 +467,72 @@ test('state machine enforces manifest-first, single manifest, 65536 range cap, a
   assert.equal(foreign.report(), 'Coverage unavailable: selection changed');
 });
 
-test('tombstones suppress review, source bounded triggers review with HD, loose omits review, and duplicates deduplicate', t => {
+test('only explicit stock and source roles are valid for archive rows', t => {
+  const key = 'texture/role.dds';
+  const f = makeSyntheticCatalog(makeTempDir(t), {
+    sourceEntries: [{ key, offset: 36, length: 40 }],
+  });
+  const { role, ...row } = f.sourceRef.row;
+  const report = candidate => {
+    const cap = nativeCoverage([key]);
+    cap.start(f.catalog, [...f.rows.slice(0, -1), candidate]);
+    cap.read(f.sourceRef.record, 36, 76);
+    return cap.report();
+  };
+  assert.equal(report(f.sourceRef.row), 'Native coverage source, completed ranges 1\nTarget 1 source source#2=bounded');
+  assert.equal(report(row), INDEX_ERR);
+  assert.equal(report(Object.assign(Object.create({ role }), row)), INDEX_ERR);
+  for (const invalid of ['loose', 'other', 'Source', '', null, 1]) {
+    assert.equal(report({ ...row, role: invalid }), INDEX_ERR, String(invalid));
+  }
+});
+
+test('source tombstones, loose file review, ambiguous reads, and duplicate TOC entries', t => {
   const folder = makeTempDir(t);
   const key = 'texture/layer.dds';
   const looseKey = 'texture/loose.dds';
 
-  // HD tombstone suppresses review when stock is read boundedly.
+  // A source tombstone leaves a bounded stock read unambiguous.
   {
     const sub = mkdtempSync(join(folder, 'tomb-'));
     const f = makeSyntheticCatalog(sub, {
       stockEntries: [{ key, offset: 36, length: 40 }],
-      hdEntries: [{ key, deleted: true }],
+      sourceEntries: [{ key, deleted: true }],
     });
     const cap = nativeCoverage([key]);
     cap.start(f.catalog, f.rows);
     cap.read(f.stockRef.record, 36, 76);
     assert.equal(
       cap.report(),
-      'Native coverage source, completed ranges 1\nTarget 1 stock stock#1=bounded hd#2=deleted',
+      'Native coverage source, completed ranges 1\nTarget 1 stock stock#1=bounded source#2=deleted',
     );
   }
 
-  // source bounded with non-deleted HD candidate triggers review.
+  // Only an available loose file prompts review of an archive read.
   {
-    const sub = mkdtempSync(join(folder, 'src-rev-'));
+    const sub = mkdtempSync(join(folder, 'review-'));
     const f = makeSyntheticCatalog(sub, {
       stockEntries: [{ key, offset: 36, length: 40 }],
       sourceEntries: [{ key, offset: 36, length: 40 }],
-      hdEntries: [{ key, offset: 36, length: 40 }],
+      looseEntries: [{ name: key, bytes: 32 }],
     });
-    const cap = nativeCoverage([key]);
-    cap.start(f.catalog, f.rows);
-    cap.read(f.sourceRef.record, 36, 76);
-    assert.equal(
-      cap.report(),
-      'Native coverage source, completed ranges 1\nTarget 1 source review stock#1=none source#2=bounded hd#3=none',
-    );
+    for (const [record, expected] of [
+      [f.stockRef.record, 'stock review stock#1=bounded source#2=none loose=none'],
+      [f.sourceRef.record, 'source review stock#1=none source#2=bounded loose=none'],
+    ]) {
+      const cap = nativeCoverage([key]);
+      cap.start(f.catalog, f.rows);
+      cap.read(record, 36, 76);
+      assert.equal(cap.report(), 'Native coverage source, completed ranges 1\nTarget 1 ' + expected);
+    }
   }
 
-  // loose bounded does NOT emit review even when stock and HD candidates exist.
+  // A bounded loose read needs no review even with both archive candidates.
   {
     const sub = mkdtempSync(join(folder, 'loose-'));
     const f = makeSyntheticCatalog(sub, {
       stockEntries: [{ key: looseKey, offset: 36, length: 40 }],
-      hdEntries: [{ key: looseKey, offset: 36, length: 40 }],
+      sourceEntries: [{ key: looseKey, offset: 36, length: 40 }],
       looseEntries: [{ name: looseKey, bytes: 32 }],
     });
     const cap = nativeCoverage([looseKey]);
@@ -524,14 +541,14 @@ test('tombstones suppress review, source bounded triggers review with HD, loose 
     cap.read(looseRecord, 0, 32);
     assert.equal(
       cap.report(),
-      'Native coverage source, completed ranges 1\nTarget 1 loose stock#1=none hd#2=none loose=bounded',
+      'Native coverage source, completed ranges 1\nTarget 1 loose stock#1=none source#2=none loose=bounded',
     );
 
-    // Touching HD alongside loose flips status to ambiguous.
-    cap.read(f.hdRef.record, 36, 76);
+    // Reading the source archive alongside the loose file flips status to ambiguous.
+    cap.read(f.sourceRef.record, 36, 76);
     assert.equal(
       cap.report(),
-      'Native coverage source, completed ranges 2\nTarget 1 ambiguous stock#1=none hd#2=bounded loose=bounded',
+      'Native coverage source, completed ranges 2\nTarget 1 ambiguous stock#1=none source#2=bounded loose=bounded',
     );
   }
 
@@ -559,18 +576,18 @@ test('non-206 HTTP archive responses do not increment coverage counts or alter t
   const manifestRes = await getNative('archive/manifest');
   assert.equal(manifestRes.status, 200);
   const manifest = await manifestRes.json();
-  const hdId = manifest.files[3].id;
+  const topId = manifest.files[3].id;
 
   // 403 missing X-SWG-Archive header.
-  assert.equal((await fetch(manifestRes.url.replace('manifest', hdId), { headers: { Range: 'bytes=36-75' } })).status, 403);
+  assert.equal((await fetch(manifestRes.url.replace('manifest', topId), { headers: { Range: 'bytes=36-75' } })).status, 403);
   // 404 unknown valid hex ID.
   assert.equal((await getNative('archive/' + 'f'.repeat(32), '36-75')).status, 404);
   // 404 invalid/traversal ID.
   assert.equal((await getNative('archive/../../etc/passwd', '0-10')).status, 404);
   // 416 bad / inverted / out-of-bounds ranges.
-  assert.equal((await getNative('archive/' + hdId, '75-36')).status, 416);
-  assert.equal((await getNative('archive/' + hdId, '0-9999')).status, 416);
-  assert.equal((await getNative('archive/' + hdId, 'abc-def')).status, 416);
+  assert.equal((await getNative('archive/' + topId, '75-36')).status, 416);
+  assert.equal((await getNative('archive/' + topId, '0-9999')).status, 416);
+  assert.equal((await getNative('archive/' + topId, 'abc-def')).status, 416);
 
   assert.equal(report(), [
     'Native coverage source, completed ranges 0',
@@ -580,7 +597,7 @@ test('non-206 HTTP archive responses do not increment coverage counts or alter t
   ].join('\n'));
 
   // One valid 206 transfer increments count to 1.
-  const ok = await getNative('archive/' + hdId, '36-75');
+  const ok = await getNative('archive/' + topId, '36-75');
   assert.equal(ok.status, 206);
   await ok.arrayBuffer();
   assert.match(report(), /^Native coverage source, completed ranges 1\nTarget 1 source /);
@@ -623,8 +640,8 @@ test('symlink replacement, stamp tampering, unpinned index, corrupt TOC/TRE, and
   const key = 'texture/check.dds';
   const failCases = [
     ['unpinned index', sub => makeSyntheticCatalog(sub, {
-      hdEntries: [{ key, offset: 36, length: 40 }],
-      omitIndexHashFor: new Set(['hd.tre']),
+      sourceEntries: [{ key, offset: 36, length: 40 }],
+      omitIndexHashFor: new Set(['source.tre']),
     })],
     ['incomplete TOC head mismatch', sub => makeSyntheticCatalog(sub, {
       stockEntries: [{ key, offset: 36, length: 40 }],
@@ -637,27 +654,27 @@ test('symlink replacement, stamp tampering, unpinned index, corrupt TOC/TRE, and
       tocBuffer: Buffer.from('BADMAGIC'.padEnd(64, '\0')),
     })],
     ['corrupt TRE magic', sub => makeSyntheticCatalog(sub, {
-      hdEntries: [{ key, offset: 36, length: 40 }],
-      treOverrides: { 'hd.tre': { buf: Buffer.from('BADMAGIC'.padEnd(100, '\0')), index: Buffer.alloc(24) } },
+      sourceEntries: [{ key, offset: 36, length: 40 }],
+      treOverrides: { 'source.tre': { buf: Buffer.from('BADMAGIC'.padEnd(100, '\0')), index: Buffer.alloc(24) } },
     })],
     ['invalid member past EOF', sub => makeSyntheticCatalog(sub, {
       stockEntries: [{ key, offset: 100, length: 80 }],
       stockArchiveBytes: 120,
     })],
     ['malformed catalog manifest JSON', sub => makeSyntheticCatalog(sub, {
-      hdEntries: [{ key, offset: 36, length: 40 }],
+      sourceEntries: [{ key, offset: 36, length: 40 }],
       manifestRaw: '{not-valid-json',
     })],
     ['replaced directory path', sub => {
-      const f = makeSyntheticCatalog(sub, { hdEntries: [{ key, offset: 36, length: 40 }] });
+      const f = makeSyntheticCatalog(sub, { sourceEntries: [{ key, offset: 36, length: 40 }] });
       const dirPath = join(sub, secretTarget + '_dir');
       mkdirSync(dirPath);
-      f.hdRef.record.path = dirPath;
+      f.sourceRef.record.path = dirPath;
       return f;
     }],
     ['stale stamp mismatch', sub => {
-      const f = makeSyntheticCatalog(sub, { hdEntries: [{ key, offset: 36, length: 40 }] });
-      f.hdRef.record.stamp = '0:0:0:0:0';
+      const f = makeSyntheticCatalog(sub, { sourceEntries: [{ key, offset: 36, length: 40 }] });
+      f.sourceRef.record.stamp = '0:0:0:0:0';
       return f;
     }],
   ];
@@ -795,6 +812,8 @@ test('positive and failure reports never leak watch keys, archive names, paths, 
   const manifestRes = await fx.getNative('archive/manifest');
   assert.equal(manifestRes.status, 200);
   const manifest = await manifestRes.json();
+  assert.deepEqual(manifest.files.map(f => f.name), ['sku0_client.toc', archiveName, sourceArchiveName, topArchiveName]);
+  assert.deepEqual(manifest.playerFiles.map(f => [f.name, f.bytes]), [['defaultLights.iff', 24], [looseKey, 64]]);
   const ids = [...manifest.files.map(f => f.id), ...manifest.playerFiles.map(f => f.id)];
 
   const readId = async (id, range) => {
@@ -803,11 +822,13 @@ test('positive and failure reports never leak watch keys, archive names, paths, 
     await r.arrayBuffer();
   };
   await readId(manifest.files[3].id, '36-75');
-  await readId(manifest.playerFiles[0].id, '0-63');
+  await readId(manifest.playerFiles[0].id, '0-23');
+  assert.match(fx.report(), /Target 2 unobserved loose=none/);
+  await readId(manifest.playerFiles[1].id, '0-63');
 
   const okReport = fx.report();
   assert.equal(okReport, [
-    'Native coverage source, completed ranges 2',
+    'Native coverage source, completed ranges 3',
     'Target 1 source stock#1=none source#2=none source#3=bounded',
     'Target 2 loose loose=bounded',
     'Target 3 unindexed',
@@ -816,6 +837,7 @@ test('positive and failure reports never leak watch keys, archive names, paths, 
   const forbidden = [
     key,
     looseKey,
+    'defaultLights.iff',
     'canary_key_771',
     'canary_loose_882',
     archiveName,
@@ -850,7 +872,7 @@ test('nativeCoverage hardening: start() schema guard, hard-link rejection, inval
   // Mutating lookup after valid start() still fails closed inside report() try/catch.
   {
     const dir = makeTempDir(t);
-    const fx = makeSyntheticCatalog(dir, { hdEntries: [{ key: 'texture/surface.dds', offset: 36, length: 40 }] });
+    const fx = makeSyntheticCatalog(dir, { sourceEntries: [{ key: 'texture/surface.dds', offset: 36, length: 40 }] });
     const cap = nativeCoverage(['texture/surface.dds']);
     cap.start(fx.catalog, fx.rows);
     fx.catalog.lookup = null;
@@ -858,9 +880,9 @@ test('nativeCoverage hardening: start() schema guard, hard-link rejection, inval
   }
 
   // 2. Hard-linked .toc and .tre files (nlink !== 1n) are rejected by directory().
-  for (const target of ['sku0_client.toc', 'hd.tre']) {
+  for (const target of ['sku0_client.toc', 'source.tre']) {
     const dir = makeTempDir(t);
-    const fx = makeSyntheticCatalog(dir, { hdEntries: [{ key: 'texture/surface.dds', offset: 36, length: 40 }] });
+    const fx = makeSyntheticCatalog(dir, { sourceEntries: [{ key: 'texture/surface.dds', offset: 36, length: 40 }] });
     const cap = nativeCoverage(['texture/surface.dds']);
     cap.start(fx.catalog, fx.rows);
     linkSync(join(dir, target), join(dir, target + '.hardlink'));
@@ -870,16 +892,16 @@ test('nativeCoverage hardening: start() schema guard, hard-link rejection, inval
   // 3. Inverted range (end < start) invalidates and clears retained state so subsequent start() cannot re-arm.
   {
     const dir = makeTempDir(t);
-    const fx = makeSyntheticCatalog(dir, { hdEntries: [{ key: 'texture/surface.dds', offset: 36, length: 40 }] });
+    const fx = makeSyntheticCatalog(dir, { sourceEntries: [{ key: 'texture/surface.dds', offset: 36, length: 40 }] });
     const cap = nativeCoverage(['texture/surface.dds']);
     cap.start(fx.catalog, fx.rows);
-    cap.read(fx.hdRef.record, 40, 36);
+    cap.read(fx.sourceRef.record, 40, 36);
     cap.start(fx.catalog, fx.rows);
     assert.equal(cap.report(), 'Coverage unavailable: invalid range');
   }
   {
     const dir = makeTempDir(t);
-    const fx = makeSyntheticCatalog(dir, { hdEntries: [{ key: 'texture/surface.dds', offset: 36, length: 40 }] });
+    const fx = makeSyntheticCatalog(dir, { sourceEntries: [{ key: 'texture/surface.dds', offset: 36, length: 40 }] });
     const cap = nativeCoverage(['texture/surface.dds']);
     cap.start(fx.catalog, fx.rows);
     cap.start(fx.catalog, fx.rows);

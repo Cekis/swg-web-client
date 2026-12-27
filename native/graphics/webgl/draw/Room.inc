@@ -21,7 +21,7 @@ static double bytesFrom(Tex const&t,int c){return c>=t.levels?0.:double(textureB
 static std::vector<Tex*> poorOnes; // composed pictures that have to be composed again
 static double credit=0;static bool inVain=false; // more than the known limit that may be tried now: the refusal may have been a passing one. Doubled by each success, gone with a refusal
 static unsigned held=0,spent=0,lastBlurred=0; // held: no picture gets larger before this frame. spent: in this frame nobody had room to give
-static double onCard(){return double(cardBytes.now)+KeptGround::megabytes*1048576.;}
+static double onCard(){return double(cardBytes.now);}
 static double limit(){return most+credit;}
 static bool untouched(Tex const&t){return t.writes==t.levels*(t.type==GL_TEXTURE_CUBE_MAP?6:1);} // still exactly the picture of its file
 static int baseOf(Tex const&t){
@@ -286,7 +286,7 @@ static void work(double const start){
 }
 static void step(){ // the picture has been handed over
  ++frame;
- if(!careful||!g.handle||g.lost||Tex::copy)return;
+ if(!careful||!g.handle||g.lost)return;
  double const start=emscripten_get_now();work(start);
  double const ms=emscripten_get_now()-start;if(ms>4)rest=start+5*ms;if(ms>counts.longest)counts.longest=ms;
 }

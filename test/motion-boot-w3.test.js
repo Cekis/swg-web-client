@@ -79,9 +79,9 @@ function makeConfig(overrides = {}) {
     memory64: false,
     entry: `w3-client-${++seq}.mjs`,
     present: 'canvas',
-    cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
+    cfgs: ['client.cfg', 'custom.cfg', 'options.cfg'],
     args: ['--'],
-    profileNamespace: 'swg-v1-hd-0123456789ab',
+    profileNamespace: 'swg-v1-source-0123456789ab',
     udp: 'ws://127.0.0.1:41002/udp',
     archives: false,
     ...overrides,
@@ -299,7 +299,7 @@ test('boot() and attachUserProfile() log warnings with safeErrorText on swallowe
   await assert.rejects(
     () => attachUserProfile(
       { SWGUSERFS: { attach: async () => {}, flush: async () => {} }, IDBFS: {}, FS: badFs },
-      { edition: 'source', profileNamespace: 'swg-v1-hd-0123456789ab' },
+      { edition: 'source', profileNamespace: 'swg-v1-source-0123456789ab' },
       {},
       { screenshots: { attachToUserFs: () => () => { throw new Error('detach-ss-boom'); } } },
     ),

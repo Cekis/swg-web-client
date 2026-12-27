@@ -87,7 +87,7 @@ function makeFixture(t, { treBytes = MAX_RANGE * 4 + 137 } = {}) {
       sha256: sha256(toc),
     },
     {
-      name: 'data_f5_754_00.tre',
+      name: 'data_754.tre',
       role: 'stock',
       priority: null,
       bytes: tre.length,
@@ -102,7 +102,7 @@ function makeFixture(t, { treBytes = MAX_RANGE * 4 + 137 } = {}) {
   writeFileSync(join(appDir, 'indices.json'), JSON.stringify(pins));
 
   writeFileSync(join(gameDir, 'sku0_client.toc'), toc);
-  writeFileSync(join(gameDir, 'data_f5_754_00.tre'), tre);
+  writeFileSync(join(gameDir, 'data_754.tre'), tre);
   writeFileSync(join(gameDir, 'client.cfg'), '[ClientGame]\nmaxZoom=12\n');
   writeFileSync(join(outsideDir, 'decoy.tre'), tre);
 
@@ -232,7 +232,7 @@ test('F5-754: HTTP Range header edge matrix, duplicate Range headers, and determ
   const manifestRes = await httpGet(port, '/native/archive/manifest', ARCHIVE_HDR, agent);
   assert.equal(manifestRes.status, 200);
   const manifest = JSON.parse(manifestRes.body.toString('utf8'));
-  const treId = manifest.files.find(r => r.name === 'data_f5_754_00.tre').id;
+  const treId = manifest.files.find(r => r.name === 'data_754.tre').id;
   const treLen = f.tre.length;
 
   // Single-byte first/last and exact MAX_RANGE boundary.
@@ -479,8 +479,8 @@ test('F5-754: symlink, FIFO, directory, hardlink/ctime, and truncation TOCTOU mu
       const { port } = await startServer(sub, f);
       const manifestRes = await httpGet(port, '/native/archive/manifest', ARCHIVE_HDR);
       assert.equal(manifestRes.status, 200);
-      const treId = JSON.parse(manifestRes.body.toString('utf8')).files.find(r => r.name === 'data_f5_754_00.tre').id;
-      const targetPath = join(f.gameDir, 'data_f5_754_00.tre');
+      const treId = JSON.parse(manifestRes.body.toString('utf8')).files.find(r => r.name === 'data_754.tre').id;
+      const targetPath = join(f.gameDir, 'data_754.tre');
 
       const before = await httpGet(port, `/native/archive/${treId}`, { ...ARCHIVE_HDR, Range: 'bytes=0-35' });
       assertRange206(before, f.tre, 0, 35, `${label} before`);
@@ -503,7 +503,7 @@ test('F5-754: concurrent burst throughput, mixed error storm, and zero leaked fd
 
   const manifestRes = await httpGet(port, '/native/archive/manifest', ARCHIVE_HDR, agent);
   assert.equal(manifestRes.status, 200);
-  const treId = JSON.parse(manifestRes.body.toString('utf8')).files.find(r => r.name === 'data_f5_754_00.tre').id;
+  const treId = JSON.parse(manifestRes.body.toString('utf8')).files.find(r => r.name === 'data_754.tre').id;
   const treLen = f.tre.length;
 
   // Warmup before baseline fd/handle snapshot.

@@ -9,7 +9,7 @@
 //   - Up to 8 nearby grass/foliage interactor spheres (x, y, z, r)
 //   - Automatic zeroing inside .pob interior cells via CellProperty
 //     (CellProperty::getWorldCellProperty() check or decoupled callback)
-//   - Direct GPU constant-buffer struct matching shaders_nextgen/worldfx/
+//   - Direct GPU constant-buffer struct
 //
 // Strict VS2013 (v120) / C++11 compatible. Zero heap allocations.
 //
@@ -156,7 +156,7 @@ struct WeatherSurfaceConfig
 };
 
 // ----------------------------------------------------------------------
-// Packed GPU shader constants matching shaders_nextgen/worldfx/*.hlsl
+// Packed GPU shader constants
 // Upload directly via SetVertexShaderConstantF / SetPixelShaderConstantF
 // ----------------------------------------------------------------------
 

@@ -2299,8 +2299,7 @@ BlueprintTextureRendererTemplate::BlueprintTextureRendererTemplate(Iff *iff, con
 	m_vertexBuffers(new VertexBufferContainer()),
 	m_indexBuffers(new IndexBufferContainer()),
 	m_variableFactories(new VariableFactoryVector()),
-	m_sharedTextureRendererMap(new SharedTextureRendererMap()),
-	m_fileEdition(FileEdition::getCurrent())
+	m_sharedTextureRendererMap(new SharedTextureRendererMap())
 {
 	DEBUG_FATAL(!ms_installed, ("BlueprintTextureRendererTemplate not installed"));
 
@@ -2956,7 +2955,6 @@ const Texture *BlueprintTextureRendererTemplate::fetchTexture(int index) const
 	if (!texture)
 	{
 		// we need to fetch this one
-		FileEdition::Scope const editionScope(m_fileEdition);
 		texture = TextureList::fetch((*m_textureNames)[uIndex].c_str());
 		NOT_NULL(texture);
 

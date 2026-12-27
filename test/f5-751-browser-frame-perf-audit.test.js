@@ -328,16 +328,16 @@ test('F5-751: boot.mjs hoists regexes/stage Set, avoids JSON.stringify in checkL
     ready: true,
     bootId: 'a'.repeat(32),
     edition: 'source',
-    profileNamespace: 'swg-v1-hd-0123456789ab',
+    profileNamespace: 'swg-v1-source-0123456789ab',
     entry: 'swg.mjs',
     present: 'draw',
-    cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
+    cfgs: ['client.cfg', 'custom.cfg', 'options.cfg'],
     args: ['--'],
   };
   assert.doesNotThrow(() => checkLaunch(sourceCfg));
   assert.doesNotThrow(() => checkLaunch({
     ...sourceCfg,
-    cfgs: ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg'],
+    cfgs: ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg', 'custom.cfg'],
     args: ['--'],
   }));
   assert.throws(() => checkLaunch({ ...sourceCfg, profileNamespace: 'swg-v1-historical-0123456789ab' }));
@@ -352,7 +352,7 @@ test('F5-751: boot.mjs hoists regexes/stage Set, avoids JSON.stringify in checkL
     args: ['--'],
   };
   assert.doesNotThrow(() => checkLaunch(histCfg));
-  assert.throws(() => checkLaunch({ ...histCfg, profileNamespace: 'swg-v1-hd-abcdef012345' }));
+  assert.throws(() => checkLaunch({ ...histCfg, profileNamespace: 'swg-v1-source-abcdef012345' }));
 
   // createBootTelemetry uses hoisted BOOT_STAGE_SET.
   const tel = createBootTelemetry(() => 100);

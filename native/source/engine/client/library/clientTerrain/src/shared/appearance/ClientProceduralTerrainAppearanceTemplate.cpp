@@ -21,7 +21,6 @@
 #include "sharedTerrain/ConfigSharedTerrain.h"
 #include "sharedUtility/FileName.h"
 
-#include <string>
 #include <vector>
 
 //===================================================================
@@ -30,19 +29,14 @@
 
 namespace ClientProceduralTerrainAppearanceTemplateNamespace
 {
-	class ShaderPreload : public EditionPreload
+	class ShaderPreload : public TerrainPreload
 	{
 	public:
 
 		explicit ShaderPreload (const char* const fileName) :
-			EditionPreload (),
-			m_fileName (fileName),
 			m_template (0)
 		{
-			FileEdition::Scope const editionScope (FileEdition::getForWorldObject (fileName));
 			m_template = ShaderTemplateList::fetch (fileName);
-			if (FileEdition::isWorldOriginal ())
-				waitForChange ();
 		}
 
 		virtual ~ShaderPreload ()
@@ -50,19 +44,8 @@ namespace ClientProceduralTerrainAppearanceTemplateNamespace
 			m_template->release ();
 		}
 
-	protected:
-
-		virtual void change (FileEdition::Type const edition)
-		{
-			FileEdition::Scope const editionScope (edition);
-			const ShaderTemplate* const oldTemplate = m_template;
-			m_template = ShaderTemplateList::fetch (m_fileName.c_str ());
-			oldTemplate->release ();
-		}
-
 	private:
 
-		std::string const     m_fileName;
 		const ShaderTemplate* m_template;
 	};
 }
@@ -88,7 +71,7 @@ private:
 
 private:
 
-	std::vector<EditionPreload*> m_preloads;
+	std::vector<TerrainPreload*> m_preloads;
 };
 
 //-------------------------------------------------------------------

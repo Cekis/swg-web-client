@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { gateway } from '../server.js';
 import { attachArchiveCache, importArchives } from '../public/native/opfs-import.mjs';
 import { MAX_RANGE, parsePins } from '../lib/native-app.js';
-import { FIXED_LOOSE_SIZES } from '../lib/native-loose.js';
+import { SERVER_TABLE } from '../lib/player-archives.js';
 import { bindArchives, hasArchiveExports } from '../public/native/boot.mjs';
 
 const PIN_TOOL = fileURLToPath(new URL('../tools/generate-native-pins.mjs', import.meta.url));
@@ -73,20 +73,6 @@ function makeTre5(memberKey, { payloadBytes = 256, seed = 1 } = {}) {
   };
 }
 
-// Exact-size payloads for the four separate files in the game folder's root.
-function makeOwnContent(name, size, seed) {
-  if (name.endsWith('.json')) {
-    const prefix = Buffer.from(`{"fixture":"${name}","seed":${seed}}`, 'utf8');
-    assert.ok(prefix.length <= size, `${name} prefix exceeds fixed size ${size}`);
-    const out = Buffer.alloc(size, 0x20); // valid JSON with trailing ASCII spaces
-    prefix.copy(out, 0);
-    return out;
-  }
-  const out = Buffer.alloc(size);
-  for (let i = 0; i < size; i++) out[i] = (seed * 53 + i * 19 + (i >> 8)) & 0xff;
-  return out;
-}
-
 function makePipelineFixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'swg-pins-e2e-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -98,37 +84,29 @@ function makePipelineFixture(t) {
   writeFileSync(join(appDir, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(appDir, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
-  // Loose launch configs.
+  // Two retail members, one custom server archive and one unreferenced file.
+  const wallName = 'data_00.tre';
+  const floorName = 'data_01.tre';
+  const serverName = 'galaxy-custom.3.tre';
   writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nmaxSearchPriority=20\nsearchTOC_00_0=sku0_client.toc\n' +
-    'searchTree_00_5=data_wall_00.tre\nsearchTree_00_8=data_wall_01.tre\nsearchTree_00_9=server_00.tre\n');
-
-  // The archive table with its two members, and one archive of a server.
-  const wallName = 'data_wall_00.tre';
-  const floorName = 'data_wall_01.tre';
-  const serverName = 'server_00.tre';
+    `searchTree_00_5=${wallName}\nsearchTree_00_8=${floorName}\nsearchTree_00_9=${serverName}\n`);
   const members = Buffer.from(wallName + '\0' + floorName + '\0', 'latin1');
   const tocBuf = Buffer.concat([Buffer.alloc(HEAD_BYTES), members]);
   tocBuf.write(' COT1000', 0, 'latin1');
   tocBuf.writeUInt32LE(2, 28);
   tocBuf.writeUInt32LE(members.length, 32);
   const wallTre = makeTre5('texture/wall_albedo.dds', { payloadBytes: 2048, seed: 11 });
-  const floorTre = makeTre5('texture/floor.dds', { payloadBytes: 1536, seed: 29 });
-  const serverTre = makeTre5('texture/server.dds', { payloadBytes: 512, seed: 7 });
+  const floorTre = makeTre5('texture/floor.dds', { payloadBytes: MAX_RANGE + 1536, seed: 29 });
+  const serverTre = makeTre5(SERVER_TABLE, { payloadBytes: 512, seed: 7 });
 
   writeFileSync(join(gameDir, 'sku0_client.toc'), tocBuf);
   writeFileSync(join(gameDir, wallName), wallTre.buf);
   writeFileSync(join(gameDir, serverName), serverTre.buf);
   writeFileSync(join(gameDir, floorName), floorTre.buf);
+  writeFileSync(join(gameDir, 'unused.tre'), makeTre5('texture/unused.dds').buf);
 
-  // The four separate files.
-  const ownBuffers = new Map();
-  const ownNames = [...FIXED_LOOSE_SIZES.keys()].filter(name => !name.includes('/')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  ownNames.forEach((name, idx) => {
-    const size = FIXED_LOOSE_SIZES.get(name);
-    const data = makeOwnContent(name, size, idx + 1);
-    writeFileSync(join(gameDir, name), data);
-    ownBuffers.set(name, data);
-  });
+  const lights = Buffer.from(Array.from({ length: 24 }, (_, i) => i));
+  writeFileSync(join(gameDir, 'defaultLights.iff'), lights);
 
   const indicesPath = join(appDir, 'indices.json');
 
@@ -144,8 +122,7 @@ function makePipelineFixture(t) {
     floorTre,
     serverName,
     serverTre,
-    ownNames,
-    ownBuffers,
+    lights,
   };
 }
 
@@ -253,6 +230,7 @@ test('full 64-bit pipeline: synthesize -> generate pins -> gateway boot -> Range
   // 1 & 2. Run tools/generate-native-pins.mjs to produce indices.json.
   const pinRun = runPinGenerator(f);
   assert.match(pinRun.stdout, /indices: wrote 4 validated rows/);
+  assert.equal(pinRun.stderr, '');
 
   const pins = parsePins(readFileSync(f.indicesPath, 'utf8'));
   assert.equal(pins.length, 4);
@@ -266,9 +244,9 @@ test('full 64-bit pipeline: synthesize -> generate pins -> gateway boot -> Range
   // 3. Boot real gateway() wired to createNativeApp.
   const gw = await startGateway(t, f, { edition: 'source', present: 'draw' });
 
-  // Pin sidecars must never be publicly served.
+  // Direct file requests cannot read the pin list or the game's startup files.
   assert.equal((await gw.get('/native/indices.json')).status, 404);
-  assert.equal((await gw.get('/native/loose.json')).status, 404);
+  assert.equal((await gw.get('/native/client.cfg')).status, 404);
 
   // /native/config.json
   const configRes = await gw.get('/native/config.json');
@@ -285,10 +263,13 @@ test('full 64-bit pipeline: synthesize -> generate pins -> gateway boot -> Range
   assert.equal(config.present, 'draw');
   assert.equal(config.archives, true);
   assert.equal(config.udp, `ws://127.0.0.1:${gw.port}/udp`);
-  assert.match(config.profileNamespace, /^swg-v1-hd-[0-9a-f]{12}$/);
+  assert.match(config.profileNamespace, /^swg-v1-source-[0-9a-f]{12}$/);
   assert.match(config.bootId, /^[0-9a-f]{32}$/);
   assert.deepEqual(config.args, ['--']);
   assert.deepEqual(config.cfgs, ['client.cfg']);
+  const snapshot = await gw.get('/native/cfg/client.cfg', { 'X-SWG-Boot': config.bootId });
+  assert.equal(snapshot.status, 200);
+  assert.equal(await snapshot.text(), readFileSync(join(f.gameDir, 'client.cfg'), 'utf8'));
 
   // /native/status.json (read-only snapshot, no bootId).
   const statusRes = await gw.get('/native/status.json');
@@ -327,12 +308,11 @@ test('full 64-bit pipeline: synthesize -> generate pins -> gateway boot -> Range
   assert.equal(liveManifest.version, 1);
   assert.equal(liveManifest.edition, 'source');
   assert.equal(liveManifest.files.length, 4);
-  assert.equal(liveManifest.playerFiles.length, 4);
+  assert.equal(liveManifest.playerFiles.length, 1);
   assert.deepEqual(liveManifest.files.map(r => r.name).sort(), ['sku0_client.toc', f.wallName, f.floorName, f.serverName].sort());
-  assert.deepEqual(liveManifest.playerFiles.map(r => r.name).sort(), f.ownNames);
+  assert.deepEqual(liveManifest.playerFiles.map(r => [r.name, r.bytes]), [['defaultLights.iff', 24]]);
 
   const byArchiveName = new Map(liveManifest.files.map(r => [r.name, r]));
-  const byOwnName = new Map(liveManifest.playerFiles.map(r => [r.name, r]));
 
   // Range slices for a TREE archive (header + index region).
   const wallEntry = byArchiveName.get(f.wallName);
@@ -367,9 +347,9 @@ test('full 64-bit pipeline: synthesize -> generate pins -> gateway boot -> Range
   assert.equal(floorSlice.headers.get('content-range'), `bytes 36-547/${f.floorTre.bytes}`);
   assert.deepEqual(Buffer.from(await floorSlice.arrayBuffer()), f.floorTre.buf.subarray(36, 548));
 
-  // Range slices for separate root files: full small file + high-offset slice past MAX_RANGE.
-  const lightsEntry = byOwnName.get('defaultLights.iff');
-  const lightsBuf = f.ownBuffers.get('defaultLights.iff');
+  // Read the complete retail root file.
+  const [lightsEntry] = liveManifest.playerFiles;
+  const lightsBuf = f.lights;
   const lightsSlice = await gw.get(`/native/archive/${lightsEntry.id}`, {
     'X-SWG-Archive': 'range-v1',
     Range: `bytes=0-${lightsBuf.length - 1}`,
@@ -378,18 +358,16 @@ test('full 64-bit pipeline: synthesize -> generate pins -> gateway boot -> Range
   assert.equal(lightsSlice.headers.get('content-range'), `bytes 0-${lightsBuf.length - 1}/${lightsBuf.length}`);
   assert.deepEqual(Buffer.from(await lightsSlice.arrayBuffer()), lightsBuf);
 
-  const reverbEntry = byOwnName.get('reverb_zones.json');
-  const reverbBuf = f.ownBuffers.get('reverb_zones.json');
-  const reverbStart = 2700000;
-  const reverbEnd = reverbBuf.length - 1;
-  assert.ok(reverbStart > MAX_RANGE && reverbEnd - reverbStart < MAX_RANGE);
-  const reverbSlice = await gw.get(`/native/archive/${reverbEntry.id}`, {
+  // A short range may begin beyond MAX_RANGE and extend through the TRE index.
+  const tailStart = MAX_RANGE + HEAD_BYTES, tailEnd = floorEntry.bytes - 1;
+  assert.ok(tailStart > MAX_RANGE && tailEnd - tailStart < MAX_RANGE);
+  const tail = await gw.get(`/native/archive/${floorEntry.id}`, {
     'X-SWG-Archive': 'range-v1',
-    Range: `bytes=${reverbStart}-${reverbEnd}`,
+    Range: `bytes=${tailStart}-${tailEnd}`,
   });
-  assert.equal(reverbSlice.status, 206);
-  assert.equal(reverbSlice.headers.get('content-range'), `bytes ${reverbStart}-${reverbEnd}/${reverbBuf.length}`);
-  assert.deepEqual(Buffer.from(await reverbSlice.arrayBuffer()), reverbBuf.subarray(reverbStart, reverbEnd + 1));
+  assert.equal(tail.status, 206);
+  assert.equal(tail.headers.get('content-range'), `bytes ${tailStart}-${tailEnd}/${floorEntry.bytes}`);
+  assert.deepEqual(Buffer.from(await tail.arrayBuffer()), f.floorTre.buf.subarray(tailStart));
 
   // 4. Bind the live manifest into bindArchives() using Memory64 BigInt pointers (> 4 GiB).
   const basePtr = 0x100000080n;
@@ -406,8 +384,8 @@ test('full 64-bit pipeline: synthesize -> generate pins -> gateway boot -> Range
   for (let i = 1; i < mounts.length; i++) {
     assert.ok(mounts[i - 1].priority < mounts[i].priority, 'mounts must be strictly sorted by priority');
   }
-  assert.deepEqual(telemetry, { memory64: true, archiveCount: 8 });
-  assert.equal(wasm64.registered.length, 8);
+  assert.deepEqual(telemetry, { memory64: true, archiveCount: 5 });
+  assert.equal(wasm64.registered.length, 5);
   assert.deepEqual(
     wasm64.registered.map(r => [r.name, r.id, r.bytes]),
     [...liveManifest.files, ...liveManifest.playerFiles].map(r => [r.name, r.id, r.bytes]),
@@ -430,13 +408,21 @@ test('historical edition excludes server archives and separate files and enforce
   assert.deepEqual(liveManifest.files.map(r => r.name).sort(), [f.wallName, f.floorName, 'sku0_client.toc']);
   assert.equal('playerFiles' in liveManifest, false);
 
-  // Oversized Range (> MAX_RANGE) returns 416.
-  const tocId = liveManifest.files.find(r => r.name === 'sku0_client.toc').id;
-  const tooWide = await gw.get(`/native/archive/${tocId}`, {
+  // Both ranges fit within this TRE. Only the longer one exceeds the protocol limit.
+  const floor = liveManifest.files.find(r => r.name === f.floorName);
+  assert.ok(floor.bytes > MAX_RANGE);
+  const exact = await gw.get(`/native/archive/${floor.id}`, {
+    'X-SWG-Archive': 'range-v1',
+    Range: `bytes=0-${MAX_RANGE - 1}`,
+  });
+  assert.equal(exact.status, 206);
+  assert.deepEqual(Buffer.from(await exact.arrayBuffer()), f.floorTre.buf.subarray(0, MAX_RANGE));
+  const tooWide = await gw.get(`/native/archive/${floor.id}`, {
     'X-SWG-Archive': 'range-v1',
     Range: `bytes=0-${MAX_RANGE}`,
   });
   assert.equal(tooWide.status, 416);
+  assert.equal(tooWide.headers.get('content-range'), `bytes */${floor.bytes}`);
 
   // Without separate files, bindArchives allocates the compact 132-byte staging buffer (96 + 36).
   const basePtr = 0x100000100n;
@@ -626,9 +612,10 @@ test('the dedicated worker reads validated slices from the real gateway and skip
   };
   const own = { name: 'defaultLights.iff', bytes: 24, id: 'a'.repeat(32) };
   await assert.rejects(importArchives([...files, own], store.storage, request), /Bad archive record/);
-  const records = [...files, { ...files[0], name: 'copy.toc', id: 'b'.repeat(32) }];
+  const records = [...files, { ...files[0], name: 'sku1_client.toc', id: 'b'.repeat(32) }];
   assert.equal(await importArchives(records, store.storage, request), 3);
-  assert.equal(slices.length, 4);
+  assert.equal(slices.length, 5);
+  assert.ok(slices.includes(`bytes=${MAX_RANGE}-${f.floorTre.bytes - 1}`));
   assert.ok(slices.includes(`bytes=${MAX_RANGE}-${large.bytes - 1}`));
   assert.equal(store.active.size, 0);
   for (const row of files)
@@ -640,7 +627,7 @@ test('the dedicated worker reads validated slices from the real gateway and skip
 
 function archiveSource(bytes) {
   const sha = sha256(bytes);
-  const row = { name: 'room.tre', bytes: bytes.length, id: 'a'.repeat(32), sha256: sha };
+  const row = { name: 'data_00.tre', bytes: bytes.length, id: 'a'.repeat(32), sha256: sha };
   const key = 'v1-' + sha;
   const request = async (_, { headers: { Range } }) => {
     const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(Range);
@@ -731,7 +718,7 @@ test('Memory64 cache passes a full-width i64 to raw Wasm pins with either malloc
   const pointer = 0x100000011;
   assert.throws(() => pin(0, pointer), TypeError);
   assert.equal(pin(0, 17n), 0);
-  const rows = [{ id: 'a'.repeat(32), name: 'a.tre', bytes: 90, sha256: 'b'.repeat(64) }];
+  const rows = [{ id: 'a'.repeat(32), name: 'data_00.tre', bytes: 90, sha256: 'b'.repeat(64) }];
   for (const address of [pointer, BigInt(pointer)]) {
     for (const invoke of [pin, (slot, p) => pin(slot, BigInt(p))]) {
       const calls = [];
@@ -761,7 +748,7 @@ test('Memory64 cache passes a full-width i64 to raw Wasm pins with either malloc
 test('Memory64 cache pins preserve catalog indices across heap growth, cancellation and refused pin calls', async () => {
   const pointer = 0x100000011n;
   const records = [0, 1, 2].map(i => ({
-    id: String(i).repeat(32), name: `a${i}.tre`, priority: 2 - i, bytes: 80,
+    id: String(i).repeat(32), name: `data_${i}.tre`, priority: 2 - i, bytes: 80,
     ...(i === 1 ? {} : { sha256: String(i).repeat(64) }),
   }));
   let epoch = 0, freed = 0, starts = 0, rejectAt = -1;
@@ -834,7 +821,7 @@ test('fit skips over-budget archives, resumes partials and reuses verified copie
   const files = [100, 200, 80, 42].map((size, i) => {
     const source = archiveSource(Buffer.alloc(size, 8 + i));
     source.row.id = String(i).repeat(32);
-    source.row.name = 'disk' + i + '.tre';
+    source.row.name = 'data_' + i + '.tre';
     return source;
   });
   store.files.set(files[1].key, Buffer.alloc(200, 9));
@@ -851,7 +838,7 @@ test('fit skips over-budget archives, resumes partials and reuses verified copie
   let ready;
   const options = { fit: true, verified: hashes => { ready = hashes; } };
   assert.equal(await importArchives(rows, store.storage, request, undefined, options), 3);
-  assert.deepEqual(seen, [['disk2.tre', 'bytes=60-79'], ['disk3.tre', 'bytes=0-41']]);
+  assert.deepEqual(seen, [['data_2.tre', 'bytes=60-79'], ['data_3.tre', 'bytes=0-41']]);
   assert.deepEqual(ready, rows.slice(1).map(row => row.sha256));
   assert.equal(store.active.size, 0);
   assert.equal(store.files.size, 3);
@@ -870,7 +857,7 @@ test('fit skips over-budget archives, resumes partials and reuses verified copie
 test('fit preserves native slots, requires consent and rejects unauthenticated worker selections', async () => {
   const a = 'a'.repeat(64), b = 'b'.repeat(64);
   const files = [a, undefined, b, a].map((sha256, i) => ({
-    id: String(i).repeat(32), name: 'archive' + i + '.tre', bytes: 512, sha256,
+    id: String(i).repeat(32), name: 'patch_' + i + '.tre', bytes: 512, sha256,
   }));
   const calls = [], selection = [];
   const m = {

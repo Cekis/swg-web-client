@@ -159,6 +159,7 @@ test('browser-purity guard: zero node imports, Buffer, process, or DOM sinks', (
   assert.equal(DEFAULT_CONFLICT_POLICY, 'skip-newer');
   assert.equal(Object.isFrozen(CONFLICT_POLICIES), true);
   assert.equal(Object.isFrozen(ALLOWED_ROOT_FILES), true);
+  assert.deepEqual(ALLOWED_ROOT_FILES, ['local_machine_options.iff', 'local_machine_options.iff.bak']);
   assert.equal(Object.isFrozen(ALLOWED_PROFILE_EXTENSIONS), true);
   assert.equal(Object.isFrozen(ALLOWED_MAIL_EXTENSIONS), true);
   assert.equal(Object.isFrozen(FORBIDDEN_FILENAMES), true);
@@ -167,8 +168,8 @@ test('browser-purity guard: zero node imports, Buffer, process, or DOM sinks', (
 test('normalizeProfilePath accepts valid native SWG profile paths and normalizes separators', () => {
   const cases = [
     ['local_machine_options.iff', 'local_machine_options.iff', 'root-option'],
-    ['OPTIONS.CFG', 'options.cfg', 'root-option'],
-    ['User.cfg', 'user.cfg', 'root-option'],
+    ['LOCAL_MACHINE_OPTIONS.IFF', 'local_machine_options.iff', 'root-option'],
+    ['Local_Machine_Options.Iff.Bak', 'local_machine_options.iff.bak', 'root-option'],
     ['profiles/alice/macros.txt', 'profiles/alice/macros.txt', 'profile'],
     ['profiles/alice/keymaps/default.inp', 'profiles/alice/keymaps/default.inp', 'profile'],
     ['profiles/alice/ui/bria_luke_ui.iff', 'profiles/alice/ui/bria_luke_ui.iff', 'profile'],
@@ -270,8 +271,10 @@ test('normalizeProfilePath rejects traversal, backslash escapes, NUL/control, hi
     ['preload.cfg', 'forbidden-name'],
     ['historical.cfg', 'forbidden-name'],
     ['custom.cfg', 'forbidden-name'],
-    ['remaster_gfx.cfg', 'forbidden-name'],
-    ['nextgen.cfg', 'forbidden-name'],
+    ['options.cfg', 'forbidden-name'],
+    ['User.CFG', 'forbidden-name'],
+    ['startup.InC', 'forbidden-name'],
+    ['setup.local.cfg', 'forbidden-name'],
     ['terrain.cfg', 'forbidden-name'],
     ['server.cfg', 'forbidden-name'],
     ['registry.dat', 'forbidden-name'],
@@ -345,7 +348,7 @@ test('copyToOwnedArrayBuffer copies views/SharedArrayBuffer safely and rejects d
 });
 
 test('planProfileImport handles File[], FileList, generators, symlinks, directories, duplicates, and is strictly dry-run', () => {
-  const realFile = new File([enc.encode('fov=60\n')], 'options.cfg', { lastModified: 2000 });
+  const realFile = new File([Uint8Array.of(70, 79, 82, 77)], 'local_machine_options.iff', { lastModified: 2000 });
   const d1 = makeDescriptor('profiles/alice/macros.txt', '/say hello\n', { lastModified: 2000 });
   const dup = makeDescriptor('profiles/ALICE/macros.txt', '/say dup\n', { lastModified: 3000 });
   const sym1 = makeDescriptor('profiles/alice/link.txt', 'x', { extra: { isSymlink: true } });
@@ -371,7 +374,7 @@ test('planProfileImport handles File[], FileList, generators, symlinks, director
 
   // Generator iterable works too.
   function* gen() {
-    yield makeDescriptor('user.cfg', 'a=1');
+    yield makeDescriptor('profiles/alice/notes.txt', 'abc');
     yield makeDescriptor('local_machine_options.iff', new Uint8Array([1, 2, 3, 4]));
   }
   const genPlan = planProfileImport(gen());
@@ -419,14 +422,14 @@ test('planProfileImport enforces maxFiles (2048 default), maxFileBytes, and maxT
 
 test('conflict policies: default skip-newer protects newer/unknown browser saves, skip-existing skips all, overwrite replaces', () => {
   const existing = new Map([
-    ['options.cfg', { mtimeMs: 5000, size: 10 }],
-    ['user.cfg', { mtimeMs: 2000, size: 10 }],
+    ['local_machine_options.iff.bak', { mtimeMs: 5000, size: 10 }],
+    ['profiles/alice/layout.uis', { mtimeMs: 2000, size: 10 }],
     ['profiles/alice/same.txt', { mtimeMs: 3000, size: 10 }],
     ['profiles/alice/unknown.txt', { mtimeMs: null, size: 10 }],
   ]);
   const entries = [
-    makeDescriptor('options.cfg', 'older', { lastModified: 4000 }),
-    makeDescriptor('user.cfg', 'newer', { lastModified: 3000 }),
+    makeDescriptor('local_machine_options.iff.bak', 'older', { lastModified: 4000 }),
+    makeDescriptor('profiles/alice/layout.uis', 'newer', { lastModified: 3000 }),
     makeDescriptor('profiles/alice/same.txt', 'same', { lastModified: 3000 }),
     makeDescriptor('profiles/alice/unknown.txt', 'unknown', { lastModified: 9999 }),
     makeDescriptor('profiles/alice/fresh.txt', 'fresh', { lastModified: 1000 }),
@@ -434,11 +437,11 @@ test('conflict policies: default skip-newer protects newer/unknown browser saves
 
   const defaultPlan = planProfileImport(entries, { existing });
   assert.equal(defaultPlan.conflictPolicy, 'skip-newer');
-  assert.deepEqual(defaultPlan.toImport.map(e => e.relativePath), ['user.cfg', 'profiles/alice/fresh.txt']);
+  assert.deepEqual(defaultPlan.toImport.map(e => e.relativePath), ['profiles/alice/layout.uis', 'profiles/alice/fresh.txt']);
   assert.deepEqual(
     defaultPlan.skipped.map(s => [s.relativePath, s.reason]),
     [
-      ['options.cfg', 'existing-newer'],
+      ['local_machine_options.iff.bak', 'existing-newer'],
       ['profiles/alice/same.txt', 'existing-newer'],
       ['profiles/alice/unknown.txt', 'existing-newer-or-unknown'],
     ],
@@ -455,10 +458,10 @@ test('conflict policies: default skip-newer protects newer/unknown browser saves
 
   // Non-ENOENT stat errors fail closed to skip instead of silently overwriting.
   const errFs = makeMemoryFs({
-    statError: p => (p === '/swg/options.cfg' ? Object.assign(new Error('IO error'), { code: 'EIO' }) : null),
+    statError: p => (p === '/swg/local_machine_options.iff.bak' ? Object.assign(new Error('IO error'), { code: 'EIO' }) : null),
   });
   delete errFs.fs.analyzePath;
-  const errPlan = planProfileImport([makeDescriptor('options.cfg', 'x', { lastModified: 9000 })], { targetFs: errFs.fs });
+  const errPlan = planProfileImport([makeDescriptor('local_machine_options.iff.bak', 'x', { lastModified: 9000 })], { targetFs: errFs.fs });
   assert.equal(errPlan.toImport.length, 0);
   assert.equal(errPlan.skipped.length, 1);
   assert.equal(errPlan.skipped[0].reason, 'existing-check-failed');
@@ -474,12 +477,12 @@ test('applyProfileImport stages files into MEMFS/SWGUSERFS-compatible targetFs, 
     onFileWritten: (path, data) => targetWritten.push([path, new Uint8Array(data)]),
     onFlush: async () => { flushCount++; },
   });
-  mem.seedFile('/swg/options.cfg', 'newer-browser-save', 9000);
-  mem.seedFile('/swg/user.cfg', 'older-browser-save', 1000);
+  mem.seedFile('/swg/local_machine_options.iff.bak', 'newer-browser-save', 9000);
+  mem.seedFile('/swg/profiles/alice/layout.uis', 'older-browser-save', 1000);
 
   const items = [
-    makeDescriptor('options.cfg', 'older-disk-save', { lastModified: 2000 }),
-    makeDescriptor('user.cfg', 'newer-disk-save', { lastModified: 5000 }),
+    makeDescriptor('local_machine_options.iff.bak', 'older-disk-save', { lastModified: 2000 }),
+    makeDescriptor('profiles/alice/layout.uis', 'newer-disk-save', { lastModified: 5000 }),
     makeDescriptor('local_machine_options.iff', new Uint8Array([0x46, 0x4f, 0x52, 0x4d]), { lastModified: 4000 }),
     makeDescriptor('profiles/alice/macros.txt', '', { lastModified: 3000 }), // 0-byte valid file
     makeDescriptor('mail_bria_luke/12345', 'Subject: Hello\n', { lastModified: 3500 }),
@@ -491,16 +494,16 @@ test('applyProfileImport stages files into MEMFS/SWGUSERFS-compatible targetFs, 
 
   assert.equal(result.imported.length, 4);
   assert.equal(result.skipped.length, 1);
-  assert.equal(result.skipped[0].relativePath, 'options.cfg');
+  assert.equal(result.skipped[0].relativePath, 'local_machine_options.iff.bak');
   assert.equal(result.rejected.length, 0);
   assert.equal(result.failed.length, 0);
   assert.equal(result.flushed, true);
   assert.equal(result.flushError, null);
   assert.equal(flushCount, 1);
 
-  assert.equal(new TextDecoder().decode(mem.files.get('/swg/options.cfg').bytes), 'newer-browser-save');
-  assert.equal(new TextDecoder().decode(mem.files.get('/swg/user.cfg').bytes), 'newer-disk-save');
-  assert.equal(mem.files.get('/swg/user.cfg').mtimeMs, 5000);
+  assert.equal(new TextDecoder().decode(mem.files.get('/swg/local_machine_options.iff.bak').bytes), 'newer-browser-save');
+  assert.equal(new TextDecoder().decode(mem.files.get('/swg/profiles/alice/layout.uis').bytes), 'newer-disk-save');
+  assert.equal(mem.files.get('/swg/profiles/alice/layout.uis').mtimeMs, 5000);
   assert.deepEqual(Array.from(mem.files.get('/swg/local_machine_options.iff').bytes), [0x46, 0x4f, 0x52, 0x4d]);
   assert.equal(mem.files.get('/swg/profiles/alice/macros.txt').bytes.byteLength, 0);
   assert.equal(new TextDecoder().decode(mem.files.get('/swg/mail_bria_luke/12345').bytes), 'Subject: Hello\n');
@@ -622,8 +625,8 @@ test('applyProfileImport rejects tampered plan targetPath escaping mountPoint', 
   const mem = makeMemoryFs();
   const fakePlan = {
     toImport: [{
-      source: makeDescriptor('options.cfg', 'x'),
-      rawPath: 'options.cfg',
+      source: makeDescriptor('local_machine_options.iff.bak', 'x'),
+      rawPath: 'local_machine_options.iff.bak',
       relativePath: '../escape.cfg',
       targetPath: '/etc/escape.cfg',
       size: 1,
@@ -646,14 +649,14 @@ test('applyProfileImport rejects tampered plan targetPath escaping mountPoint', 
 test('AbortSignal aborts planProfileImport and applyProfileImport cleanly', async () => {
   const preAborted = new AbortController();
   preAborted.abort(new Error('cancelled'));
-  assert.throws(() => planProfileImport([makeDescriptor('options.cfg', 'a')], { signal: preAborted.signal }), /cancelled/);
+  assert.throws(() => planProfileImport([makeDescriptor('local_machine_options.iff.bak', 'a')], { signal: preAborted.signal }), /cancelled/);
 
   const midAbort = new AbortController();
   const mem = makeMemoryFs();
   const items = [
     {
-      name: 'options.cfg',
-      webkitRelativePath: 'options.cfg',
+      name: 'local_machine_options.iff.bak',
+      webkitRelativePath: 'local_machine_options.iff.bak',
       size: 1,
       lastModified: 1000,
       async arrayBuffer() {
@@ -661,7 +664,7 @@ test('AbortSignal aborts planProfileImport and applyProfileImport cleanly', asyn
         return enc.encode('a').buffer;
       },
     },
-    makeDescriptor('user.cfg', 'b', { lastModified: 1000 }),
+    makeDescriptor('profiles/alice/layout.uis', 'b', { lastModified: 1000 }),
   ];
 
   await assert.rejects(() => applyProfileImport(items, mem.fs, { signal: midAbort.signal }), /user aborted/);
@@ -669,9 +672,7 @@ test('AbortSignal aborts planProfileImport and applyProfileImport cleanly', asyn
 });
 
 test('W10c-2: display_fit.cfg is forbidden and tightened reserved device names are rejected', () => {
-  const hdIdx = FORBIDDEN_FILENAMES.indexOf('hd_environment.cfg');
-  assert.ok(hdIdx >= 0);
-  assert.equal(FORBIDDEN_FILENAMES[hdIdx + 1], 'display_fit.cfg');
+  assert.ok(FORBIDDEN_FILENAMES.includes('display_fit.cfg'));
 
   for (const p of ['display_fit.cfg', 'DISPLAY_FIT.CFG', 'profiles/alice/display_fit.cfg', 'profiles/alice/Display_Fit.Cfg']) {
     const res = normalizeProfilePath(p);
@@ -696,10 +697,10 @@ test('W10c-2: display_fit.cfg is forbidden and tightened reserved device names a
 test('W10c-2: custom plan mountPoint and conflictPolicy cannot override/escalate explicit caller options', async () => {
   const makeCustomPlan = (overrides = {}) => ({
     toImport: [{
-      source: makeDescriptor('options.cfg', 'new-disk', { lastModified: 1000 }),
-      rawPath: 'options.cfg',
-      relativePath: 'options.cfg',
-      targetPath: '/swg/options.cfg',
+      source: makeDescriptor('local_machine_options.iff.bak', 'new-disk', { lastModified: 1000 }),
+      rawPath: 'local_machine_options.iff.bak',
+      relativePath: 'local_machine_options.iff.bak',
+      targetPath: '/swg/local_machine_options.iff.bak',
       size: 8,
       mtimeMs: 1000,
     }],
@@ -723,10 +724,10 @@ test('W10c-2: custom plan mountPoint and conflictPolicy cannot override/escalate
     makeCustomPlan({
       mountPoint: '/alt/',
       toImport: [{
-        source: makeDescriptor('options.cfg', 'ok', { lastModified: 1000 }),
-        rawPath: 'options.cfg',
-        relativePath: 'options.cfg',
-        targetPath: '/alt/options.cfg',
+        source: makeDescriptor('local_machine_options.iff.bak', 'ok', { lastModified: 1000 }),
+        rawPath: 'local_machine_options.iff.bak',
+        relativePath: 'local_machine_options.iff.bak',
+        targetPath: '/alt/local_machine_options.iff.bak',
         size: 2,
         mtimeMs: 1000,
       }],
@@ -739,44 +740,44 @@ test('W10c-2: custom plan mountPoint and conflictPolicy cannot override/escalate
   // Custom plan with 'overwrite' cannot escalate explicit caller 'skip-newer'.
   {
     const mem = makeMemoryFs();
-    mem.seedFile('/swg/options.cfg', 'newer-browser', 9000);
+    mem.seedFile('/swg/local_machine_options.iff.bak', 'newer-browser', 9000);
     const res = await applyProfileImport(makeCustomPlan({ conflictPolicy: 'overwrite' }), mem.fs, {
       conflictPolicy: 'skip-newer',
     });
     assert.equal(res.imported.length, 0);
     assert.equal(res.skipped.length, 1);
-    assert.equal(new TextDecoder().decode(mem.files.get('/swg/options.cfg').bytes), 'newer-browser');
+    assert.equal(new TextDecoder().decode(mem.files.get('/swg/local_machine_options.iff.bak').bytes), 'newer-browser');
   }
 
   // Custom plan with 'overwrite' cannot escalate explicit caller 'skip-existing'.
   {
     const mem = makeMemoryFs();
-    mem.seedFile('/swg/options.cfg', 'older-browser', 100);
+    mem.seedFile('/swg/local_machine_options.iff.bak', 'older-browser', 100);
     const res = await applyProfileImport(makeCustomPlan({ conflictPolicy: 'overwrite' }), mem.fs, {
       conflictPolicy: 'skip-existing',
     });
     assert.equal(res.imported.length, 0);
     assert.equal(res.skipped.length, 1);
     assert.equal(res.skipped[0].reason, 'existing-file');
-    assert.equal(new TextDecoder().decode(mem.files.get('/swg/options.cfg').bytes), 'older-browser');
+    assert.equal(new TextDecoder().decode(mem.files.get('/swg/local_machine_options.iff.bak').bytes), 'older-browser');
   }
 
   // Legitimate flow: plan created with 'overwrite' applied without explicit caller policy still overwrites.
   {
     const mem = makeMemoryFs();
-    mem.seedFile('/swg/options.cfg', 'older-browser', 9000);
-    const plan = planProfileImport([makeDescriptor('options.cfg', 'force-disk', { lastModified: 100 })], {
+    mem.seedFile('/swg/local_machine_options.iff.bak', 'older-browser', 9000);
+    const plan = planProfileImport([makeDescriptor('local_machine_options.iff.bak', 'force-disk', { lastModified: 100 })], {
       conflictPolicy: 'overwrite',
     });
     const res = await applyProfileImport(plan, mem.fs);
     assert.equal(res.imported.length, 1);
-    assert.equal(new TextDecoder().decode(mem.files.get('/swg/options.cfg').bytes), 'force-disk');
+    assert.equal(new TextDecoder().decode(mem.files.get('/swg/local_machine_options.iff.bak').bytes), 'force-disk');
   }
 
   // Stricter plan policy is preserved when caller passes 'overwrite'.
   {
     const mem = makeMemoryFs();
-    mem.seedFile('/swg/options.cfg', 'keep-me', 100);
+    mem.seedFile('/swg/local_machine_options.iff.bak', 'keep-me', 100);
     const res = await applyProfileImport(makeCustomPlan({ conflictPolicy: 'skip-existing' }), mem.fs, {
       conflictPolicy: 'overwrite',
     });
@@ -988,7 +989,7 @@ test('b1488b89: AbortSignal checks before/after flush and races hanging flush/re
     const ctrl = new AbortController();
     const mem = makeMemoryFs({ onFlush: async () => { flushCalls++; } });
     await assert.rejects(
-      () => applyProfileImport([makeDescriptor('options.cfg', 'a')], mem.fs, {
+      () => applyProfileImport([makeDescriptor('local_machine_options.iff.bak', 'a')], mem.fs, {
         signal: ctrl.signal,
         onFileWritten: () => ctrl.abort(new Error('last-hook-abort')),
       }),
@@ -1007,7 +1008,7 @@ test('b1488b89: AbortSignal checks before/after flush and races hanging flush/re
         return new Promise(() => {});
       },
     });
-    const pending = applyProfileImport([makeDescriptor('options.cfg', 'a')], mem.fs, {
+    const pending = applyProfileImport([makeDescriptor('local_machine_options.iff.bak', 'a')], mem.fs, {
       signal: ctrl.signal,
     });
     await new Promise(resolve => setTimeout(resolve, 10));
@@ -1023,7 +1024,7 @@ test('b1488b89: AbortSignal checks before/after flush and races hanging flush/re
       onFlush: () => { ctrl.abort(new Error('sync-flush-abort')); },
     });
     await assert.rejects(
-      () => applyProfileImport([makeDescriptor('options.cfg', 'a')], mem.fs, {
+      () => applyProfileImport([makeDescriptor('local_machine_options.iff.bak', 'a')], mem.fs, {
         signal: ctrl.signal,
       }),
       /sync-flush-abort/,
@@ -1036,8 +1037,8 @@ test('b1488b89: AbortSignal checks before/after flush and races hanging flush/re
     const mem = makeMemoryFs();
     let readStarted = false;
     const entry = {
-      name: 'options.cfg',
-      webkitRelativePath: 'options.cfg',
+      name: 'local_machine_options.iff.bak',
+      webkitRelativePath: 'local_machine_options.iff.bak',
       size: 1,
       lastModified: 1000,
       [kind]() {
@@ -1065,8 +1066,8 @@ test('b1488b89: applyProfileImport normalizes entry.mtimeMs on custom plans', as
 
   const customPlan = {
     toImport: [
-      { source: { bytes: new Uint8Array([1]) }, rawPath: 'options.cfg', relativePath: 'options.cfg', targetPath: '/swg/options.cfg', size: 1, mtimeMs: NaN },
-      { source: { bytes: new Uint8Array([2]) }, rawPath: 'user.cfg', relativePath: 'user.cfg', targetPath: '/swg/user.cfg', size: 1, mtimeMs: -500 },
+      { source: { bytes: new Uint8Array([1]) }, rawPath: 'local_machine_options.iff.bak', relativePath: 'local_machine_options.iff.bak', targetPath: '/swg/local_machine_options.iff.bak', size: 1, mtimeMs: NaN },
+      { source: { bytes: new Uint8Array([2]) }, rawPath: 'profiles/alice/layout.uis', relativePath: 'profiles/alice/layout.uis', targetPath: '/swg/profiles/alice/layout.uis', size: 1, mtimeMs: -500 },
       { source: { bytes: new Uint8Array([3]) }, rawPath: 'profiles/alice/bad_str.txt', relativePath: 'profiles/alice/bad_str.txt', targetPath: '/swg/profiles/alice/bad_str.txt', size: 1, mtimeMs: '9999' },
       { source: { bytes: new Uint8Array([4]) }, rawPath: 'profiles/alice/neg_date.txt', relativePath: 'profiles/alice/neg_date.txt', targetPath: '/swg/profiles/alice/neg_date.txt', size: 1, mtimeMs: new Date(-1000) },
       { source: { bytes: new Uint8Array([5]) }, rawPath: 'profiles/alice/ok_date.txt', relativePath: 'profiles/alice/ok_date.txt', targetPath: '/swg/profiles/alice/ok_date.txt', size: 1, mtimeMs: new Date(5000) },
@@ -1083,8 +1084,8 @@ test('b1488b89: applyProfileImport normalizes entry.mtimeMs on custom plans', as
   assert.deepEqual(
     res.imported.map(e => [e.relativePath, e.mtimeMs]),
     [
-      ['options.cfg', null],
-      ['user.cfg', null],
+      ['local_machine_options.iff.bak', null],
+      ['profiles/alice/layout.uis', null],
       ['profiles/alice/bad_str.txt', null],
       ['profiles/alice/neg_date.txt', null],
       ['profiles/alice/ok_date.txt', 5000],
@@ -1131,13 +1132,13 @@ test('b1488b89: option reads ignore prototype-chain properties via Object.hasOwn
     onFileWritten: () => { targetHookCount++; },
     onFlush: async () => { flushCount++; },
   });
-  mem.seedFile('/swg/options.cfg', 'browser-newer', 9000);
+  mem.seedFile('/swg/local_machine_options.iff.bak', 'browser-newer', 9000);
 
   // FileList inheriting prototype plan fields must not be misclassified as a plan object.
   const fileList = Object.create(poisonedProto);
   fileList.length = 2;
-  fileList[0] = makeDescriptor('options.cfg', 'disk-older', { lastModified: 1000 });
-  fileList[1] = makeDescriptor('user.cfg', 'disk-fresh', { lastModified: 2000 });
+  fileList[0] = makeDescriptor('local_machine_options.iff.bak', 'disk-older', { lastModified: 1000 });
+  fileList[1] = makeDescriptor('profiles/alice/layout.uis', 'disk-fresh', { lastModified: 2000 });
 
   const plan = planProfileImport(fileList, inheritedOpts);
   assert.equal(plan.mountPoint, '/swg');
@@ -1146,10 +1147,10 @@ test('b1488b89: option reads ignore prototype-chain properties via Object.hasOwn
 
   const res = await applyProfileImport(fileList, mem.fs, inheritedOpts);
   assert.equal(res.skipped.length, 1);
-  assert.equal(res.skipped[0].relativePath, 'options.cfg');
+  assert.equal(res.skipped[0].relativePath, 'local_machine_options.iff.bak');
   assert.equal(res.imported.length, 1);
-  assert.equal(res.imported[0].relativePath, 'user.cfg');
-  assert.equal(mem.files.get('/swg/user.cfg').mtimeMs, 2000);
+  assert.equal(res.imported[0].relativePath, 'profiles/alice/layout.uis');
+  assert.equal(mem.files.get('/swg/profiles/alice/layout.uis').mtimeMs, 2000);
   assert.equal(targetHookCount, 1);
   assert.equal(flushCount, 1);
 });

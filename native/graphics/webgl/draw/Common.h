@@ -1,10 +1,8 @@
 #pragma once
 #include "Interface.h"
 #include "GlState.h"
-#include "KeptGround.h"
 #include "sharedFoundation/TemporaryCrcString.h"
 #include "sharedFoundation/ConfigFile.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 class Gl08TextureData;
 namespace Web {
  using Pass=ShaderImplementationPass;
@@ -116,13 +114,4 @@ namespace Web {
  void detachTarget();
  void disposeShaders();
  void forgetResources();
- // Ground layers from tables (KeptGround.inc)
- bool keptTake(GLenum mode,int base,Buffer&indices,int first,int n);
- void keptGoAll();
- void keptForget();
- void keptConfigure();
- void keptStep();
- void keptRemove();
- void keptLost();
- void keptReleased(Tex&t);
 }

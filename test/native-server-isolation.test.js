@@ -65,7 +65,7 @@ function makeFixture(t) {
   };
   const sentinelTre = {
     name: SENTINEL_PIN_NAME,
-    role: 'hd',
+    role: 'source',
     priority: 1,
     bytes: 64,
     head: 64,

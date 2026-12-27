@@ -11,7 +11,6 @@
 
 // ======================================================================
 
-#include "sharedFile/FileEdition.h"
 #include "clientSkeletalAnimation/MeshGeneratorTemplate.h"
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/MemoryBlockManagerMacros.h"
 
@@ -38,7 +37,6 @@ public:
 	virtual const BasicMeshGeneratorTemplate *fetchBasicMeshGeneratorTemplate(int detailIndex) const;
 	virtual void                              preloadAssets() const;
 	virtual void                              garbageCollect() const;
-	virtual void                              changeEdition(FileEdition::Type edition) const { m_fileEdition = edition; }
 
 private:
 
@@ -71,10 +69,6 @@ private:
 
 	CrcStringVector                           m_pathNames;
 	BasicMeshGeneratorTemplateVector mutable  m_meshGeneratorTemplates;
-
-
-	// What this one loads later comes from the files it was read from itself.
-	mutable FileEdition::Type m_fileEdition;
 };
 
 // ======================================================================

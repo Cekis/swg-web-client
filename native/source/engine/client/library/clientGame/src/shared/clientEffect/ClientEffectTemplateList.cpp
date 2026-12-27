@@ -11,7 +11,7 @@
 #include "sharedDebug/DebugFlags.h"
 #include "sharedDebug/InstallTimer.h"
 #include "fileInterface/AbstractFile.h"
-#include "sharedFile/FileEditionKey.h"
+#include "sharedFoundation/LessPointerComparator.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/Treefile.h"
 #include "sharedFoundation/ConfigFile.h"
@@ -37,7 +37,7 @@ namespace ClientEffectTemplateListNamespace
 		byte * data;
 	};
 
-	typedef std::map<FileEditionKey, FileBytes> FileBytesMap;
+	typedef std::map<CrcString const *, FileBytes, LessPointerComparator> FileBytesMap;
 
 	FileBytesMap s_fileBytes;
 
@@ -86,7 +86,7 @@ namespace ClientEffectTemplateListNamespace
 		while (!s_fileBytes.empty())
 		{
 			FileBytesMap::iterator const i = s_fileBytes.begin();
-			CrcLowerString const * const name = static_cast<CrcLowerString const *>(i->first.getName());
+			CrcLowerString const * const name = static_cast<CrcLowerString const *>(i->first);
 			delete [] i->second.data;
 			s_fileBytes.erase(i);
 			delete name;
@@ -172,7 +172,7 @@ const ClientEffectTemplate* ClientEffectTemplateList::fetch(const CrcLowerString
 
 	//check if we've got this one loaded
 	TemplateMap::iterator lowerBoundResult = ms_templates->lower_bound(&effectTemplateName);
-	if ((lowerBoundResult != ms_templates->end()) && !ms_templates->key_comp()(&effectTemplateName, lowerBoundResult->first))
+	if ((lowerBoundResult != ms_templates->end()) && !ms_templates->key_comp()(static_cast<CrcString const *>(&effectTemplateName), lowerBoundResult->first))
 	{
 		//it's loaded, return it
 		clientEffectTemplate = lowerBoundResult->second;
@@ -288,33 +288,6 @@ ClientEffect * ClientEffectTemplateList::createClientEffect(const CrcLowerString
 
 // ----------------------------------------------------------------------
 
-namespace
-{
-	struct ChangeClientEffect
-	{
-		bool operator()(CrcString const &name, ClientEffectTemplate *) const
-		{
-			return FileEdition::compare(name.getString()) == FileEdition::Same;
-		}
-	};
-}
-
-int ClientEffectTemplateList::changeEdition(FileEdition::Type const edition)
-{
-	ChangeClientEffect change;
-	int const kept = FileEditionKey::changeAll(*ms_templates, edition, change);
-	return kept;
-}
-
-// ----------------------------------------------------------------------
-
-void ClientEffectTemplateList::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
-{
-	FileEditionKey::listOthers(*ms_templates, edition, names);
-}
-
-// ----------------------------------------------------------------------
-
 /** Stop tracking the given ClientEffectTemplate.  This should only be called from within ClientEffectTemplate::release()
  *  @post the template is not longer tracked by the templatelist
  */
@@ -328,8 +301,8 @@ void ClientEffectTemplateList::stopTracking(const ClientEffectTemplate *clientEf
 
 	const CrcLowerString &filename = clientEffectTemplate->getCrcName();
 
-	TemplateMap::iterator lowerBoundResult = FileEditionKey::find(*ms_templates, filename, clientEffectTemplate);
-	if (lowerBoundResult == ms_templates->end())
+	TemplateMap::iterator lowerBoundResult = ms_templates->find(&filename);
+	if (lowerBoundResult == ms_templates->end() || lowerBoundResult->second != clientEffectTemplate)
 	{
 		//we don't have this ClientEffectTemplate in our list
 		return;

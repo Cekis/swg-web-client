@@ -18,11 +18,7 @@ export const CONFLICT_POLICIES = Object.freeze([
 
 export const ALLOWED_ROOT_FILES = Object.freeze([
   'local_machine_options.iff',
-  // The graphics options of the edition that is not running, and the options file as it was before they were kept apart.
-  'local_machine_options.other.iff',
   'local_machine_options.iff.bak',
-  'options.cfg',
-  'user.cfg',
 ]);
 
 export const ALLOWED_PROFILE_EXTENSIONS = Object.freeze([
@@ -62,10 +58,7 @@ export const FORBIDDEN_FILENAMES = Object.freeze([
   'preload.cfg',
   'historical.cfg',
   'custom.cfg',
-  'remaster_gfx.cfg',
-  'nextgen.cfg',
   'terrain.cfg',
-  'hd_environment.cfg',
   'display_fit.cfg',
   'materials.cfg',
   'server.cfg',
@@ -459,7 +452,7 @@ function normalizeProfilePathValidated(rawPath, mountPoint, maxPathLength, maxDe
 
   const leaf = segments[segments.length - 1];
   const leafLower = leaf.toLowerCase();
-  if (FORBIDDEN_FILENAME_SET.has(leafLower)) {
+  if (FORBIDDEN_FILENAME_SET.has(leafLower) || (segments.length === 1 && /\.(?:cfg|inc)$/i.test(leafLower))) {
     return reject('forbidden-name', `Forbidden file "${leaf}" is not allowed`, segments.join('/'));
   }
 

@@ -1,8 +1,12 @@
 # `tools/*.mjs` CLI Reference
 
-Contributor-facing reference for all 18 scripts under `tools/`.
-Covers each script's purpose, `package.json` alias (when wired), CLI flags, exit codes, and
-read-only vs. mutation guarantee.
+For a normal Classic checkout, follow [Build Classic](../native/README.md). The build and launcher have their own entry points outside `tools/`.
+
+- `npm run build:classic -- --check` runs the Linux toolchain and layout checks without compiling. `npm run build:classic` runs `node native/build-classic.mjs` to build the matching Memory64 pair, `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm`. The build defaults to eight jobs. Set `JOBS` to a positive integer to change it.
+- `npm run classic` runs `node server.js --native-app native-app`. Open the root address it prints, choose the game folder and sign in. `npm start` runs `node server.js` and needs `SWG_NATIVE_APP` or an explicit `--native-app` argument to serve Classic.
+- `npm test` runs the local test suite with `--test-concurrency=6`. Building, running and testing Classic require no fork publishing setup.
+
+This reference covers all 18 scripts under `tools/`, including the imported helpers. The table lists npm aliases, exit codes and what each tool writes.
 
 For related guides see [TESTING-AND-BENCH.md](TESTING-AND-BENCH.md),
 [NATIVE.md](NATIVE.md),
@@ -11,8 +15,7 @@ For related guides see [TESTING-AND-BENCH.md](TESTING-AND-BENCH.md),
 
 ## Runtime Environment
 
-All scripts target Node.js `>=24` (declared in [package.json](../package.json)) and are intended
-to run strictly CPU-only:
+Use Node.js `>=24` as declared in [package.json](../package.json). The diagnostics and synthetic checks can run CPU-only. For a shell dedicated to these checks, use the following settings.
 
 ```sh
 export CUDA_VISIBLE_DEVICES=""
@@ -39,7 +42,7 @@ four variables into child processes they spawn.
 | `tools/flywheel-summary.mjs` | `npm run flywheel:summary` | `0`, `1` | Read-only | Markdown summary table of `history.jsonl` and `origin=no_push` guard status. |
 | `tools/generate-native-pins.mjs` | `npm run pins` | `0`, `1` | Writes `--out-*` only | Generate and validate the `indices.json` pin sidecar. |
 | `tools/launcher.mjs` | *(none — Windows .cmd files)* | `0`, `1`, `2` | Mixed (see details) | Start, stop and game-folder shortcuts for the Windows package without PowerShell scripts. |
-| `tools/native-bench.mjs` | `npm run native:bench` | `0`, `1`, `2` | Temp-only | Synthetic loopback micro-benchmark for `/native/` routes and range reads. |
+| `tools/native-bench.mjs` | `npm run native:bench` | `0`, `1`, `2`, `130`, `143` | Temp-only | Synthetic loopback micro-benchmark for `/native/` routes and range reads. |
 | `tools/native-browser.mjs` | *(none — library)* | N/A | Read-only | Private Chromium control-pipe helper (no debugging port). |
 | `tools/native-diag.mjs` | `npm run native:diag` | `0`, `1`, `2` | Read-only | Loopback probe for `GET /native/status.json` and `GET /native/udp-stats.json`. |
 | `tools/native-environment-fixture.mjs` | *(none — library)* | N/A | Read-only | Synthetic WebAssembly memory fixture shared by module and Chromium tests. |
@@ -48,21 +51,29 @@ four variables into child processes they spawn.
 | `tools/native-repo-summary.mjs` | `npm run native:summary` (`--check`) | `0`, `1`, `2` | Read-only | Deterministic repository counts, doc link check, mirror parity, and `OWN` summary. |
 
 **Alias count:** 10 of 18 scripts are wired in [package.json](../package.json). The remaining 8
-are the Windows launcher, the standalone activity report, opt-in browser checks, and imported library helpers listed
-above.
+comprise the Windows launcher, activity report, two display checks and four imported helpers.
 
 ### Exit Code Conventions
 
 - `0` — Success, `--help` output, or all enabled checks/gates passed.
 - `1` — Check/gate failure, missing or invalid input file, network/HTTP error, or runtime error.
   Scripts without a dedicated usage exit code also return `1` on argument errors.
-- `2` — Invalid, unknown, duplicate, or missing-value CLI arguments in the 6 CLIs
-  that distinguish usage errors (`check-native-presentation.mjs`, `native-bench.mjs`, `native-diag.mjs`, `native-modules-check.mjs`,
-  `native-render-graph-summary.mjs`, `native-repo-summary.mjs`).
+- `2` — Usage error for the native diagnostic, benchmark and audit commands. The presentation checker also returns `2` for input errors. The Windows launcher returns `2` on unsupported platforms or unknown subcommands.
+- `130` and `143` indicate interruption by `SIGINT` or `SIGTERM` in the evaluator and benchmark.
 
 ---
 
 ## Flywheel & Remote Safety
+
+The doctor, evaluator and publisher check a maintainer fork's remote configuration. They can fail in a normal contributor checkout. Use the [local commands](#common-contributor-workflows) for routine Classic work.
+
+### `tools/flywheel-activity.mjs`
+
+Read local Git history and write aggregate activity to stdout as JSON or a self-contained SVG from `tools/activity-graphic.mjs`. No files are changed. The default interval runs from the web client baseline through `HEAD`.
+
+- `--from <commit>` excludes the starting commit. `--to <commit>` includes the ending commit. Use `HEAD` or 7–40 hexadecimal digits.
+- `--svg` selects SVG output. `-h` and `--help` show usage.
+- Exit `0` indicates success or help. Exit `1` indicates an argument, history or reporting error.
 
 ### `tools/flywheel-doctor.mjs`
 
@@ -113,12 +124,12 @@ above.
 - **Purpose:** Guarded commit, rebase, eval, and fast-forward publish helper for `Akilleez-QA/swg-web-client`.
   1. Verifies `fork` has a single HTTPS push URL matching `https://github.com/Akilleez-QA/swg-web-client` (optional `.git`), and that `origin`, if present, is locked to `no_push`.
   2. If the working tree is dirty, requires a commit message, blocks if any unstaged or untracked files exist, runs `git diff --cached --check`, and commits staged changes.
-  3. Fetches `fork`, rebases onto `fork/main` when needed (aborting cleanly on conflict), runs `tools/flywheel-eval.mjs`, force-updates local branch `local/akilleez-flywheel`, and fast-forward pushes `HEAD` to `fork/main`.
+  3. Fetches `fork`, rebases onto `fork/main` when needed (aborting cleanly on conflict), runs `tools/flywheel-eval.mjs` and pushes the evaluated commit ID to `fork/main` by fast-forward. Only after the push succeeds does it update the local tracking branch `local/akilleez-flywheel`.
   4. Retries up to 3 attempts (fetch + rebase + re-eval) on non-fast-forward race rejections.
 - **Flags:**
   - `-m <message>` or `--message <message>` — Required when the working tree has staged changes to commit; optional on a clean checkout. *(Duplicate `-m`/`--message`, unknown flags such as `--dry-run`, positional arguments, and empty/whitespace-only message values fail with exit `1`.)*
-- **Exit codes:** `0` after the push; `1` on remote guard violation, dirty tree without message, unstaged/untracked files, diff-check failure, rebase conflict, eval failure, or push failure after 3 attempts.
-- **Mutation guarantee:** **Mutating (git + network + eval report).** Commits staged changes (when dirty), fetches/rebases, invokes `flywheel-eval.mjs` (writes `.local/flywheel/latest.json` and `history.jsonl`), updates `local/akilleez-flywheel`, and pushes to `fork`. Never pushes to `origin` or when evaluation fails.
+- **Exit codes:** `0` after the push; `1` on remote guard violation, dirty tree without message, unstaged/untracked files, diff-check failure, rebase conflict, eval failure, push failure after 3 attempts or a local branch update failure after a successful push.
+- **Mutation guarantee:** **Mutating (git + network + eval report).** Commits staged changes (when dirty), fetches/rebases, invokes `flywheel-eval.mjs` (writes `.local/flywheel/latest.json` and `history.jsonl`), pushes to `fork` and updates `local/akilleez-flywheel`. Never pushes to `origin` or when evaluation fails.
 - **Note:** Unlike `flywheel-remotes.mjs` and `flywheel-doctor.mjs` (which also accept SSH URLs), `flywheel-ship.mjs` requires an **HTTPS** `fork` push URL.
 
 ### `tools/flywheel-summary.mjs`
@@ -140,7 +151,7 @@ above.
 ### `tools/native-bench.mjs`
 
 - **Alias:** `npm run native:bench`
-- **Purpose:** Zero-dependency CPU-only loopback micro-benchmark for native gateway routes. Spins up a temporary synthetic `gateway()` with deterministic pinned fixtures (`sku0_client.toc` + `data_bench_00.tre`), warms keep-alive HTTP connections, and measures latency (`min`, `p50`, `p95`, `p99`, `max` ms) and decimal `MB/s` throughput for `GET /native/status.json`, `GET /native/udp-stats.json`, and 4-chunk `GET /native/archive/<id>` range reads.
+- **Purpose:** Zero-dependency CPU-only loopback micro-benchmark for native gateway routes. Spins up a temporary synthetic `gateway()` with a synthetic pinned TOC and TRE, warms keep-alive HTTP connections, and measures latency (`min`, `p50`, `p95`, `p99`, `max` ms) and decimal `MB/s` throughput for `GET /native/status.json`, `GET /native/udp-stats.json`, and `GET /native/archive/<id>`. Each archive request reads one range, rotating among four offsets.
 - **Flags** (supports `--flag value` and `--flag=value`):
   - `--iterations <n>` — Timed requests per endpoint (`1–5000`, default: `40`).
   - `--warmup <n>` — Untimed warmup requests per endpoint (`0–500`, default: `5`).
@@ -148,7 +159,7 @@ above.
   - `--format <table|json>` — Output format (default: `table`).
   - `--json` — Shorthand for `--format json`.
   - `-h`, `--help` — Print usage and exit `0`.
-- **Exit codes:** `0` on success or `--help`; `2` on argument parsing/bounds errors; `1` on runtime, HTTP, or fixture errors.
+- **Exit codes:** `0` on success or `--help`; `2` on argument parsing/bounds errors; `1` on runtime, HTTP, or fixture errors. Interruptions return `130` or `143`.
 - **Mutation guarantee:** **Temp-only mutation.** Creates a temporary fixture directory under the OS temp dir, binds an ephemeral `127.0.0.1` port, and destroys the HTTP keep-alive pool, server, and temp directory in `finally`. Never modifies repository or game files.
 
 ### `tools/native-diag.mjs`
@@ -197,7 +208,7 @@ above.
 ### `tools/native-repo-summary.mjs`
 
 - **Alias:** `npm run native:summary` (wired with `--check`)
-- **Purpose:** Zero-dependency repository metrics and parity check for `Akilleez-QA/swg-web-client`. Reports deterministic Markdown (default) or JSON for:
+- **Purpose:** Zero-dependency repository metrics and parity check for the local checkout. Reports deterministic Markdown (default) or JSON for:
   - `public/native/*.mjs` module count and file list.
   - `test/*.test.js` suite count.
   - `docs/*.md` count, UTF-8 validity, and broken relative markdown link scan (ignoring code blocks, external `http(s)`/`mailto:`, and `#anchor` links).
@@ -227,7 +238,7 @@ resizes and restarts.
 The command returns a JSON summary. Exit `0` requires the shown count to advance without new
 display errors, gaps over 7.5 seconds or a sampled stall of 10 seconds or more. Exit `1` means
 the measurement failed or was insufficient. Exit `2` indicates unreadable, malformed or
-oversized input. This check measures delivery only. Inspect the actual frames for image quality.
+oversized input, a 15-second stdin timeout or unexpected arguments. This check measures delivery only. Inspect the actual frames for image quality.
 
 ### `tools/check-native-viewport.mjs`
 
@@ -240,45 +251,61 @@ oversized input. This check measures delivery only. Inspect the actual frames fo
 
 ### `tools/generate-native-pins.mjs`
 
-- **Alias:** `npm run pins`
-- **Purpose:** Generates a verified `indices.json` that `parsePins()` in `lib/native-app.js` accepts. It opens each archive with `O_NOFOLLOW`, enforces regular-file and size bounds (`36` B to `2147483647` B) and hashes the header and index block (`<=8 MiB`). The list is validated before it is written.
-- **Flags** (each requires a value; duplicate, unknown, or missing-value flags fail; `--out-indices` is required; no `-h`/`--help`):
-  - `--stock-dir <game-dir>` — Game folder to build the `stock` and `source` rows from (not with `--base-indices`). Follows `client.cfg` and its includes, pins the mounted `.toc` files whole, the archives they name as `stock`, and other `searchTree` archives as `source`. A named archive that is missing, linked, incomplete or mounted twice fails the run. Archives this client does not use are skipped with a note.
-  - `--base-indices <file>` — Existing `indices.json` to take the rows from.
-  - `--hash-dir <game-dir>` — Directory of flat archive files to stream-hash for whole-file `fileSha256` pins.
-  - `--out-indices <file>` — Output path for the validated `indices.json`.
-- **Exit codes:** `0` after validating and writing the list; `1` (uncaught error) on invalid arguments, missing/symlinked/oversized inputs, bad magic or index bounds, or schema validation failures.
-- **Mutation guarantee:** **Writes the `--out-indices` file only.** Opens source files read-only (`O_NOFOLLOW`), rejects symlinked inputs, and refuses to overwrite a pinned input archive or a symlinked output target.
+The `npm run pins` command writes a reference list for [archive diagnostics](NATIVE.md#create-the-archive-list). You can play without one. [Normal startup](NATIVE.md#choose-the-client-for-your-server) follows the selected installation’s own `client.cfg` and local `.cfg` and `.inc` includes. Keep server patches with the local client that uses them. A login target alone supplies no patch files.
+
+For a reference list, set `GAME_DIR` to your game installation and run this command after building Classic.
+
+```sh
+npm run pins -- --stock-dir "$GAME_DIR" --out-indices "./native-app/indices.json"
+```
+
+Choose either `--stock-dir` or `--base-indices`, then specify the output file. Each option requires a value. Unknown or repeated flags fail.
+
+- `--stock-dir <game-dir>` starts at `client.cfg`. Only declarations reachable through the six stock names count. The other five are `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`. A custom include such as `custom.cfg` or a server’s `.inc` file cannot contribute mounts or change the scanner’s priority limit. A patch mounted there can still load during normal play.
+- `--base-indices <file>` validates an existing list with `parsePins()`. It retains the supplied `stock` and `source` roles regardless of filename. It can validate the list without reading the game archives.
+- `--hash-dir <game-dir>` optionally streams the files from a flat game folder, checks them against the input pins and adds `fileSha256` hashes.
+- `--out-indices <file>` is required. The tool writes only this file and refuses to overwrite an input archive or a symlinked output target.
+
+The directory scanner needs at least one `searchTOC` mount. It accepts flat `.toc` and `.tre` names that meet the [archive schema](NATIVE-HTTP-API.md#archive-protocol-nativearchive). On non-Windows systems use lowercase archive names. The last `maxSearchPriority` in the stock include order applies (default 20). A direct mount above that limit stops the scan. During ordinary startup, the gateway skips mounts above the client’s own limit.
+
+The scanner assigns `stock` to directly mounted retail names and `source` to other direct mounts. A member inherits its table’s role. If both groups reference the same archive, `stock` wins. These labels group pin rows and do not control a server’s choice of archive names.
+
+The scanner hashes whole TOCs and the 36-byte headers of their TRE members. A directly mounted TRE also gets an index hash. A member mounted directly stays one row with its direct priority. Members reached only through a TOC have `priority: null`. The scanner omits unreferenced files.
+
+A list must contain 1–512 unique archive names and fit in 512 KiB. Archive sizes are 36 to 2,147,483,647 bytes. A whole TOC can be at most 16 MiB and a direct TRE index at most 8 MiB. Exit `0` means the list was validated and written. Exit `1` covers argument errors, missing or linked archives, duplicate direct mounts, unreachable priorities, invalid archive formats or bounds, validation errors and write failures.
 
 ### `tools/launcher.mjs`
 
-- **Alias:** none. Run by `Start Web Client.cmd` (`start`), `Stop Web Client.cmd` (`stop`) and `Set Game Folder.cmd` (`folder`) with the package's `runtime\node.exe` (or `node.exe` on `PATH`). A fresh Windows runs no `.ps1` file under its default execution policy, so these shortcuts no longer go through `WebClient.ps1`; nothing here changes a system setting.
-- **Subcommands:**
-  - `start` — Reuses a gateway already answering `GET /api/target` on `127.0.0.1:<SWG_WEB_PORT or package.json config.webPort>`, otherwise starts `server.js` hidden in the background (adding `--native-app native-app` when that folder, `SwgClient.mjs` and `SwgClient.wasm` are real files, not links), records `{pid, port}` in `runtime/launcher.json`, waits up to 10 s for the gateway, prints both addresses and opens the browser at `/native/` when a valid native-app folder is present (the start page never links there), otherwise at `/`.
-  - `stop` — Stops only the gateway this launcher recorded, after `netstat -ano` shows that pid owns the listening port and `tasklist` names it `node.exe`; otherwise prints that the launcher has no running web client.
-  - `folder` — Refuses while a gateway is running. Asks for a pasted folder path (Explorer's *Copy as path*, validated by `installationFolder`) or, on Enter, opens the folder window; then validates and saves it like the browser does.
-- **Exit codes:** `0` on success; `1` when the gateway does not start, the folder is refused or a step fails; `2` on another platform or an unknown subcommand.
-- **Mutation guarantee:** **Mixed.** `start` writes `runtime/launcher.json` and starts a process; `stop` ends that process and removes the file; `folder` saves the game-folder setting.
+The Windows shortcuts run this script with `runtime\node.exe` or `node.exe` on `PATH`. There is no npm alias. The port comes from `SWG_WEB_PORT` or `config.webPort` in `package.json` (default 8787).
+
+- **Start Web Client.cmd** runs `start`. It checks `GET /api/target`, reuses a running gateway from this copy and refuses a listener identified as another copy. Otherwise it launches `server.js` in the background, records the PID and port in `runtime/launcher.json` and captures errors in `runtime/launcher-errors.log`. It adds `--native-app` when `native-app/` and both `SwgClient.mjs` and `SwgClient.wasm` are present as a real directory and regular files. It prints the native address when available and always opens the root page for folder choice, server and sign-in.
+- **Stop Web Client.cmd** runs `stop`. It verifies that the saved process owns the listening port and is `node.exe` before stopping it and removing the state file.
+- **Set Game Folder.cmd** runs `folder` while the gateway is stopped. Paste a folder path or press Enter to open the picker. The launcher validates and saves the selection using the same gateway code as the browser.
+
+Exit `0` means the requested step succeeded or there was no recorded gateway to stop. Exit `1` indicates failure. Exit `2` indicates an unsupported platform or unknown subcommand.
 
 ---
 
 ## Common Contributor Workflows
 
+Run local checks from the repository root.
+
 ```sh
-# 1. Pre-flight repository & module health (all read-only)
-npm run flywheel:doctor
 npm run native:modules
 npm run native:graph
 npm run native:summary
+npm test
+```
 
-# 2. Full four-gate evaluation & recent history table
-npm run flywheel
-npm run flywheel:summary -- --limit 10
+After [building Classic](../native/README.md), check the generated JavaScript and measure the synthetic gateway. The benchmark supplies its own temporary archives.
 
-# 3. Probe a running local gateway & run synthetic loopback benchmark
-npm run native:diag -- --port 8787 --json
+```sh
+npm run native:modules -- --glue ./native-app/SwgClient.mjs
 npm run native:bench -- --iterations 100 --json
+```
 
-# 4. Generate validated native pin sidecars
-npm run pins -- --stock-dir <game-dir> --out-indices <out.json>
+To check a running gateway, start `npm run classic` in another terminal. Use its printed port if different from 8787.
+
+```sh
+npm run native:diag -- --port 8787 --json
 ```

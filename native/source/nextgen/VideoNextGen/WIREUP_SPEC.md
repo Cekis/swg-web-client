@@ -16,7 +16,7 @@ CutScene::start()
        ├─ (kill-switch ON && DLLs + ABI bridge OK)
        │    └─ FfmpegBinkVideoAdapter::create()    [FfmpegBinkVideoAdapter.h]
        │         ├─ VideoNextGenDecoder            [VideoNextGenDecoder.h]
-       │         │    ├─ TreeFile -> AVIOContext   (zero temp files, HD override [.webm,.mp4,.bik])
+       │         │    ├─ TreeFile -> AVIOContext   (requested movie, no temporary files)
        │         │    ├─ BGRA frame -> VideoBlit   (VideoBlit::doFrame + draw)
        │         │    └─ PCM16 -> AudioNextGen     (SampleBufferDesc handoff)
        │         └─ returns Video* (1:1 vtable)
@@ -175,7 +175,7 @@ static void swgVfsClose(void * handle)
 ```
 
 **Notes:**
-- `VideoNextGenDecoder::openFromVfs()` automatically tries `buildVideoCandidatePaths(name)` in priority order `[stem.webm, stem.mp4, origPath]` (`VideoNextGenDecoder.h:86-97,463-466`) via `swgVfsOpen()`, so HD `.webm`/`.mp4` override packs drop straight into `.tre` archives with zero temp files.
+- `VideoNextGenDecoder::openFromVfs()` normalizes the requested path and streams that file through `swgVfsOpen()`. If the file is missing, playback fails immediately.
 - `AbstractFile::seek` and `AbstractFile::length` use 32-bit signed `int`, so the bounds check rejects offsets outside `int` range cleanly.
 - If `openFromVfs()` runs on a worker thread, install `PerThreadData` first (matching `BinkTreeFileIO.cpp:188-194`); main-thread decode requires no extra setup.
 
@@ -193,7 +193,7 @@ static void swgVfsClose(void * handle)
 | 4. Quad draw | `VideoBlit.cpp:138-213` | Call `VideoBlit::draw(video, screenX, screenY, screenCX, screenCY)` |
 | 5. Software fallback | `FfmpegBinkVideoAdapter::performBlitting()` | Only when `!canStretchBlt()`: locks backbuffer via `Graphics::lockBackBuffer`, validates destination bounds and 32-bit `colorBits==24 && alphaBits==8`, copies via `copyLastBgraTo()`, unlocks |
 
-> **Important HD-resolution caveat:** `VideoBlit.cpp:23,173-176` hardcodes `MAX_WIDTH = 1024, MAX_HEIGHT = 1024` and computes UVs as `video->getWidth() / float(MAX_WIDTH)` and `video->getHeight() / float(MAX_HEIGHT)`. For legacy `.bik` files (`<= 1024×1024`, e.g., `640×480` or `800×600`) this works out of the box. For HD `.webm`/`.mp4` overrides (e.g., `1920×1080`), **either** resize `VideoBlit`'s dynamic texture to match `max(1024, videoW) × max(1024, videoH)` **or** pass a scaled `sws_getContext` target dimension (`<= 1024×1024`) before enabling HD overrides.
+> `VideoBlit.cpp` uses a 1024 × 1024 texture. Classic cutscenes such as 640 × 480 and 800 × 600 fit within this limit.
 
 ---
 
@@ -266,7 +266,7 @@ Default state is **OFF (`false`)** so existing runtime behavior is 100% preserve
    - Confirm `FfmpegBinkVideoAdapter` vtable parity compiles cleanly under VS2013 `v120` x64 with `/W4`.
    - Confirm kill-switch OFF produces zero `LoadLibrary` calls and returns `NULL` -> `PipeBinkVideo` fallback.
    - Confirm kill-switch ON with missing DLLs returns `NULL` cleanly with zero crash.
-   - Confirm `TreeFile` VFS `AVIOContext` reads `.bik` (and `.webm`/`.mp4` override priority) with zero temp files and clean handle closure on destructor/error.
+   - Confirm `TreeFile` VFS `AVIOContext` opens only the requested `.bik`, creates no temporary files and closes owned handles on destruction or error.
    - Confirm `VideoBlit::doFrame` copy callback honors arbitrary row `pitch` (including padding bytes > `width * 4`).
 6. **Enable behind kill-switch in staging build:**
    - Wire `VideoList.cpp` hook points (Section 2.2) and `clientGraphics.vcxproj` entries (Section 2.5).

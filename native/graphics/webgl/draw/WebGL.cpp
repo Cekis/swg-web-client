@@ -5,9 +5,6 @@ static_assert(sizeof(void*)==8, "64-bit client required");
 #include "Common.h"
 #include "NullStage.h"
 #include "ABI.inc"
-#ifdef SWG_GL07_RIVER
-#include "River.inc"
-#endif
 #include "ClipCloud.h"
 #include "PerfBlock.inc"
 #include "Buffers.inc"
@@ -24,15 +21,10 @@ static_assert(sizeof(void*)==8, "64-bit client required");
 #undef glTexSubImage3D
 #include "Demand.inc"
 #include "Room.inc"
-#ifdef SWG_CONTACT
-#include "Contact.inc"
-#endif
-#include "Grade.inc"
 #include "Gamma.inc"
 #include "State.inc"
 #include "Known.inc"
 #include "Shaders.inc"
-#include "KeptGround.inc"
 #include "Fixed.inc"
 #include "Instances.inc"
 #include "Ahead.inc"

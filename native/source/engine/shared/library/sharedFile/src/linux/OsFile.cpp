@@ -365,9 +365,8 @@ extern "C" int swg_archive_pull(char const*,int,int,int,void*);
 namespace archivecache {
 constexpr int kBlock=64*1024, kMaxPull=512*1024, kBuckets=8192;
 constexpr int kStreamChunk=128*1024;     // FileStreamerThread.cpp cms_maxReadSize
-// Small packs stay: the HD shader pack is 1.5 MB with 6,130 files, read all through a load, and large textures pushed it
-// out of the cache again and again. Archives up to kSmallArchive are fetched in full spans and never evicted, together
-// at most kKeep beside the cap.
+// Keep small, frequently read archives resident so streaming large textures cannot evict them.
+// Archives up to kSmallArchive are fetched in full spans and share the kKeep budget beside the cap.
 constexpr int kSmallArchive=4*1024*1024;
 constexpr uint64_t kKeep=16*1024*1024;
 struct Node {uint64_t key;int size;bool stays;unsigned char *bytes;Node *prev,*next,*chain;};
@@ -473,7 +472,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void swg_archive_cache_stats(double *out){
 // board 21 Dec 18:03): the loader pins each archive row to its whole-file SHA-256 (swg_archive_opfs_pin, after
 // swg_archive_seal), and one reader pthread opens a read-only FileSystemSyncAccessHandle only to
 // "swg-archives/v1-<sha256>" with the catalog's exact size. Raw-named and unpinned files are never opened, so a
-// replaced archive of the same size, or another install, edition or profile, cannot be served stale bytes: its digest
+// replaced archive of the same size, or another install or profile, cannot be served stale bytes: its digest
 // names a different copy. The reader serves each pull with a synchronous handle.read() straight into wasm memory while
 // the caller blocks on a futex. Unpinned rows, rows without their copy, reads made while the reader is still opening,
 // and any failed read fall back to the existing Range-request path (swg_archive_pull), so it never loses a byte.
@@ -1341,7 +1340,7 @@ int OsFile::read(void* destination,int requested){
     const bool sequential=m_block->readAhead&&(m_block->next==start||(m_block->next<0&&start==0&&m_length<=archivecache::kMaxPull));
     // R2-FILES-09: FileStreamerThread cuts a larger read into 128 KiB chunks, resubmitted one after another, so on a
     // random-access open (TRE files) a full chunk that starts where the last read ended is the middle of one large
-    // member (most HD textures). Natively each chunk is a local ReadFile; here each would be its own request. The miss
+    // member. Natively each chunk is a local ReadFile; here each would be its own request. The miss
     // fetches up to kMaxPull, and the chunks after it are then cache hits. The first chunk, and every other random
     // read, still fetches only its own blocks. Which read is served when is unchanged: only the span of a miss grows.
     const bool streamed=!m_block->readAhead&&requested==kStreamChunk&&m_block->next==start;

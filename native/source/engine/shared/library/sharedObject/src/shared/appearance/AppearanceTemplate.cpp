@@ -469,13 +469,6 @@ void AppearanceTemplate::garbageCollect() const
 }
 
 // ----------------------------------------------------------------------
-
-bool AppearanceTemplate::changeEdition (FileEdition::Type) const
-{
-	return true;
-}
-
-// ----------------------------------------------------------------------
 /**
  *Get the CrcLowerString for this AppearanceTemplate.
  */

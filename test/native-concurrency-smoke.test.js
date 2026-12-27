@@ -63,7 +63,7 @@ function makeFixture(t, { withLoose = false } = {}) {
   writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(app, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
-  const toc = tableHeader(makeDeterministicBuffer(2048, 0x10203041), 'data_load_00.tre');
+  const toc = tableHeader(makeDeterministicBuffer(2048, 0x10203041), 'data_00.tre');
   const tre = makeDeterministicBuffer(4096 + MAX_RANGE, 0x51a7b3c9);
   const srcTre = makeDeterministicBuffer(4096, 0x22446688);
   for (const [data, start] of [[tre, 4096], [srcTre, 1024]]) {
@@ -72,29 +72,29 @@ function makeFixture(t, { withLoose = false } = {}) {
     data.writeUInt32LE(100, 20);
     data.writeUInt32LE(28, 28);
   }
-  const hdTre = makeDeterministicBuffer(8192, 0x99aabbcc);
+  const sourceTre = makeDeterministicBuffer(8192, 0x99aabbcc);
 
   const archives = new Map([
     ['sku0_client.toc', toc],
-    ['data_load_00.tre', tre],
-    ['source_load_00.tre', srcTre],
-    ['hd_load_00.tre', hdTre],
+    ['data_00.tre', tre],
+    ['swgsource_3.0.tre', srcTre],
+    ['swgsource_2.0.tre', sourceTre],
   ]);
   for (const [name, buf] of archives) writeFileSync(join(game, name), buf);
 
   const cfgs = new Map([
-    ['client.cfg', Buffer.from('.include "login.cfg"\n[SharedFile]\nmaxSearchPriority=20\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=data_load_00.tre\nsearchTree_00_20=source_load_00.tre\n')],
+    ['client.cfg', Buffer.from('.include "login.cfg"\n[SharedFile]\nmaxSearchPriority=20\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=data_00.tre\nsearchTree_00_20=swgsource_3.0.tre\n')],
     ['login.cfg', Buffer.from('[ClientGame]\nloginServerAddress0=127.0.0.1\n')],
     ['custom.cfg', Buffer.from('[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n')],
-    ['remaster_gfx.cfg', Buffer.from('[ClientGraphics]\nscreenWidth=1280\nscreenHeight=720\n')],
-    ['nextgen.cfg', Buffer.from('[NextGen]\nenabled=1\n')],
+    ['unlisted.cfg', Buffer.from('[ClientGraphics]\nscreenWidth=1280\nscreenHeight=720\n')],
+    ['ignored.cfg', Buffer.from('[Unused]\nenabled=1\n')],
   ]);
   for (const [name, buf] of cfgs) writeFileSync(join(game, name), buf);
 
   const pins = [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
     {
-      name: 'data_load_00.tre',
+      name: 'data_00.tre',
       role: 'stock',
       priority: null,
       bytes: tre.length,
@@ -102,8 +102,8 @@ function makeFixture(t, { withLoose = false } = {}) {
       sha256: sha(tre.subarray(0, 36)),
       indexHash: sha(tre.subarray(4096, 4096 + 128)),
     },
-    { name: 'source_load_00.tre', role: 'source', priority: 20, bytes: srcTre.length, head: 36, sha256: sha(srcTre.subarray(0, 36)) },
-    { name: 'hd_load_00.tre', role: 'hd', priority: 60, bytes: hdTre.length, head: 36, sha256: sha(hdTre.subarray(0, 36)) },
+    { name: 'swgsource_3.0.tre', role: 'source', priority: 20, bytes: srcTre.length, head: 36, sha256: sha(srcTre.subarray(0, 36)) },
+    { name: 'swgsource_2.0.tre', role: 'source', priority: 60, bytes: sourceTre.length, head: 36, sha256: sha(sourceTre.subarray(0, 36)) },
   ];
   writeFileSync(join(app, 'indices.json'), JSON.stringify(pins));
 
@@ -272,7 +272,7 @@ test('historical: parallel storm across all native routes preserves bytes, bootI
   assert.equal(manifestRes.status, 200);
   const manifest = JSON.parse(manifestRes.body.toString('utf8'));
   assert.equal(manifest.edition, 'historical');
-  assert.equal(manifest.loose, undefined);
+  assert.equal(manifest.playerFiles, undefined);
   const manifestCanonical = manifestRes.body;
   const archiveJobs = buildArchiveJobs(manifest, f.archives);
 
@@ -366,7 +366,10 @@ test('with separate game files: parallel multi-wave storm keeps bytes, bootId, a
   assert.equal(manifestRes.status, 200);
   const manifest = JSON.parse(manifestRes.body.toString('utf8'));
   assert.equal(manifest.edition, 'source');
-  assert.equal(manifest.playerFiles?.length, 2);
+  assert.deepEqual(manifest.files.map(row => row.name), ['sku0_client.toc', 'data_00.tre', 'swgsource_3.0.tre']);
+  assert.deepEqual(manifest.playerFiles.map(row => [row.name, row.bytes]), [
+    ['defaultLights.iff', 24], ['ui/ui_load_test.ui', 1024],
+  ]);
   const archiveJobs = buildArchiveJobs(manifest, f.archives);
 
   for (let wave = 0; wave < 2; wave++) {
@@ -424,8 +427,8 @@ test('mixed valid and invalid concurrent requests yield zero 5xx and zero leaked
   const manifestRes = await getClose(port, '/native/archive/manifest', { 'X-SWG-Archive': 'range-v1' });
   assert.equal(manifestRes.status, 200);
   const manifest = JSON.parse(manifestRes.body.toString('utf8'));
-  const treRow = manifest.files.find(r => r.name === 'data_load_00.tre');
-  const treBuf = f.archives.get('data_load_00.tre');
+  const treRow = manifest.files.find(r => r.name === 'data_00.tre');
+  const treBuf = f.archives.get('data_00.tre');
 
   const requests = [
     ...Array.from({ length: 6 }, () => ({ path: '/native/config.json', status: 200, check: r => assert.equal(JSON.parse(r.body).bootId, bootId) })),

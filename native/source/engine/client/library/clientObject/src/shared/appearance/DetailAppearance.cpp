@@ -28,7 +28,6 @@
 #include "sharedFile/AsynchronousLoader.h"
 #include "sharedFoundation/Clock.h"
 #include "sharedFoundation/ConfigFile.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/CrcLowerString.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFoundation/VoidBindSecond.h"
@@ -44,7 +43,6 @@
 
 #include "DetailAhead.h"
 #include "DetailChoice.h"
-#include "DetailError.h"
 #include "DetailWanted.h"
 
 #include "dpvsObject.hpp"
@@ -56,7 +54,6 @@
 
 // ======================================================================
 
-extern bool akhdReflectingWater;
 
 namespace DetailAppearanceNamespace
 {
@@ -97,12 +94,6 @@ namespace DetailAppearanceNamespace
 	// An object that was behind the player goes to its finest level without the one-second blend from the roughest.
 	bool              ms_unseenWithoutFade = false;
 
-	// With high detail forced: objects with measured levels show the roughest one that is off by less than this many pixels.
-	// All others keep their finest level.
-	float             ms_pixelError = 0.f;         // 0: always the finest
-	float             ms_pixelsPerMetre = 0.f;     // at one metre, in the largest picture of the last frame
-	float             ms_pixelsPerMetreNow = 0.f;  // the same, for the pictures of this frame so far
-
 	struct IsLevelLoaded
 	{
 		Appearance * const *m_list;
@@ -126,18 +117,14 @@ void DetailAppearance::install()
 	DebugFlags::registerFlag(ms_enableDetailLevelStretch, section, "enableDetailLevelStretch");
 #endif
 
-	ConfigFileEdition::read([]
-	{
-		ms_detailLevelBias = ConfigClientObject::getDetailLevelBias ();
+	ms_detailLevelBias = ConfigClientObject::getDetailLevelBias ();
 
-		//-- set any options that persist
-		char const * const section = "ClientObject";
-		LocalMachineOptionManager::registerOption (ms_forceLowDetailLevels,  section, "forceLowDetailLevels");
-		LocalMachineOptionManager::registerOption (ms_forceHighDetailLevels, section, "forceHighDetailLevels");
-		LocalMachineOptionManager::registerOption (ms_detailLevelBias,       section, "detailLevelBias");
-		LocalMachineOptionManager::registerOption (ms_fadeInEnabled,         section, "fadeInEnabled");
-		LocalMachineOptionManager::registerOption (ms_crossFadeEnabled,      section, "crossFadeEnabled");
-	});
+	//-- set any options that persist
+	LocalMachineOptionManager::registerOption (ms_forceLowDetailLevels,  section, "forceLowDetailLevels");
+	LocalMachineOptionManager::registerOption (ms_forceHighDetailLevels, section, "forceHighDetailLevels");
+	LocalMachineOptionManager::registerOption (ms_detailLevelBias,       section, "detailLevelBias");
+	LocalMachineOptionManager::registerOption (ms_fadeInEnabled,         section, "fadeInEnabled");
+	LocalMachineOptionManager::registerOption (ms_crossFadeEnabled,      section, "crossFadeEnabled");
 
 	ms_aheadEnabled = ConfigFile::getKeyBool(section, "finestAhead", ms_aheadEnabled);
 	ms_aheadMetres  = ConfigFile::getKeyFloat(section, "finestAheadMetres", ms_aheadMetres);
@@ -146,7 +133,6 @@ void DetailAppearance::install()
 	ms_fittingLevelAfterMs = ConfigFile::getKeyInt(section, "fittingLevelAfterMs", ms_fittingLevelAfterMs);
 	ms_readWhileDrawing    = ConfigFile::getKeyBool(section, "readLevelsWhileDrawing", ms_readWhileDrawing);
 	ms_unseenWithoutFade   = ConfigFile::getKeyBool(section, "unseenWithoutFade", ms_unseenWithoutFade);
-	ms_pixelError          = DetailError::allowed(ConfigFile::getKeyFloat(section, "detailPixelError", ms_pixelError));
 
 	if (Graphics::getShaderCapability() < ShaderCapability(1, 1))
 	{
@@ -311,13 +297,6 @@ Appearance const *DetailAppearance::_askForAppearance(int const detailLevel) con
 
 void DetailAppearance::requestFinestAhead(Vector const &viewer_w, bool const sceneLoading)
 {
-	// a small picture, such as a portrait, must not make the finest levels of the world come late
-	if (ms_pixelsPerMetreNow > 0.f)
-	{
-		ms_pixelsPerMetre = ms_pixelsPerMetreNow;
-		ms_pixelsPerMetreNow = 0.f;
-	}
-
 	if (!ms_aheadEnabled || !ms_forceHighDetailLevels || ms_forceLowDetailLevels || sceneLoading || ms_aheadList.empty() || !AsynchronousLoader::isEnabled())
 	{
 		ms_ahead.clear(0);
@@ -355,8 +334,7 @@ void DetailAppearance::requestFinestAhead(Vector const &viewer_w, bool const sce
 			if (!owner)
 				continue;
 			float const distance = owner->getPosition_w().magnitudeBetweenSquared(viewer_w);
-			// a fifth nearer than now, so that the finest is there when it is needed
-			if (distance <= farthest && waiting->_chooseDetailLevelByError(viewer_w, 0.8f, ms_pixelsPerMetre) == waiting->m_appearanceListSize - 1)
+			if (distance <= farthest)
 				ms_ahead.offer(waiting, distance);
 		}
 	}
@@ -607,26 +585,10 @@ int DetailAppearance::_chooseDetailLevel() const
 		return -1;
 	}
 
-	const DetailAppearanceTemplate *at = getDetailAppearanceTemplate();
-	const int numberOfDetailLevels = at->getDetailLevelCount();
-
 	// handle forced high lod
 	if (ms_forceHighDetailLevels)
 	{
-		int wanted = m_appearanceListSize - 1;
-		if (ms_pixelError > 0.f && at->getMeasuredDistances())
-		{
-			// the picture may be drawn larger than the window
-			Camera const &camera = ShaderPrimitiveSorter::getCurrentCamera();
-			int const height = std::max(camera.getViewportHeight(), Graphics::getCurrentRenderTargetHeight());
-			float const pixelsPerMetre = static_cast<float>(height) * 0.5f / tanf(camera.getVerticalFieldOfView() * 0.5f);
-			ms_pixelsPerMetreNow = std::max(ms_pixelsPerMetreNow, pixelsPerMetre);
-			wanted = _chooseDetailLevelByError(camera.getPosition_w(), 1.0f, pixelsPerMetre);
-			// the mirror picture of water shows the same object, but does not choose for the main picture
-			if (akhdReflectingWater)
-				wanted = std::max(wanted, m_currentDetailLevel);
-		}
-
+		int const wanted = m_appearanceListSize - 1;
 		const Appearance *appearance = _askForAppearance(wanted);
 		if (appearance && appearance->isLoaded())
 		{
@@ -637,24 +599,6 @@ int DetailAppearance::_chooseDetailLevel() const
 	}
 
 	return _chooseDetailLevelByDistance();
-}
-
-// ----------------------------------------------------------------------
-// Distances count from the centre of the sphere, as in the choice by distance. detailLevelBias does not apply: the
-// distances are limits already. nearer: part of the real distance to go by.
-
-int DetailAppearance::_chooseDetailLevelByError(Vector const &eye_w, float const nearer, float const pixelsPerMetre) const
-{
-	DetailAppearanceTemplate const *const at = getDetailAppearanceTemplate();
-	float const *const measured = at->getMeasuredDistances();
-	if (!measured || ms_pixelError <= 0.f || !(pixelsPerMetre > 0.f))
-		return m_appearanceListSize - 1;
-
-	Vector const &scale = getScale();
-	float const largest = std::max(1.0f, std::max(scale.x, std::max(scale.y, scale.z)));
-	float const stretch = (pixelsPerMetre / DetailError::cms_measuredPixelsPerMetre) * (DetailError::cms_measuredPixels / ms_pixelError);
-	Vector const centre_w = at->getUsePivotPoint() ? getTransform_w().getPosition_p() : getTransform_w().rotateTranslate_l2p(getSphere().getCenter());
-	return DetailError::choose(measured, m_appearanceListSize, m_currentDetailLevel, eye_w.magnitudeBetween(centre_w) * nearer / largest, getSphere().getRadius(), stretch);
 }
 
 // ----------------------------------------------------------------------
@@ -1395,10 +1339,7 @@ bool DetailAppearance::collide(Vector const & start_o, Vector const & end_o, Col
 
 	if (collideParameters.getQuality() == CollideParameters::Q_high)
 	{
-		// with levels by pixel error, what the pointer meets stays the finest level, if that is there
-		int const finest = m_appearanceListSize - 1;
-		bool const useFinest = ms_pixelError > 0.f && ms_forceHighDetailLevels && !m_userControlled && getDetailAppearanceTemplate()->getMeasuredDistances() && IsLevelLoaded(m_appearanceList)(finest);
-		return getAppearance(useFinest ? finest : m_currentDetailLevel)->collide(start_o, end_o, collideParameters, result);
+		return getAppearance(m_currentDetailLevel)->collide(start_o, end_o, collideParameters, result);
 	}
 
 	return false;

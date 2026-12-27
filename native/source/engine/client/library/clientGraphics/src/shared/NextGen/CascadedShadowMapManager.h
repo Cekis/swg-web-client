@@ -104,7 +104,7 @@ public:
 	// Zero-arg convenience wrappers for hooks that pass state separately
 	static void preSceneRender();
 
-	// External INTZ depth texture hook (optional; managed by D3D9 remaster bridge)
+	// Optional INTZ depth texture hook for D3D9.
 	static void setDepthBufferTexture(Texture const * depthTexture);
 	static Texture const * getDepthBufferTexture();
 

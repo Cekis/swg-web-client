@@ -18,7 +18,6 @@
 #include "clientGraphics/ShaderTemplateList.h"
 #include "clientGraphics/StaticShader.h"
 #include "clientGraphics/Texture.h"
-#include "clientSkeletalAnimation/ConfigClientSkeletalAnimation.h"
 #include "clientSkeletalAnimation/MeshConstructionHelper.h"
 #include "clientSkeletalAnimation/MeshGeneratorTemplateList.h"
 #include "clientSkeletalAnimation/OcclusionZoneSet.h"
@@ -1978,8 +1977,6 @@ MeshGenerator *SkeletalMeshGeneratorTemplate::createMeshGenerator() const
 		// Kick-off load if not already in progress.
 		if (!m_asynchronousLoadInProgress)
 		{
-			FileEdition::Scope const editionScope(m_fileEdition);
-
 			if (AsynchronousLoader::isEnabled())
 			{
 				m_asynchronousLoadInProgress = true;
@@ -2101,7 +2098,6 @@ SkeletalMeshGeneratorTemplate::SkeletalMeshGeneratorTemplate(Iff *iff, CrcString
 	BasicMeshGeneratorTemplate(name),
 	m_isLoaded(false),
 	m_asynchronousLoadInProgress(false),
-	m_missingBoneReported(false),
 	m_uninitializedMeshGenerators(0),
 	m_maxTransformsPerVertex(0),
 	m_maxTransformsPerShader(0),
@@ -2121,8 +2117,7 @@ SkeletalMeshGeneratorTemplate::SkeletalMeshGeneratorTemplate(Iff *iff, CrcString
 	m_occlusionLayer(-1),
 	m_staticHardpoints(0),
 	m_dynamicHardpoints(0),
-	m_dot3Vectors(0),
-	m_fileEdition(FileEdition::getCurrent())
+	m_dot3Vectors(0)
 {
 	DEBUG_FATAL(!ms_installed, ("SkeletalMeshGeneratorTemplate not installed"));
 
@@ -3471,7 +3466,7 @@ void SkeletalMeshGeneratorTemplate::collectMesh(MeshConstructionHelper &meshCons
 	//-- -TRF- handle adding static mesh data here
 
 	//-- fill mesh construction helper with dynamic data
-	fillMeshConstructionHelper(meshConstructionHelper, blendValues, transformNameMap, zonesCurrentlyOccluded, zonesOccludedByThisLayer, appearance.asSkeletalAppearance2());
+	fillMeshConstructionHelper(meshConstructionHelper, blendValues, transformNameMap, zonesCurrentlyOccluded, zonesOccludedByThisLayer);
 
 	//-- generate the shader primitives
 	meshConstructionHelper.prepareForReading();
@@ -3755,59 +3750,12 @@ void SkeletalMeshGeneratorTemplate::fillIndexedTriangleList(IndexedTriangleList 
 }
 
 // ----------------------------------------------------------------------
-/**
- * Add the weights of one position after missing bones were replaced: bones
- * that now share one transform are summed, and the transform with the largest
- * weight stays first, as in the files.
- */
-
-void SkeletalMeshGeneratorTemplate::addMergedPositionWeights(MeshConstructionHelper &meshConstructionHelper, int positionIndex, int firstTransformWeightIndex, int transformWeightCount) const
-{
-	typedef std::vector<std::pair<int, float> >  MergedWeightVector;
-
-	MergedWeightVector  merged;
-	bool                summed = false;
-
-	merged.reserve(static_cast<size_t>(transformWeightCount));
-
-	for (int i = 0; i < transformWeightCount; ++i)
-	{
-		TransformWeightData const &twd            = m_transformWeightData[static_cast<size_t>(firstTransformWeightIndex + i)];
-		int const                  transformIndex = ms_localToOutputTransformIndices[static_cast<size_t>(twd.m_transformIndex)];
-
-		size_t slot = 0;
-		while ((slot < merged.size()) && (merged[slot].first != transformIndex))
-			++slot;
-
-		if (slot == merged.size())
-			merged.push_back(std::make_pair(transformIndex, twd.m_transformWeight));
-		else
-		{
-			merged[slot].second = std::min(1.0f, merged[slot].second + twd.m_transformWeight);
-			summed = true;
-		}
-	}
-
-	if (summed)
-	{
-		for (size_t i = 1; i < merged.size(); ++i)
-			for (size_t k = i; (k > 0) && (merged[k - 1].second < merged[k].second); --k)
-				std::swap(merged[k - 1], merged[k]);
-	}
-
-	for (size_t i = 0; i < merged.size(); ++i)
-		meshConstructionHelper.addPositionWeight(positionIndex, merged[i].first, merged[i].second);
-}
-
-// ----------------------------------------------------------------------
-
 void SkeletalMeshGeneratorTemplate::fillMeshConstructionHelper(
 	MeshConstructionHelper &meshConstructionHelper,
 	const IntVector        *blendValues,
 	const TransformNameMap &transformNameMap,
 	const OcclusionZoneSet &zonesCurrentlyOccluded,
-	OcclusionZoneSet       &zonesOccludedByThisLayer,
-	SkeletalAppearance2 const *wearer
+	OcclusionZoneSet       &zonesOccludedByThisLayer
 	) const
 {
 #if TRACK_FILL_CALLS
@@ -3859,7 +3807,6 @@ void SkeletalMeshGeneratorTemplate::fillMeshConstructionHelper(
 	}
 
 	//-- setup ms_localToOutputTransformIndexMap
-	bool replacedMissingBone = false;
 	{
 		// lookup transform names
 		int i = 0;
@@ -3871,26 +3818,6 @@ void SkeletalMeshGeneratorTemplate::fillMeshConstructionHelper(
 			int  transformIndex = -1;
 
 			transformNameMap.findTransformIndex(*it, &transformIndex, &found);
-			if ((!found || (transformIndex < 0)) && wearer && (m_fileEdition == FileEdition::Hd) && ConfigClientSkeletalAnimation::getReplaceMissingBones())
-			{
-				//-- The skeleton of this detail level lacks the bone, the mesh still has weights for it.  The nearest
-				//   ancestor takes them over: positions are in bind pose model space, so they stay valid for any bone.
-				//   The original edition stays as it was: such a mesh is dropped there.
-				transformIndex = wearer->findNearestAncestorTransform(*it, transformNameMap);
-				found          = (transformIndex >= 0);
-
-				if (found)
-				{
-					replacedMissingBone = true;
-
-					if (!m_missingBoneReported)
-					{
-						m_missingBoneReported = true;
-						WARNING(true, ("skeletal mesh [%s] references joint [%s], which the skeleton lacks at this detail level: its nearest ancestor there takes its weights.", getName().getString(), (*it).getString()));
-					}
-				}
-			}
-
 			if (!found || (transformIndex < 0))
 			{
 				//-- yikes, didn't find a transform referenced by this mesh.  there's no way we can draw this properly,
@@ -3937,9 +3864,7 @@ void SkeletalMeshGeneratorTemplate::fillMeshConstructionHelper(
 		for (int i = 0; i < static_cast<int>(positionCount); ++i)
 		{
 			const int transformWeightCount = m_transformWeightCounts[static_cast<size_t>(i)];
-			if (replacedMissingBone && (transformWeightCount > 1))
-				addMergedPositionWeights(meshConstructionHelper, firstPositionIndex + i, currentTransformWeightIndex, transformWeightCount);
-			else for (int j = 0; j < transformWeightCount; ++j)
+			for (int j = 0; j < transformWeightCount; ++j)
 			{
 				const TransformWeightData &twd = m_transformWeightData[static_cast<size_t>(currentTransformWeightIndex + j)];
 				meshConstructionHelper.addPositionWeight(firstPositionIndex + i, ms_localToOutputTransformIndices[static_cast<size_t>(twd.m_transformIndex)], twd.m_transformWeight);

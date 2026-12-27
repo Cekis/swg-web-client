@@ -36,14 +36,6 @@ public:
 
 	float findFloat(char const * section, char const * name, float defaultValue, const int version = 0);
 
-	// Both editions in one run (ConfigFileEdition.h). Before the switch: remembers what the player chose himself, as
-	// saving and loading the file would, and gives every option the value it has in the code. After the switch: finds
-	// all of them as a start in the new edition does, first those that a ConfigFileEdition::read function registers.
-	// Each edition has its own choices about the picture. Those of the other one wait in the second file, where the
-	// page keeps them between two starts; from the first switch on, saving writes both files.
-	void rememberChoices (char const * secondFileName);
-	void readAgain ();
-
 private:
 
 	class Option
@@ -96,15 +88,6 @@ private:
 	private:
 
 		Type m_type;
-
-		// Only with both editions: the value without a choice of the player, the value found at the last registration,
-		// and whether that one was the player's.
-		double m_shipped;
-		double m_found;
-		bool   m_chosen;
-		double m_start;      // the value in the code, before the option was registered the first time
-		bool   m_readAgain;
-		bool   m_rests;      // the edition of now keeps the option of this name in another variable
 	};
 
 	typedef stdvector<Option>::fwd OptionList;
@@ -123,13 +106,6 @@ private:
 	int         findInt (char const * section, char const * name, int defaultValue, const int version = 0);
 	std::string findStdString (char const * section, char const * name, std::string const & defaultValue, const int version = 0);
 	Unicode::String findUnicodeString (char const * section, char const * name, Unicode::String const & defaultValue, const int version = 0);
-	bool        registerAgain (Option & option);
-	void        findAgain (Option & option);
-	void        found (Option const & option, double shipped);
-	bool        isChosen (Option const & option) const;
-	Option *    findSaved (Option const & option);
-	void        exchangeOwn (char const * secondFileName);
-	void        saveSecond () const;
 	void        copyOptionListIntersection (const OptionList & src, OptionList & dst);
 	void        clearSavedLists ();
 
@@ -137,8 +113,6 @@ private:
 
 	OptionList * const m_registeredOptionList;
 	OptionList * const m_savedOptionList;
-	OptionManager *    m_second;            // the choices of the other edition; 0 until the first switch
-	char const *       m_secondFileName;
 
 	typedef stdvector<char*>::fwd StringList;
 	StringList * const m_stringList;

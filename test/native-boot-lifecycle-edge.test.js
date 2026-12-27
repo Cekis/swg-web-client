@@ -31,9 +31,9 @@ function makeConfig(overrides = {}) {
     edition,
     entry: `boot-lifecycle-edge-${++fixtureCounter}.mjs`,
     present: source ? 'draw' : 'canvas',
-    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg', 'historical.cfg'],
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'options.cfg'] : ['client.cfg', 'historical.cfg'],
     args: source ? ['--'] : ['--', '@historical.cfg'],
-    profileNamespace: `swg-v1-${edition === 'source' ? 'hd' : edition}-${String(fixtureCounter).padStart(12, '0').slice(-12)}`,
+    profileNamespace: `swg-v1-${edition}-${String(fixtureCounter).padStart(12, '0').slice(-12)}`,
     udp: 'ws://127.0.0.1:41002/udp',
     archives: false,
     ...overrides,
@@ -276,7 +276,7 @@ function makeSimpleFs({ onMkdir, onSymlink, onSyncfs } = {}) {
   return { FS, calls, symlinks };
 }
 
-test('boot() isolates dual /swg and /profile-<ns> stores across sequential historical and hd boots', async t => {
+test('boot() isolates dual /swg and /profile-<ns> stores across sequential historical and source boots', async t => {
   installEnv(t);
   t.mock.method(console, 'warn', () => {});
 
@@ -289,22 +289,22 @@ test('boot() isolates dual /swg and /profile-<ns> stores across sequential histo
     args: ['--', '@historical.cfg'],
     bootId: '1'.repeat(32),
   });
-  const hdConfig = makeConfig({
+  const sourceConfig = makeConfig({
     edition: 'source',
-    profileNamespace: 'swg-v1-hd-22222222bbbb',
-    cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
+    profileNamespace: 'swg-v1-source-22222222bbbb',
+    cfgs: ['client.cfg', 'custom.cfg', 'options.cfg'],
     args: ['--'],
     bootId: '2'.repeat(32),
   });
 
   const histState = makeClientState(t, { userFsStores, idbfsStores });
-  const hdState = makeClientState(t, { userFsStores, idbfsStores });
+  const sourceState = makeClientState(t, { userFsStores, idbfsStores });
   registerClientFixture(t, histConfig.entry, makeBackingClientSource(histState.key));
-  registerClientFixture(t, hdConfig.entry, makeBackingClientSource(hdState.key));
+  registerClientFixture(t, sourceConfig.entry, makeBackingClientSource(sourceState.key));
 
   for (const [config, state, regByte] of [
     [histConfig, histState.state, 0x11],
-    [hdConfig, hdState.state, 0x22],
+    [sourceConfig, sourceState.state, 0x22],
   ]) {
     const fetchMock = t.mock.method(globalThis, 'fetch', async url => {
       if (url === '/native/config.json') return Response.json(config);
@@ -344,20 +344,20 @@ test('boot() isolates dual /swg and /profile-<ns> stores across sequential histo
     assert.equal(JSON.stringify(tel).includes('profile-swg-v1'), false);
   }
 
-  // Verify shared backing stores stayed strictly separated between historical and hd.
-  assert.deepEqual([...userFsStores.keys()], [histConfig.profileNamespace, hdConfig.profileNamespace]);
+  // Verify shared backing stores stayed strictly separated between historical and source.
+  assert.deepEqual([...userFsStores.keys()], [histConfig.profileNamespace, sourceConfig.profileNamespace]);
   assert.deepEqual([...userFsStores.get(histConfig.profileNamespace).keys()], ['client.cfg', 'historical.cfg']);
-  assert.deepEqual([...userFsStores.get(hdConfig.profileNamespace).keys()], ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg']);
+  assert.deepEqual([...userFsStores.get(sourceConfig.profileNamespace).keys()], ['client.cfg', 'custom.cfg', 'options.cfg']);
 
   const histDir = '/profile-' + histConfig.profileNamespace;
-  const hdDir = '/profile-' + hdConfig.profileNamespace;
-  assert.deepEqual([...idbfsStores.keys()], [histDir, hdDir]);
+  const sourceDir = '/profile-' + sourceConfig.profileNamespace;
+  assert.deepEqual([...idbfsStores.keys()], [histDir, sourceDir]);
   assert.deepEqual(idbfsStores.get(histDir).get('registry.dat'), new Uint8Array([0x11]));
-  assert.deepEqual(idbfsStores.get(hdDir).get('registry.dat'), new Uint8Array([0x22]));
+  assert.deepEqual(idbfsStores.get(sourceDir).get('registry.dat'), new Uint8Array([0x22]));
 });
 
 test('existing /profile-<ns>, /profile symlink, and /swg directories surface EEXIST without idempotency guard', async t => {
-  const ns = 'swg-v1-hd-33333333cccc';
+  const ns = 'swg-v1-source-33333333cccc';
 
   await t.test('FS.mkdir(/profile-<ns>) throwing EEXIST stops before mount/symlink/syncfs', async () => {
     const eexist = Object.assign(new Error('File exists'), { code: 'EEXIST' });

@@ -31,9 +31,8 @@ extern "C" void swg_perf_parts_begin(void*,double,unsigned,unsigned,unsigned,dou
 extern "C" int swg_perf_parts_present(double) __attribute__((weak));
 extern "C" void swg_perf_parts_end(int,double) __attribute__((weak));
 extern "C" void swg_perf_made(void const*,unsigned) __attribute__((weak));
-extern "C" unsigned swg_kept_ground(int) __attribute__((weak));   // KeptGround.inc; the parts test has none
 namespace PerfBlock {
-enum:uint32_t{PartsMagic=0x50505753u,PartsVersion=1u,PartsBytes=123736u,SceneAt=18152u};
+enum:uint32_t{PartsMagic=0x50505753u,PartsVersion=1u,PartsBytes=123736u};
 enum:uint32_t{Magic=0x46505753u,Version=1u,Cap=1024u};
 enum:uint32_t{Loading=1u,Moving=2u,Town=4u,Direct=8u,Valid=16u,Area=32u};
 struct alignas(16) Block{
@@ -64,7 +63,6 @@ inline void tex3(GLenum t,GLint m,GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GL
 inline void end(){
  double now=SWG_PERF_NOW();
  if(&swg_perf_parts_end)swg_perf_parts_end(part,now);
- if((block.parts[5]&2u)&&&swg_kept_ground)for(int i=0;i<6;i++)block.parts[SceneAt/4+2+i]=swg_kept_ground(i);   // for a test driver only
  if(lastStart>0){
   uint32_t n=block.count,i=n&(Cap-1);
   block.frameMs[i]=float(start-lastStart);

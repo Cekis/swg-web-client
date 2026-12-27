@@ -1,7 +1,7 @@
 // Drive worklet_clock_test (built by worklet_clock_test.sh) in muted headless chromium-automation (software slot).
 //   node worklet_clock_test.mjs <dir with worklet_test.mjs/.wasm> <out.json>
 // Based on replacement/clientAudio/tests/worklet_device_test.mjs: the desktop autoplay policy is emulated, one key unlocks.
-import {chromium} from '${SWG_LAB}/evidence/cekis-web/node_modules/playwright-core/index.mjs';
+import {chromium} from 'playwright-core';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFileSync, writeFileSync} from 'node:fs';
@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 const [dir, out] = process.argv.slice(2);
 const KEY = process.env.KEY || 'a';
-const health = JSON.parse(execFileSync('${HOME}/.local/bin/system-safety-status', {encoding: 'utf8'}));
+const health = JSON.parse(execFileSync(process.env.HOME + '/.local/bin/system-safety-status', {encoding: 'utf8'}));
 if (!health.healthy || health.fault || !health.ready_for_guarded_browser) { console.log('refused: safety'); process.exit(78); }
 const page = `<!doctype html><meta charset=utf-8><body><script type=module>
 import W from './worklet_test.mjs';
@@ -33,7 +33,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let browser;
 for (let i = 0; !browser; i++) {
   try {
-    browser = await chromium.launch({headless: true, executablePath: '${HOME}/.local/bin/chromium-automation',
+    browser = await chromium.launch({headless: true, executablePath: process.env.HOME + '/.local/bin/chromium-automation',
       env: {...process.env, CHROMIUM_AUTOMATION_GPU: '0'},
       args: ['--mute-audio', '--autoplay-policy=user-gesture-required', '--disable-background-networking', '--disable-extensions', '--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1']});
   } catch (e) {

@@ -1,167 +1,74 @@
-# native/: the wasm64 port of the SWG native client
+# Build Classic for the browser
 
-This directory holds the **source** of the WebAssembly (Emscripten, Memory64) port of the native SWG client:
-the Win32 emulation layer, the patched engine files, the replacement subsystems, and the build and gate
-tooling. The web client in the rest of this repository (`public/native/boot.mjs`, `lib/native-app.js`) loads the
-`SwgClient.wasm` this produces.
+Run `npm run build:classic` in the repository root. The build compiles the C++ game, platform layer and WebGL renderer with Emscripten. It needs the source in this checkout and the toolchain below. It never opens a game installation or contacts a game server.
 
-**What is here.** The code, published whole with its original notices: `source/` holds the engine, game, renderer
-additions (`nextgen/`) and library source as the port builds it, and `platform/`, `patches/` and `replacement/` hold
-the port's own layers. The engine source is shared with an HD version of the game; this repository offers Classic
-only. Not here: game assets (your client supplies them), proprietary third-party SDKs, binaries, files over 5 MB, and a few files
-that wire in lab-only QA controls the owner has not ruled on. `HELD.md` lists every held file and excluded SDK.
+## Toolchain
 
-The port is an **overlay**: `overlay.sh` builds a source tree from a base client source tree, then lays `platform/` and
-`patches/` over it. The base defaults to `source/` here, so no other tree is needed to start.
+Use a **case-sensitive Linux filesystem** with symlinks. The build uses GNU command-line tools. On Windows, use a Linux checkout inside WSL2. Choose paths without whitespace for both the checkout and the SDK. The build checks both paths before compiling.
 
-**It does not build completely yet.** Some files the client needs are withheld (see `HELD.md` and "What stops the build"
-below). The scripts check for them first and stop with one sentence that names the files and the reason.
-
-## Layout
-
-| Path | What it is |
-|---|---|
-| `platform/` | Our files: Win32 API emulation (`wasm/win32`), winsock over WebSocket relay (`wasm/winsock`), 16-bit wchar CRT (`wasm/wchar`), user file system (`wasm/userfs`), SSE/intrin shims (`wasm/include`), and Linux/wasm counterparts of engine platform files (`engine/`, `external/`, `game/`). |
-| `source/` | The engine (`engine/`), game (`game/`), renderer additions (`nextgen/`) and library (`external/ours`, open-source `external/3rd`) source of the frozen tree the build uses, with `platform/` and `patches/` already laid over it. |
-| `patches/` | Whole-file replacements of upstream engine files, laid over the upstream tree; each is a compile fix that must not change native behaviour (original notices kept). |
-| `replacement/` | Replacement subsystems: `clientAudio` (miniaudio/WebAudio in place of Miles), `clientGraphics` Bink movie path (FFmpeg), their tests and parity rigs, and the overlay script that lays them in. |
-| `flags.sh` | Every compiler and linker flag, with the reason for each. Pinned into each freeze as `FLAGS.sh`. |
-| `overlay.sh`, `freeze64.sh`, `build.sh`, `build-all.sh`, `build3rd.sh`, `build-visibility.sh`, `check.sh` | Overlay, freeze, per-library and whole-set builds. |
-| `check-format64.sh`, `format64-*.txt` | The wasm64 printf/scanf gate and its reviewed allow-lists. |
-| `tools/wasm64-audit/` | Helpers the format gate runs. |
-| `app/` | `build-app.sh` links `SwgClient`; `tests/` are the platform-layer unit tests and their runners; `harness*/` are the browser boot harnesses. |
-| `stlport/` | STLport 4.5.3, ported to Clang/Emscripten (see `stlport/MODIFIED.txt`). The client's own STL, as in the native build. |
-| `third_party/` | Build scripts only. `fetch-third-party.sh` downloads the pinned upstream releases (miniaudio, PCRE, libxml2, FFmpeg) and checks their sha256. |
-| `localize-paths.sh` | Copies this tree with path placeholders filled in (see below). |
-
-The build scripts look for the audit tools under `logs/`; here it is under `tools/`, so link it once (`logs/` is
-git-ignored):
+- Node.js 24 or newer, npm and Bash.
+- GNU make, coreutils, findutils, awk, diff, grep, sed, flock, curl, tar, gzip and xz.
+- Python 3.10+ with the `clang.cindex` module and its matching libclang shared library. Run `python3 -c 'from clang.cindex import Index; Index.create()'` in the build shell to check the pairing.
+- Emscripten SDK 7.0.5. With an [emsdk checkout](https://github.com/emscripten-core/emsdk) at `$HOME/emsdk`, install and activate it once.
 
 ```sh
-mkdir -p logs && ln -s ../tools/wasm64-audit logs/wasm64-audit
+export EMSDK="$HOME/emsdk"
+"$EMSDK/emsdk" install 7.0.5
+"$EMSDK/emsdk" activate 7.0.5
 ```
 
-## Game data: your client
-
-This repository is code only. It ships no game assets.
-
-- **Stock client:** you supply your own SWG client installation. Nothing from it (`.tre`, `.toc`, `.iff`, textures,
-  sounds) is ever committed here.
-
-## Third-party SDKs and their replacements
-
-The native client was built against vendor SDKs. The wasm64 build replaces them, and the target is zero proprietary
-SDK dependencies. Open-source SDK content is used and published with its licence; proprietary SDK files are never
-published.
-
-| SDK (excluded) | What the wasm64 build uses instead |
-|---|---|
-| Miles Sound System (RAD) | `replacement/clientAudio` on miniaudio, rendered through a Web Audio worklet (Heron's work, see Credits) |
-| Bink video (RAD) | FFmpeg (`third_party/build-ffmpeg8.sh`) behind the Bink API in `replacement/clientGraphics` |
-| DirectX 9, Win32, ATL/MFC, DbgHelp (Microsoft) | `platform/` Win32 emulation and the WebGL renderer |
-| STLport, libxml2, PCRE, zlib (open source) | Built from source: `stlport/`, and `third_party/fetch-third-party.sh` for the pinned releases |
-| Vivox voice | Not available on native x64 either; the wrapper compiles, no voice service |
-| EverQuest TCG launcher, Qt, Mozilla/Gecko | Not shipped with the native client |
-| Maya, Oracle, Perforce, alienbrain | Tools and server only; not part of the client build |
-| dPVS (visibility culling) | `platform/sdk-replacements/visibility`, our own code: view, doorways, and hiding behind buildings and terrain. Built on Russ Andrews' work, see Credits |
-| Logitech LCD, TrackIR, VTune, DejaInsight | Unused at run time; their remaining headers are listed below |
-
-### Still to be replaced
-
-Measured by preprocessing every translation unit the wasm64 build compiles (`em++ -M`, 2,038 TUs, freeze
-wasm64-20261221-124137): the proprietary SDK files the build still includes. Each is **to be replaced** by our own
-clean header that declares only what the port uses, written from documented APIs (no vendor text). The lab tracks
-this list as a count that must reach 0.
-
-- `lcdui` (1): `lglcd.h`
-- `lcdui_src` (34): `EZ_LCD.cpp`, `EZ_LCD_Defines.h`, `EZ_LCD.h`, `EZ_LCD_Page.cpp`, `EZ_LCD_Page.h`, `LCDAnimatedBitmap.cpp`, `LCDAnimatedBitmap.h`, `LCDBase.cpp` …
-- `trackIR` (1): `NPClient.h`
-- `vivox` (5): `VxcEvents.h`, `VxcExports.h`, `Vxc.h`, `VxcRequests.h`, `VxcResponses.h`
-
-Also open: `libMozilla` (2 SOE wrapper headers, `libMozilla.h`, inside a Gecko SDK directory): licence to be classified.
-
-## Prerequisites
-
-- **emsdk 7.0.5**, activated (`./emsdk install 7.0.5 && ./emsdk activate 7.0.5`). `EMSDK` must point at it.
-- The base source tree: `source/` here (default). Another client source tree with `engine/`, `external/` and `game/`
-  can be named with `SWG_UPSTREAM_SRC`.
-- bash, GNU coreutils, rsync, flock, python3 (3.10+), jq, node 20+ (tests and harnesses).
-- The pinned third-party sources: `third_party/fetch-third-party.sh` (miniaudio, PCRE, libxml2, FFmpeg 8.1.4).
-- For `app/tests/inflate_fast_test.sh` only: the unchanged zlib 1.2.3 from https://www.zlib.net/fossils/zlib-1.2.3.tar.gz.
-  Unpack it and set `ZLIB_STOCK` to the folder `zlib-1.2.3`. The copy under `source/` has a faster `inffast.c`; the test
-  checks that both give the same result.
-- For the format gate (`check-format64.sh`): the Python bindings of libclang (`python3 -c "import clang.cindex"`).
-
-## Environment
-
-Every path the scripts use is an environment variable:
-
-| Variable | Meaning |
-|---|---|
-| `SWG_PORT_ROOT` | Required. This directory (the port root; build outputs go under it and are git-ignored). |
-| `EMSDK` | Required. The emsdk root (default `$HOME/emsdk`). |
-| `SWG_SRC_TREE` | The frozen tree to build from (`.src-trees/wasm64-<stamp>`, made by `freeze64.sh`). |
-| `SWG_WASM64` | Must be `1` for `build-all.sh`, `build-movie-wasm64.sh`, `app/build-app.sh` and `third_party/build-ffmpeg8.sh`. |
-| `SWG_UPSTREAM_SRC` | Optional. Another base tree for `overlay.sh` instead of `source/`. |
-| `SWG_SOURCE_SRC` | Optional. An SWG Source tree's `src/`, for Linux platform files a different base lacks (`source/` has them). |
-| `SWG_NEXTGEN_SRC`, `SWG_NEXTGEN` | Optional. A nextgen client source tree (`SWG_UPSTREAM=nextgen`) and its parent. |
-| `TERRAIN_SET` or `GRAPHICS_STUB` | Required by `app/build-app.sh`: the folder with the graphics and terrain archives, or an archive that links a client that does not draw. |
-| `SWG_GL_NUMBERS` | Optional. `off` leaves out the step after the link that numbers the graphics objects per kind (`app/number-gl-objects.py`). |
-| `SWG_LAB` | The lab root; read only by a few test and build scripts. |
-
-Shell and Python read these at run time. A few C++ tests and browser harnesses carry the same `${VAR}` text inside
-string literals or `#include` lines; run `./localize-paths.sh <out-dir>` to get a copy with them filled in, and build
-the tests from that copy.
-
-## Build flow: freeze, build, gate
+Set `EMSDK` to the same SDK directory in each new shell if installed elsewhere. From the repository root, run the following.
 
 ```sh
-export SWG_PORT_ROOT=$PWD EMSDK=$HOME/emsdk
-./third_party/fetch-third-party.sh            # pinned sources, checked against their sha256
-SWG_WASM64=1 third_party/build-ffmpeg8.sh     # FFmpeg 8 for wasm64 -> third_party/prefix-ffmpeg8-w64 (movie playback)
-./overlay.sh                                  # src -> .src-trees/tree-<stamp> (source/ + platform/ + patches/)
-./freeze64.sh                                 # .src-trees/wasm64-<stamp>: layer files copied, FLAGS.sh pinned, FROZEN.sha256
-SWG_WASM64=1 SWG_SRC_TREE=$PWD/.src-trees/wasm64-<stamp> ./build-all.sh
-                                              # every archive from that one tree and one flags file; publishes
-                                              # build/sets64/<stamp> only if all of it built and the gates passed
-SWG_WASM64=1 SWG_SRC_TREE=$PWD/.src-trees/wasm64-<stamp> ./build-graphics-set.sh <graphics set>
-                                              # clientGraphics, clientTerrain, sharedTerrain, clientTextureRenderer,
-                                              # clientParticle, the visibility library and the WebGL renderer
-SWG_WASM64=1 TERRAIN_SET=<graphics set> app/build-app.sh
-                                              # link SwgClient (.mjs + .wasm) from build/current64 and the graphics set
+npm ci --ignore-scripts
+npm run build:classic -- --check
+npm run build:classic
+npm run classic
 ```
 
-Every archive records the sources it was built from (`record-src.sh`); `verify-src.sh` refuses a set whose archives do not
-match the tree. `build-movie-wasm64.sh` (run by `build-all.sh`) builds the movie decoder against the FFmpeg prefix above.
+`--check` validates the local tools and layout without downloading, compiling or launching anything. The build uses eight parallel jobs by default. Use `JOBS=4 npm run build:classic` on a smaller machine. Run `npm run classic` again to start a previously compiled client.
 
-### What stops the build
+## What gets built
 
-Each of these stops with one sentence that names what is missing and why:
+| Step | Source and output |
+| --- | --- |
+| Dependencies | [fetch-third-party.sh](third_party/fetch-third-party.sh) checks SHA-256 for miniaudio 0.11.23, PCRE 4.1, libxml2 2.6.7 and FFmpeg 8.1.4. Downloads stay in `third_party/dl/`. A warm cache can be reused offline. |
+| Source | [freeze64.sh](freeze64.sh) overlays `platform/` and `patches/` onto `source/` and records the header set and compiler flags in `.src-trees/wasm64-*/`. The source links still refer to this checkout. Finish the build before changing branches. |
+| Game and libraries | [build-all.sh](build-all.sh) builds STLport, the engine, game, UI, audio and movie libraries. It verifies the source records and runs [check-format64.sh](check-format64.sh) with the checked-in tools in `tools/wasm64-audit/` before selecting `build/current64`. |
+| Renderer | [build-graphics-set.sh](build-graphics-set.sh) builds the terrain, graphics, particles, visibility and [WebGL shader translator](graphics/webgl/README.md) from the same frozen tree. Its checksums are in `build64/graphics/MANIFEST.sha256`. |
+| Link | [app/build-app.sh](app/build-app.sh) builds the Memory64 loader and module with unresolved symbols treated as errors. The script checks excluded code and private paths. The build validates the loader and module before moving the pair into `native-app/` next to `server.js`. |
 
-- `build-all.sh` stops before compiling if a library it builds needs a withheld source file: the files that carry
-  undecided QA controls (`HELD.md`), in `clientGame` and `swgClientUserInterface`.
-- `build-graphics-set.sh` stops for the same reason in `clientGraphics` and `clientTerrain`.
-- `graphics/webgl/build.sh` stops because three of the files it includes are withheld: they are derived from the original
-  game's data or from compiled shaders (`graphics/webgl/README.md`).
-- `app/build-app.sh` stops without `TERRAIN_SET` (the folder `build-graphics-set.sh` made) or `GRAPHICS_STUB`.
+The expected output is **`native-app/SwgClient.mjs` and `native-app/SwgClient.wasm`**. Git ignores that folder. Keep the pair together. They contain program code. The gateway serves the game data separately from the folder you choose at runtime.
 
-`build-all.sh` (wasm64) runs, before it publishes:
+## Run and check
 
-1. `check-format64.sh`: refuses any printf/scanf argument whose size or value differs between native x64 (LLP64) and
-   wasm64 (LP64). `SWG_FORMAT_GATE=0` skips it and the set's BUILDINFO records that.
+Open the printed address, choose your SWG installation on the start page, then sign in to a compatible server. See [Playing and settings](../docs/PLAYING.md) for game folders and [the native route](../docs/NATIVE.md) for startup and diagnostics. For an existing pair in another directory use `node server.js --native-app /path/to/app`.
 
-## What is not here
+`npm test` exercises the gateway and browser-side code without an SWG installation. The Classic build separately tests the WASM64 XML parser with short and multi-buffer documents. Its generated copy of `xmlIO.c` uses a typed input callback so the WebAssembly indirect call matches. The pinned download stays unchanged.
 
-Build outputs (`.a`, `.o`, `.wasm`, `build*/`, sets), run logs and screenshots, the lab's notes and board, any game
-asset or stock client file, configs and server addresses. `.gitignore` keeps local build outputs out.
+For independent renderer checks, run `native/graphics/webgl/tests/classic_vertex_test.sh` with a host C++14 compiler. If installed, `glslangValidator` checks the translated shaders too.
 
-## Updating this directory
+## If the build stops
 
-The lab syncs it with a script that copies an allow-listed set of source paths from a frozen tree, scrubs private
-paths, refuses on any private path, credential, binary or file over 5 MB, rebases onto `main` and commits naming the
-freeze, and holds SOE-derived files (regenerating `HELD.md`). Commit messages say which freeze each sync came from. Edits made here directly are overwritten by the next
-sync unless they are made in the lab as well; the files listed as fork-owned in the sync script (this README,
-`.gitignore`, `localize-paths.sh`, `third_party/fetch-third-party.sh`, `stlport/MODIFIED.txt`) are never overwritten.
+| Symptom | Check |
+| --- | --- |
+| Unable to import `clang.cindex` or load libclang | Use matching Python bindings and library versions visible to `python3`. |
+| Download or checksum error | Check the URL and pinned digest in the fetch script. A new build retries an absent or mismatched download. |
+| A library reports `FAILED` | Read the per-file diagnostics in `native/build64/log/`. The format audit writes its results under `native/build64/format-gate/`. |
+| Link or release check failed | Inspect `native/app/build64/app/link.log` and `release-strings.txt`. Keep the existing client pair together until a build succeeds. |
+| JavaScript client opens instead | Stop the gateway and run `npm run classic` from the same checkout. The printed root URL opens the folder picker before `/native/`. |
+
+## Platform replacements
+
+| Desktop dependency | Classic browser implementation |
+| --- | --- |
+| Win32, DirectX and Winsock | `platform/wasm/`, WebGL 2 and the gateway’s UDP relay |
+| Miles Sound System | miniaudio and a Web Audio worklet |
+| Bink playback | FFmpeg with the Bink demuxer and audio/video decoders |
+| dPVS | `platform/sdk-replacements/visibility/` for visibility and doorway traversal |
+| Vivox, browser plug-ins, card game, LCD and head tracking | Compatibility code compiles the callers. These services and devices are unavailable in the browser. |
+
+[HELD.md](HELD.md) records excluded SDKs, assets, development controls and alternate source variants. None are required by the Classic command. Keep proprietary SDKs, game archives, settings, local paths and build outputs out of commits.
 
 ## Credits
 

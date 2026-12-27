@@ -169,7 +169,6 @@ ParticleEffectAppearance::ParticleEffectAppearance(ParticleEffectAppearanceTempl
 	m_particleEmitterGroups = newParticleEmitterGroupList();
 	m_particleEmitterGroups->reserve(m_particleEffectAppearanceTemplate->m_particleEffectDescription->getParticleEmitterGroupDescriptions().size());
 
-	FileEdition::Scope const fileEdition(m_particleEffectAppearanceTemplate->getFileEdition());
 
 	// Create the ParticleEmitterGroup objects from the descriptions
 
@@ -273,7 +272,6 @@ void ParticleEffectAppearance::render() const
 float ParticleEffectAppearance::alter(float deltaTime)
 {
 	NP_PROFILER_AUTO_BLOCK_DEFINE("ParticleEffectAppearance::alter");
-	FileEdition::Scope const fileEdition(m_particleEffectAppearanceTemplate->getFileEdition());
 
 	// Make sure particles are enabled
 
@@ -479,7 +477,6 @@ Extent const *ParticleEffectAppearance::getExtent() const
 //--------------------------------------------------------------------------
 void ParticleEffectAppearance::restart()
 {
-	FileEdition::Scope const fileEdition(m_particleEffectAppearanceTemplate->getFileEdition());
 
 	// Reset the time
 
@@ -798,7 +795,6 @@ bool ParticleEffectAppearance::implementsCollide() const
 //--------------------------------------------------------------------------
 void ParticleEffectAppearance::addToWorld()
 {
-	FileEdition::Scope const fileEdition(m_particleEffectAppearanceTemplate->getFileEdition());
 
 	Appearance::addToWorld();
 

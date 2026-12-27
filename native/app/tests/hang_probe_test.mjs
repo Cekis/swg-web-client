@@ -2,7 +2,7 @@
 // A page starts two workers: one spins in spinForever(), one blocks in Atomics.wait. The probe must report the
 // first paused in spinForever and the second paused in blockedWait (V8 services the pause inside Atomics.wait, so
 // blocked threads report their stacks too). v2: each worker must be held under 1 s. Exit 0 = pass.
-import {chromium} from '${SWG_LAB}/evidence/cekis-web/node_modules/playwright-core/index.mjs';
+import {chromium} from 'playwright-core';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {probeWorkers} from '../online/dbg-loading/hang-probe.mjs';
@@ -13,7 +13,7 @@ const w1=new Worker(URL.createObjectURL(new Blob([${JSON.stringify(spin)}]))); w
 const w2=new Worker(URL.createObjectURL(new Blob([${JSON.stringify(block)}]))); w2.postMessage(s);</script>`;
 const srv = createServer((q, r) => { r.writeHead(200, {'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp'}); r.end(html); });
 srv.listen(0, '127.0.0.1'); await once(srv, 'listening');
-const browser = await chromium.launch({headless: true, executablePath: '${HOME}/.local/bin/chromium-automation', env: {...process.env, CHROMIUM_AUTOMATION_GPU: '0'}});
+const browser = await chromium.launch({headless: true, executablePath: process.env.HOME + '/.local/bin/chromium-automation', env: {...process.env, CHROMIUM_AUTOMATION_GPU: '0'}});
 let ok = false;
 try {
   const page = await (await browser.newContext()).newPage();

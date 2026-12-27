@@ -21,11 +21,9 @@
 #endif
 #include "sharedFile/ConfigSharedFile.h"
 #include "sharedFile/FetchAhead.h"
-#include "sharedFile/FileEdition.h"
 #include "sharedFile/FileManifest.h"
 #include "sharedFile/FileStreamer.h"
 #include "sharedFoundation/ConfigFile.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/Os.h"
 #include "sharedFoundation/Production.h"
@@ -64,67 +62,17 @@ namespace TreeFileNamespace
 		"H"
 	};
 
-	// All threads share the cached files, so a file belongs to the edition of the load that read it.
-	struct CachedFileKey
-	{
-		const char *        name;
-		FileEdition::Type   edition;
-
-		CachedFileKey(const char *newName, FileEdition::Type newEdition) : name(newName), edition(newEdition) {}
-	};
-
 	class CachedFilesComparator
 	{
 	public:
-		bool operator ()(const CachedFileKey &lhs, const CachedFileKey &rhs) const
+		bool operator ()(char const *lhs, char const *rhs) const
 		{
-			if (lhs.edition != rhs.edition)
-				return lhs.edition < rhs.edition;
-			return strcmp(lhs.name, rhs.name) < 0;
+			return strcmp(lhs, rhs) < 0;
 		}
 	};
 
-	typedef std::map<CachedFileKey, AbstractFile *, CachedFilesComparator> CachedFilesMap;
+	typedef std::map<char const *, AbstractFile *, CachedFilesComparator> CachedFilesMap;
 	static CachedFilesMap cachedFilesMap;
-
-	int const cms_noLoad = -1;
-	// Read by all threads, set by the game thread between two frames.
-	int volatile         ms_editionChoice = FileEdition::Hd;
-	FileEdition::ReadyCheck ms_editionReadyCheck = NULL;
-	bool                 ms_worldOriginal = false;   // game thread only
-	thread_local int     ms_editionOfLoad = cms_noLoad;
-	bool                 ms_onlyHdNode;             // the search entry that is added now stands only in the HD settings
-
-	// The packs are named akilleez_hd_*.tre.
-	bool isHdPackName(char const *path)
-	{
-		char const *name = path;
-		for (char const *c = path; *c; ++c)
-			if (*c == '/' || *c == '\\')
-				name = c + 1;
-
-		char const *prefix = "akilleez_hd_";
-		for (; *prefix; ++prefix, ++name)
-			if (tolower(static_cast<unsigned char>(*name)) != *prefix)
-				return false;
-		return true;
-	}
-
-	bool isOriginalChosen()
-	{
-		return FileEdition::getChoice() == FileEdition::Original;
-	}
-
-	// Whether a start with the original files names this file or folder too.
-	bool isInOriginalSettings(char const *key, char const *value)
-	{
-		ConfigFileEdition::Scope const answer(true);
-		char const *other;
-		for (int index = 0; (other = ConfigFile::getKeyString("SharedFile", key, index, NULL)) != NULL; ++index)
-			if (!strcmp(other, value))
-				return true;
-		return false;
-	}
 
 #ifdef __EMSCRIPTEN__
 	bool ms_prefetchFiles;
@@ -170,19 +118,6 @@ void TreeFile::install(uint32 skuBits)
 
 	ExitChain::add(TreeFile::remove, "TreeFile::remove", 0, true);
 
-	//-- both editions in one run: the HD settings name all search entries, and a load of the other edition passes those by
-	//   that a start with the original files does not name
-	bool const bothEditions = ConfigFileEdition::hasBoth();
-	if (bothEditions)
-	{
-		FileEdition::setChoice(ConfigFileEdition::beginsOriginal() ? FileEdition::Original : FileEdition::Hd);
-		ConfigFileEdition::setCheck(isOriginalChosen);
-	}
-	ConfigFileEdition::Scope const answer(!bothEditions);
-	int const editionOfInstall = ms_editionOfLoad;
-	if (bothEditions)
-		ms_editionOfLoad = FileEdition::Hd;
-
 	// the value 20 is used here for legacy support
 	int const maxPriority = ConfigFile::getKeyInt("SharedFile", "maxSearchPriority", 20);
 
@@ -210,7 +145,6 @@ void TreeFile::install(uint32 skuBits)
 				char const * result;
 				for (int index = 0; (result = ConfigFile::getKeyString("SharedFile", buffer, index, NULL)) != NULL; ++index)
 				{
-					ms_onlyHdNode = bothEditions && !isInOriginalSettings(buffer, result);
 					TreeFile::addSearchPath(result, priority);
 				}
 			}
@@ -223,7 +157,6 @@ void TreeFile::install(uint32 skuBits)
 				char const * result;
 				for (int index = 0; (result = ConfigFile::getKeyString("SharedFile", buffer, index, NULL)) != NULL; ++index)
 				{
-					ms_onlyHdNode = bothEditions && !isInOriginalSettings(buffer, result);
 					TreeFile::addSearchTree(result, priority);
 				}
 			}
@@ -236,14 +169,10 @@ void TreeFile::install(uint32 skuBits)
 				char const * result;
 				for (int index = 0; (result = ConfigFile::getKeyString("SharedFile", buffer, index, NULL)) != NULL; ++index)
 				{
-					ms_onlyHdNode = bothEditions && !isInOriginalSettings(buffer, result);
 					TreeFile::addSearchTOC(result, priority);
 				}
 			}
 		}
-
-		ms_onlyHdNode = false;
-		ms_editionOfLoad = editionOfInstall;
 
 		// add cached files
 		{
@@ -266,11 +195,7 @@ void TreeFile::install(uint32 skuBits)
 				}
 			}
 		}
-
-		if (bothEditions)
-			ms_editionOfLoad = FileEdition::Hd;
 	}
-	ms_editionOfLoad = editionOfInstall;
 
 	//-- add an absolute search path after all search nodes
 	{
@@ -407,8 +332,6 @@ bool TreeFile::searchNodePriorityOrder(const SearchNode *a, const SearchNode *b)
 void TreeFile::addSearchNode(SearchNode *newNode)
 {
 	NOT_NULL(newNode);
-	if (ms_onlyHdNode)
-		newNode->setHd();
 	ms_criticalSection.enter();
 
 		SearchNodes::iterator insertionPoint = std::lower_bound(ms_searchNodes.begin(), ms_searchNodes.end(), newNode, searchNodePriorityOrder);
@@ -472,8 +395,6 @@ void TreeFile::addSearchTree(const char *fileName, int priority)
 	if (FileStreamer::exists (fileName))
 	{
 		SearchNode * const node = new SearchTree(priority, fileName);
-		if (isHdPackName(fileName))
-			node->setHd();
 		addSearchNode(node);
 	}
 	else
@@ -569,11 +490,10 @@ TreeFile::SearchNode *TreeFile::find(const char *fileName)
 	}
 
 	// search the list of nodes looking to see if the specified file exists
-	bool const original = FileEdition::getCurrent() == FileEdition::Original;
 	bool deleted = false;
 	const SearchNodes::iterator iEnd = ms_searchNodes.end();
 	for (SearchNodes::iterator i = ms_searchNodes.begin(); !deleted && i != iEnd; ++i)
-		if (!(original && (*i)->isHd()) && (*i)->exists(fileName, deleted))
+		if ((*i)->exists(fileName, deleted))
 			return *i;
 
 	return NULL;
@@ -607,39 +527,16 @@ bool TreeFile::exists(const char *fileName)
 
 // ----------------------------------------------------------------------
 
-void const *TreeFile::findPack(const char *fileName)
-{
-	char fixedFileName[Os::MAX_PATH_LENGTH];
-	fixUpFileName(fixedFileName, fileName, true);
-	return find(fixedFileName);
-}
-
-// ----------------------------------------------------------------------
-
-bool TreeFile::hasHdPacks()
-{
-	for (SearchNodes::const_iterator i = ms_searchNodes.begin(); i != ms_searchNodes.end(); ++i)
-		if ((*i)->isHd())
-			return true;
-	return false;
-}
-
-// ----------------------------------------------------------------------
-
 int TreeFile::getFileSize(const char *fileName)
 {
 	char fixedFileName[Os::MAX_PATH_LENGTH];
 	fixUpFileName(fixedFileName, fileName, true);
 
 	// search the list of nodes looking to see if the specified file exists
-	bool const original = FileEdition::getCurrent() == FileEdition::Original;
 	bool deleted = false;
 	const SearchNodes::iterator iEnd = ms_searchNodes.end();
 	for (SearchNodes::iterator i = ms_searchNodes.begin(); !deleted && i != iEnd; ++i)
 	{
-		if (original && (*i)->isHd())
-			continue;
-
 		int size = (*i)->getFileSize(fixedFileName, deleted);
 		if (size >= 0)
 			return size;
@@ -824,7 +721,7 @@ AbstractFile* TreeFile::open(const char *fileName, AbstractFile::PriorityType pr
 	{
 		ms_criticalSection.enter();
 
-			CachedFilesMap::iterator cachedIterator = cachedFilesMap.find(CachedFileKey(fixedFileName, FileEdition::getCurrent()));
+			CachedFilesMap::iterator cachedIterator = cachedFilesMap.find(fixedFileName);
 			if (cachedIterator != cachedFilesMap.end())
 			{
 				file = cachedIterator->second;
@@ -858,14 +755,10 @@ AbstractFile* TreeFile::open(const char *fileName, AbstractFile::PriorityType pr
 	bool first = true;
 #endif
 
-	bool const original = FileEdition::getCurrent() == FileEdition::Original;
 	bool deleted = false;
 	const SearchNodes::iterator iEnd = ms_searchNodes.end();
 	for (SearchNodes::iterator i = ms_searchNodes.begin(); !file && !deleted && i != iEnd; ++i)
 	{
-		if (original && (*i)->isHd())
-			continue;
-
 		file = (*i)->open(fixedFileName, priority, deleted);
 
 #if PRODUCTION == 0
@@ -966,7 +859,7 @@ int TreeFile::prefetch(const char *fileName)
 	fixUpFileName(fileName, fixedFileName);
 
 	ms_criticalSection.enter();
-		CachedFilesMap::const_iterator const cachedIterator = cachedFilesMap.find(CachedFileKey(fixedFileName, FileEdition::getCurrent()));
+		CachedFilesMap::const_iterator const cachedIterator = cachedFilesMap.find(fixedFileName);
 		bool const cached = cachedIterator != cachedFilesMap.end() && cachedIterator->second;
 	ms_criticalSection.leave();
 	if (cached)
@@ -976,10 +869,8 @@ int TreeFile::prefetch(const char *fileName)
 	bool deleted = false;
 	int bytes = 0;
 	const SearchNodes::iterator iEnd = ms_searchNodes.end();
-	bool const original = FileEdition::getCurrent() == FileEdition::Original;
 	for (SearchNodes::iterator i = ms_searchNodes.begin(); !found && !deleted && i != iEnd; ++i)
-		if (!(original && (*i)->isHd()))
-			bytes = (*i)->prefetch(fixedFileName, found, deleted);
+		bytes = (*i)->prefetch(fixedFileName, found, deleted);
 
 	return bytes;
 }
@@ -1024,12 +915,9 @@ bool TreeFile::findStoredFile(const char * const fileName, int &archive, int &of
 	fixUpFileName(fileName, fixedFileName);
 
 	// as open() does
-	bool const original = FileEdition::getCurrent() == FileEdition::Original;
 	bool deleted = false;
 	for (SearchNodes::const_iterator i = ms_searchNodes.begin(); !deleted && i != ms_searchNodes.end(); ++i)
 	{
-		if (original && (*i)->isHd())
-			continue;
 		if ((*i)->getNumberOfStoredFiles() <= 0)
 		{
 			// a file of the player's own, beside the archives, comes first
@@ -1194,7 +1082,7 @@ void TreeFile::addCachedFile(const char *fileName, AbstractFile *file)
 {
 	ms_criticalSection.enter();
 
-		const bool result = cachedFilesMap.insert(CachedFilesMap::value_type(CachedFileKey(fileName, FileEdition::getCurrent()), file)).second;
+		const bool result = cachedFilesMap.insert(CachedFilesMap::value_type(fileName, file)).second;
 		UNREF(result);
 		DEBUG_FATAL(!result, ("item was already present"));
 		ms_haveCachedFiles = true;
@@ -1213,7 +1101,7 @@ void TreeFile::clearCachedFiles()
 		for (CachedFilesMap::iterator i = cachedFilesMap.begin(); i != iEnd; ++i)
 			if (i->second)
 			{
-				DEBUG_REPORT_LOG(true, ("Unused cached tree file %s(%d)\n", i->first.name, i->second->length()));
+				DEBUG_REPORT_LOG(true, ("Unused cached tree file %s(%d)\n", i->first, i->second->length()));
 				delete i->second;
 			}
 
@@ -1259,118 +1147,6 @@ AbstractFile* TreeFile::TreeFileFactory::createFile(const char *filename, const 
 {
 	UNREF(open_type);
 	return open(filename, AbstractFile::PriorityData, true);
-}
-
-// ======================================================================
-
-FileEdition::Type FileEdition::getChoice()
-{
-	return static_cast<Type>(ms_editionChoice);
-}
-
-// ----------------------------------------------------------------------
-
-void FileEdition::setChoice(Type const edition)
-{
-	ms_editionChoice = edition;
-}
-
-// ----------------------------------------------------------------------
-
-FileEdition::Type FileEdition::getCurrent()
-{
-	return ms_editionOfLoad == cms_noLoad ? getChoice() : static_cast<Type>(ms_editionOfLoad);
-}
-
-// ----------------------------------------------------------------------
-
-void FileEdition::setReadyCheck(ReadyCheck const check)
-{
-	ms_editionReadyCheck = check;
-}
-
-// ----------------------------------------------------------------------
-
-bool FileEdition::isReady(char const * const fileName)
-{
-	return !ms_editionReadyCheck || ms_editionReadyCheck(fileName);
-}
-
-// ----------------------------------------------------------------------
-
-FileEdition::Type FileEdition::getForObject(char const * const fileName)
-{
-	if (ms_editionOfLoad != cms_noLoad)
-		return static_cast<Type>(ms_editionOfLoad);
-	return getChoice() == Hd && isReady(fileName) ? Hd : Original;
-}
-
-// ----------------------------------------------------------------------
-
-bool FileEdition::hasHdFiles()
-{
-	return TreeFile::hasHdPacks();
-}
-
-// ----------------------------------------------------------------------
-
-FileEdition::Difference FileEdition::compare(char const * const fileName)
-{
-	void const * original;
-	void const * hd;
-	{
-		Scope const scope(Original);
-		original = TreeFile::findPack(fileName);
-	}
-	{
-		Scope const scope(Hd);
-		hd = TreeFile::findPack(fileName);
-	}
-	return original == hd ? Same : original ? Different : OnlyHd;
-}
-
-// ----------------------------------------------------------------------
-
-bool FileEdition::exists(char const * const fileName, Type const edition)
-{
-	Scope const scope(edition);
-	return TreeFile::exists(fileName);
-}
-
-// ----------------------------------------------------------------------
-
-void FileEdition::setWorldOriginal(bool const original)
-{
-	ms_worldOriginal = original;
-}
-
-// ----------------------------------------------------------------------
-
-bool FileEdition::isWorldOriginal()
-{
-	return ms_worldOriginal;
-}
-
-// ----------------------------------------------------------------------
-
-FileEdition::Type FileEdition::getForWorldObject(char const * const fileName)
-{
-	return ms_worldOriginal ? Original : getForObject(fileName);
-}
-
-// ----------------------------------------------------------------------
-
-FileEdition::Scope::Scope(Type const edition) :
-	m_previous(ms_editionOfLoad)
-{
-	ms_editionOfLoad = edition;
-}
-
-// ----------------------------------------------------------------------
-
-FileEdition::Scope::~Scope()
-{
-	ms_editionOfLoad = m_previous;
 }
 
 // ======================================================================

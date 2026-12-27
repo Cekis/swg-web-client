@@ -20,8 +20,8 @@
 //
 // Page use (main thread, after the module resolves, before callMain):
 //   const ufs = Module.SWGUSERFS;
-//   await ufs.attach({ mountpoint: '/swg', namespace: 'swg-v1-<edition>-<hex>',
-//                      inputs: { 'custom.cfg': bytes, ... } });   // or [[name, bytes], ...] or a Map
+//   await ufs.attach({ mountpoint: '/swg', namespace: 'swg-v1-source-<hex>',
+//                      ignoreRootConfigs: true, inputs: { 'client.cfg': bytes, ... } });   // or [[name, bytes], ...] or a Map
 //   ufs.onFileWritten = path => { /* e.g. offer screenshots/ files: ufs.download(path) */ };
 //   pagehide: FS.syncfs(false, ...) also flushes this mount (or await ufs.flush()).
 // Link: --js-library <this file> -sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE='$SWGUSERFS'
@@ -151,7 +151,8 @@ addToLibrary({
     // ---- page API --------------------------------------------------------------------------------
     // Mounts the folder, stages the page's input files (not persisted), restores the persisted
     // writes over them, then starts tracking. Resolves to { restored, persistent }.
-    async attach({ mountpoint = '/swg', namespace, inputs = [], ignoredRootNames = [], mapRestoredFile } = {}) {
+    async attach({ mountpoint = '/swg', namespace, inputs = [], ignoredRootNames = [], ignoreRootConfigs = false, mapRestoredFile } = {}) {
+      if (typeof ignoreRootConfigs !== 'boolean') throw Error('SWGUSERFS: invalid root configuration policy');
       if (mapRestoredFile !== undefined && typeof mapRestoredFile !== 'function')
         throw Error('SWGUSERFS: invalid restore mapper');
       // Reserved startup names can come from the current launch only. Skip
@@ -176,7 +177,7 @@ addToLibrary({
         state.inputs.set(rel.toLowerCase(), SWGUSERFS.digest(bytes));
       }
       var restored = 0, persistent = false, stale = [];
-      state.ignored = ignored; state.mapFile = mapRestoredFile;
+      state.ignored = ignored; state.ignoreRootConfigs = ignoreRootConfigs; state.mapFile = mapRestoredFile;
       if (typeof indexedDB !== 'undefined') {
         SWGUSERFS.share(state);   // before reading: what another tab stores from here on is told to this one
         SWGUSERFS.useDb(state, await SWGUSERFS.openDb(namespace));
@@ -208,12 +209,12 @@ addToLibrary({
           // Rows only ever name paths inside the folder; anything else is not ours to restore.
           var rel = SWGUSERFS.clean(row?.path);
           if (!rel || rel !== row.path || (row.kind !== 'dir' && !(row.contents instanceof Uint8Array))) { stale.push(row?.path); continue; }
-          // A file the page also stages (e.g. nextgen.cfg, which the native options page rewrites) is the
-          // client's copy only while the folder's copy is still the one it replaced (row.base). If the
-          // folder's file changed since (launcher, user, other edition tools), the folder is newer: as on
-          // one native disk, the latest writer wins, so the stored row is dropped.
-          // An ignored file keeps its rows for later: its chunk rows are no orphans.
-          if (ignored.size && ignored.has(rel.split('/', 1)[0].toLowerCase())) { if (row.kind === 'file' && row.chunks) used.add(rel.toLowerCase()); continue; }
+          // Keep reserved files and all of their chunks on disk. Only the current launch can supply them.
+          if (SWGUSERFS.reserved(state, rel)) {
+            if (row.kind === 'file' && row.chunks) used.add(rel.toLowerCase());
+            continue;
+          }
+          // A staged file changed on disk since the last client write. Prefer the newer input.
           var input = state.inputs.get(rel.toLowerCase());
           if (input !== undefined && row.base !== input) { stale.push(row.path); state.stats.skipped++; continue; }
           if (row.kind === 'file' && row.chunks) { used.add(rel.toLowerCase()); state.chunks.set(rel.toLowerCase(), row.chunks); }
@@ -233,7 +234,7 @@ addToLibrary({
           state.keys.add(row.path.toLowerCase());
           for (var i = 0; i < (row.chunks || 0); i++) state.keys.add(row.path.toLowerCase() + '\0' + i);
         }
-        // Chunk rows of a file that was not restored (dropped, stale, ignored) or beyond its count are orphans.
+        // Only orphaned or excess chunks are stale. Reserved rows remain untouched.
         for (var [ck, parts] of chunkRows) parts.forEach((_, i) => {
           if (!used.has(ck) || i >= state.chunks.get(ck)) stale.push(ck + '\0' + i);
         });
@@ -367,6 +368,12 @@ addToLibrary({
       }
       Atomics.store(i32, entry / 4, next);
       Atomics.store(i32, g, next);
+    },
+
+    // Apply the same launch rules to IndexedDB and changes arriving from another tab.
+    reserved(state, path) {
+      var root = path.split('/', 1)[0].toLowerCase();
+      return state.ignored?.has(root) || (state.ignoreRootConfigs && /\.(cfg|inc)$/.test(root));
     },
 
     // A relative folder path in canonical '/' form, or '' if it is empty, absolute or leaves the folder.
@@ -683,7 +690,7 @@ addToLibrary({
     takeRow(state, path, row, parts) {
       var rel = SWGUSERFS.clean(row.path), input = state.inputs.get(path);
       if (!rel || rel !== row.path || rel.toLowerCase() !== path || SWGUSERFS.waiting(state, path)) return;
-      if (state.ignored?.has(path.split('/', 1)[0]) || (input !== undefined && row.base !== input)) return;
+      if (SWGUSERFS.reserved(state, path) || (input !== undefined && row.base !== input)) return;
       var full = PATH.join2(state.mountpoint, rel);
       if (row.kind === 'dir') { FS.mkdirTree(full); state.keys.add(path); return; }
       var bytes = SWGUSERFS.bytes(row.contents);
@@ -705,6 +712,7 @@ addToLibrary({
       if (parts) { state.chunks.set(path, row.chunks); for (var i = 0; i < row.chunks; i++) state.keys.add(path + '\0' + i); }
     },
     dropLocal(state, path) {
+      if (SWGUSERFS.reserved(state, path)) return;
       var node = SWGUSERFS.find(state, path);
       if (!node || !state.keys.has(path) || state.inputs.has(path) || SWGUSERFS.waiting(state, path)) return;
       var full = FS.getPath(node);

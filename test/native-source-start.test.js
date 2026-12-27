@@ -9,13 +9,13 @@ import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gateway } from '../server.js';
-import { SERVER_TABLE } from '../lib/player-archives.js';
+import { SERVER_TABLE, folderNames, playerSettings } from '../lib/player-archives.js';
 import { GameFiles, listFolders } from '../lib/game-files.js';
 import { bindArchives, checkLaunch, launchText } from '../public/native/boot.mjs';
 
 const { blockedServerText, fatalLine, stopReason, watchBlockedServer } = launchText;
 
-const USUAL = 'swgsource_3.0.tre';
+const USUAL = 'server_patch.tre';
 const sha = b => createHash('sha256').update(b).digest('hex');
 // A .tre whose directory holds these names, uncompressed.
 function tre(names = [], fill = 1) {
@@ -71,7 +71,7 @@ async function start(t, files = usual(), { edition = 'historical', savedEdition,
 }
 const served = body => Object.fromEntries(body.files.map(f => [f.name, f.priority]));
 
-test('the usual game without HD packs: the archives client.cfg names, and nothing to remark', async t => {
+test('the game mounts the archives named in client.cfg without a warning', async t => {
   const { config, status, body, notes } = await (await start(t)).launch();
   assert.equal(config.edition, 'source');
   assert.deepEqual(config.args, ['--']);
@@ -127,8 +127,45 @@ test('capital letters in archives, settings files and their names', async t => {
   assert.deepEqual(served(body), { 'sku0_client.toc': 0, 'data_00.tre': null, 'myserver_main.tre': 9 });
 });
 
+test('a named config chain admits a server TOC, its linked member and a patch only', async t => {
+  const files = {
+    'client.cfg': '.include "./Region.CFG"\r\n',
+    'region.CFG': '.include "World.INC" // mounts\r\n',
+    'world.inc': mounts(['searchTOC_00_2=Galaxy.toc', 'searchTree_00_9=Local_Patch.tre']),
+    'GALAXY.toc': toc(['World_Data.TRE']), 'local_patch.tre': tre([SERVER_TABLE]),
+    'unused.cfg': mounts(['searchTree_00_12=unused.tre']), 'unused.tre': tre(['a']),
+  };
+  const get = await start(t, files, { pins: null, change: (dir, root) => {
+    writeFileSync(join(root, 'elsewhere.tre'), member());
+    symlinkSync(join(root, 'elsewhere.tre'), join(dir, 'world_data.tre'));
+  } });
+  const { config, status, body, notes } = await get.launch();
+  assert.equal(status, 200);
+  assert.deepEqual(config.cfgs, ['client.cfg', 'region.cfg', 'world.inc']);
+  assert.equal((await get('/native/cfg/region.cfg')).body, '.include "world.inc" // mounts\r\n');
+  assert.equal((await get('/native/cfg/world.inc')).body, files['world.inc']);
+  assert.deepEqual(served(body), { 'galaxy.toc': 2, 'world_data.tre': null, 'local_patch.tre': 9 });
+  assert.equal(notes, null);
+});
+
+test('config discovery keeps flat names, skips generated files and bounds cycles and sizes', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'swg-settings-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const invalid = ['../outside.cfg', 'sub/inside.inc', 'bad..cfg', 'other.txt', 'historical.cfg', 'display_fit.cfg', 'start_page_sign_in.cfg'];
+  const includes = [...invalid, 'huge.cfg', 'route.inc', ...Array.from({ length: 33 }, (_, i) => 'region-' + i + '.cfg')];
+  writeFileSync(join(dir, 'client.cfg'), includes.map(name => '.include "' + name + '"').join('\n'));
+  for (const name of includes) {
+    if (!name.includes('/')) writeFileSync(join(dir, name), '.include "client.cfg"\n');
+  }
+  writeFileSync(join(dir, 'huge.cfg'), Buffer.alloc(1024 * 1024 + 1));
+  const { files, skipped } = playerSettings(dir, folderNames(dir));
+  assert.deepEqual(skipped, [...invalid, 'huge.cfg']);
+  assert.equal(files.size, 32);
+  assert.ok(files.has('route.inc') && files.has('region-29.cfg') && !files.has('region-30.cfg'));
+});
+
 test('two files that differ only in case are named', async t => {
-  const get = await start(t, { ...usual(), 'SWGSource_3.0.tre': tre(['x']) });
+  const get = await start(t, { ...usual(), 'Server_Patch.tre': tre(['x']) });
   const { status, body, notes } = await get.launch();
   assert.equal(status, 200);
   assert.equal(body.files.length, 3);
@@ -174,7 +211,7 @@ test('linked archives and settings files are used; a link to nothing is an absen
     delete files['client.cfg'];
     const get = await start(t, files, { change: (folder, root) => {
       writeFileSync(join(root, 'elsewhere.tre'), tre([SERVER_TABLE]));
-      writeFileSync(join(root, 'elsewhere.cfg'), main);
+      writeFileSync(join(root, 'elsewhere.cfg'), main + 'searchTree_00_9=gone.tre\n');
       link(join(root, 'elsewhere.tre'), join(folder, USUAL));
       link(join(root, 'elsewhere.cfg'), join(folder, 'client.cfg'));
       if (link === symlinkSync) symlinkSync(join(root, 'nothing.tre'), join(folder, 'gone.tre'));
@@ -182,6 +219,7 @@ test('linked archives and settings files are used; a link to nothing is an absen
     const { status, body, notes } = await get.launch();
     assert.equal(status, 200);
     assert.equal(notes, null);
+    assert.equal(served(body)['gone.tre'], undefined);
     const { id, bytes } = body.files.find(f => f.name === USUAL);
     const r = await fetch(get.origin + '/native/archive/' + id, { headers: { Origin: get.origin, 'Sec-Fetch-Site': 'same-origin',
       'X-SWG-Archive': 'range-v1', Range: `bytes=0-${bytes - 1}` } });
@@ -199,13 +237,13 @@ test('separate game files in the folder are used, and nothing else in it is', as
   const get = await start(t, usual(), { change: (dir, root) => {
     folder = dir;
     put(dir, { 'Texture/My_Wall.DDS': 'wall', 'object/a/b.iff': 'object', 'ui/ui_root.ui': 'ui', 'notes/private.txt': 'x', 'texture/tool.exe': 'x', 'texture/two words.dds': 'x',
-      'profiles/name/galaxy/a.iff': 'x', 'screenshots/a.tga': 'x', 'top.iff': 'x', 'shaders_nextgen/gl07_parity/ssao_fast_ps30.cso': 'x' });
+      'profiles/name/galaxy/a.iff': 'x', 'screenshots/a.tga': 'x', 'top.iff': 'x', 'tools/private/preview.cso': 'x', 'defaultLights.iff': Buffer.alloc(24) });
     put(root, { 'elsewhere/hum.wav': 'hum' });
     symlinkSync(join(root, 'elsewhere'), join(dir, 'sample'));
     symlinkSync(dir, join(dir, 'again'));
   } });
   const { body, notes } = await get.launch();
-  assert.deepEqual(Object.fromEntries(body.playerFiles.map(f => [f.name, f.bytes])), { 'texture/my_wall.dds': 4, 'object/a/b.iff': 6, 'ui/ui_root.ui': 2, 'sample/hum.wav': 3 });
+  assert.deepEqual(Object.fromEntries(body.playerFiles.map(f => [f.name, f.bytes])), { 'texture/my_wall.dds': 4, 'object/a/b.iff': 6, 'ui/ui_root.ui': 2, 'sample/hum.wav': 3, 'defaultLights.iff': 24 });
   assert.equal(notes, null);
   const { id } = body.playerFiles.find(f => f.name === 'texture/my_wall.dds');
   const read = () => fetch(get.origin + '/native/archive/' + id, { headers: { Origin: get.origin, 'Sec-Fetch-Site': 'same-origin', 'X-SWG-Archive': 'range-v1', Range: 'bytes=0-3' } });
@@ -217,7 +255,10 @@ test('separate game files in the folder are used, and nothing else in it is', as
   assert.ok(added.includes('texture/my_wall.dds') && added.includes('sku0_client.toc'));
 
   writeFileSync(join(folder, 'Texture/My_Wall.DDS'), 'new wall');
-  assert.equal((await get.launch()).body.playerFiles.find(f => f.name === 'texture/my_wall.dds').bytes, 8);
+  writeFileSync(join(folder, 'defaultLights.iff'), Buffer.alloc(23));
+  const changed = (await get.launch()).body.playerFiles;
+  assert.equal(changed.find(f => f.name === 'texture/my_wall.dds').bytes, 8);
+  assert.ok(!changed.some(f => f.name === 'defaultLights.iff'));
 });
 
 test('folders of searchPath lines are used like the game folder', async t => {
@@ -233,6 +274,25 @@ test('folders of searchPath lines are used like the game folder', async t => {
   assert.equal(at['texture/b.dds'], 1);
   assert.ok(!at['texture/c.dds'] && !at['texture/d.dds']);
   assert.deepEqual(notes.skipped.sort(), ['../outside', 'low']);
+});
+
+test('included settings set the same priority ceiling for archives and loose search folders', async t => {
+  const files = usual();
+  files['client.cfg'] += 'maxSearchPriority=8\n.include "server.inc"\n';
+  files['server.inc'] = mounts(['maxSearchPriority=11', 'searchPath_00_11=local', 'searchPath_00_12=absent',
+    'searchTree_00_11=enabled.tre', 'searchTree_00_12=disabled.tre']);
+  files['enabled.tre'] = tre(['z']);
+  files['disabled.tre'] = tre(['x']);
+  const get = await start(t, files, { pins: null, change: dir => {
+    put(dir, { 'local/texture/in.dds': 'in', 'absent/texture/out.dds': 'out' });
+  } });
+  const { status, body } = await get.launch();
+  assert.equal(status, 200);
+  assert.equal(served(body)['enabled.tre'], 11);
+  assert.equal(served(body)['disabled.tre'], undefined);
+  const names = body.playerFiles.map(row => row.name);
+  assert.ok(names.includes('texture/in.dds'));
+  assert.ok(!names.includes('texture/out.dds'));
 });
 
 test('more separate game files than the client can hold', async t => {
@@ -291,7 +351,7 @@ test('a saved Historical choice does not reach the client, and the page is told'
 });
 
 test('source launches are checked as strictly as the others', () => {
-  const base = { ready: true, bootId: '1'.repeat(32), edition: 'source', profileNamespace: 'swg-v1-hd-123456789abc',
+  const base = { ready: true, bootId: '1'.repeat(32), edition: 'source', profileNamespace: 'swg-v1-source-123456789abc',
     cfgs: ['client.cfg'], args: ['--'], entry: 'client.mjs', present: 'canvas' };
   checkLaunch(base);
   for (const change of [{ profileNamespace: 'swg-v1-historical-123456789abc' }, { cfgs: ['historical.cfg'] }, { cfgs: ['display_fit.cfg'] }, { cfgs: ['../a.cfg'] },

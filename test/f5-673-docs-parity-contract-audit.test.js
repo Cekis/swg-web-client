@@ -99,7 +99,7 @@ test('host/PackageClient.ps1 explicit list and folder sweep cover all static run
     }
   };
 
-  for (const entry of ['server.js', 'check.js', 'tools/hd-library.mjs']) {
+  for (const entry of ['server.js', 'check.js', 'tools/extra-library.mjs']) {
     walk(entry);
   }
   assert.deepEqual(missing, [], `Unpackaged static runtime imports: ${JSON.stringify(missing)}`);

@@ -103,7 +103,7 @@ test('W8 flywheel-summary invalid UTF-8 locator scans raw Buffer line slices wit
   const { dir, env, git } = makeTempRepo(t, 'w8-low1-utf8-');
   const repo = join(dir, 'repo');
   mkdirSync(repo, { recursive: true });
-  git(repo, 'init', '-q', '-b', 'hd-remaster-64bit');
+  git(repo, 'init', '-q', '-b', 'dev-build');
   git(repo, 'remote', 'add', 'origin', 'https://example.invalid/upstream.git');
   git(repo, 'remote', 'set-url', '--push', 'origin', 'no_push');
   git(repo, 'remote', 'add', 'fork', VALID_FORK_URL);
@@ -183,7 +183,7 @@ test('W8 flywheel-ship rejects MERGE_HEAD, CHERRY_PICK_HEAD, REVERT_HEAD, and BI
       'utf8',
     );
     writeFileSync(join(repo, 'README.md'), 'seed\n', 'utf8');
-    git(repo, 'init', '-q', '-b', 'hd-remaster-64bit');
+    git(repo, 'init', '-q', '-b', 'dev-build');
     git(repo, 'config', 'user.name', 'Test User');
     git(repo, 'config', 'user.email', 'test@example.invalid');
     git(repo, 'config', 'commit.gpgSign', 'false');

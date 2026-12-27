@@ -1,5 +1,5 @@
 // rememberedPictures, off: what unitState() and material() work out for a material and pass, kept until the material changes.
-// [NextGen/Renderer] rememberedPictures: 0 off, 1 on, 2 check (both ways for every draw, differences are counted and named, the
+// [ClientGraphics] rememberedPictures: 0 off, 1 on, 2 check (both ways for every draw, differences are counted and named, the
 // picture is made the old way).
 //
 // Kept is only what follows from the material's own lists, from names that never change (Texture, ShaderTemplate) and from
@@ -24,7 +24,7 @@ namespace Knowing {
  static void globalTag(unsigned tag){globalTags|=1ull<<bitOf(tag);}
  static struct{double asked,known,compared,differ,colours,coloursDiffer,global;}count={};
  static int how(){
-  static int const &v=SwgLive::keep("rememberedPictures",ConfigFile::getKeyInt("NextGen/Renderer","rememberedPictures",0));
+  static int const &v=SwgLive::keep("rememberedPictures",ConfigFile::getKeyInt("ClientGraphics","rememberedPictures",0));
   static bool const said=std::fprintf(stderr,"SWG rememberedPictures %d\n",v)>0;(void)said;
   return v;
  }

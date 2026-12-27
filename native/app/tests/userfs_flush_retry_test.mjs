@@ -20,11 +20,12 @@ process.on('unhandledRejection', e => unhandled.push(String(e)));
 
 const logged = [];
 function makeLib() {
-  const lib = { STORE: 'files', RETRY_MS: 20 };
+  const Module = {};  // schedule() registers a hidden-page tick on the Emscripten module.
+  const lib = { mounts: [], STORE: 'files', RETRY_MS: 20 };
   for (const name of ['supersede', 'queue', 'schedule', 'flushState', 'retryDelay']) {
     const m = method(name);
     if (!m) continue;
-    lib[name] = new Function('SWGUSERFS', 'FS', 'MEMFS', 'err', `return function(${m.args}) {\n${m.body}\n};`)(lib, {}, {}, s => logged.push(s));
+    lib[name] = new Function('SWGUSERFS', 'Module', 'FS', 'MEMFS', 'err', `return function(${m.args}) {\n${m.body}\n};`)(lib, Module, {}, {}, s => logged.push(s));
   }
   return lib;
 }

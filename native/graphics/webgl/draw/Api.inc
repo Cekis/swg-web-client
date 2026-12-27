@@ -8,11 +8,6 @@ void uvMapping(int w,int h,float &a,float &b,float &c,float &d){
 }
 void global(Tag t,Texture const&v){
  Knowing::globalTag(unsigned(t));
-#ifdef SWG_GL07_RIVER_DEPTH
-#ifdef SWG_GL07_RIVER
- if(River::Depth::d.allowCube)River::Depth::global(t,texture(v),v.getName());
-#endif
-#endif
 
  Context::Binding*empty=nullptr;
  for(auto &e:g.globals){
@@ -81,24 +76,9 @@ void prepareApi(Gl_api&a){
   setTransform(g.view,t);vec(g.vs[8],v.x,v.y,v.z,1);updateMatrices();
  };
  a.setProjectionMatrix=[](GlMatrix4x4 const&m){g.projection=m;updateMatrices();};
-#ifdef SWG_CONTACT
- a.setProjectionMatrix=[](GlMatrix4x4 const&m){g.projection=m;updateMatrices();Contact::perspective(m);
-#if defined(SWG_GRADE_PROVIDER) && defined(SWG_CONTACT)
- Grade::perspective(m);
-#endif
-};
-#endif
  a.setFog=[](bool on,real density,PackedArgb const&fog){
   g.fogEnabled=on;g.fogArgb=fog.getArgb();
-#if defined(SWG_GRADE_PROVIDER) && defined(SWG_CONTACT)
- Grade::fog(on,density,fog);
-#endif
 
-#ifdef SWG_GL07_RIVER_DEPTH
-#ifdef SWG_GL07_RIVER
-  River::Depth::atmosphere(on,density,g.fogArgb);
-#endif
-#endif
 
   vec(g.vs[10],0,0,on?density:0,on?density*density:0);
  };
@@ -173,9 +153,6 @@ void prepareApi(Gl_api&a){
  };
  a.setPreviousCameraTransform=[](Transform const&t,GlMatrix4x4 const&m){setTransform(g.prevView,t);g.prevProjection=m;};
  a.getPrimaryDepthTexture=nullptr;
-#ifdef SWG_CONTACT
- a.beginRenderPhase=[](Tag phase){g.phase=phase;Contact::phase(phase);}; // R5-FILAMENT-02
-#endif
 }
 }
 extern "C" Gl_api const* GetApi(){
@@ -186,7 +163,7 @@ extern "C" Gl_api const* GetApi(){
 extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_texture_bytes(){return double(Web::cardBytes.now);}
 extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_texture_peak_bytes(){return double(Web::cardBytes.peak);}
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned swg_gl_texture_count(){return Web::cardBytes.count;}
-extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_array_bytes(){return KeptGround::megabytes*1048576.;}
+extern "C" EMSCRIPTEN_KEEPALIVE double swg_gl_array_bytes(){return 0.;}
 extern "C" unsigned swg_gl_errors(){return Web::g.errors;}
 extern "C" char const*swg_gl_error(){return Web::g.error;}
 extern "C" unsigned swg_gl_draws(){return Web::g.draws;}

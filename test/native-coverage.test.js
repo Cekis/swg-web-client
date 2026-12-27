@@ -23,7 +23,7 @@ async function fixture(t, edition = 'source') {
     rows.push({ name, role, priority, bytes: data.length, head,
       sha256: hash(data.subarray(0, head)), ...(index && { indexHash: hash(index) }) });
   }
-  const archive = 'original.tre';
+  const archive = 'data_00.tre';
   const names = Buffer.from(key + '\0');
   const toc = Buffer.alloc(36 + archive.length + 1 + 24 + names.length);
   const at = 36 + archive.length + 1;
@@ -45,8 +45,8 @@ async function fixture(t, edition = 'source') {
   for (const [name, role, p] of [['middle.tre', 'source', 8], ['top.tre', 'source', 60]])
     pin(name, role, p, tre, 36, tre.subarray(76));
   mkdirSync(join(folder, 'texture'));
-  const data = Buffer.alloc(64);
-  writeFileSync(join(folder, loose), data);
+  writeFileSync(join(folder, loose), Buffer.alloc(64));
+  writeFileSync(join(folder, 'defaultLights.iff'), Buffer.alloc(24));
   writeFileSync(join(folder, 'client.cfg'), '[SharedFile]\nmaxSearchPriority=60\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_8=middle.tre\nsearchTree_00_60=top.tre\n');
   const pins = JSON.stringify(rows);
   const game = { status: () => ({ folder, ready: true }) };
@@ -57,7 +57,13 @@ async function fixture(t, edition = 'source') {
   t.after(() => { app.closeAllConnections(); app.close(); });
   const get = (path, range) => fetch('http://127.0.0.1:' + app.address().port + '/native/' + path,
     { headers: { 'X-SWG-Archive': 'range-v1', ...(range && { Range: 'bytes=' + range }) } });
-  const manifest = await (await get('archive/manifest')).json();
+  const response = await get('archive/manifest');
+  assert.equal(response.status, 200);
+  const manifest = await response.json();
+  if (edition === 'source') {
+    assert.deepEqual(manifest.files.map(f => f.name), ['sku0_client.toc', archive, 'middle.tre', 'top.tre']);
+    assert.deepEqual(manifest.playerFiles.map(f => [f.name, f.bytes]), [['defaultLights.iff', 24], [loose, 64]]);
+  }
   const files = [...manifest.files, ...(manifest.playerFiles ?? [])];
   async function read(slot, range) {
     const response = await get('archive/' + files[slot].id, range);
@@ -79,9 +85,11 @@ test('coverage counts successful transfers without affecting status or UDP stats
   assert.equal(await read(3, '56-75'), 206); // duplicate
   assert.match(report(), /Target 1 ambiguous .*source#3=partial/);
   assert.equal(await read(3, '36-55'), 206);
-  assert.equal(await read(4, '0-63'), 206);
+  assert.equal(await read(4, '0-23'), 206);
+  assert.match(report(), /Target 2 unobserved loose=none/);
+  assert.equal(await read(5, '0-63'), 206);
   assert.equal(report(), [
-    'Native coverage source, completed ranges 5',
+    'Native coverage source, completed ranges 6',
     'Target 1 source stock#1=none source#2=none source#3=bounded',
     'Target 2 loose loose=bounded',
     'Target 3 unindexed',

@@ -307,8 +307,8 @@ test('F5-747 IO-VERIFY: partial readbacks, mid-copy quota failure, stalled handl
 });
 
 test('F5-747 SLOTS-AND-STALE: skips over-quota archives, preserves unrelated edition v1-<sha>, ignores corrupt existing v1-<sha>, and preserves mount slots', async () => {
-  const big = makeSource(makeBytes(500, 1), { idSeed: '1', name: 'hd_big.tre' });
-  const corruptSameSize = makeSource(makeBytes(400, 2), { idSeed: '2', name: 'hd_corrupt.tre' });
+  const big = makeSource(makeBytes(500, 1), { idSeed: '1', name: 'extra_big.tre' });
+  const corruptSameSize = makeSource(makeBytes(400, 2), { idSeed: '2', name: 'extra_corrupt.tre' });
   const smallOk = makeSource(makeBytes(80, 3), { idSeed: '3', name: 'stock_small.toc' });
   const dupSmall = { ...smallOk.row, id: '4'.repeat(32), name: 'stock_alias.toc' };
   const unpinned = { id: '5'.repeat(32), name: 'unpinned.tre', bytes: 64 };
@@ -598,7 +598,7 @@ test('F5-747 BOOT-INTEGRATION: older builds fall back cleanly, edition isolation
         return null;
       },
     };
-    const ns = `swg-v1-${edition === 'source' ? 'hd' : edition}-0123456789ab`;
+    const ns = `swg-v1-${edition}-0123456789ab`;
     const cfg = {
       ready: true,
       bootId: '0'.repeat(32),
@@ -614,7 +614,7 @@ test('F5-747 BOOT-INTEGRATION: older builds fall back cleanly, edition isolation
     };
     const files = manifestFiles ?? [{
       id: 'a'.repeat(32),
-      name: edition === 'source' ? 'hd_only.tre' : 'sku0_client.toc',
+      name: edition === 'source' ? 'optional.tre' : 'sku0_client.toc',
       priority: 0,
       bytes: 64,
       sha256: (edition === 'source' ? 'd' : 'e').repeat(64),
@@ -752,7 +752,7 @@ test('F5-747 BOOT-INTEGRATION: older builds fall back cleanly, edition isolation
 
   // 4. Abort during attachArchiveCache prevents pin/enable.
   {
-    const hdRows = [{ id: 'a'.repeat(32), name: 'hd_pack.tre', bytes: 64, sha256: 'd'.repeat(64) }];
+    const hdRows = [{ id: 'a'.repeat(32), name: 'extra_pack.tre', bytes: 64, sha256: 'd'.repeat(64) }];
     const ctl = new AbortController();
     let pinCalls = 0;
     let enableCalls = 0;

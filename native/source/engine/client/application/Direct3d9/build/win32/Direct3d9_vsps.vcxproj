@@ -437,13 +437,6 @@ copy /Y "$(TargetPath)" "..\..\..\..\..\..\..\dev\x64\gl07_r.dll"</Command>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Create</PrecompiledHeader>
   <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="..\..\..\..\..\..\nextgen\Gl07RuntimeHooks\Gl07ParityPipeline.cpp">
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\src\shared\MemoryManagerHook.h" />
@@ -472,7 +465,6 @@ copy /Y "$(TargetPath)" "..\..\..\..\..\..\..\dev\x64\gl07_r.dll"</Command>
     <ClInclude Include="..\..\src\win32\Direct3d9_VertexShaderData.h" />
     <ClInclude Include="..\..\src\win32\Direct3d9_VertexShaderVertexRegisters.h" />
     <ClInclude Include="..\..\src\win32\FirstDirect3d9.h" />
-    <ClInclude Include="..\..\..\..\..\..\nextgen\Gl07RuntimeHooks\Gl07ParityPipeline.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\DllExport\build\win32\DllExport.vcxproj">

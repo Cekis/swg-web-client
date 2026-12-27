@@ -312,10 +312,10 @@ test('world-tier0: LOD extreme chunkWidth, null box, NaN vertexCount, and Enviro
     vertexCount: NaN,
   }), RangeError);
 
-  const ecNaN = new EnvironmentClock({ renderProfile: 'hd', renderOverrides: { shadowCascadeCount: NaN } });
-  assert.equal(Number.isInteger(ecNaN.renderSettings.shadowCascadeCount), true);
-  const ecInf = new EnvironmentClock({ renderProfile: 'hd', renderOverrides: { shadowCascadeCount: Infinity } });
-  assert.equal(Number.isInteger(ecInf.renderSettings.shadowCascadeCount), true);
+  for (const shadowCascadeCount of [NaN, Infinity, -Infinity, 4]) {
+    const clock = new EnvironmentClock({ renderOverrides: { shadowCascadeCount } });
+    assert.equal(clock.renderSettings.shadowCascadeCount, 1);
+  }
 
   assert.throws(() => EnvironmentClock.fromSnapshot({
     dayCycleSeconds: 3600,

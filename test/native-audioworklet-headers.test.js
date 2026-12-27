@@ -95,7 +95,7 @@ function fixture(t, { withPins = true } = {}) {
   tre.writeUInt32LE(28, 28);
 
   writeFileSync(join(game, 'sku0_client.toc'), toc);
-  writeFileSync(join(game, 'data_test_00.tre'), tre);
+  writeFileSync(join(game, 'data_00.tre'), tre);
   writeFileSync(join(game, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
   writeFileSync(join(game, 'secret.txt'), 'outside allow-list');
 
@@ -103,7 +103,7 @@ function fixture(t, { withPins = true } = {}) {
     const pins = [
       { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
       {
-        name: 'data_test_00.tre',
+        name: 'data_00.tre',
         role: 'stock',
         priority: null,
         bytes: tre.length,
@@ -200,7 +200,7 @@ test('all /native/ 404 responses emit strict isolation and AudioWorklet CSP head
     ['/native/cfg/login.cfg', {}],
     ['/native/cfg/secret.txt', {}],
     ['/native/archive/' + '0'.repeat(32), ARCHIVE_HEADERS],
-    ['/native/archive/data_test_00.tre', ARCHIVE_HEADERS],
+    ['/native/archive/data_00.tre', ARCHIVE_HEADERS],
   ];
 
   for (const [path, reqHeaders] of notFoundPaths) {
@@ -235,7 +235,7 @@ test('all /native/ 409 responses (unready, stale bootId, changed archive) emit s
   assert.equal(cfg.ready, true);
   assert.match(cfg.bootId, /^[a-f0-9]{32}$/);
   const manifest = await (await archive('manifest')).json();
-  const treEntry = manifest.files.find(x => x.name === 'data_test_00.tre');
+  const treEntry = manifest.files.find(x => x.name === 'data_00.tre');
   assert.ok(treEntry);
 
   // Stale X-SWG-Boot on cfg and archive manifest -> 409.
@@ -250,7 +250,7 @@ test('all /native/ 409 responses (unready, stale bootId, changed archive) emit s
   assertNativeIsolationHeaders(staleManifest.headers, port, 'GET /native/archive/manifest stale boot (409)');
 
   // Mutate archive on disk -> 409 on range read.
-  writeFileSync(join(f.game, 'data_test_00.tre'), Buffer.alloc(f.tre.length, 0xaa));
+  writeFileSync(join(f.game, 'data_00.tre'), Buffer.alloc(f.tre.length, 0xaa));
   const changedArchive = await archive(treEntry.id, { Range: 'bytes=0-35' });
   await changedArchive.arrayBuffer();
   assert.equal(changedArchive.status, 409);

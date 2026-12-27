@@ -41,7 +41,7 @@ static bool ready(){
  owner=pthread_self();owned=true;
  return true;
 }
-// The links a draw of this pair would ask for: the regular program and its HD companions.
+// Request the same program used by a normal draw.
 static void startLinks(ShaderImplementationPassVertexShader const&v,ShaderImplementationPassPixelShaderProgram const&f,unsigned cubes,bool testEnabled){
  auto const*vs=static_cast<VS const*>(v.m_graphicsData);auto const*ps=static_cast<PS const*>(f.m_graphicsData);
  if(!vs||!ps||!vs->decoded||!ps->decoded||!v.m_text||!ps->data)return;
@@ -49,16 +49,7 @@ static void startLinks(ShaderImplementationPassVertexShader const&v,ShaderImplem
  if(ps->data[0]==0xffff0200u){cubes=0;for(int i=0;i<16;i++){if(ps->dimension[i]==3)cubes|=1u<<i;if(ps->dimension[i]==4)volumes|=1u<<i;}}
  bool cloud=false;
  swg_ahead_begin();
- GLuint started=0;{Untested const untested(testEnabled);started=linkPair(v,f,*vs,*ps,cubes,volumes,cloud);}
-#ifdef SWG_NATIVE_COMPANIONS
- if(started&&ps->companionFlags){
-  GLuint extras[3]={};
-  swg_program_sampler_cubes(cubes);swg_program_sampler_volumes(volumes);
-  Untested const untested(testEnabled);
-  FernCompanion::swg_companion_link(v.m_fileName.getString(),v.m_text,v.m_textLength,f.m_fileName.getString(),ps->data,ps->length,
-    ps->materialMode,ps->companionFlags,started,extras,false);
- }
-#endif
+ {Untested const untested(testEnabled);linkPair(v,f,*vs,*ps,cubes,volumes,cloud);}
  swg_ahead_end();
 }
 void created(Pass const*p){
@@ -68,11 +59,6 @@ void created(Pass const*p){
  if(p->m_pixelShader->m_textureSamplers)for(auto const*s:*p->m_pixelShader->m_textureSamplers)
   if(s&&unsigned(s->m_textureIndex)<16&&s->m_textureTag==TAG(E,N,V,M))cubes|=1u<<s->m_textureIndex;
  startLinks(*p->m_vertexShader,*p->m_pixelShader->m_program,cubes,p->m_alphaTestEnable);
- // Without the second form of the particles the first one would draw until the link is done; twice more the work above.
- if(ParticleForm::wanted&&ParticleForm::kindOf(*p)&&ParticleForm::ofParticles(*p)){
-  auto const*vs=static_cast<VS const*>(p->m_vertexShader->m_graphicsData);auto const*ps=static_cast<PS const*>(p->m_pixelShader->m_program->m_graphicsData);
-  if(vs&&ps&&vs->decoded&&ps->decoded){swg_ahead_begin();ParticleForm::link(*p,*vs,*ps,true);ParticleForm::link(*p,*vs,*ps,false);swg_ahead_end();}
- }
 }
 static void startItem(Item const&q){
  if(!TreeFile::exists(q.v)||!TreeFile::exists(q.f))return;
@@ -105,7 +91,7 @@ void step(){
 // The context is gone or going: every program has to be linked again.
 void restart(){if(state==Running)state=Unknown;owned=false;next=0;pauseUntil=0;}
 }
-// [ClientGraphics] vertexProgramText: the shipped vertex programs are translated by a thread of their own while the client
+// A worker translates the vertex programs while the client
 // starts, most used first; it ends with the list. The game's thread finds them done, or waits for the one in work.
 static void translateList(){
  std::set<std::string> seen;

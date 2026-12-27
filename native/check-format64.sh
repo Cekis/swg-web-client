@@ -2,9 +2,9 @@
 # check-format64.sh [src tree] (wasm64 worker): the wasm64 printf/scanf gate, run by build-all.sh before a wasm64
 # publish. Native x64 is LLP64 and wasm64 LP64, and wasm varargs place each argument at its own size, so a format
 # whose argument size (or, for %l, native 32-bit value) differs prints different text on wasm64.
-# 1. Audit copy of the tree with printf format attributes on SOE's variadics (logs/wasm64-audit/mktree.py; the real
+# 1. Audit copy of the tree with printf format attributes on SOE's variadics (tools/wasm64-audit/mktree.py; the real
 #    headers have none, so a plain -Werror=format in the build would not see most call sites).
-# 2. -Wformat syntax pass of every library (logs/wasm64-audit/scan.sh 64).
+# 2. -Wformat syntax pass of every library (tools/wasm64-audit/scan.sh 64).
 # 3. Fails on ANY argument size/value mismatch (classify.py), and on any -Wformat warning at all in the guarded files
 #    (format64-guarded.txt: the files with wasm64 format fixes) unless listed in format64-allow.txt: -Wformat as an
 #    error, wasm64 only, for the touched files. Output: build64/format-gate/{warnings.txt,mismatch.txt,guarded.txt}.
@@ -16,12 +16,12 @@
 #    TextManager::filterText). Fix with SWG_NPOS32 (patches/ TextManager.cpp, RemoteDebug.cpp).
 # 4. Fails on any %l integer conversion given a type that is 8 bytes on native x64 too (size_t, ptrdiff_t, *_PTR,
 #    time_t, sizeof, pointer difference, size()): native prints its low 32 bits, wasm64 the full value. clang -Wformat
-#    cannot see these (types match on wasm64); logs/wasm64-audit/printf-long64.sh finds them with libclang.
+#    cannot see these (types match on wasm64); tools/wasm64-audit/printf-long64.sh finds them with libclang.
 #    Output: build64/format-gate/long64/hits.txt. Fix with SWG_W64_FMTL (same truncation as native).
 # 7. Fails on any non-POD object passed through C varargs (-Werror=non-pod-varargs; build64/format-gate/nonpod.txt):
 #    clang turns the call into a wasm trap where native x64 prints garbage (21 Dec 2026, b695767e6 sites).
 set -uo pipefail
-M=${SWG_PORT_ROOT}; A=$M/logs/wasm64-audit
+M=${SWG_PORT_ROOT}; A=$M/tools/wasm64-audit
 T=$(readlink -f "${1:-$M/src}"); G=$M/build64/format-gate
 mkdir -p $M/build64; exec 7>$M/build64/.format-gate.lock; flock 7   # one gate at a time: it owns $G
 rm -rf $G; mkdir -p $G
@@ -51,7 +51,7 @@ for w in open(G + '/warnings.txt'):
     if f in guard and (f + '|' + m.group(2)) not in allow: out.append(w)
 open(G + '/guarded.txt', 'w').writelines(out)
 PY
-JOBS=24 bash $A/printf-long64.sh "$T" $G/long64 > $G/long64.out 2>&1 || exit 2
+JOBS=${JOBS:-8} bash $A/printf-long64.sh "$T" $G/long64 > $G/long64.out 2>&1 || exit 2
 h=$(wc -l < $G/long64/hits.txt)
 [ -s $G/long64/hits.txt.errors ] && { echo "format gate: libclang could not parse $(wc -l < $G/long64/hits.txt.errors) TUs"; head -3 $G/long64/hits.txt.errors; exit 2; }
 echo "format gate: %l of an 8-byte native type: $h ($(tail -1 $G/long64.out))"
@@ -65,9 +65,9 @@ a=$(wc -l < $G/absval.txt)
 echo "abs gate: $a -Wabsolute-value warnings in all TUs"
 [ "$a" = 0 ] || { head -20 $G/absval.txt; exit 1; }
 # 6. 32-bit index vs 64-bit npos (see the header): native compares equal, wasm64 never does. clang's warning misses the
-#    member spellings (s.npos, p->npos: CuiVoiceChat*), so a libclang pass (logs/wasm64-audit/npos32.py) adds every
+#    member spellings (s.npos, p->npos: CuiVoiceChat*), so a libclang pass (tools/wasm64-audit/npos32.py) adds every
 #    npos comparison whose other operand is an unsigned type of <= 4 bytes, any spelling (build64/format-gate/npos32-ast/).
-JOBS=24 bash $A/npos32.sh "$T" $G/npos32-ast > $G/npos32-ast.out 2>&1 || exit 2
+JOBS=${JOBS:-8} bash $A/npos32.sh "$T" $G/npos32-ast > $G/npos32-ast.out 2>&1 || exit 2
 [ -s $G/npos32-ast/hits.txt.errors ] && { echo "npos gate: libclang could not parse $(wc -l < $G/npos32-ast/hits.txt.errors) TUs"; head -3 $G/npos32-ast/hits.txt.errors; exit 2; }
 q=$(wc -l < $G/npos32.txt); qa=$(wc -l < $G/npos32-ast/hits.txt)
 echo "npos gate: $q clang + $qa libclang 32-bit comparisons with the 64-bit npos in all TUs ($(tail -1 $G/npos32-ast.out))"

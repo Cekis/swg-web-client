@@ -144,14 +144,14 @@ function makeFixture(t, { withIndices = true } = {}) {
   tre.writeUInt32LE(28, 28);
 
   writeFileSync(join(gameDir, 'sku0_client.toc'), toc);
-  writeFileSync(join(gameDir, 'data_test_00.tre'), tre);
+  writeFileSync(join(gameDir, 'data_00.tre'), tre);
   writeFileSync(join(gameDir, 'client.cfg'), '[Client]\nmaxFps=60\n[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
 
   if (withIndices) {
     const pins = [
       { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
       {
-        name: 'data_test_00.tre',
+        name: 'data_00.tre',
         role: 'stock',
         priority: null,
         bytes: tre.length,

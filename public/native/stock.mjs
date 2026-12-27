@@ -134,7 +134,9 @@ function stripFilterLeading(s, keyPunct = false, leadingDot = false) {
 const unsafePathValue = /^(?:[a-z]:|[\\/]|\.\.)/i;
 const parentSegment = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
 const isUnsafePath = value => unsafePathValue.test(value) || parentSegment.test(value);
-const blockedSection = /^(?:NextGen|Remaster|ClientGraphics\s*[\\/]+\s*PostProcessing(?:\s*$|[\s\\/;#&=]))/i;
+// Recognize engine groups. Unknown extension groups cannot add launch settings.
+const stockSection = /^(?:(?:Swg)?Client|Shared|Game|PreloadedAssets|Station|LoginServer|Direct3d|UserInterface|Network|Terrain|Audio|Foundation)/i;
+const blockedSection = s => /^ClientGraphics\s*[\\/]+\s*PostProcessing(?:\s*$|[\s\\/;#&=])/i.test(s);
 const forbiddenKey = /^(?:search(?:Path|Tree|TOC|Absolute|Cache)|maxSearchPriority|sceneGrade$|sceneContact$|shadowMapTier$|cloudHorizon$)/i;
 
 export function stockLines(text) {
@@ -266,7 +268,10 @@ export function filterStockConfig(name, text, overridden) {
     sectionKeySpaced = spaced && spaced !== s
       ? spaced.toLowerCase().split(/[\s\\/;#&=]/, 1)[0]
       : undefined;
-    sectionBlocked = Boolean((s && blockedSection.test(s)) || (spaced && spaced !== s && blockedSection.test(spaced)));
+    sectionBlocked = Boolean(s && (
+      (!stockSection.test(s) && !stockSection.test(spaced)) ||
+      blockedSection(s) || (spaced && spaced !== s && blockedSection(spaced))
+    ));
   };
   const selected = [];
   for (const rawLine of body.split(/\r\n?|\n/)) {

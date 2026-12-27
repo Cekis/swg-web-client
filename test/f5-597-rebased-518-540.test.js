@@ -285,30 +285,30 @@ test('F5-597 stock.mjs: keeps non-/g trimBomEdge and blocks repeated BOM, ZWSP, 
   assert.match(src, /function trimBomEdge\s*\(/);
 
   const cases = [
-    ['user.cfg', '# comment\n\xef\xbb\xbf \xef\xbb\xbf[NextGen]\nwaterMirror=1\n'],
+    ['user.cfg', '# comment\n\xef\xbb\xbf \xef\xbb\xbf[UnknownSection]\nextraKey=1\n'],
     ['client.cfg', '# comment\n\xef\xbb\xbf\t\xef\xbb\xbf.include "custom.cfg"\n'],
-    ['user.cfg', '# comment\n\xef\xbb\xbf\u00a0\xef\xbb\xbfsceneGrade=1\n'],
-    ['user.cfg', '\xef\xbb\xbf \xef\xbb\xbf \xef\xbb\xbf[NextGen]\nwaterMirror=1\n'],
-    ['user.cfg', '\u200b[NextGen]\nwaterMirror=1\n'],
+    ['user.cfg', '# comment\n\xef\xbb\xbf\u00a0\xef\xbb\xbfmaxSearchPriority=1\n'],
+    ['user.cfg', '\xef\xbb\xbf \xef\xbb\xbf \xef\xbb\xbf[UnknownSection]\nextraKey=1\n'],
+    ['user.cfg', '\u200b[UnknownSection]\nextraKey=1\n'],
     ['user.cfg', '\u200c\u200d\u2060.include "custom.cfg"\n'],
-    ['user.cfg', '\u200bsearchTree_00_9=akilleez_hd_01.tre\n'],
-    ['user.cfg', '\x85[NextGen]\nwaterMirror=1\n'],
-    ['user.cfg', '\x85sceneGrade=1\n'],
-    ['user.cfg', '[\xef\xbb\xbfNextGen]\nwaterMirror=1\n'],
-    ['user.cfg', '[ \xef\xbb\xbfNextGen]\nwaterMirror=1\n'],
-    ['user.cfg', '[\u200bNextGen]\nwaterMirror=1\n'],
-    ['user.cfg', '[Next\u200bGen]\nwaterMirror=1\n'],
-    ['user.cfg', '// [\xef\xbb\xbfNextGen]\nwaterMirror=1\n'],
-    ['user.cfg', '[ClientGraphics/\xef\xbb\xbfPostProcessing]\nenableHdr=1\n'],
-    ['user.cfg', '[ClientGraphics//PostProcessing]\nenableHdr=1\n'],
-    ['user.cfg', '[ClientGraphics\\PostProcessing]\nenableHdr=1\n'],
+    ['user.cfg', '\u200bsearchTree_00_9=patch_40.tre\n'],
+    ['user.cfg', '\x85[UnknownSection]\nextraKey=1\n'],
+    ['user.cfg', '\x85maxSearchPriority=1\n'],
+    ['user.cfg', '[\xef\xbb\xbfUnknownSection]\nextraKey=1\n'],
+    ['user.cfg', '[ \xef\xbb\xbfUnknownSection]\nextraKey=1\n'],
+    ['user.cfg', '[\u200bUnknownSection]\nextraKey=1\n'],
+    ['user.cfg', '[Unknown\u200bSection]\nextraKey=1\n'],
+    ['user.cfg', '// [\xef\xbb\xbfUnknownSection]\nextraKey=1\n'],
+    ['user.cfg', '[ClientGraphics/\xef\xbb\xbfPostProcessing]\nenabled=1\n'],
+    ['user.cfg', '[ClientGraphics//PostProcessing]\nenabled=1\n'],
+    ['user.cfg', '[ClientGraphics\\PostProcessing]\nenabled=1\n'],
   ];
   for (const [file, input] of cases) {
     assert.equal(filterStockConfig(file, input), '', `expected empty output for ${JSON.stringify(input)}`);
   }
 
-  assert.equal(filterStockConfig('user.cfg', '[\xef\xbb\xbfClientTerrain]\nterrainHexBlend=1\n'), '[\xef\xbb\xbfClientTerrain]\n');
-  assert.equal(filterStockConfig('user.cfg', '[ClientGame]\n// \xef\xbb\xbf[NextGen]\nwaterMirror=1\n'), '[ClientGame]\n');
+  assert.equal(filterStockConfig('user.cfg', '[\xef\xbb\xbfClientTerrain]\nsearchPath_00_8=1\n'), '[\xef\xbb\xbfClientTerrain]\n');
+  assert.equal(filterStockConfig('user.cfg', '[ClientGame]\n// \xef\xbb\xbf[UnknownSection]\nextraKey=1\n'), '[ClientGame]\n');
 
   const allowed = '[ClientGraphics/PostProcessingEffectsManager]\nenabled=1\n[ClientGame/Bloom]\nenabled=1\n';
   assert.equal(filterStockConfig('user.cfg', allowed), allowed);
@@ -319,12 +319,12 @@ test('F5-597 stock.mjs: keeps non-/g trimBomEdge and blocks repeated BOM, ZWSP, 
     ['user.cfg', '[ClientGame]\nfile="safe\\";/etc/passwd"\n', '[ClientGame]\n'],
     ['user.cfg', '[ClientGame]\nfile="\u200b/etc/passwd"\n', '[ClientGame]\n'],
     ['user.cfg', '[ClientGame]\nfile=" \xef\xbb\xbf../secret"\n', '[ClientGame]\n'],
-    ['user.cfg', '[SharedFile]\n"searchTree_00_9"=akilleez_hd_01.tre\n', '[SharedFile]\n'],
+    ['user.cfg', '[SharedFile]\n"searchTree_00_9"=patch_40.tre\n', '[SharedFile]\n'],
     ['user.cfg', '[SharedFile]\n"TOCTreePath"=alt\n', '[SharedFile]\n'],
-    ['user.cfg', '[ClientGraphics]\n"sceneGrade"=1\n', '[ClientGraphics]\n'],
-    ['user.cfg', '[SharedFile]\nsearchTree_00_9.=akilleez_hd_01.tre\n', '[SharedFile]\n'],
-    ['user.cfg', '[SharedFile]\nsearchTree_00_9\u200b=akilleez_hd_01.tre\n', '[SharedFile]\n'],
-    ['user.cfg', '[SharedFile]\nsearch\u200bTree_00_9=akilleez_hd_01.tre\n', '[SharedFile]\n'],
+    ['user.cfg', '[ClientGraphics]\n"maxSearchPriority"=1\n', '[ClientGraphics]\n'],
+    ['user.cfg', '[SharedFile]\nsearchTree_00_9.=patch_40.tre\n', '[SharedFile]\n'],
+    ['user.cfg', '[SharedFile]\nsearchTree_00_9\u200b=patch_40.tre\n', '[SharedFile]\n'],
+    ['user.cfg', '[SharedFile]\nsearch\u200bTree_00_9=patch_40.tre\n', '[SharedFile]\n'],
     ['user.cfg', '[SharedFile]\nmaxSearchPriority"=99\n', '[SharedFile]\n'],
   ];
   for (const [file, input, expected] of blocked) {
@@ -338,7 +338,7 @@ test('F5-597 stock.mjs: keeps non-/g trimBomEdge and blocks repeated BOM, ZWSP, 
   const valid = '[ClientGame]\nlabel="safe\\\\"\ncombo="one&two#three;four"\n';
   assert.equal(filterStockConfig('login.cfg', valid), valid);
 
-  const dirty = Buffer.from('[NextGen]\nwaterMirror=1\n');
+  const dirty = Buffer.from('[UnknownSection]\nextraKey=1\n');
   for (const alias of [
     'client.cfg ',
     ' client.cfg',
@@ -358,49 +358,49 @@ test('F5-597 stock.mjs: keeps non-/g trimBomEdge and blocks repeated BOM, ZWSP, 
   assert.equal(mapStockRestore('.../client.cfg', dirty), dirty);
 });
 
-test('F5-597 historical end-to-end: indexToc, Assets, historicalFiles, and native-app catalog stay isolated', t => {
-  for (const name of ['akilleez.hd_01.tre', 'disable_wayfar_dearic_snow.v2.tre', ' akilleez_hd_01.tre', '\u200bakilleez_hd_01.tre']) {
+test('F5-597 custom TOC entries are usable in Assets while pinned catalogs respect selected roles', t => {
+  for (const name of ['../server.tre', 'patch..tre', ' patch_40.tre', '\u200bpatch_40.tre']) {
     const entries = new Map();
     indexToc(makeToc(name).toc, entries, 1, true);
     assert.equal(entries.size, 0, `expected blocked archive: ${JSON.stringify(name)}`);
   }
   const allowedEntries = new Map();
-  indexToc(makeToc('Mixed V3.0.tre').toc, allowedEntries, 1, true);
-  assert.equal(allowedEntries.get('texture/test.dds')?.archive, 'Mixed V3.0.tre');
+  indexToc(makeToc('Patch_01.TRE').toc, allowedEntries, 1, true);
+  assert.equal(allowedEntries.get('texture/test.dds')?.archive, 'Patch_01.TRE');
 
   const root = makeTmp(t, 'f5-597-hist-');
   const client = join(root, 'client');
   const dev = join(root, 'dev');
-  writeSku(client, 0, 'stock_00.tre', ['texture/test.dds'], 'stock ');
-  writeSku(client, 1, 'akilleez.hd_01.tre', ['texture/test.dds'], 'replacement ');
+  writeSku(client, 0, 'patch_00.tre', ['texture/test.dds'], 'stock ');
+  writeSku(client, 1, 'local_server_3.0.tre', ['texture/test.dds'], 'server ');
   put(dev, 'texture/test.dds', 'dev-override');
-  const assets = new Assets(dev, client, 'historical');
-  assert.equal(assets.file('texture/test.dds').toString(), 'stock texture/test.dds');
+  const assets = new Assets(dev, client);
+  assert.equal(assets.file('texture/test.dds').toString(), 'server texture/test.dds');
+  assert.equal(assets.sourceInfo('texture/test.dds').archive, 'local_server_3.0.tre');
 
   const pins = [{ role: 'stock', name: 'sku0_client.toc', priority: 0 }];
   const inputs = new Map([
-    ['options.cfg', Buffer.from('[\xef\xbb\xbfClientGraphics]\nscreenWidth=800\n[\xef\xbb\xbfNextGen]\nwaterMirror=1\n[ClientGame]\nfile="safe\\"#../secret"\n[SharedFile]\n"searchTree_00_9"=akilleez.hd_01.tre\n', 'latin1')],
+    ['options.cfg', Buffer.from('[\xef\xbb\xbfClientGraphics]\nscreenWidth=800\n[\xef\xbb\xbfUnknownSection]\nextraKey=1\n[ClientGame]\nfile="safe\\"#../secret"\n[SharedFile]\n"searchTree_00_9"=local_server_3.0.tre\n', 'latin1')],
     ['custom.cfg', Buffer.from('[ClientGraphics]\nscreenWidth=1920\n', 'latin1')],
-    ['remaster_gfx.cfg', Buffer.from('[\xef\xbb\xbfClientGraphics]\nscreenHeight=2160\n', 'latin1')],
+    ['unlisted.cfg', Buffer.from('[\xef\xbb\xbfClientGraphics]\nscreenHeight=2160\n', 'latin1')],
   ]);
   const out = historicalFiles(inputs, pins);
-  assert.doesNotMatch(out.get('options.cfg').toString('latin1'), /screenWidth|NextGen|waterMirror|secret|searchTree|akilleez/i);
+  assert.doesNotMatch(out.get('options.cfg').toString('latin1'), /screenWidth|UnknownSection|extraKey|secret|searchTree|local_server/i);
   assert.match(out.get('historical.cfg').toString('latin1'), /screenWidth=1920/);
 
   const nativeRoot = makeTmp(t, 'f5-597-native-');
   const stock = Buffer.alloc(64, 0x11);
   const source = Buffer.alloc(64, 0x22);
-  const hd = Buffer.alloc(64, 0x33);
   put(nativeRoot, 'sku0_client.toc', stock);
-  put(nativeRoot, 'source_pack.tre', source);
-  put(nativeRoot, 'akilleez_hd_01.tre', hd);
+  put(nativeRoot, 'local_server_3.0.tre', source);
   const rows = parsePins(JSON.stringify([
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: stock.length, head: stock.length, sha256: sha256(stock) },
-    { name: 'source_pack.tre', role: 'source', priority: 20, bytes: source.length, head: 36, sha256: sha256(source.subarray(0, 36)) },
-    { name: 'akilleez_hd_01.tre', role: 'hd', priority: 60, bytes: hd.length, head: 36, sha256: sha256(hd.subarray(0, 36)) },
+    { name: 'local_server_3.0.tre', role: 'source', priority: 20, bytes: source.length, head: 36, sha256: sha256(source.subarray(0, 36)) },
   ]));
   const catalog = buildCatalog(nativeRoot, 'historical', rows, undefined);
   const manifest = JSON.parse(catalog.manifest.toString('utf8'));
   assert.deepEqual(manifest.files.map(r => r.name), ['sku0_client.toc']);
-  assert.equal('loose' in manifest, false);
+  assert.equal('playerFiles' in manifest, false);
+  const sourceCatalog = buildCatalog(nativeRoot, 'source', rows);
+  assert.deepEqual(sourceCatalog.files.map(r => r.name), ['sku0_client.toc', 'local_server_3.0.tre']);
 });

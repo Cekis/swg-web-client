@@ -97,17 +97,14 @@ lib_defs() { case $1 in
   clientGame) echo "-I$R/sdk-replacements/trackIR -I$R/sdk-replacements/libMozilla";;   # libMozilla: Game.cpp DEBUG include
   swgClientUserInterface) echo "-I$R/sdk-replacements/libMozilla -I$R/sdk-replacements/lcdui";;
 esac
-# wasm64: the NextGen hook defines exactly as the native x64 Release build sets them (qualification/desktop/
-# reference/verified/build.log; clientX.vcxproj PreprocessorDefinitions). CLIENT_MILES_DEV_FACADE (clientAudio,
-# clientGraphics) is left to the P2 audio worker.
+# Classic keeps the camera, controller and animation hooks.
 if [ "${SWG_WASM64:-0}" = 1 ]; then case $1 in
-  clientGame) echo "-DSWG_NEXTGEN_WORLDFX_LINKED -DSWG_NEXTGEN_GAMEFEEL_LINKED";;
+  clientGame) echo "-DSWG_NEXTGEN_GAMEFEEL_LINKED";;
   clientObject) echo "-DSWG_NEXTGEN_GAMEFEEL_LINKED";;
   clientSkeletalAnimation) echo "-DSWG_NEXTGEN_ANIM_LINKED -DSWG_NEXTGEN_GAMEFEEL_LINKED";;
 esac; fi; }
 # wasm64: NextGen units the native vcxproj compiles into a library (ClCompile ..\nextgen\...), so they link as natively.
 lib_extra() { [ "${SWG_WASM64:-0}" = 1 ] || return 0; case $1 in
-  clientGame) echo "$R/nextgen/WorldFxNextGen/WeatherSurfaceController.cpp $R/nextgen/WorldFxNextGen/ProjectedDecalManager.cpp";;
   clientObject) echo "$R/nextgen/GameFeelNextGen/CameraDynamics.cpp $R/nextgen/GameFeelNextGen/CosmeticHitStop.cpp $R/nextgen/GameFeelNextGen/TraumaCameraShake.cpp $R/nextgen/GameFeelNextGen/XInputHaptics.cpp";;
   clientSkeletalAnimation) echo "$R/nextgen/AnimationNextGen/SkeletonNextGenSolver.cpp";;
 esac; }

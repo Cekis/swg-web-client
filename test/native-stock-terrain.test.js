@@ -10,7 +10,7 @@ const paths = [
 ];
 
 for (const [source, read] of paths) {
-  test('Historical removes HD terrain controls from the ' + source + ' only within ClientTerrain', () => {
+  test('Historical removes EXTRA terrain controls from the ' + source + ' only within ClientTerrain', () => {
     const keep = ['[ClientTerrain]', 'radialFlora=1', 'threshold=4', 'floraDistance=87'];
     const game = ['[ClientGame]', 'materialRepeat=2', 'cameraHeight=1.8'];
     const extras = ['terrainHexBlend=1', 'TERRAINFANNORMALS = 1', 'materialRepeat=2', 'farTreeProfile=2',

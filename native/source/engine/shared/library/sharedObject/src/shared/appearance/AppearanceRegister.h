@@ -2,7 +2,7 @@
 // AppearanceRegister.h
 //
 // All appearances that exist, whoever owns them: buildings, rooms, doors,
-// plants, props. Switching between original and HD needs to find them.
+// plants and props.
 // Off unless enabled, and then it costs nothing.
 //
 // Game thread only, and a lock would not change that: who walks through the list looks into the appearances, and one

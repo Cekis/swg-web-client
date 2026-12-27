@@ -50,16 +50,13 @@ function makeTempFixture(t) {
 
   writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   const toc = Buffer.from('TOC stock synthetic\n'.repeat(4));
-  const hdTre = Buffer.alloc(64, 0x33);
   writeFileSync(join(game, 'sku0_client.toc'), toc);
-  writeFileSync(join(game, 'hd_overlay.tre'), hdTre);
 
   const pins = [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
-    { name: 'hd_overlay.tre', role: 'hd', priority: 60, bytes: hdTre.length, head: 36, sha256: sha(hdTre.subarray(0, 36)) },
   ];
   writeFileSync(join(app, 'indices.json'), JSON.stringify(pins));
-  return { root, app, game, toc, pins };
+  return { app, game, pins };
 }
 
 test('F5-641: stockMounts closes slash-prefixed and edge raw UTF-8 invisible-byte section bypasses', () => {
@@ -140,64 +137,61 @@ test('F5-641: stockMounts closes slash-prefixed and edge raw UTF-8 invisible-byt
 test('F5-641: end-to-end Historical isolation with stock.mjs across filter, restore, displayFile, and gateway', async (t) => {
   const f = makeTempFixture(t);
 
-  // Mix slash-prefixed raw UTF-8 ZWSP headers, HD sections, path smuggling, and display overrides.
+  // Verify section boundaries, byte preservation, and the generated display settings.
   const zwsp = '\xe2\x80\x8b';
   const wj = '\xe2\x81\xa0';
   const nbsp = '\xc2\xa0';
   const optionsText = [
-    `${zwsp}[NextGen]`,
-    'waterMirror=1',
-    `// ${zwsp}[Remaster]`,
-    'anisotropyLevel=16',
-    `[ClientGraphics]`,
-    `screenWidth=1920`,
+    `${zwsp}[UnknownGroup]`,
+    'screenWidth=800',
+    `// ${zwsp}[UnknownGroup/Settings]`,
+    'screenHeight=600',
+    '[ClientGraphics]',
+    'screenWidth=1920',
+    'screenHeight=1080',
+    'windowed=1',
     `path="foo/${zwsp}../secret"`,
-    `${wj}searchTree_00_9=hd_overlay.tre${wj}`,
-    `[ClientGame]`,
-    `// ${nbsp}[NextGen]`,
-    'sceneGrade=2',
-    'keepSafe=1',
+    `${wj}searchTOC_00_9=sku0_client.toc${wj}`,
+    '[ClientGame]',
+    'cameraFarPlane=1024',
+    `// ${nbsp}[UnknownGroup]`,
+    'cameraFarPlane=2048',
+    '[ClientTerrain]',
+    'floraDistance=87',
     '',
   ].join('\n');
-  const clientText = `${zwsp}.include "custom.cfg"\n.include "options.cfg"\n${zwsp}.include "remaster_gfx.cfg"\n`;
-  const customText = `${zwsp}[ClientGraphics]\nscreenWidth=2560\n`;
-  const remasterText = `[ClientGraphics]\nscreenHeight=1440${wj}\n`;
+  const clientText = `${zwsp}.include "custom.cfg"\n.include "options.cfg"\n${zwsp}.include "historical.cfg"\n`;
+  const customText = '[ClientGraphics]\nscreenWidth=3840\nscreenHeight=2160\n[ClientUserInterface]\nuiScalingFactor=2\n';
+  const mountText = '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n';
+  const preferences = 'windowed=1\n[ClientGame]\ncameraFarPlane=1024\n[ClientTerrain]\nfloraDistance=87\n';
 
   // Unit-level parity between filterStockConfig, mapStockRestore, historicalFiles, and stockLines.
   const filteredOpts = filterStockConfig('options.cfg', optionsText);
   const restoredOpts = fromLatin1Bytes(mapStockRestore('options.cfg', toLatin1Bytes(optionsText)));
-  const histOut = historicalFiles(
-    new Map([
-      ['client.cfg', Buffer.from(clientText, 'latin1')],
-      ['options.cfg', Buffer.from(optionsText, 'latin1')],
-      ['custom.cfg', Buffer.from(customText, 'latin1')],
-      ['remaster_gfx.cfg', Buffer.from(remasterText, 'latin1')],
-    ]),
-    f.pins,
-  );
+  const inputs = new Map([
+    ['client.cfg', Buffer.from(clientText, 'latin1')],
+    ['options.cfg', Buffer.from(optionsText, 'latin1')],
+    ['custom.cfg', Buffer.from(customText, 'latin1')],
+  ]);
+  const histOut = historicalFiles(inputs, f.pins);
+  assert.equal(filteredOpts, '[ClientGraphics]\nscreenWidth=1920\nscreenHeight=1080\n' + preferences);
   assert.equal(restoredOpts, filteredOpts);
-  assert.equal(histOut.get('options.cfg').toString('latin1'), filteredOpts);
-  assert.doesNotMatch(
-    filteredOpts,
-    /NextGen|waterMirror|Remaster|anisotropyLevel|secret|searchTree|hd_overlay|sceneGrade/i,
-  );
-  assert.match(filteredOpts, /\[ClientGame\]\n/);
-  assert.equal(filteredOpts.includes('keepSafe'), false);
+  assert.equal(histOut.get('options.cfg').toString('latin1'), '[ClientGraphics]\n' + preferences);
   assert.equal(histOut.get('client.cfg').toString('latin1'), '.include "options.cfg"\n');
   assert.equal(histOut.has('custom.cfg'), false);
-  assert.equal(histOut.has('remaster_gfx.cfg'), false);
-  // displayFile stays fail-closed via stockLines on raw UTF-8 ZWSP/WJ.
-  assert.equal(
-    histOut.get('historical.cfg').toString('latin1'),
-    '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n',
-  );
-  assert.deepEqual(stockLines(customText), [`${zwsp}[ClientGraphics]`, 'screenWidth=2560']);
+  assert.equal(histOut.get('historical.cfg').toString('latin1'), mountText + customText);
+
+  // An ambiguous custom file leaves the original stock display settings intact.
+  const ambiguous = `${zwsp}[ClientGraphics]\nscreenWidth=2560\nscreenHeight=1440${wj}\n`;
+  const invalid = historicalFiles(new Map(inputs).set('custom.cfg', Buffer.from(ambiguous, 'latin1')), f.pins);
+  assert.equal(invalid.get('options.cfg').toString('latin1'), filteredOpts);
+  assert.equal(invalid.get('historical.cfg').toString('latin1'), mountText);
+  assert.deepEqual(stockLines(customText), [
+    '[ClientGraphics]', 'screenWidth=3840', 'screenHeight=2160', '[ClientUserInterface]', 'uiScalingFactor=2',
+  ]);
 
   // Live gateway Historical isolation check (ephemeral port 0).
-  writeFileSync(join(f.game, 'client.cfg'), Buffer.from(clientText, 'latin1'));
-  writeFileSync(join(f.game, 'options.cfg'), Buffer.from(optionsText, 'latin1'));
-  writeFileSync(join(f.game, 'custom.cfg'), Buffer.from(customText, 'latin1'));
-  writeFileSync(join(f.game, 'remaster_gfx.cfg'), Buffer.from(remasterText, 'latin1'));
+  for (const [name, bytes] of inputs) writeFileSync(join(f.game, name), bytes);
 
   const state = { ready: true, folder: f.game, edition: 'historical' };
   const game = { requireAssets: async () => ({ edition: 'historical' }), status: async () => state };
@@ -221,14 +215,9 @@ test('F5-641: end-to-end Historical isolation with stock.mjs across filter, rest
   const servedOptions = Buffer.from(await (await get('/native/cfg/options.cfg')).arrayBuffer()).toString('latin1');
   const servedHist = await (await get('/native/cfg/historical.cfg')).text();
   assert.equal(servedClient, '.include "options.cfg"\n');
-  assert.equal(servedOptions, filteredOpts);
-  assert.equal(servedHist, '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n');
-  assert.doesNotMatch(
-    servedClient + '\n' + servedOptions + '\n' + servedHist,
-    /NextGen|waterMirror|Remaster|anisotropyLevel|secret|searchTree|hd_overlay|sceneGrade|2560|1440|custom\.cfg|remaster_gfx\.cfg/i,
-  );
+  assert.equal(servedOptions, histOut.get('options.cfg').toString('latin1'));
+  assert.equal(servedHist, mountText + customText);
   assert.equal((await get('/native/cfg/custom.cfg')).status, 404);
-  assert.equal((await get('/native/cfg/remaster_gfx.cfg')).status, 404);
 
   const manifestRes = await get('/native/archive/manifest', {
     'X-SWG-Archive': 'range-v1',

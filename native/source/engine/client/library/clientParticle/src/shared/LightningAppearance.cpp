@@ -121,7 +121,6 @@ LightningAppearance::LocalShaderPrimitive::LocalShaderPrimitive(LightningAppeara
 	if (   particleTexture.isTextureVisible()
 	    && !particleTexture.getShaderPath().isEmpty())
 	{
-		FileEdition::Scope const fileEdition(m_lightningAppearance.m_lightningAppearanceTemplate->getFileEdition());
 		m_shader = ShaderTemplateList::fetchShader(particleTexture.getShaderPath().getString());
 	}
 }
@@ -1022,7 +1021,6 @@ void LightningAppearance::setPosition_w(int const index, Vector const &startPosi
 			
 			// Start appearance
 
-			FileEdition::Scope const fileEdition(m_lightningAppearanceTemplate->getFileEdition());
 			
 			std::string const &startAppearancePath = m_lightningAppearanceTemplate->getStartAppearancePath();
 			

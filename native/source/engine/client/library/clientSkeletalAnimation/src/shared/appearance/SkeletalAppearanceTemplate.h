@@ -11,7 +11,6 @@
 
 // ======================================================================
 
-#include "sharedFile/FileEdition.h"
 #include "sharedObject/AppearanceTemplate.h"
 #include <vector>
 
@@ -82,7 +81,6 @@ public:
 	virtual void                  preloadAssets() const;
 	virtual void                  preloadAssetsLight() const;
 	virtual void                  garbageCollect() const;
-	virtual bool                  changeEdition(FileEdition::Type edition) const;
 
 	// these should go away as soon as Ash is the only way to go.
 	bool                          hasAsgController() const;
@@ -167,10 +165,6 @@ private:
 	bool                         m_missingAssets;
 	bool                         m_mustUseSoftSkinning;
 	bool                         m_alwaysPlayActionGeneratorAnimations;
-
-	// What this one loads later comes from the files it was read from itself.
-	FileEdition::Type mutable    m_fileEdition;
-
 };
 
 // ======================================================================

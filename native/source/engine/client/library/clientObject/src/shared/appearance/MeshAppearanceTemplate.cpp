@@ -157,8 +157,7 @@ MeshAppearanceTemplate::MeshAppearanceTemplate(const char *fileName, Iff *iff)
 	m_shaderPrimitiveSetTemplate(NULL),
 	m_dpvsTestShape(NULL),
 	m_shadowVolume(NULL),
-	m_uninitializedMeshAppearances(NULL),
-	m_fileEdition(FileEdition::getCurrent())
+	m_uninitializedMeshAppearances(NULL)
 {
 	if (iff)
 		load(*iff);
@@ -206,7 +205,6 @@ Appearance *MeshAppearanceTemplate::createAppearance() const
 {
 	if (!m_shaderPrimitiveSetTemplate && !m_requestedAsynchronousLoad)
 	{
-		FileEdition::Scope const editionScope(m_fileEdition);
 
 		if (AsynchronousLoader::isEnabled())
 		{
@@ -733,26 +731,6 @@ bool MeshAppearanceTemplate::hasOnlyNonCollidableShaderTemplates () const
 			return false;
 	}
 
-	return true;
-}
-
-// ----------------------------------------------------------------------
-// The materials have changed before the models (EditionSwap): one that kept its edition would stay on this mesh.
-
-bool MeshAppearanceTemplate::changeEdition (FileEdition::Type const edition) const
-{
-	if (m_shaderPrimitiveSetTemplate)
-		for (int i = 0; i < m_shaderPrimitiveSetTemplate->getNumberOfShaderPrimitiveTemplates (); ++i)
-		{
-			ShaderPrimitiveSetTemplate::LocalShaderPrimitiveTemplate const & part = m_shaderPrimitiveSetTemplate->getShaderPrimitiveTemplate (i);
-			if (part.getReliefDependsOnSetting ())
-				return false;
-			ShaderTemplate const * const shaderTemplate = part.getShaderTemplate ();
-			if (shaderTemplate && !ShaderTemplateList::hasEdition (*shaderTemplate, edition))
-				return false;
-		}
-
-	m_fileEdition = edition;
 	return true;
 }
 

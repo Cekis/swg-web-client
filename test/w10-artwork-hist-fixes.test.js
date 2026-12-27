@@ -54,7 +54,7 @@ test('W10 historical: case-insensitive [SharedFile], spread-free maxSearchPriori
   const pins = [{ role: 'stock', name: 'sku0_client.toc', priority: 0 }];
   for (const prefix of ['\xe2\x80\x8b', '\xe2\x80\x8e', '\xe2\x80\xae', '\xe2\x81\xa0', '\xc2\x85', '\xc2\xa0', '\u200e', '\u202e', '\u2066', '\u00ad']) {
     const body = `[ClientGraphics]\nscreenWidth=1920\n${prefix}// hidden=1\n`;
-    const out = historicalFiles(new Map([['remaster_gfx.cfg', Buffer.from(body, 'latin1')]]), pins);
+    const out = historicalFiles(new Map([['unlisted.cfg', Buffer.from(body, 'latin1')]]), pins);
     assert.equal(out.get('historical.cfg').toString('latin1'), baseline, `displayFile bypassed with ${JSON.stringify(prefix)}`);
   }
 });

@@ -18,7 +18,6 @@
 #include "clientGraphics/TextureFormatInfo.h"
 #include "sharedDebug/DataLint.h"
 #include "sharedFile/AsynchronousLoader.h"
-#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConstCharCrcString.h"
@@ -36,7 +35,7 @@
 
 namespace TextureListNamespace
 {
-	typedef std::map<FileEditionKey, Texture *> NamedContainer;
+	typedef std::map<CrcString const *, Texture *, LessPointerComparator> NamedContainer;
 
 #ifdef _DEBUG
 	class LeakReporter
@@ -180,67 +179,8 @@ void TextureList::reloadTextures()
 	NamedContainer::iterator const iEnd = ms_namedTextures->end();
 	for (NamedContainer::iterator i = ms_namedTextures->begin(); i != iEnd; ++i)
 	{
-		FileEdition::Scope const scope(i->first.getEdition());
-		i->second->load(i->first.getName()->getString());
+		i->second->load(i->first->getString());
 	}
-}
-
-// ----------------------------------------------------------------------
-
-bool akhdTextureTierChanged();
-
-namespace TextureListNamespace
-{
-	struct ChangeTexture
-	{
-		explicit ChangeTexture(std::vector<Texture const *> &toLoad) : m_toLoad(toLoad) {}
-		bool operator()(CrcString const &name, Texture *texture)
-		{
-			switch (FileEdition::compare(name.getString()))
-			{
-			case FileEdition::Same:
-				// the player's own limit for picture sizes counts in one edition only
-				if (akhdTextureTierChanged() && strncmp(name.getString(), "texture/", 8) == 0)
-					m_toLoad.push_back(texture);
-				return true;
-			case FileEdition::Different:
-				m_toLoad.push_back(texture);
-				return true;
-			default:
-				return false;
-			}
-		}
-		std::vector<Texture const *> &m_toLoad;
-	};
-}
-
-int TextureList::changeEdition(FileEdition::Type const edition, std::vector<Texture const *> &toLoad)
-{
-	TextureLock lock;
-	std::vector<Texture const *>::size_type const first = toLoad.size();
-	ChangeTexture change(toLoad);
-	int const kept = FileEditionKey::changeAll(*ms_namedTextures, edition, change);
-	for (std::vector<Texture const *>::size_type i = first; i < toLoad.size(); ++i)
-		++toLoad[i]->m_referenceCount;
-	return kept;
-}
-
-// ----------------------------------------------------------------------
-
-void TextureList::loadAgain(Texture const * const texture, FileEdition::Type const edition)
-{
-	FileEdition::Scope const scope(edition);
-	if (texture->getReferenceCount() > 1) // otherwise only the switch itself still holds it
-		const_cast<Texture *>(texture)->loadAgain();
-	texture->release();
-}
-
-// ----------------------------------------------------------------------
-
-void TextureList::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
-{
-	TextureLock lock;
-	FileEditionKey::listOthers(*ms_namedTextures, edition, names);
 }
 
 // ----------------------------------------------------------------------
@@ -537,8 +477,8 @@ void TextureList::removeFromList(const Texture *texture)
 	if (name.isEmpty())
 		return;
 
-	NamedContainer::iterator it = FileEditionKey::find(*ms_namedTextures, name, texture);
-	if (it != ms_namedTextures->end())
+	NamedContainer::iterator it = ms_namedTextures->find(&name);
+	if (it != ms_namedTextures->end() && it->second == texture)
 		ms_namedTextures->erase(it);
 	else
 		DEBUG_FATAL(true, ("named texture [%s] missing or replaced", name.getString()));

@@ -180,7 +180,7 @@ function makeFixture(t, { withIndices = true, tag = 'fx' } = {}) {
   const cfgText = '[Client]\nmaxFps=60\n';
 
   writeFileSync(join(gameDir, 'sku0_client.toc'), toc);
-  writeFileSync(join(gameDir, 'data_test_00.tre'), tre);
+  writeFileSync(join(gameDir, 'data_00.tre'), tre);
   writeFileSync(join(gameDir, 'client.cfg'), cfgText);
   writeFileSync(join(gameDir, 'secret.txt'), `SECRET_${CANARY}_${CANARY_HOST_HOME}`);
 
@@ -195,7 +195,7 @@ function makeFixture(t, { withIndices = true, tag = 'fx' } = {}) {
         sha256: sha(toc),
       },
       {
-        name: 'data_test_00.tre',
+        name: 'data_00.tre',
         role: 'stock',
         priority: null,
         bytes: tre.length,

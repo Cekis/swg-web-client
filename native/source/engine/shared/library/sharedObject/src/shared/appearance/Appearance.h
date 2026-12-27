@@ -75,14 +75,14 @@ public:
 public:
 
 	explicit Appearance(const AppearanceTemplate *newAppearanceTemplate);
-	// Not in the AppearanceRegister. For the pieces of the ground: other threads make them, and the switch of the edition does not need to find them.
+	// Terrain workers create their own appearances outside the main thread registry.
 	enum Unlisted { unlisted };
 	Appearance(const AppearanceTemplate *newAppearanceTemplate, Unlisted);
 	virtual ~Appearance();
 
 	const AppearanceTemplate  *getAppearanceTemplate() const;
 
-	// For a new version of the same appearance in the other edition: takes over what the game has set.
+	// Copy the settings applied by the game to a replacement appearance.
 	void                       takeSettings(Appearance const &other);
 	const char *               getAppearanceTemplateName () const;
 

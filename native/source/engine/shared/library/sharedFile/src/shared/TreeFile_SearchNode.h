@@ -36,10 +36,6 @@ public:
 
 	int                   getPriority() const;
 
-	// An HD pack. Loads of the original edition pass it by.
-	bool                  isHd() const;
-	void                  setHd();
-
 	virtual void          debugPrint() = 0;
 	virtual bool          exists(const char *fileName, bool &deleted) const = 0;
 	virtual int           getFileSize(const char *fileName, bool &deleted) const = 0;
@@ -63,7 +59,6 @@ private:
 private:
 
 	const int m_priority;
-	bool      m_hd;
 };
 
 // ======================================================================
@@ -71,20 +66,6 @@ private:
 inline int TreeFile::SearchNode::getPriority() const
 {
 	return m_priority;
-}
-
-// ----------------------------------------------------------------------
-
-inline bool TreeFile::SearchNode::isHd() const
-{
-	return m_hd;
-}
-
-// ----------------------------------------------------------------------
-
-inline void TreeFile::SearchNode::setHd()
-{
-	m_hd = true;
 }
 
 // ======================================================================

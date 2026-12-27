@@ -28,8 +28,6 @@ class MeshGenerator;
  * all making use of the same loaded MeshGeneratorTemplate.
  */
 
-#include "sharedFile/FileEdition.h"
-
 class MeshGeneratorTemplate
 {
 friend class MeshGeneratorTemplateList;
@@ -63,9 +61,6 @@ public:
 	 */
 	virtual void preloadAssets() const = 0;
 	virtual void garbageCollect() const = 0;
-
-	// The player switches, and this file is the same in both editions: what it loads later comes from the other one.
-	virtual void changeEdition(FileEdition::Type edition) const = 0;
 
 	virtual bool hasOnlyNonCollidableShaderTemplates() const;
 

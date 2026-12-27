@@ -13,9 +13,7 @@
 //     loaded dynamically via LoadLibrary/GetProcAddress (dlopen/dlsym on
 //     POSIX). When DLLs are not deployed, isAvailable() returns false
 //     and all calls degrade gracefully with zero crashes.
-//   - Custom TreeFile VFS read/seek callback seam streams .bik / .webm /
-//     .mp4 straight from .tre archives with zero temp files.
-//   - HD Override Resolver prioritizes [.webm, .mp4, orig .bik].
+//   - TreeFile callbacks stream the requested movie directly from its archive.
 //   - BGRA frame callback + copyLastBgraTo() (VideoBlit seam) and
 //     interleaved PCM16 audio callback (AudioNextGenBackend seam).
 //   - Full sanitization of NaN, Inf, negative delta times, truncated or
@@ -83,18 +81,11 @@ enum VideoDecoderStatus
 };
 
 // ----------------------------------------------------------------------
-// HD Override Resolver (pure helper)
-//
-// Normalizes backslashes to forward slashes and returns candidate VFS
-// paths in strict override priority order:
-//   [stem + ".webm", stem + ".mp4", normalized original path]
-// with case-insensitive deduplication.
-//
-// Returns an empty vector for null, empty, whitespace-only, overlong,
-// control-char-containing, or ".." traversal paths.
+// Normalize the requested path without changing the file name or extension.
+// Invalid paths return an empty string.
 // ----------------------------------------------------------------------
 
-std::vector<std::string> buildVideoCandidatePaths(const char * origVfsPath);
+std::string normalizeVideoVfsPath(const char * origVfsPath);
 
 // ----------------------------------------------------------------------
 // Custom TreeFile VFS read/seek callback seam (zero temp files)
@@ -114,7 +105,7 @@ struct VideoVfsStreamCallbacks
 
 	// Optional: opens a VFS path and returns a non-NULL opaque stream
 	// handle on success (NULL if missing/unreadable). When non-NULL,
-	// openFromVfs() tries buildVideoCandidatePaths() in order and owns
+	// openFromVfs() opens the requested file once and owns
 	// the returned handle (calling close() when done).
 	// When NULL, userData is treated as an already-open caller-owned
 	// handle and close() is not invoked.
@@ -460,9 +451,7 @@ public:
 	// Stream lifecycle
 	// ------------------------------------------------------------------
 
-	// Resolves HD overrides ([.webm, .mp4, orig .bik]) when vfs.open is
-	// provided, and opens the first available stream directly from the
-	// VFS callbacks with zero temp files.
+	// Stream the requested movie directly from the archive.
 	bool openFromVfs(const char * origVfsPath, const VideoVfsStreamCallbacks & vfs);
 	void close();
 	bool isOpen() const { return m_open; }
@@ -550,7 +539,7 @@ private:
 	void setError(VideoDecoderStatus status, const char * message);
 	void clearError();
 	void closeInternal();
-	bool tryOpenCandidate(const std::string & candidatePath, const VideoVfsStreamCallbacks & vfs);
+	bool openStream(const std::string & path, const VideoVfsStreamCallbacks & vfs);
 	bool openCodecForStream(int streamIndex, AVCodecContext ** outCodecCtx, const AVCodecParameters ** outPar);
 	bool ensureSwsContext(int srcWidth, int srcHeight, int srcFormat);
 	bool ensureSwrContext(int inSampleRate, int inChannels, int inSampleFmt);

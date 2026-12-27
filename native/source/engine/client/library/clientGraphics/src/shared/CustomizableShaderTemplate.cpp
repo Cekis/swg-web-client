@@ -17,7 +17,6 @@
 #include "clientGraphics/TextureList.h"
 #include "sharedDebug/DataLint.h"
 #include "sharedDebug/DebugFlags.h"
-#include "sharedFile/FileEdition.h"
 #include "sharedFile/Iff.h"
 #include "sharedFoundation/CrcString.h"
 #include "sharedFoundation/ExitChain.h"
@@ -310,7 +309,6 @@ public:
 	~CachedTexture();
 
 	const Texture *fetchTexture() const;
-	void           changeEdition(FileEdition::Type edition) { m_fileEdition = edition; }
 
 private:
 
@@ -323,7 +321,6 @@ private:
 
 	PersistentCrcString     m_texturePathName;
 	mutable const Texture  *m_texture;
-	FileEdition::Type       m_fileEdition;
 };
 
 // ======================================================================
@@ -1046,8 +1043,7 @@ void CustomizableShaderTemplate::TextureFactorIntOperation::load_0001(Iff &iff, 
 
 CustomizableShaderTemplate::CachedTexture::CachedTexture(const char *texturePathName) :
 	m_texturePathName(texturePathName, true),
-	m_texture(0),
-	m_fileEdition(FileEdition::getCurrent())
+	m_texture(0)
 {
 #ifdef _DEBUG
 	if (DataLint::isEnabled())
@@ -1079,7 +1075,6 @@ const Texture *CustomizableShaderTemplate::CachedTexture::fetchTexture() const
 	if (!m_texture)
 	{
 		//-- Fetch local cached reference to the texture kept by this instance.
-		FileEdition::Scope const editionScope(m_fileEdition);
 		m_texture = TextureList::fetch(m_texturePathName.getString());
 	}
 
@@ -1093,19 +1088,6 @@ const Texture *CustomizableShaderTemplate::CachedTexture::fetchTexture() const
 // ======================================================================
 // class CustomizableShaderTemplate: public static member functions
 // ======================================================================
-
-bool CustomizableShaderTemplate::changeEdition(FileEdition::Type const edition) const
-{
-	if (m_baseShaderTemplate && !m_baseShaderTemplate->changeEdition(edition))
-		return false;
-	if (m_cachedTextureVector)
-		for (CachedTextureVector::iterator i = m_cachedTextureVector->begin(); i != m_cachedTextureVector->end(); ++i)
-			if (*i)
-				(*i)->changeEdition(edition);
-	return true;
-}
-
-// ----------------------------------------------------------------------
 
 void CustomizableShaderTemplate::install()
 {

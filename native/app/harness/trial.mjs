@@ -2,65 +2,33 @@
 // COOP/COEP, loopback-only server, every other origin blocked. Writes boot-log.txt
 // and result.json next to this file.
 //   node trial.mjs [deadline-ms]
-import {chromium} from '${SWG_LAB}/evidence/cekis-web/node_modules/playwright-core/index.mjs';
+import {chromium} from 'playwright-core';
 import {createServer} from 'node:http';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {execFileSync} from 'node:child_process';
-import {createArchiveRoute} from '${SWG_LAB}/evidence/akhd-stack/pass44/wasm/files/archive/route.mjs';
-const here = new URL('.', import.meta.url);
+import {createHash} from 'node:crypto';
+import {join, resolve} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {createNativeApp} from '../../../lib/native-app.js';
+
+// Both launchers share the same Classic gateway. Keep each trial's output beside its entry point.
+const here = new URL('.', pathToFileURL(process.argv[1]));
 const local = s => new URL(s, here);
 const save = (k, v) => writeFileSync(local(k), typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
-const health = () => JSON.parse(execFileSync('${HOME}/.local/bin/system-safety-status', {encoding: 'utf8'}));
-// Install and cfgs (parity rule: the same install and the same cfgs as the native
-// reference). SWG_INSTALL is the archive install; its own cfgs are used byte for
-// byte. Lab feature cfgs absent from it (SWG_LAB_CFGS, from client-x64) are added
-// only by name and recorded as such.
-import {existsSync} from 'node:fs';
-import {createHash} from 'node:crypto';
-const LAB = '${SWG_LAB}/game/client-x64/';
-const GAME = (process.env.SWG_INSTALL || LAB).replace(/\/?$/, '/');
-const ALL = ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg'];
-const labExtra = (process.env.SWG_LAB_CFGS || '').split(',').filter(Boolean);
-const cfgSource = new Map();
-// SWG_CFG_DIR: a materialised cfg folder (app/cfg/make-*.sh) shared with the native reference
-const CFG_DIR = process.env.SWG_CFG_DIR ? process.env.SWG_CFG_DIR.replace(/\/?$/, '/') : null;
-for (const c of ALL) if (existsSync((CFG_DIR || GAME) + c)) cfgSource.set(c, (CFG_DIR || GAME) + c);
-for (const c of labExtra) if (!cfgSource.has(c) && existsSync(LAB + c)) cfgSource.set(c, LAB + c);
-const CFGS = [...cfgSource.keys()];
+const health = () => JSON.parse(execFileSync(join(process.env.HOME, '.local/bin/system-safety-status'), {encoding: 'utf8'}));
+if (!process.env.SWG_INSTALL) throw Error('Set SWG_INSTALL to a Classic game folder');
+const folder = resolve(process.env.SWG_INSTALL);
+const appDir = resolve(process.env.SWG_NATIVE_APP || fileURLToPath(new URL('../../../native-app/', import.meta.url)));
+const game = {status: async () => ({ready: true, folder})};
+const route = createNativeApp({appDir, game, followGame: true});
 const sha = b => createHash('sha256').update(b).digest('hex');
-// Archives: Codex's protocol (files/archive/route.mjs + pinned indices.json) over the
-// lab install; the edition comes from SWG_EDITION (historical first).
-const EDITION = process.env.SWG_EDITION || 'historical';
-const archiveRoute = createArchiveRoute(GAME, {edition: EDITION});
-// traceability: install, cfg hashes, catalog hash (names/bytes/priorities; ids are per session)
-const trace = {install: GAME, edition: EDITION, cfgDir: CFG_DIR,
-  cfgSums: CFG_DIR ? readFileSync(CFG_DIR + 'SHA256SUMS', 'utf8') : null,
-  cfgSumsSha256: CFG_DIR ? sha(readFileSync(CFG_DIR + 'SHA256SUMS')) : null, cfgs: Object.fromEntries(CFGS.map(c => [c, {from: cfgSource.get(c), sha256: sha(readFileSync(cfgSource.get(c)))}]))};
-{
-  const fake = {url: '/native/archive/manifest', method: 'GET', headers: {'x-swg-archive': 'range-v1'}, socket: {remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', localPort: 1}};
-  fake.headers.host = '127.0.0.1:1';
-  let body;
-  archiveRoute(fake, {writeHead() {}, end(b) { body = b; }});
-  const cat = JSON.parse(body);
-  const rows = cat.files.map(f => [f.name, f.bytes, f.priority]).sort();
-  trace.catalog = {entries: rows.length, mounts: rows.filter(r => r[2] !== null).length, sha256: sha(JSON.stringify(rows))};
-  // every searchTOC/searchTree the cfgs mount, and whether the catalog has it
-  const names = new Set(rows.map(r => r[0])), mounted = [];
-  for (const c of CFGS) for (const l of readFileSync(cfgSource.get(c), 'latin1').split(/\r?\n/)) {
-    const m = /^\s*(searchTree|searchTOC)_\d+_(\d+)\s*=\s*(\S+)/.exec(l);
-    if (m) mounted.push({cfg: c, priority: +m[2], name: m[3], inCatalog: names.has(m[3])});
-  }
-  trace.cfgMounts = mounted.length;
-  trace.missingFromCatalog = mounted.filter(m => !m.inCatalog);
-}
+const trace = {install: folder, cfgs: {}};
 const offer = new Map([
-  // the gateway's page module, for its bindArchives (same checks as install.mjs)
-  ['/native-boot.mjs', [readFileSync('${SWG_LAB}/source/swg-web-client-live/public/native/boot.mjs'), 'text/javascript']],
+  ['/native-boot.mjs', [readFileSync(local('../../../public/native/boot.mjs')), 'text/javascript']],
   ['/boot.mjs', [readFileSync(local('boot.mjs')), 'text/javascript']],
-  ['/SwgClient.mjs', [readFileSync(local('../web/SwgClient.mjs')), 'text/javascript']],
-  ['/SwgClient.wasm', [readFileSync(local('../web/SwgClient.wasm')), 'application/wasm']],
-  ...CFGS.map(c => ['/cfg/' + c, [readFileSync(cfgSource.get(c)), 'text/plain']])
+  ['/SwgClient.mjs', [readFileSync(join(appDir, 'SwgClient.mjs')), 'text/javascript']],
+  ['/SwgClient.wasm', [readFileSync(join(appDir, 'SwgClient.wasm')), 'application/wasm']],
 ]);
 const headers = {'Cache-Control': 'no-store', 'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'same-origin',
@@ -74,7 +42,11 @@ const srv = createServer((req, res) => {
   for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
   if (req.socket.remoteAddress !== '127.0.0.1' || req.method !== 'GET') { report.unexpected++; res.writeHead(403); res.end(); return; }
   if (req.url.startsWith('/native/archive/')) archiveTimes.push(Date.now());
-  if (archiveRoute(req, res)) { report.archive = (report.archive || 0) + 1; return; }
+  if (req.url.startsWith('/native/archive/') || req.url.startsWith('/native/cfg/') || req.url === '/native/config.json') {
+    if (req.url.startsWith('/native/archive/')) report.archive = (report.archive || 0) + 1;
+    route(req, res).catch(error => res.destroy(error));
+    return;
+  }
   if (req.url === '/') { res.writeHead(200, {'Content-Type': 'text/html;charset=utf-8'}); res.end('<!doctype html><meta charset=utf-8><title>SwgClient</title><canvas id="canvas" width="640" height="480"></canvas><canvas id="draw" width="640" height="480" hidden></canvas>'); return; }
   const o = offer.get(req.url);
   if (o) { res.writeHead(200, {'Content-Type': o[1]}); res.end(o[0]); return; }
@@ -153,7 +125,32 @@ async function workerStacks(ctx, page) {
 try {
   srv.listen(0, '127.0.0.1'); await once(srv, 'listening');
   const origin = 'http://127.0.0.1:' + srv.address().port;
-  browser = await chromium.launch({headless: true, executablePath: '${HOME}/.local/bin/chromium-automation',
+  const get = async (path, headers = {}) => {
+    const response = await fetch(origin + '/native/' + path, {headers});
+    if (!response.ok) throw Error(path + ' ' + response.status);
+    return response;
+  };
+  const launch = await (await get('config.json')).json();
+  if (!launch.ready) throw Error('The Classic gateway could not open this game folder');
+  const boot = {'X-SWG-Boot': launch.bootId};
+  const catalog = await (await get('archive/manifest', {...boot, 'X-SWG-Archive': 'range-v1'})).json();
+  const rows = catalog.files.map(f => [f.name, f.bytes, f.priority]).sort();
+  trace.catalog = {entries: rows.length, mounts: rows.filter(r => r[2] !== null).length, sha256: sha(JSON.stringify(rows))};
+  trace.edition = launch.edition;
+  const names = new Set(rows.map(r => r[0])), mounted = [];
+  for (const cfg of launch.cfgs) {
+    const bytes = Buffer.from(await (await get('cfg/' + cfg, boot)).arrayBuffer());
+    trace.cfgs[cfg] = {sha256: sha(bytes)};
+    for (const line of bytes.toString('latin1').split(/\r?\n/)) {
+      const m = /^\s*(searchTree|searchTOC)_\d+_(\d+)\s*=\s*(\S+)/.exec(line);
+      if (m) mounted.push({cfg, priority: +m[2], name: m[3], inCatalog: names.has(m[3])});
+    }
+  }
+  trace.cfgMounts = mounted.length;
+  trace.missingFromCatalog = mounted.filter(m => !m.inCatalog);
+  archiveTimes.length = 0;
+  report.archive = 0;
+  browser = await chromium.launch({headless: true, executablePath: join(process.env.HOME, '.local/bin/chromium-automation'),
     env: {...process.env, CHROMIUM_AUTOMATION_GPU: '0'},
     args: ['--mute-audio', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-networking',
       '--disable-extensions', '--disable-sync', '--no-first-run', '--no-default-browser-check', '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1']});
@@ -171,7 +168,7 @@ try {
   let crashed = false;
   page.on('crash', () => { crashed = true; consoleLines.push('page crash ' + new Date().toISOString()); });
   const result = await page.evaluate(o => import('/boot.mjs').then(m => m.start(o)),
-    {cfgs: CFGS, args: ['--'], deadline}).catch(e => ({how: crashed ? 'page-crash' : 'evaluate-error', what: String(e.message || e).slice(0, 300), lines: [], heartbeat: consoleLines.filter(l => l.includes('[hb] ')).map(l => l.slice(l.indexOf('[hb] ') + 5)), callMainAt: Date.now() - deadline}));
+    {cfgs: launch.cfgs, args: launch.args, bootId: launch.bootId, deadline}).catch(e => ({how: crashed ? 'page-crash' : 'evaluate-error', what: String(e.message || e).slice(0, 300), lines: [], heartbeat: consoleLines.filter(l => l.includes('[hb] ')).map(l => l.slice(l.indexOf('[hb] ') + 5)), callMainAt: Date.now() - deadline}));
   if (crashed) report.crashed = true;
   if (memcapHit) { result.how = 'memcap'; }
   // stacks of every worker (pthread) at the deadline, through the page's CDP
@@ -194,6 +191,7 @@ try {
   if (memcapHit) report.how = 'memcap';
   await browser?.close().catch(() => {});
   if (srv.listening) { srv.closeAllConnections(); await new Promise(d => srv.close(d)); }
+  await route.close();
   await new Promise(d => setTimeout(d, 2300));
   const end = health(); save('guard-end.log', end);
   report.healthy = end.healthy && !end.fault;

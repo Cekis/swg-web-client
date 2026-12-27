@@ -21,7 +21,6 @@ class TextureRenderer;
 
 // ======================================================================
 
-#include "sharedFile/FileEdition.h"
 
 class TextureRendererTemplate
 {
@@ -30,7 +29,6 @@ public:
 	virtual ~TextureRendererTemplate();
 
 	virtual TextureRenderer *createTextureRenderer() const = 0;
-	virtual void             changeEdition(FileEdition::Type) const {}
 
 	/**
 	 * Add all CustomizationData variables that influence this TextureRendererTemplate instance

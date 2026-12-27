@@ -81,7 +81,7 @@ function makeShipRepo(t, { shimExtra = '' } = {}) {
   writeFileSync(join(repo, 'tools', 'flywheel-eval.mjs'), "console.log('stub eval ok');\n", 'utf8');
   writeFileSync(join(repo, 'README.md'), 'seed\n', 'utf8');
 
-  git(repo, ['init', '-q', '-b', 'hd-remaster-64bit']);
+  git(repo, ['init', '-q', '-b', 'dev-build']);
   git(repo, ['config', 'user.name', 'Test User']);
   git(repo, ['config', 'user.email', 'test@example.invalid']);
   git(repo, ['config', 'commit.gpgSign', 'false']);
@@ -89,12 +89,12 @@ function makeShipRepo(t, { shimExtra = '' } = {}) {
   git(repo, ['add', 'README.md', 'tools/flywheel-ship.mjs', 'tools/flywheel-eval.mjs']);
   git(repo, ['commit', '-q', '-m', 'seed']);
   const head = git(repo, ['rev-parse', 'HEAD']);
-  git(repo, ['push', '-q', bareFork, `${head}:refs/heads/main`, `${head}:refs/heads/hd-remaster-64bit`]);
+  git(repo, ['push', '-q', bareFork, `${head}:refs/heads/main`, `${head}:refs/heads/dev-build`]);
   git(repo, ['remote', 'add', 'origin', 'https://github.com/Cekis/swg-web-client.git']);
   git(repo, ['remote', 'set-url', '--push', 'origin', 'no_push']);
   git(repo, ['remote', 'add', 'fork', VALID_FORK_URL]);
   git(repo, ['update-ref', 'refs/remotes/fork/main', head]);
-  git(repo, ['update-ref', 'refs/remotes/fork/hd-remaster-64bit', head]);
+  git(repo, ['update-ref', 'refs/remotes/fork/dev-build', head]);
 
   const shim = join(binDir, 'git');
   writeFileSync(
@@ -140,7 +140,7 @@ function makeGitRepo(t) {
     const res = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', env });
     assert.equal(res.status, 0, res.stderr || res.stdout);
   };
-  git('init', '-q', '-b', 'hd-remaster-64bit');
+  git('init', '-q', '-b', 'dev-build');
   git('config', 'user.name', 'Test User');
   git('config', 'user.email', 'test@example.invalid');
   git('config', 'commit.gpgSign', 'false');
@@ -156,30 +156,37 @@ function makeGitRepo(t) {
 
 test('RT-91 generate-native-pins rejects .tre symlinks and keeps the order of the mounts', t => {
   const root = makeTemp(t, 'w6-rt91-pins-');
-  const outsideTre = join(makeTemp(t, 'w6-rt91-pins-out-'), 'secret_01.tre');
+  const outsideTre = join(makeTemp(t, 'w6-rt91-pins-out-'), 'data_01.tre');
   writeFileSync(outsideTre, makeTre5({ seed: 9 }));
-  const game = smallGame(join(root, 'game'), { 'a_1.tre': makeTre5({ seed: 1 }), 'a-1.tre': makeTre5({ seed: 2 }), 'sym.tre': null });
+  const game = smallGame(join(root, 'game'), {
+    'swgsource_3.0.tre': makeTre5({ seed: 1 }),
+    'swgsource_1.0.tre': makeTre5({ seed: 2 }),
+    'swgsource_2.0.tre': null,
+  });
   const outPath = join(root, 'indices.json'), env = { ...CPU_ENV, LC_ALL: 'en_US.UTF-8', LANG: 'en_US.UTF-8' };
   const scan = () => spawnSync(process.execPath, [TOOL('generate-native-pins.mjs'), '--stock-dir', game, '--out-indices', outPath], { encoding: 'utf8', env });
 
   // A symlink among regular archives is refused loudly instead of silently followed or left out.
-  symlinkSync(outsideTre, join(game, 'sym.tre'));
+  symlinkSync(outsideTre, join(game, 'swgsource_2.0.tre'));
   const linked = scan();
   assert.equal(linked.status, 1);
-  assert.match(linked.stderr, /Not a regular file: sym\.tre/);
+  assert.match(linked.stderr, /Not a regular file: swgsource_2\.0\.tre/);
   assert.equal(existsSync(outPath), false);
 
-  rmSync(join(game, 'sym.tre'));
-  writeFileSync(join(game, 'sym.tre'), makeTre5({ seed: 3 }));
+  rmSync(join(game, 'swgsource_2.0.tre'));
+  writeFileSync(join(game, 'swgsource_2.0.tre'), makeTre5({ seed: 3 }));
   const clean = scan();
   assert.equal(clean.status, 0, clean.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(outPath, 'utf8')).filter(r => r.role === 'source').map(r => [r.name, r.priority]),
-    [['sym.tre', 3], ['a-1.tre', 2], ['a_1.tre', 1]]);
-
-  // Confirm source no longer uses localeCompare or includes isSymbolicLink() in scanTreDir filter.
-  const src = readFileSync(TOOL('generate-native-pins.mjs'), 'utf8');
-  assert.doesNotMatch(src, /localeCompare/);
-  assert.match(src, /!stat\.isFile\(\) \|\| !sameRealPath\(full, realpathSync\.native\(full\)\)/);
+  const rows = JSON.parse(readFileSync(outPath, 'utf8')).filter(row => row.role === 'source');
+  assert.deepEqual(rows.map(row => [row.name, row.priority]), [
+    ['swgsource_2.0.tre', 3], ['swgsource_1.0.tre', 2], ['swgsource_3.0.tre', 1],
+  ]);
+  for (const row of rows) {
+    const bytes = readFileSync(join(game, row.name));
+    const offset = bytes.readUInt32LE(12), length = bytes.readUInt32LE(20) + bytes.readUInt32LE(28);
+    assert.equal(row.sha256, sha(bytes.subarray(0, 36)));
+    assert.equal(row.indexHash, sha(bytes.subarray(offset, offset + length)));
+  }
 });
 
 // ---------------------------------------------------------------------------

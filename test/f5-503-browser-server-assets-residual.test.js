@@ -312,15 +312,15 @@ test('lib/assets.js bounds crcNames amplification, indexToc traversal/caps, and 
   assert.equal(fifoArchAssets.archiveReady, true);
   assert.deepEqual(fifoArchAssets.verifyInstallation(), { issue: 'archive', detail: 'patch_00.tre' });
 
-  // 4. Intermediate directory symlink escape inside data root is blocked in HD mode.
+  // 4. Intermediate directory symlink escape inside data root is blocked in EXTRA mode.
   const dataDir = join(root, 'data');
   const outsideDir = join(root, 'outside');
   mkdirSync(dataDir);
   mkdirSync(outsideDir);
   writeFileSync(join(outsideDir, 'secret.iff'), Buffer.from('SECRET'));
   symlinkSync(outsideDir, join(dataDir, 'object'));
-  const hdAssets = new Assets(dataDir, undefined, 'hd');
-  assert.equal(hdAssets.file('object/secret.iff'), undefined);
+  const sourceAssets = new Assets(dataDir, undefined, 'extra');
+  assert.equal(sourceAssets.file('object/secret.iff'), undefined);
 
   // 5. Residual ReDoS check in portalCells.
   const cellBody = Buffer.concat([

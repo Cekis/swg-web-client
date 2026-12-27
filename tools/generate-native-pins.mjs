@@ -5,11 +5,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { classicRole, STOCK_CONFIGS } from '../lib/classic-files.js';
+import { classicSearchPriority } from '../lib/player-archives.js';
 import { parsePins } from '../lib/native-app.js';
 import { parseUniqueJson } from '../lib/unique-json.js';
 import { MAX_HEAD_BYTES, normalizeArchiveRelPath, parseSharedFileCfg, validateArchiveMagic } from '../lib/native-archives.js';
-import { EXTRA_CFG_NAMES, discoverCfgIncludes } from '../lib/native-cfg-includes.js';
-import { sameRealPath } from '../lib/native-cfg-includes.js';
+import { discoverCfgIncludes, sameRealPath } from '../lib/native-cfg-includes.js';
 
 const INT_MAX = 2147483647;
 const MAX_INDEX = 8 * 1024 * 1024;
@@ -184,9 +185,6 @@ function pinFiles(dir, rows, inputs) {
   }
 }
 
-// Settings and archives that players add beside the game. They are not part of the installation this list describes.
-const EXTRA_ARCHIVE = /^(?:akilleez_hd_|full_hd_|pbr_orm_sidecar_)/;
-
 // One TREE archive: header and index pins, no payload read. An archive reached only through a
 // TOC (`member`) is pinned by its header: a TREE 0006 file has no index of its own.
 function readTreRow(dir, name, role, inputs, member = false) {
@@ -265,9 +263,11 @@ function tocArchives(toc, label) {
   return archives;
 }
 
-// Stock and source rows for a game folder. The folder's own client.cfg and its .include chain
-// name the mounted archives, and each mounted TOC names the archives it reads from. Other files
-// in the folder are never picked up, and every named archive must be present.
+// The stock config chain chooses the mounts. A directly mounted archive with
+// a server-specific name belongs to Source. TOC members inherit their table's
+// role, with stock taking precedence for files required by both catalogs.
+const mountRole = name => classicRole(name) ?? 'source';
+
 function scanStockDir(dir, inputs) {
   let root;
   try {
@@ -286,10 +286,13 @@ function scanStockDir(dir, inputs) {
 
   const found = discoverCfgIncludes(root, { seeds: ['client.cfg'], rejectHardlinks: false, includeBuffers: true });
   if (found.missing.some(row => row.relPath === 'client.cfg')) throw Error('No client.cfg in --stock-dir. Choose the folder of the installed game, the one with client.cfg and sku0_client.toc.');
-  const extraCfgs = new Set();
-  for (const file of found.files) {
-    if (EXTRA_CFG_NAMES.includes(file.relPath.toLowerCase()) || extraCfgs.has(file.includedBy)) extraCfgs.add(file.relPath);
-  }
+  // Only stock include paths count. A stock file first seen via custom.cfg may
+  // also have a direct include from client.cfg, so check the entire chain.
+  const settings = new Map(found.files
+    .filter(file => STOCK_CONFIGS.includes(file.relPath.toLowerCase()))
+    .map(file => [file.relPath, file.buffer]));
+  const { maxSearchPriority: max, active } = classicSearchPriority(settings);
+  const extraCfgs = new Set(found.files.map(file => file.relPath).filter(name => !active.has(name)));
   const problems = [
     ...found.rejected.map(row => [row.relPath ?? row.raw, row.reason, row.includedBy]),
     ...found.cycles.map(row => [row.relPath, 'include cycle', row.includedBy]),
@@ -304,7 +307,6 @@ function scanStockDir(dir, inputs) {
   if (extraCfgs.size) console.error(`Note: skipped added settings ${[...extraCfgs].join(', ')}`);
 
   const mounts = new Map();
-  let max;
   for (const file of found.files) {
     protect(file.relPath);
     if (extraCfgs.has(file.relPath)) continue;
@@ -313,23 +315,18 @@ function scanStockDir(dir, inputs) {
       const { rawPath, reason } = parsed.rejected[0];
       throw Error(`Invalid mount in ${file.relPath} (${reason}): ${rawPath}`);
     }
-    max = parsed.maxSearchPriority ?? max;
     for (const entry of parsed.entries) {
       const norm = normalizeArchiveRelPath(entry.rawPath, { expectedKind: entry.kind });
       const reason = !norm.ok ? norm.reason : norm.parts.length !== 1 ? 'archives must be directly in the game folder'
         : entry.priority > 99 ? 'priority is above 99' : null;
       if (reason) throw Error(`Invalid mount in ${file.relPath} (${reason}): ${entry.rawPath}`);
-      if (EXTRA_ARCHIVE.test(norm.name)) {
-        console.error(`Note: skipped added archive ${norm.name} mounted in ${file.relPath}`);
-        continue;
-      }
       const earlier = mounts.get(norm.name);
       if (earlier) throw Error(`Duplicate mount of ${norm.name}: ${earlier.key} in ${earlier.source} and ${entry.key} in ${file.relPath}`);
       mounts.set(norm.name, entry);
     }
   }
   for (const [name, entry] of mounts) {
-    if (max !== undefined && entry.priority > max)
+    if (entry.priority > max)
       throw Error(`Unreachable mount of ${name} in ${entry.source}: priority ${entry.priority} is above maxSearchPriority ${max}`);
   }
 
@@ -357,24 +354,30 @@ function scanStockDir(dir, inputs) {
   const members = new Map();
   for (const [name, { priority }] of tocs) {
     protect(name);
+    const role = mountRole(name);
     const toc = readRegularBytes(join(root, name), MAX_HEAD_BYTES, 'Archive table');
     for (const archive of tocArchives(toc, name)) {
       const known = members.get(archive.name);
-      if (known) known.minBytes = Math.max(known.minBytes, archive.minBytes);
-      else members.set(archive.name, { minBytes: archive.minBytes, source: name });
+      if (known) {
+        if (role === 'stock') known.role = 'stock';
+        if (known.minBytes < archive.minBytes) {
+          known.minBytes = archive.minBytes;
+          known.source = name;
+        }
+      } else members.set(archive.name, { minBytes: archive.minBytes, source: name, role });
     }
-    rows.push({ name, role: 'stock', priority, bytes: toc.length, head: toc.length, sha256: sha256(toc) });
+    rows.push({ name, role, priority, bytes: toc.length, head: toc.length, sha256: sha256(toc) });
   }
   requirePresent([...members].map(([name, member]) => [name, member.source]));
-  for (const [name, { minBytes, source }] of members) {
-    // A retail archive may also be mounted by itself; it stays one stock row.
+  for (const [name, { minBytes, source, role }] of members) {
     const mount = mounts.get(name);
-    const row = readTreRow(root, name, 'stock', inputs, !mount);
+    const memberRole = mount && mountRole(name) === 'stock' ? 'stock' : role;
+    const row = readTreRow(root, name, memberRole, inputs, !mount);
     if (row.bytes < minBytes) throw Error(`Incomplete archive ${name}: ${source} needs ${minBytes} bytes, found ${row.bytes}`);
     rows.push({ ...row, priority: mount?.priority ?? null });
   }
   for (const [name, { priority }] of trees) {
-    if (!members.has(name)) rows.push({ ...readTreRow(root, name, 'source', inputs), priority });
+    if (!members.has(name)) rows.push({ ...readTreRow(root, name, mountRole(name), inputs), priority });
   }
   return rows;
 }
@@ -407,9 +410,8 @@ function main() {
         }
       }
     }
-    const base = parsePins(baseText);
-    // Only rows of the installation: a list made for another version may have more.
-    indexRows.push(...base.filter(row => row.role !== 'hd'));
+    // Saved catalogs declare their own roles, including for custom server files.
+    indexRows.push(...parsePins(baseText));
   }
   if (args['stock-dir']) {
     indexRows.push(...scanStockDir(args['stock-dir'], archiveInputs));

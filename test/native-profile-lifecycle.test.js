@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { attachUserProfile, boot } from '../public/native/boot.mjs';
+import { mapStockRestore } from '../public/native/stock.mjs';
 
 // These tests boot a stub client without archives; the page refuses that unless a test asks for it.
 globalThis.SWG_TEST_BOOT_WITHOUT_ARCHIVES = true;
@@ -53,24 +54,23 @@ function makeVirtualFs({ hasSymlink = true, onSyncfs = null } = {}) {
   return { FS, calls, symlinks, mounts, files, resolvePath };
 }
 
-test('attachUserProfile isolates historical and hd editions across SWGUSERFS namespaces and IDBFS symlink mounts', async () => {
+test('attachUserProfile isolates Historical and Source profiles across SWGUSERFS namespaces and IDBFS symlink mounts', async () => {
   const histNs = 'swg-v1-historical-111111111111';
-  const hdNs = 'swg-v1-hd-222222222222';
+  const sourceNs = 'swg-v1-source-222222222222';
   const histInputs = { 'client.cfg': new Uint8Array([1]) };
-  const hdInputs = {
+  const sourceInputs = {
     'client.cfg': new Uint8Array([2]),
     'custom.cfg': new Uint8Array([3]),
-    'remaster_gfx.cfg': new Uint8Array([4]),
   };
 
   const histAttach = [];
-  const hdAttach = [];
+  const sourceAttach = [];
   let histFlushes = 0;
-  let hdFlushes = 0;
+  let sourceFlushes = 0;
   const histFs = makeVirtualFs();
-  const hdFs = makeVirtualFs();
+  const sourceFs = makeVirtualFs();
   const histIdbfs = { edition: 'historical' };
-  const hdIdbfs = { edition: 'source' };
+  const sourceIdbfs = { edition: 'source' };
 
   const histModule = {
     IDBFS: histIdbfs,
@@ -80,24 +80,24 @@ test('attachUserProfile isolates historical and hd editions across SWGUSERFS nam
       flush: () => { histFlushes++; },
     },
   };
-  const hdModule = {
-    IDBFS: hdIdbfs,
-    FS: hdFs.FS,
+  const sourceModule = {
+    IDBFS: sourceIdbfs,
+    FS: sourceFs.FS,
     SWGUSERFS: {
-      attach: async opts => { hdAttach.push(opts); },
-      flush: () => { hdFlushes++; },
+      attach: async opts => { sourceAttach.push(opts); },
+      flush: () => { sourceFlushes++; },
     },
   };
 
-  const histProfile = await attachUserProfile(histModule, { profileNamespace: histNs }, histInputs);
-  const hdProfile = await attachUserProfile(hdModule, { profileNamespace: hdNs }, hdInputs);
+  const histProfile = await attachUserProfile(histModule, { edition: 'historical', profileNamespace: histNs }, histInputs);
+  const sourceProfile = await attachUserProfile(sourceModule, { edition: 'source', profileNamespace: sourceNs }, sourceInputs);
 
   assert.equal(histProfile.mode, 'userfs+idbfs');
-  assert.equal(hdProfile.mode, 'userfs+idbfs');
+  assert.equal(sourceProfile.mode, 'userfs+idbfs');
 
-  assert.deepEqual(histAttach, [{ mountpoint: '/swg', namespace: histNs, inputs: histInputs }]);
-  assert.deepEqual(hdAttach, [{ mountpoint: '/swg', namespace: hdNs, inputs: hdInputs }]);
-  assert.notEqual(histAttach[0].namespace, hdAttach[0].namespace);
+  assert.deepEqual(histAttach, [{ mountpoint: '/swg', namespace: histNs, inputs: histInputs, ignoreRootConfigs: true, mapRestoredFile: mapStockRestore }]);
+  assert.deepEqual(sourceAttach, [{ mountpoint: '/swg', namespace: sourceNs, inputs: sourceInputs, ignoreRootConfigs: true }]);
+  assert.notEqual(histAttach[0].namespace, sourceAttach[0].namespace);
 
   assert.deepEqual(histFs.calls, [
     ['mkdir', '/profile-' + histNs],
@@ -105,37 +105,37 @@ test('attachUserProfile isolates historical and hd editions across SWGUSERFS nam
     ['symlink', '/profile-' + histNs, '/profile'],
     ['syncfs', true],
   ]);
-  assert.deepEqual(hdFs.calls, [
-    ['mkdir', '/profile-' + hdNs],
-    ['mount', hdIdbfs, {}, '/profile-' + hdNs],
-    ['symlink', '/profile-' + hdNs, '/profile'],
+  assert.deepEqual(sourceFs.calls, [
+    ['mkdir', '/profile-' + sourceNs],
+    ['mount', sourceIdbfs, {}, '/profile-' + sourceNs],
+    ['symlink', '/profile-' + sourceNs, '/profile'],
     ['syncfs', true],
   ]);
 
   assert.equal(histFs.symlinks.get('/profile'), '/profile-' + histNs);
-  assert.equal(hdFs.symlinks.get('/profile'), '/profile-' + hdNs);
-  assert.notEqual(histFs.symlinks.get('/profile'), hdFs.symlinks.get('/profile'));
+  assert.equal(sourceFs.symlinks.get('/profile'), '/profile-' + sourceNs);
+  assert.notEqual(histFs.symlinks.get('/profile'), sourceFs.symlinks.get('/profile'));
 
   histFs.FS.writeFile('/profile/registry.dat', new Uint8Array([0xaa]));
-  hdFs.FS.writeFile('/profile/registry.dat', new Uint8Array([0xbb]));
+  sourceFs.FS.writeFile('/profile/registry.dat', new Uint8Array([0xbb]));
   assert.deepEqual(histFs.files.get('/profile-' + histNs + '/registry.dat'), new Uint8Array([0xaa]));
-  assert.equal(histFs.files.has('/profile-' + hdNs + '/registry.dat'), false);
-  assert.deepEqual(hdFs.files.get('/profile-' + hdNs + '/registry.dat'), new Uint8Array([0xbb]));
-  assert.equal(hdFs.files.has('/profile-' + histNs + '/registry.dat'), false);
+  assert.equal(histFs.files.has('/profile-' + sourceNs + '/registry.dat'), false);
+  assert.deepEqual(sourceFs.files.get('/profile-' + sourceNs + '/registry.dat'), new Uint8Array([0xbb]));
+  assert.equal(sourceFs.files.has('/profile-' + histNs + '/registry.dat'), false);
 
   histProfile.flush();
   assert.equal(histFlushes, 1);
-  assert.equal(hdFlushes, 0);
+  assert.equal(sourceFlushes, 0);
   assert.deepEqual(histFs.calls.at(-1), ['syncfs', false]);
 
-  hdProfile.flush();
+  sourceProfile.flush();
   assert.equal(histFlushes, 1);
-  assert.equal(hdFlushes, 1);
-  assert.deepEqual(hdFs.calls.at(-1), ['syncfs', false]);
+  assert.equal(sourceFlushes, 1);
+  assert.deepEqual(sourceFs.calls.at(-1), ['syncfs', false]);
 });
 
 test('attachUserProfile wires screenshots exporter only when SWGUSERFS and profileNamespace are active', async () => {
-  const ns = 'swg-v1-hd-abcdef012345';
+  const ns = 'swg-v1-source-abcdef012345';
   const order = [];
   const attachedTo = [];
   const userFs = {
@@ -189,7 +189,7 @@ test('attachUserProfile wires screenshots exporter only when SWGUSERFS and profi
 });
 
 test('attachUserProfile flushes SWGUSERFS before IDBFS syncfs(false) and preserves order across repeated flushes', async () => {
-  const ns = 'swg-v1-hd-fedcba987654';
+  const ns = 'swg-v1-source-fedcba987654';
   const timeline = [];
   const syncCallbacks = [];
   const Module = {
@@ -376,8 +376,8 @@ test('boot flushes profile in order on onExit, onAbort, and pagehide with IDBFS 
     edition: 'source',
     entry,
     present: 'canvas',
-    profileNamespace: 'swg-v1-hd-aaaabbbbcccc',
-    cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
+    profileNamespace: 'swg-v1-source-aaaabbbbcccc',
+    cfgs: ['client.cfg', 'options.cfg', 'user.cfg'],
     args: ['--'],
     bootId: '9'.repeat(32),
   };
@@ -428,7 +428,7 @@ test('boot flushes profile in order on onExit, onAbort, and pagehide with IDBFS 
 });
 
 test('attachUserProfile rejects cleanly when initial FS.syncfs(true) populates with an error', async () => {
-  const ns = 'swg-v1-hd-deadbeef1234';
+  const ns = 'swg-v1-source-deadbeef1234';
   const expectedError = new Error('IndexedDB blocked');
 
   for (const [label, errValue, asyncMode] of [
@@ -505,7 +505,7 @@ test('attachUserProfile rejects before touching FS when SWGUSERFS.attach rejects
 });
 
 test('attachUserProfile falls back to plain /profile when FS.symlink is absent or non-function', async () => {
-  const ns = 'swg-v1-hd-123456abcdef';
+  const ns = 'swg-v1-source-123456abcdef';
 
   // Case 1: SWGUSERFS + ns present, FS.symlink absent.
   const attached = [];
@@ -525,7 +525,7 @@ test('attachUserProfile falls back to plain /profile when FS.symlink is absent o
     { 'client.cfg': new Uint8Array([9]) }
   );
   assert.equal(profile1.mode, 'userfs+idbfs');
-  assert.deepEqual(attached, [{ mountpoint: '/swg', namespace: ns, inputs: { 'client.cfg': new Uint8Array([9]) } }]);
+  assert.deepEqual(attached, [{ mountpoint: '/swg', namespace: ns, ignoreRootConfigs: true, inputs: { 'client.cfg': new Uint8Array([9]) } }]);
   assert.deepEqual(fsNoSymlink.calls, [
     ['mkdir', '/profile'],
     ['mount', idbfs1, {}, '/profile'],

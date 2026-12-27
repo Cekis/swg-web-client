@@ -44,10 +44,8 @@ function makePinRow(name, { role = 'stock', priority = 60, bytes = 128, head = H
   return row;
 }
 
-// Rows of another version's archives; none of them is on disk.
-const otherRows = [0, 1].map(i => makePinRow(`other_${i}.tre`, { role: 'hd', priority: 60 + i }));
 const twoRows = [0, 1].map(i => makePinRow(`data_${i}.tre`, { priority: 60 + i }));
-const ownFiles = [{ name: 'defaultLights.iff', bytes: 24 }];
+const ownFiles = [{ name: 'defaultLights.iff', bytes: 24 }, { name: 'texture/any.dds', bytes: 128 }];
 
 function makeMemory64Runtime(p, available, { expectedStaging = 296, onAdd } = {}) {
   const calls = [];
@@ -115,7 +113,7 @@ test('Memory64 bindArchives enforces exact staging bounds, heap shrinkage safety
   const exactMaxPtr = BigInt(Number.MAX_SAFE_INTEGER) - 296n;
   const okMod = makeMemory64Runtime(exactMaxPtr, 296, { expectedStaging: 296 });
   bindArchives(okMod, catalogWithFiles);
-  assert.equal(okMod.calls.length, 3);
+  assert.equal(okMod.calls.length, 4);
   assert.equal(okMod.calls[0][1], exactMaxPtr + 260n);
   assert.deepEqual(okMod.freed, [exactMaxPtr]);
 
@@ -155,7 +153,7 @@ test('Memory64 bindArchives enforces exact staging bounds, heap shrinkage safety
   assert.deepEqual(plainMod.freed, [ptr]);
 });
 
-test('rejects duplicate archive IDs across files, across separate files, and between both', () => {
+test('rejects duplicate IDs across archives and separate game files, and duplicate root names', () => {
   const dupId = hexId(0xdeadbeef);
   const files = [
     { name: 'data_00.tre', id: dupId, bytes: 128, priority: 60 },
@@ -179,20 +177,22 @@ test('rejects duplicate archive IDs across files, across separate files, and bet
   );
   assert.deepEqual(modFileCollision.mallocSizes, []);
 
-  const modDupOwn = untouched();
-  assert.throws(
-    () => bindArchives(modDupOwn, {
-      version: 1,
-      edition: 'source',
-      files: [{ name: 'data_00.tre', id: hexId(1), bytes: 128, priority: 60 }],
-      playerFiles: [
-        { name: 'defaultLights.iff', id: dupId, bytes: 24 },
-        { name: 'pbr_materials.json', id: dupId, bytes: 27316 },
-      ],
-    }),
-    /invalid loose resource identity/,
-  );
-  assert.deepEqual(modDupOwn.mallocSizes, []);
+  for (const second of [
+    { ...ownFiles[0], id: hexId(2) }, // duplicate name, distinct ID
+    { ...ownFiles[1], id: dupId }, // distinct name, duplicate ID
+  ]) {
+    const modDupOwn = untouched();
+    assert.throws(
+      () => bindArchives(modDupOwn, {
+        version: 1,
+        edition: 'source',
+        files: [{ name: 'data_00.tre', id: hexId(1), bytes: 128, priority: 60 }],
+        playerFiles: [{ ...ownFiles[0], id: dupId }, second],
+      }),
+      /invalid loose resource identity/,
+    );
+    assert.deepEqual(modDupOwn.mallocSizes, []);
+  }
 });
 
 test('rejects duplicate archive names and pin/catalog cardinality violations', () => {
@@ -205,7 +205,7 @@ test('rejects duplicate archive names and pin/catalog cardinality violations', (
   // Traversal, empty list, >512 rows, and bad priorities/roles.
   assert.throws(() => parsePins(JSON.stringify([makePinRow('a..b.tre')])), /invalid archive pin/);
   assert.throws(() => parsePins('[]'), /invalid archive pins/);
-  const tooMany = Array.from({ length: 513 }, (_, i) => makePinRow(`s_${String(i).padStart(3, '0')}.tre`, { priority: null }));
+  const tooMany = Array.from({ length: 513 }, (_, i) => makePinRow(`data_${String(i).padStart(3, '0')}.tre`, { priority: null }));
   assert.throws(() => parsePins(JSON.stringify(tooMany)), /invalid archive pins/);
   assert.throws(() => parsePins(JSON.stringify([makePinRow('data_00.tre', { priority: 100 })])), /invalid archive pin/);
   assert.throws(() => parsePins(JSON.stringify([makePinRow('data_00.tre', { priority: -1 })])), /invalid archive pin/);
@@ -288,9 +288,9 @@ test('enforces archive bytes bounds (36..INT_MAX) in parsePins and bindArchives'
 });
 
 test('enforces archive head bounds (1..MAX_HEAD and head <= bytes) in parsePins', () => {
-  assert.equal(parsePins(JSON.stringify([makePinRow('a.tre', { bytes: 36, head: 1 })]))[0].head, 1);
-  assert.equal(parsePins(JSON.stringify([makePinRow('a.tre', { bytes: MAX_HEAD, head: MAX_HEAD })]))[0].head, MAX_HEAD);
-  assert.equal(parsePins(JSON.stringify([makePinRow('a.tre', { bytes: INT_MAX, head: MAX_HEAD })]))[0].head, MAX_HEAD);
+  assert.equal(parsePins(JSON.stringify([makePinRow('data_00.tre', { bytes: 36, head: 1 })]))[0].head, 1);
+  assert.equal(parsePins(JSON.stringify([makePinRow('data_00.tre', { bytes: MAX_HEAD, head: MAX_HEAD })]))[0].head, MAX_HEAD);
+  assert.equal(parsePins(JSON.stringify([makePinRow('data_00.tre', { bytes: INT_MAX, head: MAX_HEAD })]))[0].head, MAX_HEAD);
 
   for (const [bytes, head] of [
     [36, 0],
@@ -298,7 +298,7 @@ test('enforces archive head bounds (1..MAX_HEAD and head <= bytes) in parsePins'
     [MAX_HEAD + 1, MAX_HEAD + 1],
     [INT_MAX, MAX_HEAD + 1],
   ]) {
-    assert.throws(() => parsePins(JSON.stringify([makePinRow('a.tre', { bytes, head })])), /invalid archive pin/);
+    assert.throws(() => parsePins(JSON.stringify([makePinRow('data_00.tre', { bytes, head })])), /invalid archive pin/);
   }
 });
 
@@ -336,9 +336,9 @@ test('buildCatalog rejects indexHash mismatch, header sha256 mismatch, and inval
 
   // Exact MAX_INDEX succeeds; MAX_INDEX + 1 rejects.
   const okMaxIdx = makeTre5({ indexOffset: 64, sizeA: MAX_INDEX, sizeB: 0, seed: 3 });
-  const maxIdxPath = join(dir, 'data_maxidx.tre');
+  const maxIdxPath = join(dir, 'data_01.tre');
   writeFileSync(maxIdxPath, okMaxIdx.buf);
-  const okMaxIdxPin = makePinRow('data_maxidx.tre', {
+  const okMaxIdxPin = makePinRow('data_01.tre', {
     bytes: okMaxIdx.bytes,
     head: HEAD_BYTES,
     sha256: okMaxIdx.headHash,
@@ -347,9 +347,9 @@ test('buildCatalog rejects indexHash mismatch, header sha256 mismatch, and inval
   assert.equal(buildCatalog(dir, 'source', [okMaxIdxPin]).files.length, 1);
 
   const overMaxIdx = makeTre5({ indexOffset: 64, sizeA: MAX_INDEX, sizeB: 1, seed: 4 });
-  const overIdxPath = join(dir, 'data_overidx.tre');
+  const overIdxPath = join(dir, 'data_02.tre');
   writeFileSync(overIdxPath, overMaxIdx.buf);
-  const overIdxPin = makePinRow('data_overidx.tre', {
+  const overIdxPin = makePinRow('data_02.tre', {
     bytes: overMaxIdx.bytes,
     head: HEAD_BYTES,
     sha256: overMaxIdx.headHash,
@@ -362,9 +362,9 @@ test('buildCatalog rejects indexHash mismatch, header sha256 mismatch, and inval
 
   // Index extending past EOF rejects.
   const eofTre = makeTre5({ indexOffset: 64, sizeA: 48, sizeB: 32, seed: 6, totalBytes: 120 });
-  const eofPath = join(dir, 'data_eof.tre');
+  const eofPath = join(dir, 'data_03.tre');
   writeFileSync(eofPath, eofTre.buf);
-  const eofPin = makePinRow('data_eof.tre', {
+  const eofPin = makePinRow('data_03.tre', {
     bytes: eofTre.bytes,
     head: HEAD_BYTES,
     sha256: eofTre.headHash,
@@ -411,9 +411,9 @@ test('edition historical ignores other roles and refuses separate files strictly
     sha256: sha(stockToc),
   });
 
-  // Deliberately omit source and the other version's archives from disk to prove they are skipped.
+  // Leave the server archive off disk until the historical catalog has loaded.
   const sourceTre = makeTre5({ seed: 9 });
-  const sourceRow = makePinRow('source_patch_00.tre', {
+  const sourceRow = makePinRow('swgsource_3.0.tre', {
     role: 'source',
     priority: 50,
     bytes: sourceTre.bytes,
@@ -421,8 +421,8 @@ test('edition historical ignores other roles and refuses separate files strictly
     sha256: sourceTre.headHash,
     indexHash: sourceTre.indexHash,
   });
-  const allPins = parsePins(JSON.stringify([stockRow, sourceRow, ...otherRows]));
-  assert.equal(allPins.length, 4);
+  const allPins = parsePins(JSON.stringify([stockRow, sourceRow]));
+  assert.equal(allPins.length, 2);
 
   // historical includes only stock and has no separate files.
   const histCatalog = buildCatalog(dir, 'historical', allPins);
@@ -436,13 +436,14 @@ test('edition historical ignores other roles and refuses separate files strictly
   const histMod = makeMemory64Runtime(0x1_0000_0080n, 132, { expectedStaging: 132 });
   assert.deepEqual(bindArchives(histMod, histManifest), [{ name: 'sku0_client.toc', priority: 0 }]);
 
-  // source edition adds source row while still ignoring the absent archives.
-  writeFileSync(join(dir, 'source_patch_00.tre'), sourceTre.buf);
+  // A source launch requires the pinned server archive.
+  assert.throws(() => buildCatalog(dir, 'source', allPins), { code: 'ENOENT' });
+  writeFileSync(join(dir, 'swgsource_3.0.tre'), sourceTre.buf);
   const sourceCatalog = buildCatalog(dir, 'source', allPins);
-  assert.deepEqual(sourceCatalog.files.map(f => f.name), ['sku0_client.toc', 'source_patch_00.tre']);
+  assert.deepEqual(sourceCatalog.files.map(f => f.name), ['sku0_client.toc', 'swgsource_3.0.tre']);
 
   // A list for the historical start never has separate files.
-  for (const bad of [[], [{ ...ownFiles[0], id: hexId(0x4000) }]]) {
+  for (const bad of [[], ...ownFiles.map(row => [{ ...row, id: hexId(0x4000) }])]) {
     const mod = makeMemory64Runtime(0x1_0000_0080n, 296, { expectedStaging: 296 });
     assert.throws(() => bindArchives(mod, { version: 1, edition: 'historical', files: histManifest.files, playerFiles: bad }), /invalid game file list/);
     assert.deepEqual(mod.mallocSizes, []);

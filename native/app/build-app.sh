@@ -8,17 +8,19 @@
 set -eo pipefail
 EMSDK_QUIET=1 source "${EMSDK:-$HOME/emsdk}/emsdk_env.sh"
 source ${SWG_PORT_ROOT}/flags.sh
-W=${SWG_LAB}/evidence/akhd-stack/pass44/wasm
 SET=$(readlink -f $M/build/current || true)
-T=${TERRAIN_SET:-$W/terrain/build/sets/20261221-070504}   # Codex graphics set 070504 (4K leak fix; never older sets)
+T=${TERRAIN_SET:-}
 OUT=$M/app/build/app; WEB=$M/app/web
 FFP=$M/third_party/prefix-ffmpeg8; MAXMEM=4GB; W64LINK=""
 # wasm64 (SWG_WASM64=1; Memory64): the build/current64 set, FFmpeg prefix-ffmpeg8-w64, outputs app/build64/app and
-# app/web64. Graphics: TERRAIN_SET=<Codex's wasm64 set> (and HELPER_LIBS), or GRAPHICS_STUB=<archive> to link the
+# app/web64. Graphics: TERRAIN_SET=<build-graphics-set.sh output> (and HELPER_LIBS), or GRAPHICS_STUB=<archive> to link the
 # link-only stub (not runnable for graphics). The heap limit is Chrome's Memory64 maximum (16 GiB), not 4 GiB.
 # SIGNATURE_CONVERSIONS: the page/boot code calls these exports with Number pointers, as on wasm32.
 if [ "${SWG_WASM64:-0}" = 1 ]; then
-  [ -n "${GRAPHICS_STUB:-}" ] || [ -n "${TERRAIN_SET:-}" ] || { echo "build-app: stopped: no graphics set; set TERRAIN_SET to a folder with clientGraphics.a, clientTerrain.a, sharedTerrain.a, clientTextureRenderer.a, clientParticle.a, screen1/libswg_webgl.a and shader1/libswg_shader.a (or HELPER_LIBS for the last two), or GRAPHICS_STUB=<archive> to link a client that does not draw; the public repository cannot build that set yet, because graphics/webgl needs files that are withheld (see HELD.md)" >&2; exit 2; }
+  [ -n "${GRAPHICS_STUB:-}" ] || [ -n "${TERRAIN_SET:-}" ] || {
+    echo "build-app: stopped: no graphics set. Run npm run build:classic, or set TERRAIN_SET to the output of build-graphics-set.sh." >&2
+    exit 2
+  }
   [ -d "${SWG_SET:-$M/build/current64}" ] || { echo "build-app: stopped: no published archive set (${SWG_SET:-build/current64}); run build-all.sh first" >&2; exit 2; }
   SET=$(readlink -f ${SWG_SET:-$M/build/current64}); OUT=${SWG_APP_OUT:-$M/app/build64/app}; WEB=${SWG_APP_WEB:-$M/app/web64}   # SWG_SET=<sets64 dir>: link a given set (with its tree as SWG_SRC_TREE)
   FFP=$M/third_party/prefix-ffmpeg8-w64; MAXMEM=16GB
@@ -31,7 +33,7 @@ A=$R/game/client/application/SwgClient
 AI=$(cd $A/build/win32 && for d in $(cat includePaths.rsp); do p=$(realpath -m $d); [[ $p == */src/win32 ]] && p=${p%win32}linux; [[ $p == *stlport* ]] && continue; [ -d $p ] && echo -n "-I$p "; done; true)
 APPINC="-I$M/app/include $AI -I$A/src/shared -I$A/src/win32 -I$R/nextgen"
 
-srcs="$A/src/win32/WinMain.cpp $A/src/win32/ClientMain.cpp $A/src/win32/FirstSwgClient.cpp $R/nextgen/NextGenConfig/NextGenConfig.cpp"
+srcs="$A/src/win32/WinMain.cpp $A/src/win32/ClientMain.cpp $A/src/win32/FirstSwgClient.cpp"
 srcs="$srcs $M/app/src/WinMainStartup.cpp"
 [ -f $R/wasm/glue/SwgGlueNumbers.cpp ] && srcs="$srcs $R/wasm/glue/SwgGlueNumbers.cpp"   # plain numbers instead of BigInts for the busiest calls
 # Everything else comes from the published set. clientDirectInput is taken
@@ -68,7 +70,7 @@ libs="$SET/*.a $DI_LIB $GFX_LIBS \
 # Native SwgClient has no /STACK: 1 MiB for the main thread (STACK_SIZE is the proxied
 # main's stack) and for CreateThread(0) threads. Threads the client starts: proxied main,
 # File (FileStreamerThread), AsynchronousLoader, Clock recalibration, miniaudio's job
-# thread(s); ffmpeg keeps thread_count 1. Pool 8 prewarms them; the pool is not strict,
+# thread(s); ffmpeg keeps thread_count 1. The pool prewarms them; the pool is not strict,
 # so any further thread still gets a worker (never a failed pthread_create).
 # Audio: clientAudio's GameAudio renders through an AudioWorklet (Web Audio exists only on the browser main thread,
 # and main runs on a pthread); -sAUDIO_WORKLET/-sWASM_WORKERS add the worklet runtime (NOTES-audio.md).

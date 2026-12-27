@@ -125,7 +125,7 @@ function makeMockDoc() {
       removeEventListener: () => {},
     };
   };
-  for (const id of ['status', 'canvas', 'draw', 'graphics', 'terrain-current', 'terrain-hd', 'materials-hd', 'graphics-note']) {
+  for (const id of ['status', 'canvas', 'draw']) {
     elements.set(id, makeEl(id));
   }
   return {
@@ -263,7 +263,7 @@ test('F5-724: stock.mjs has zero stateful regexes and stays linear on adversaria
   assert.deepEqual(stateful, [], `stock.mjs must have zero /g or /y regexes, found: ${stateful.join(', ')}`);
 
   const l1 = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff);
-  const dirty = l1('[NextGen]\nsearchPath=foo\n');
+  const dirty = l1('[UnknownGroup]\nsearchPath=foo\n');
   assert.equal(stock.mapStockRestore('client.cfg\u200b.\xef\xbb\xbf.\xc2\xa0.\xe2\x80\x8b.', dirty).length, 0);
   // Leading dot is not a trailing-dot alias for client.cfg.
   assert.deepEqual(stock.mapStockRestore('\u200b.\xef\xbb\xbf.client.cfg.\u200b.', dirty), dirty);
@@ -274,7 +274,7 @@ test('F5-724: stock.mjs has zero stateful regexes and stays linear on adversaria
     () => stock.filterStockConfig('client.cfg', 'a="' + '\\"'.repeat(20_000) + '"\n'),
     () => stock.filterStockConfig('client.cfg', 'a="' + '\u200b\\"'.repeat(15_000) + '"\n'),
     () => stock.filterStockConfig('client.cfg', 'a="x"' + ' '.repeat(100_000) + '&\n'),
-    () => stock.filterStockConfig('client.cfg', '//' + '\u200b'.repeat(100_000) + '[NextGen]\n'),
+    () => stock.filterStockConfig('client.cfg', '//' + '\u200b'.repeat(100_000) + '[UnknownGroup]\n'),
     () => stock.filterStockConfig('client.cfg', 'searchPath' + '.\u200b'.repeat(50_000) + '=1\n'),
     () => stock.filterStockConfig('client.cfg', '.include "options.cfg"' + ' '.repeat(100_000) + '#x\n'),
     () => stock.filterStockConfig('client.cfg', 'a=1\r\n'.repeat(25_000)),
@@ -331,7 +331,7 @@ test('F5-724: boot.mjs preserves silent superseded null return and fast max-cata
   assert.equal(doc2._elements.get('status').textContent, statusAfterSecond);
   assert.deepEqual(globalThis.__swgBootTelemetry, telemetryAfterSecond);
 
-  // Max-capacity bindArchives (512 tre + 1024 player files) stays fast and always frees staging buffer.
+  // A full catalog of 512 archives and the retail lighting file frees its staging buffer.
   let freed = 0;
   let added = 0;
   const mockMod = {
@@ -351,17 +351,13 @@ test('F5-724: boot.mjs preserves silent superseded null return and fast max-cata
       bytes: 1024,
       priority: i < 100 ? i : null,
     })),
-    playerFiles: Array.from({ length: 1024 }, (_, i) => ({
-      name: `texture/tex_${String(i).padStart(4, '0')}.dds`,
-      id: (i + 10000).toString(16).padStart(32, '0'),
-      bytes: 128,
-    })),
+    playerFiles: [{ name: 'defaultLights.iff', id: 'f'.repeat(32), bytes: 24 }],
   };
   const t0 = performance.now();
   const mounts = bootMod.bindArchives(mockMod, catalog);
   const dt = performance.now() - t0;
   assert.equal(mounts.length, 100);
-  assert.equal(added, 1536);
+  assert.equal(added, 513);
   assert.equal(freed, 1);
   assert.ok(dt < 500, `bindArchives max catalog took ${dt.toFixed(1)} ms`);
 

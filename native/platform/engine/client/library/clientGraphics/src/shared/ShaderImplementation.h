@@ -37,7 +37,6 @@ public:
 
 // ======================================================================
 
-#include "sharedFile/FileEdition.h"
 #include <string>
 
 class ShaderImplementation
@@ -52,13 +51,6 @@ public:
 
 	static void install();
 	static void remove();
-
-	// The player switches. A program is made with the settings of its edition, so all are made again, one per call;
-	// then the pairs of programs that the effects keep. False: that was the last one.
-	static int  changeEdition(FileEdition::Type edition);
-	static bool makeNextAgain();
-	static void stopMakingAgain();
-	static void listOthers(FileEdition::Type edition, std::vector<std::string> &names);
 
 public:
 
@@ -143,8 +135,6 @@ private:
 	bool                                        m_castsShadows;
 	bool                                        m_isCollidable;
 	std::vector<Tag>                            m_optionTags;
-	ShaderImplementation                       *m_previous;   // in the list of all
-	ShaderImplementation                       *m_next;
 };
 
 // ======================================================================
@@ -682,7 +672,6 @@ private:
 
 	void load(Iff &iff);
 	void load_0000(Iff &iff);
-	void makeAgain();
 
 private:
 

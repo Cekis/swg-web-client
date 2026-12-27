@@ -117,7 +117,7 @@ test('exported cfg lists and launch-arg constants remain canonical and unmutated
   const argsSnapshot = [...NATIVE_ARGS];
 
   assert.deepEqual(stockSnapshot, ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg']);
-  assert.deepEqual(cfgSnapshot, [...stockSnapshot, 'custom.cfg', 'remaster_gfx.cfg']);
+  assert.deepEqual(cfgSnapshot, [...stockSnapshot, 'custom.cfg']);
   assert.equal(new Set(cfgSnapshot).size, cfgSnapshot.length);
   assert.equal(cfgSnapshot.includes('historical.cfg'), false);
   for (const name of cfgSnapshot) {
@@ -205,12 +205,12 @@ test('exact MAX_CFG (1048576 B) vs MAX_CFG + 1 (1048577 B) boundary on every sto
     }
   });
 
-  await t.test('oversized custom.cfg and remaster_gfx.cfg in historical edition are skipped cleanly', async t2 => {
+  await t.test('oversized custom.cfg and unlisted.cfg in historical edition are skipped cleanly', async t2 => {
     const ws = makeWorkspace(t2);
     writeFileSync(join(ws.gameDir, 'client.cfg'), '; stock\n');
     const pad = ';'.repeat(MAX_CFG_BYTES);
     writeFileSync(join(ws.gameDir, 'custom.cfg'), `[ClientGraphics]\nscreenWidth=2560\n${pad}\n`);
-    writeFileSync(join(ws.gameDir, 'remaster_gfx.cfg'), `[ClientGraphics]\nscreenHeight=1440\n${pad}\n`);
+    writeFileSync(join(ws.gameDir, 'unlisted.cfg'), `[ClientGraphics]\nscreenHeight=1440\n${pad}\n`);
     const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'historical' });
     const cfg = (await h.getJson('config.json')).json;
     assert.deepEqual(cfg.cfgs, ['client.cfg', 'historical.cfg']);
@@ -256,18 +256,18 @@ test('symlinked cfg rejection covers every stock cfg name and blocks display-ove
     }
   }
 
-  // Symlinked custom.cfg / remaster_gfx.cfg in historical edition must not inject display settings into historical.cfg.
+  // Symlinked custom.cfg / unlisted.cfg in historical edition must not inject display settings into historical.cfg.
   resetDir(ws.gameDir);
   writeFileSync(join(ws.gameDir, 'client.cfg'), '; stock\n');
   symlinkSync(external, join(ws.gameDir, 'custom.cfg'));
-  symlinkSync(external, join(ws.gameDir, 'remaster_gfx.cfg'));
+  symlinkSync(external, join(ws.gameDir, 'unlisted.cfg'));
   const hist = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: 'historical' });
   const cfg = (await hist.getJson('config.json')).json;
   const histBody = (await hist.request('cfg/historical.cfg', { 'X-SWG-Boot': cfg.bootId })).body;
   assert.equal(histBody.includes('3840'), false);
   assert.equal(histBody.includes('2160'), false);
   assert.equal(cfg.cfgs.includes('custom.cfg'), false);
-  assert.equal(cfg.cfgs.includes('remaster_gfx.cfg'), false);
+  assert.equal(cfg.cfgs.includes('unlisted.cfg'), false);
 });
 
 test('/native/cfg/<name> MIME, isolation headers, Range (206 & EOF clamp vs 416), and zero-byte behavior', async t => {
@@ -409,10 +409,10 @@ test('/native/cfg/<name> rejects unknown, mixed-case, traversal, and encoded pat
     'cfg/Options.cfg',
     'cfg/User.cfg',
     'cfg/Custom.cfg',
-    'cfg/Remaster_Gfx.cfg',
-    'cfg/Nextgen.cfg',
-    'cfg/NextGen.cfg',
-    'cfg/NEXTGEN.CFG',
+    'cfg/Unlisted.cfg',
+    'cfg/Alternate.cfg',
+    'cfg/AlterNate.cfg',
+    'cfg/ALTERNATE.CFG',
     'cfg/Historical.cfg',
     // Traversal, separators, encoding, null-byte attempts
     'cfg/../config.json',
@@ -468,7 +468,7 @@ test('config.json args determinism, creation-order invariance, and X-SWG-Boot sn
   // Editing stock or added settings rotates bootId but preserves exact args.
   writeFileSync(join(dirA, 'client.cfg'), '; updated client\n');
   writeFileSync(join(dirA, 'custom.cfg'), '; updated custom\n');
-  writeFileSync(join(dirA, 'remaster_gfx.cfg'), '; updated remaster\n');
+  writeFileSync(join(dirA, 'unlisted.cfg'), '; updated external\n');
   // Old bootId still reads frozen snapshot until config.json commits the new snapshot.
   const frozen = await hA.request('cfg/client.cfg', { 'X-SWG-Boot': cfgA1.json.bootId });
   assert.equal(frozen.status, 200);

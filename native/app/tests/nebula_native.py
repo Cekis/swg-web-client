@@ -3,7 +3,7 @@
 import os
 import struct,pefile,math
 from unicorn import *; from unicorn.x86_const import *
-EXE=os.path.expandvars('${SWG_LAB}/evidence/akhd-audio-20261219/SwgClient_r.exe')
+EXE=os.environ['SWG_REFERENCE_EXE']  # x64 reference executable matching the addresses below
 pe=pefile.PE(EXE,fast_load=True); base=pe.OPTIONAL_HEADER.ImageBase; img=pe.get_memory_mapped_image()
 mu=Uc(UC_ARCH_X86,UC_MODE_64); mu.mem_map(base,(max(len(img),pe.OPTIONAL_HEADER.SizeOfImage)+0xffff)&~0xffff); mu.mem_write(base,img)
 S=0x7000000; mu.mem_map(S,0x100000); G=0x6000000; mu.mem_map(G,0x10000); f=lambda v: struct.pack('<f',v)

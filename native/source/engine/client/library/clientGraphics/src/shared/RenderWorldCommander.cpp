@@ -164,41 +164,8 @@ RenderWorldCommander::RenderWorldCommander()
 
 // ----------------------------------------------------------------------
 
-extern bool akhdReflectingWater;
-// Sorting a primitive into a rejected phase happens after render() has
-// changed skinning, detail, particle or attachment state. Reject these
-// appearances before callbacks. Apply the same rule to their attachments.
-namespace
-{
-    bool akhdMirrorMutableAppearance(Appearance const *a)
-    {
-        return a && (a->asSkeletalAppearance2() || a->asParticleEffectAppearance() ||
-                     a->asSwooshAppearance() || a->asLightningAppearance());
-    }
-
-    bool akhdMirrorExclude(Appearance const *a, Object const *owner)
-    {
-        if (akhdMirrorMutableAppearance(a))
-            return true;
-        unsigned depth = 0;
-        while (owner)
-        {
-            if (++depth > 32)
-                return true;
-            Appearance const *const parent = owner->getAppearance();
-            if (parent != a && akhdMirrorMutableAppearance(parent))
-                return true;
-            owner = owner->getAttachedTo();
-        }
-        return false;
-    }
-}
-
 void RenderWorldCommander::command(DPVS::Commander::Command c)
 {
-    // Mirror visibility may neither advance detail transitions nor mark gameplay visibility.
-    if (akhdReflectingWater && c == INSTANCE_IMMEDIATE_REPORT)
-        return;
 	switch (c)
 	{
 #ifdef _DEBUG
@@ -238,7 +205,7 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 				NP_PROFILER_AUTO_BLOCK_DEFINE("RenderWorldCommander::cellImmediateReport");
 
 				const CellProperty *cell = static_cast<const CellProperty *>(getCell()->getUserPointer());
-				if (!akhdReflectingWater) RenderWorld::cellVisible(cell);
+				RenderWorld::cellVisible(cell);
 				cell->callPreVisibilityTraversalRenderHookFunctions();
 		} break;
 
@@ -263,11 +230,8 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 			ms_numberOfPortalsCrossed = 0;
 #endif
 
-			if (!akhdReflectingWater)
-			{
-				ms_renderedIds.clear();
-				ms_renderedInvalidId = false;
-			}
+			ms_renderedIds.clear();
+			ms_renderedInvalidId = false;
 
 			ShaderPrimitiveSorter::pushCell(*ms_cameraCell);
 		} break;
@@ -387,7 +351,7 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 				// portal appearances don't have objects
 				if (ourObject)
 				{
-					if (!akhdReflectingWater) rememberRendered(ourObject->getNetworkId());
+					rememberRendered(ourObject->getNetworkId());
 
 #if COMMANDER_USE_DPVS_TRANSFORMS
 					if (m_useDpvsTransform)
@@ -416,7 +380,7 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 #endif
 
 				// inform the appearance it was visible this frame
-				if (!akhdReflectingWater) ourAppearance->setRenderedThisFrame();
+				ourAppearance->setRenderedThisFrame();
 
 #if PRODUCTION == 0
 				if (ms_profileInstanceImmediateReport)
@@ -450,7 +414,7 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 					SceneChange::takeOver(ourObject->getAppearance()->getSceneId());
 
 				// @todo if this object had a write shape, it can incorrectly occlude things behind it
-				if (!ourObject->isActive() || (akhdReflectingWater && akhdMirrorExclude(ourAppearance, ourObject)))
+				if (!ourObject->isActive())
 				{
 #if PRODUCTION == 0
 					if (ms_profileInstanceVisible)
@@ -463,7 +427,7 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 				++ms_numberOfVisibleObjects;
 #endif
 
-				if (!akhdReflectingWater) rememberRendered(ourObject->getNetworkId());
+				rememberRendered(ourObject->getNetworkId());
 
 #if COMMANDER_USE_DPVS_TRANSFORMS
 				if (ms_useDpvsTransform)
@@ -505,7 +469,7 @@ void RenderWorldCommander::command(DPVS::Commander::Command c)
 #endif
 
 				// inform the appearance it was visible this frame
-				if (!akhdReflectingWater) ourAppearance->setRenderedThisFrame();
+				ourAppearance->setRenderedThisFrame();
 
 #if PRODUCTION == 0
 				if (typeName)

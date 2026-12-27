@@ -16,7 +16,7 @@ globalThis.SWG_TEST_BOOT_WITHOUT_ARCHIVES = true;
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const VALID_HEX32 = 'a'.repeat(32);
 const HIST_NS = 'swg-v1-historical-0123456789ab';
-const HD_NS = 'swg-v1-hd-0123456789ab';
+const SOURCE_NS = 'swg-v1-source-0123456789ab';
 
 const toLatin1Bytes = s => Uint8Array.from(s, ch => ch.charCodeAt(0) & 0xff);
 const fromLatin1Bytes = b => {
@@ -41,8 +41,8 @@ function makeLaunch(edition = 'historical', overrides = {}) {
     ready: true,
     bootId: source ? 'b'.repeat(32) : 'a'.repeat(32),
     edition,
-    profileNamespace: source ? HD_NS : HIST_NS,
-    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
+    profileNamespace: source ? SOURCE_NS : HIST_NS,
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'options.cfg'] : ['client.cfg'],
     args: ['--'],
     entry: 'f5743-client.mjs',
     present: 'canvas',
@@ -106,49 +106,14 @@ function makeDom(hash = '') {
       },
     },
   };
-  const mkBtn = id => ({ id, onclick: null, disabled: false });
-  const closeListeners = new Set();
-  const panel = {
-    id: 'graphics',
-    returnValue: '',
-    showCalls: 0,
-    closeCalls: 0,
-    addEventListener(type, fn) {
-      if (type === 'close') closeListeners.add(fn);
-    },
-    removeEventListener(type, fn) {
-      if (type === 'close') closeListeners.delete(fn);
-    },
-    get closeListenerCount() {
-      return closeListeners.size;
-    },
-    showModal() {
-      this.showCalls++;
-    },
-    close(val) {
-      this.closeCalls++;
-      this.returnValue = val;
-      for (const fn of [...closeListeners]) {
-        closeListeners.delete(fn);
-        fn();
-      }
-    },
-  };
   const els = {
     status,
     canvas: { id: 'canvas', focus() {} },
     draw: { id: 'draw', hidden: false },
-    graphics: panel,
-    'graphics-note': { id: 'graphics-note', textContent: '' },
-    'terrain-current': mkBtn('terrain-current'),
-    'terrain-hd': mkBtn('terrain-hd'),
-    'materials-hd': mkBtn('materials-hd'),
   };
   return {
     status,
     classes,
-    panel,
-    els,
     doc: {
       title: 'SWG native client',
       location: { hash },
@@ -187,28 +152,23 @@ test('F5-743 STOCK: bidi/format invisibles, quote-interleaved keys, single-quote
     '\xe2\x81\xa1', '\xe2\x81\xa4',
     '\xe2\x81\xa6', '\xe2\x81\xa9',
   ];
-  const dirtyCfg = toLatin1Bytes('[NextGen]\nwaterMirror=1\n');
+  const dirtyCfg = toLatin1Bytes('[UnknownGroup]\nscreenHeight=2160\n');
 
   for (const ch of bidiAndFormat) {
     const cases = [
-      ['options.cfg', `${ch}[NextGen]\nanisotropyLevel=16\n`],
-      ['options.cfg', `[Next${ch}Gen]\nanisotropyLevel=16\n`],
-      ['options.cfg', `[ClientGraphics/${ch}PostProcessing]\nenableHdr=1\n`],
-      ['user.cfg', `//${ch}[NextGen]\nwaterMirror=1\n`],
-      ['user.cfg', `// ${ch}[NextGen]\nwaterMirror=1\n`],
-      ['user.cfg', `[SharedFile]\nsearch${ch}Tree_00_9=bad.tre\n`],
-      ['user.cfg', `[SharedFile]\n"${ch}"searchTree_00_9=bad.tre\n`],
-      ['user.cfg', `[ClientGame]\npath="${ch}../secret"\n`],
-      ['user.cfg', `[ClientGame]\npath='${ch}../secret'\n`],
+      ['options.cfg', `${ch}[UnknownGroup]\nscreenWidth=3840\n`],
+      ['options.cfg', `[Unknown${ch}Group]\nscreenWidth=3840\n`],
+      ['options.cfg', `[ClientGraphics/${ch}PostProcessing]\nwindowed=1\n`],
+      ['user.cfg', `//${ch}[UnknownGroup]\nscreenHeight=2160\n`],
+      ['user.cfg', `// ${ch}[UnknownGroup]\nscreenHeight=2160\n`],
+      ['user.cfg', `[SharedFile]\nsearch${ch}Tree_00_9=bad.tre\n`, '[SharedFile]\n'],
+      ['user.cfg', `[SharedFile]\n"${ch}"searchTree_00_9=bad.tre\n`, '[SharedFile]\n'],
+      ['user.cfg', `[ClientGame]\npath="${ch}../secret"\n`, '[ClientGame]\n'],
+      ['user.cfg', `[ClientGame]\npath='${ch}../secret'\n`, '[ClientGame]\n'],
       ['client.cfg', `${ch}.include "custom.cfg"\n`],
     ];
-    for (const [file, input] of cases) {
-      const out = filterStockConfig(file, input);
-      assert.doesNotMatch(
-        out,
-        /NextGen|anisotropyLevel|PostProcessing|enableHdr|waterMirror|search.*Tree|bad\.tre|secret|custom\.cfg/i,
-        `${file} leaked for ${JSON.stringify(input)} => ${JSON.stringify(out)}`,
-      );
+    for (const [file, input, expected = ''] of cases) {
+      assert.equal(filterStockConfig(file, input), expected, `${file} filtering ${JSON.stringify(input)}`);
     }
 
     // mapStockRestore must also block root startup aliases carrying bidi/format/trailing dots.
@@ -255,7 +215,7 @@ test('F5-743 STOCK: bidi/format invisibles, quote-interleaved keys, single-quote
 });
 
 test('F5-743 STOCK-PERF: 50k adversarial inputs stay linear and deterministic fuzz enforces idempotence', () => {
-  const dirty = toLatin1Bytes('[NextGen]\nsecret=1\n');
+  const dirty = toLatin1Bytes('[UnknownGroup]\nsecret=1\n');
   const cases = [
     ['50k spaces + a', ' '.repeat(50_000) + 'a', 'filter'],
     ['50k zwsp + a', '\u200b'.repeat(50_000) + 'a', 'filter'],
@@ -270,7 +230,7 @@ test('F5-743 STOCK-PERF: 50k adversarial inputs stay linear and deterministic fu
     ['50k ClientGraphics spaces', '[ClientGraphics' + ' '.repeat(50_000) + '/PostProcessing]', 'filter'],
     ['50k spaces before &', 'a="x"' + ' '.repeat(50_000) + '&', 'filter'],
     ['50k unclosed [', '['.repeat(50_000), 'filter'],
-    ['50k nested //', '//'.repeat(25_000) + '[NextGen]', 'filter'],
+    ['50k nested //', '//'.repeat(25_000) + '[UnknownGroup]', 'filter'],
     ['50k mapStockRestore dots', '.'.repeat(50_000), 'restore'],
     ['50k mapStockRestore bidi+dots', 'client.cfg' + '.\u200e'.repeat(25_000), 'restore'],
     ['50k mapStockRestore segs', 'a/'.repeat(25_000) + 'client.cfg', 'restore'],
@@ -332,10 +292,10 @@ test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, screenSnapshot, 
     null,
     Object.create(null),
     { ...base, edition: '__proto__' },
-    { ...base, edition: 'hd' },
+    { ...base, edition: 'unknown' },
     { ...base, bootId: VALID_HEX32 + '\x00' },
     { ...base, bootId: 'A'.repeat(32) },
-    { ...base, profileNamespace: HD_NS + '\x00' },
+    { ...base, profileNamespace: SOURCE_NS + '\x00' },
     { ...base, profileNamespace: HIST_NS },
     { ...base, entry: 'a'.repeat(120) + '.mjs' },
     { ...base, entry: 'cli\x00ent.mjs' },
@@ -344,7 +304,7 @@ test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, screenSnapshot, 
     { ...base, cfgs: ['__proto__'] },
     { ...base, cfgs: ['client.cfg', 'client.cfg'] },
     { ...base, cfgs: sparseCfgs },
-    { ...base, args: ['--', '@custom.cfg', , '@remaster_gfx.cfg'] }, // eslint-disable-line no-sparse-arrays
+    { ...base, args: ['--', '@custom.cfg', , '@options.cfg'] }, // eslint-disable-line no-sparse-arrays
   ];
   for (const cfg of badConfigs) {
     assert.throws(() => checkLaunch(cfg), /Invalid native selection/);
@@ -364,6 +324,21 @@ test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, screenSnapshot, 
     };
   };
   const validFile = { name: 'sku0_client.toc', id: '1'.repeat(32), bytes: 64, priority: 0 };
+  const lights = { name: 'defaultLights.iff', id: '2'.repeat(32), bytes: 24 };
+  const catalog = { version: 1, edition: 'source', files: [validFile], playerFiles: [lights] };
+  const sourceMod = makeMod();
+  assert.deepEqual(bindArchives(sourceMod, catalog), [{ name: validFile.name, priority: 0 }]);
+  assert.deepEqual(sourceMod.state, { added: 2, freed: 1 });
+  const asset = { name: 'texture/any.dds', id: '3'.repeat(32), bytes: 128 };
+  const maxPath = 'x/'.concat('a'.repeat(253), '.dds');
+  const fullList = Array.from({ length: 3584 }, (_, i) => ({
+    name: i === 0 ? maxPath : 'texture/' + i + '.dds',
+    bytes: i === 0 ? 2147483647 : 1,
+    id: i.toString(16).padStart(32, '0'),
+  }));
+  const fullMod = makeMod(64n);
+  bindArchives(fullMod, { ...catalog, playerFiles: fullList });
+  assert.deepEqual(fullMod.state, { added: 3585, freed: 1 });
   for (const badCat of [
     null,
     { version: 2, edition: 'source', files: [validFile] },
@@ -374,11 +349,26 @@ test('F5-743 BOOT-PARSE: checkLaunch, sameLaunch, bindArchives, screenSnapshot, 
     { version: 1, edition: 'source', files: [{ name: '../evil.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }] },
     { version: 1, edition: 'source', files: [{ name: 'a\x00.tre', id: '1'.repeat(32), bytes: 64, priority: 0 }] },
     { version: 1, edition: 'source', files: [{ name: 'a.tre', id: '1'.repeat(32), bytes: 64, priority: 100 }] },
-    { version: 1, edition: 'source', files: [validFile], playerFiles: [{ name: 'defaultLights.iff', id: '2'.repeat(32), bytes: 25 }] },
-    { version: 1, edition: 'historical', files: [validFile], playerFiles: [{ name: 'defaultLights.iff', id: '2'.repeat(32), bytes: 24 }] },
-    { version: 1, edition: 'source', files: [validFile], playerFiles: [{ name: 'defaultLights.iff', id: '1'.repeat(32), bytes: 24 }] },
+    { ...catalog, playerFiles: [] },
+    { ...catalog, playerFiles: [...fullList, asset] },
+    { ...catalog, playerFiles: [null] },
+    { ...catalog, playerFiles: [lights, { ...asset, id: lights.id }] },
+    { ...catalog, playerFiles: [asset, { ...asset, id: lights.id }] },
+    { ...catalog, edition: 'historical', playerFiles: [asset] },
+    ...['any.dds', '/texture/any.dds', 'texture//any.dds', 'texture/../any.dds', 'texture/x..y.dds',
+      'texture/any.cfg', 'texture/any.exe', 'a' + maxPath].map(name => ({ ...catalog, playerFiles: [{ ...asset, name }] })),
+    ...[0, -1, 1.5, 2147483648, '1'].map(bytes => ({ ...catalog, playerFiles: [{ ...asset, bytes }] })),
+    { ...catalog, playerFiles: [{ ...lights, bytes: 23 }] },
+    { ...catalog, playerFiles: [{ ...lights, bytes: 25 }] },
+    { ...catalog, playerFiles: [{ ...lights, name: 'other.iff' }] },
+    { ...catalog, playerFiles: [{ ...lights, name: 'defaultlights.iff' }] },
+    { ...catalog, playerFiles: [lights, { ...lights, id: '3'.repeat(32) }] },
+    { ...catalog, edition: 'historical' },
+    { ...catalog, playerFiles: [{ ...lights, id: validFile.id }] },
   ]) {
-    assert.throws(() => bindArchives(makeMod(), badCat));
+    const badMod = makeMod();
+    assert.throws(() => bindArchives(badMod, badCat));
+    assert.deepEqual(badMod.state, { added: 0, freed: 0 });
   }
   for (const badPtr of [NaN, Infinity, -1, -1n, 0, 0n, 1.5, '64', BigInt(Number.MAX_SAFE_INTEGER) + 2n]) {
     const mod = makeMod(badPtr);
@@ -494,8 +484,11 @@ test('F5-743 BOOT-ISOLATION: source -> Historical -> source switch isolates moun
     headers: { 'content-type': 'application/json' },
   }));
   await boot(dom.doc);
-  assert.equal(state.attaches[0].o.namespace, HD_NS);
+  assert.equal(state.attaches[0].o.namespace, SOURCE_NS);
   assert.equal(state.attaches[0].o.mapRestoredFile, undefined);
+  assert.equal(state.attaches[0].o.ignoreRootConfigs, true);
+  assert.deepEqual(Object.keys(state.attaches[0].o.inputs), sourceCfg1.cfgs);
+  assert.deepEqual(state.runs[0].files, ['/swg/client.cfg', '/swg/custom.cfg', '/swg/options.cfg']);
   assert.equal(globalThis.__swgScreenSnapshot()?.id, 1);
 
   // 2. Switch to Historical: Historical namespace + mapStockRestore applied, no other cfg leaks.
@@ -508,23 +501,25 @@ test('F5-743 BOOT-ISOLATION: source -> Historical -> source switch isolates moun
   await boot(dom.doc);
   assert.equal(state.attaches[1].o.namespace, HIST_NS);
   assert.equal(typeof state.attaches[1].o.mapRestoredFile, 'function');
-  assert.ok(state.attaches[1].o.ignoredRootNames.includes('custom.cfg'));
-  assert.ok(state.attaches[1].o.ignoredRootNames.includes('remaster_gfx.cfg'));
+  assert.equal(state.attaches[1].o.ignoreRootConfigs, true);
+  assert.deepEqual(Object.keys(state.attaches[1].o.inputs), histCfg.cfgs);
   assert.equal(globalThis.__swgScreenSnapshot(), null);
   assert.deepEqual(state.runs[1].files, ['/swg/client.cfg']);
 
-  // 3. Switch back with custom.cfg removed: ignoredRootNames keeps a saved one out.
-  const sourceCfg2 = makeLaunch('source', { entry, archives: true, present: 'draw', bootId: 'c'.repeat(32), cfgs: ['client.cfg', 'remaster_gfx.cfg'] });
+  // 3. Returning to source stages only the current selection, even after removing custom.cfg.
+  const sourceCfg2 = makeLaunch('source', { entry, archives: true, present: 'draw', bootId: 'c'.repeat(32), cfgs: ['client.cfg', 'options.cfg'] });
   handler = makeHandler(sourceCfg2, () => Response.json({
     version: 1,
     edition: 'source',
     files: [{ name: 'sku0_client.toc', id: '1'.repeat(32), bytes: 64, priority: 0 }],
   }));
   await boot(dom.doc);
-  assert.equal(state.attaches[2].o.namespace, HD_NS);
+  assert.equal(state.attaches[2].o.namespace, SOURCE_NS);
   assert.equal(state.attaches[2].o.mapRestoredFile, undefined);
-  assert.ok(state.attaches[2].o.ignoredRootNames.includes('custom.cfg'));
-  assert.equal(state.attaches[2].o.ignoredRootNames.includes('remaster_gfx.cfg'), false);
+  assert.equal(state.attaches[2].o.ignoreRootConfigs, true);
+  assert.deepEqual(Object.keys(state.attaches[2].o.inputs), sourceCfg2.cfgs);
+  assert.deepEqual(state.runs[2].files, ['/swg/client.cfg', '/swg/options.cfg']);
+  assert.deepEqual(Object.keys(state.attaches[0].o.inputs), sourceCfg1.cfgs);
   assert.equal(globalThis.__swgScreenSnapshot()?.id, 3);
 
   // 4. Corrupt manifest / edition mismatch / empty manifest fail closed.
@@ -540,12 +535,13 @@ test('F5-743 BOOT-ISOLATION: source -> Historical -> source switch isolates moun
   handler = makeHandler(sourceCfg2, () => new Response('<html>oops</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
   await assert.rejects(() => boot(dom.doc), /Invalid native response/);
 
-  // Direct attachUserProfile check: different namespaces never share ignoredRootNames mutation.
+  // Direct profile attachment also excludes persisted root configs.
   const optsSeen = [];
   await attachUserProfile({
     SWGUSERFS: { async attach(o) { optsSeen.push(o); } },
   }, makeLaunch('historical', { entry }), {});
   assert.equal(optsSeen[0].namespace, HIST_NS);
+  assert.equal(optsSeen[0].ignoreRootConfigs, true);
   assert.equal(typeof optsSeen[0].mapRestoredFile, 'function');
 });
 

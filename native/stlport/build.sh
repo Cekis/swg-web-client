@@ -11,7 +11,7 @@ S=$M/stlport; O=$S/obj; LIB=$SWG_STLPORT_LIB
 mkdir -p $O $(dirname $LIB); rm -f $O/*.o $LIB
 objs=$(sed -n '/^RELEASE_OBJECTS_static=/,/^$/p' $S/src/common_macros.mak | grep -o '[a-z_0-9]*\.\$(OBJEXT)' | sed 's/\.\$(OBJEXT)//')
 export S O STLP WASMFLAGS
-printf '%s\n' $objs | xargs -P 8 -I{} sh -c '
+printf '%s\n' $objs | xargs -P "${JOBS:-8}" -I{} sh -c '
   if [ -f "$S/src/{}.cpp" ]; then f="$S/src/{}.cpp"; c="em++ -std=c++14"; else f="$S/src/{}.c"; c="emcc"; fi
   $c -O2 -DNDEBUG $WASMFLAGS -Wno-everything $STLP -I$S/src -c "$f" -o "$O/{}.o" 2> "$O/{}.err" || echo "FAIL {}"'
 [ -z "$(ls $O/*.err 2>/dev/null | xargs grep -l "error:")" ] || { echo "not archived: compile errors"; exit 1; }

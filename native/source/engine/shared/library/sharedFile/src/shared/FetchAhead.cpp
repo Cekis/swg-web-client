@@ -9,7 +9,6 @@
 
 #ifdef __EMSCRIPTEN__
 
-#include "sharedFile/FileEdition.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/Os.h"
@@ -37,7 +36,7 @@ namespace FetchAheadNamespace
 	int64                    ms_limit = 0;
 
 	std::string              ms_fetchName;
-	std::vector<std::string> ms_files;                         // edition digit and name
+	std::vector<std::string> ms_files;
 	size_t                   ms_next = 0;
 	int                      ms_pass = 0;
 	int                      ms_refusals = 0;
@@ -105,8 +104,9 @@ void FetchAheadNamespace::read(char const * const listName)
 		size_t const length = strcspn(line, "\r\n");
 		bool const whole = line[length] != '\0';
 		line[length] = '\0';
+		// Older startup lists prefix each name with a numeric record marker.
 		if (whole && length > 1 && length < 256 && (line[0] == '0' || line[0] == '1'))
-			ms_files.push_back(line);
+			ms_files.push_back(line + 1);
 	}
 	fclose(file);
 }
@@ -162,8 +162,7 @@ void FetchAhead::update()
 		}
 
 		std::string const &entry = ms_files[ms_next];
-		FileEdition::Scope const edition(static_cast<FileEdition::Type>(entry[0] - '0'));
-		if (TreeFile::prefetch(entry.c_str() + 1) < 0 && ++ms_refusals < cms_maximumRefusals)
+		if (TreeFile::prefetch(entry.c_str()) < 0 && ++ms_refusals < cms_maximumRefusals)
 			return; // enough is on its way
 		ms_refusals = 0;
 		++ms_next;
@@ -192,8 +191,7 @@ void FetchAhead::beginRecording(char const * const listName)
 void FetchAhead::note(char const * const fileName, int const storedBytes)
 {
 	Recorded recorded;
-	recorded.entry.assign(1, static_cast<char>('0' + FileEdition::getCurrent()));
-	recorded.entry += fileName;
+	recorded.entry = fileName;
 	// a larger file reaches into two blocks that hold nothing else of use; small neighbours share theirs
 	recorded.bytes = static_cast<int64>(storedBytes) + (storedBytes >= cms_blockBytes ? cms_blockBytes : 0);
 	int const reader = Os::isMainThread() ? 0 : 1;
@@ -244,7 +242,7 @@ void FetchAheadNamespace::write()
 				continue; // a smaller one may still fit
 			bytes += recorded[reader][i].bytes;
 			++files;
-			fprintf(file, "%s\n", recorded[reader][i].entry.c_str());
+			fprintf(file, "0%s\n", recorded[reader][i].entry.c_str());
 		}
 	}
 	fclose(file);

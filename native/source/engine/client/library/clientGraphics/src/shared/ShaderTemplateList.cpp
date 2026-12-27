@@ -12,7 +12,6 @@
 #include "clientGraphics/StaticShader.h"
 #include "sharedDebug/DataLint.h"
 #include "sharedFile/AsynchronousLoader.h"
-#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/CrashReportInformation.h"
@@ -29,7 +28,7 @@
 namespace ShaderTemplateListNamespace
 {
 	typedef std::map<Tag, ShaderTemplateList::CreationFunction>                   CreationFunctionMap;
-	typedef std::map<FileEditionKey, ShaderTemplate *>                            ShaderTemplateMap;
+	typedef std::map<CrcString const *, ShaderTemplate *, LessPointerComparator>                            ShaderTemplateMap;
 
 	bool                 ms_installed;
 	RecursiveMutex       ms_criticalSection;
@@ -593,56 +592,12 @@ void ShaderTemplateList::stopTracking(const ShaderTemplate *shaderTemplate)
 	const char *name = shaderTemplate->getName().getString();
 	if (name && *name)
 	{
-		ShaderTemplateMap::iterator it = FileEditionKey::find(ms_shaderTemplateMap, shaderTemplate->getName(), shaderTemplate);
+		ShaderTemplateMap::iterator it = ms_shaderTemplateMap.find(&shaderTemplate->getName());
 		DEBUG_FATAL(it == ms_shaderTemplateMap.end(), ("Could not find named shader template %s", name));
-		if (it != ms_shaderTemplateMap.end())
+		if (it != ms_shaderTemplateMap.end() && it->second == shaderTemplate)
 			ms_shaderTemplateMap.erase(it);
 	}
 
-	ms_criticalSection.leave();
-}
-
-// ----------------------------------------------------------------------
-
-namespace
-{
-	struct ChangeShaderTemplate
-	{
-		explicit ChangeShaderTemplate(FileEdition::Type const edition) : m_edition(edition) {}
-		bool operator()(CrcString const &name, ShaderTemplate *shaderTemplate) const
-		{
-			return FileEdition::compare(name.getString()) == FileEdition::Same && shaderTemplate->changeEdition(m_edition);
-		}
-		FileEdition::Type const m_edition;
-	};
-}
-
-int ShaderTemplateList::changeEdition(FileEdition::Type const edition)
-{
-	ms_criticalSection.enter();
-	ChangeShaderTemplate change(edition);
-	int const kept = FileEditionKey::changeAll(ms_shaderTemplateMap, edition, change);
-	ms_criticalSection.leave();
-	return kept;
-}
-
-// ----------------------------------------------------------------------
-
-bool ShaderTemplateList::hasEdition(ShaderTemplate const &shaderTemplate, FileEdition::Type const edition)
-{
-	ms_criticalSection.enter();
-	ShaderTemplateMap::iterator const i = FileEditionKey::find(ms_shaderTemplateMap, shaderTemplate.getName(), &shaderTemplate);
-	bool const has = i == ms_shaderTemplateMap.end() || i->first.getEdition() == edition;
-	ms_criticalSection.leave();
-	return has;
-}
-
-// ----------------------------------------------------------------------
-
-void ShaderTemplateList::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
-{
-	ms_criticalSection.enter();
-	FileEditionKey::listOthers(ms_shaderTemplateMap, edition, names);
 	ms_criticalSection.leave();
 }
 

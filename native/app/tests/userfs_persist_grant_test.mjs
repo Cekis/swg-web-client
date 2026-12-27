@@ -15,12 +15,13 @@ const check = (ok, what) => { ++checks; if (!ok) { ++fails; console.log('FAIL ' 
 let asks = 0;
 Object.defineProperty(globalThis, 'navigator', { value: { storage: { persist: async () => ++asks > 2 } }, configurable: true });
 const changes = [];
-const lib = { STORE: 'files', RETRY_MS: 20, PERSIST_MS: 30, onPersistChange: g => changes.push(g) };
+const Module = {};  // schedule() registers a hidden-page tick on the Emscripten module.
+const lib = { mounts: [], STORE: 'files', RETRY_MS: 20, PERSIST_MS: 30, onPersistChange: g => changes.push(g) };
 for (const name of ['supersede', 'queue', 'schedule', 'flushState', 'retryDelay', 'askPersist']) {
   const m = method(name);
   if (!m) continue;
   const AsyncFunction = (async () => {}).constructor;
-  lib[name] = new Function('SWGUSERFS', 'FS', 'MEMFS', 'err', `return ${m.async ? 'async ' : ''}function(${m.args}) {\n${m.body}\n};`)(lib, {}, {}, () => {});
+  lib[name] = new Function('SWGUSERFS', 'Module', 'FS', 'MEMFS', 'err', `return ${m.async ? 'async ' : ''}function(${m.args}) {\n${m.body}\n};`)(lib, Module, {}, {}, () => {});
 }
 const db = { transaction: () => { const tx = { error: null, commit() {}, objectStore: () => ({ delete() {}, put() {} }) }; setTimeout(() => tx.oncomplete(), 2); return tx; } };
 const st = { db, ops: [], timer: 0, flushing: null, keys: new Set(['a.cfg']), inputs: new Map(), tracking: true, checkpoint: new Map(), kept: new Map(), cpGen: 0, cpStored: 0, namespace: 't',

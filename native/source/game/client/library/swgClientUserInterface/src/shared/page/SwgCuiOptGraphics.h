@@ -10,13 +10,11 @@
 
 #include "swgClientUserInterface/SwgCuiOptBase.h"
 
-class UICheckbox;
-class UIComboBox;
 class UISliderbar;
 
 //======================================================================
 
-class SwgCuiOptGraphics : 
+class SwgCuiOptGraphics :
 public SwgCuiOptBase
 {
 public:
@@ -24,25 +22,9 @@ public:
 	~SwgCuiOptGraphics () {}
 
 	void                       performActivate ();
-	void                       performDeactivate ();
-	void                       update (float elapsed);
-	void                       queryWidgetValues ();
-	void                       resetDefaults (bool confirmed);
-	bool                       isRefreshingNextGen () const { return m_refreshingNextGen; }
 
 private:
 
-	enum
-	{
-		NextGenCheckboxCount = 14
-	};
-
-	void                       OnGenericSelectionChanged (UIWidget * context);
-	UIComboBox *               quickSelector ();
-	void                       refreshQuickPreset ();
-	void                       refreshNextGenWidgets ();
-	void                       refreshRemasterReadouts ();
-	void                       refreshHdFiles ();
 	void                       hideWithoutEffect ();
 
 	SwgCuiOptGraphics & operator=(const SwgCuiOptGraphics & rhs);
@@ -51,11 +33,6 @@ private:
 	UISliderbar * m_sliderBrightness;
 	UISliderbar * m_sliderContrast;
 	UISliderbar * m_sliderGamma;
-
-	UIComboBox *  m_comboNextGenPreset;
-	UICheckbox *  m_nextGenCheckboxes[NextGenCheckboxCount];
-	UISliderbar * m_sliderNextGenUiScale;
-	bool          m_refreshingNextGen;
 };
 
 //======================================================================

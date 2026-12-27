@@ -59,9 +59,9 @@ test('createBootTelemetry records stage durations, metadata, and totalMs with ex
   telemetry.setConfig({
     edition: 'source',
     present: 'draw',
-    cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
+    cfgs: ['client.cfg', 'custom.cfg', 'login.cfg'],
     bootId: 'f'.repeat(32),
-    profileNamespace: 'swg-v1-hd-abcdef012345',
+    profileNamespace: 'swg-v1-source-abcdef012345',
     udp: 'ws://127.0.0.1:41002/udp',
     entry: '/home/secret/SwgClient.mjs',
   });
@@ -112,7 +112,7 @@ test('createBootTelemetry allow-lists values and records zero host paths or toke
     present: secretToken,
     cfgs: 'not-an-array',
     bootId: secretToken,
-    profileNamespace: 'swg-v1-hd-' + secretToken.slice(0, 12),
+    profileNamespace: 'swg-v1-source-' + secretToken.slice(0, 12),
     folder: '/games/swg',
     udp: 'ws://127.0.0.1:41002/udp?token=' + secretToken,
   });
@@ -187,7 +187,7 @@ test('bindArchives reports Memory64 pointer mode and total sealed archive + loos
     version: 1,
     edition: 'source',
     files: [{ name: 'sku0_client.toc', id: 'a'.repeat(32), bytes: 72, priority: 0 }],
-    playerFiles: [{ name: 'texture/track.dds', id: 'b'.repeat(32), bytes: 128 }],
+    playerFiles: [{ name: 'defaultLights.iff', id: 'b'.repeat(32), bytes: 24 }],
   };
   const mounts = bindArchives(m, catalog, info => { reported = info; });
   assert.deepEqual(mounts, [{ name: 'sku0_client.toc', priority: 0 }]);
@@ -209,7 +209,7 @@ test('boot() publishes globalThis.__swgBootTelemetry with stage timings and zero
   globalThis.crossOriginIsolated = true;
 
   const bootId = 'c'.repeat(32);
-  const profileNamespace = 'swg-v1-hd-abcdef012345';
+  const profileNamespace = 'swg-v1-source-abcdef012345';
   const entry = 'boot-telemetry-fixture.mjs';
   const udp = 'ws://127.0.0.1:41002/udp';
   const archiveId = 'd'.repeat(32);
@@ -253,7 +253,7 @@ test('boot() publishes globalThis.__swgBootTelemetry with stage timings and zero
     edition: 'source',
     entry,
     present: 'draw',
-    cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
+    cfgs: ['client.cfg', 'custom.cfg', 'login.cfg'],
     args: ['--'],
     profileNamespace,
     udp,
@@ -263,7 +263,7 @@ test('boot() publishes globalThis.__swgBootTelemetry with stage timings and zero
     version: 1,
     edition: 'source',
     files: [{ name: 'sku0_client.toc', id: archiveId, bytes: 72, priority: 0 }],
-    playerFiles: [{ name: 'texture/panel.dds', id: looseId, bytes: 128 }],
+    playerFiles: [{ name: 'defaultLights.iff', id: looseId, bytes: 24 }],
   };
 
   t.mock.method(globalThis, 'fetch', async url => {
@@ -302,7 +302,7 @@ test('boot() publishes globalThis.__swgBootTelemetry with stage timings and zero
     archiveId,
     looseId,
     'sku0_client.toc',
-    'texture/panel.dds',
+    'defaultLights.iff',
     'client.cfg',
     'custom.cfg',
     '/home',

@@ -41,27 +41,12 @@ public:
 	virtual ~Direct3d9_PixelShaderProgramData();
 
 	IDirect3DPixelShader9 * getPixelShader() const;
-	unsigned terrainVariant44() const { return m_terrainVariant44; }
-	IDirect3DPixelShader9 * mirrorTerrain44(unsigned passes, unsigned mode) const
-	{
-		return passes == m_mirrorPasses44 ? (mode == 2u ? m_mirrorMask44 : m_mirrorTerrain44) : NULL;
-	}
-	IDirect3DPixelShader9 * getLedgeShader() const { return m_ledgeShader; }
-	IDirect3DPixelShader9 * getReliefShader() const { return m_reliefShader; }
-	IDirect3DPixelShader9 * getMasonryShader() const { return m_masonryShader; }
 	bool                    isShaderModel3() const;
 	uint32                  getShaderVersionToken() const;
 
 private:
 
 	IDirect3DPixelShader9 * m_pixelShader;
-	IDirect3DPixelShader9 * m_mirrorTerrain44;
-	IDirect3DPixelShader9 * m_mirrorMask44;
-	unsigned m_mirrorPasses44;
-	unsigned m_terrainVariant44;
-	IDirect3DPixelShader9 * m_masonryShader;
-	IDirect3DPixelShader9 * m_reliefShader;
-	IDirect3DPixelShader9 * m_ledgeShader;
 	uint32                  m_shaderVersionToken;
 	bool                    m_isShaderModel3;
 };

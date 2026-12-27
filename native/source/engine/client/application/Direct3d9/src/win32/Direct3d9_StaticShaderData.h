@@ -30,12 +30,6 @@ public:
 
 	static void install();
 	static void beginFrame();
-#if defined(VSPS) && !defined(FFP)
-	static bool wantsTerrainComposition44();
-	unsigned terrainRevision44() const { return m_completeTerrain44 ? m_terrainRevision44 : 0u; }
-	static Direct3d9_StaticShaderData const *terrainPass44(int count, int pass, IDirect3DPixelShader9 *&expected);
-	static bool mirrorPair44(unsigned count, unsigned mode, IDirect3DPixelShader9 *&expected, IDirect3DPixelShader9 *&alternative);
-#endif
 
 	explicit Direct3d9_StaticShaderData(const StaticShader &shader);
 	virtual ~Direct3d9_StaticShaderData();
@@ -104,10 +98,6 @@ private:
 
 	private:
 		bool                                            m_materialValid;
-#ifdef VSPS
-		unsigned char                                   m_leafIndex;
-		unsigned char                                   m_masonryIndex;
-#endif
 		bool                                            m_textureFactorValid;
 		bool                                            m_alphaTestReferenceValueValid;
 		bool                                            m_stencilReferenceValueValid;
@@ -141,9 +131,6 @@ private:
 		void construct(const StaticShader &shader, const ShaderImplementation::Pass &pass);
 		bool getTextureSortKey(int &value) const;
 		bool apply() const;
-#ifdef VSPS
-		unsigned char getMasonryIndex() const { return m_masonryIndex; }
-#endif
 
 	private:
 
@@ -179,11 +166,6 @@ private:
 
 	const ShaderImplementation *m_implementation;
 	Passes                      m_pass;
-#if defined(VSPS) && !defined(FFP)
-	bool completeTerrain44(StaticShader const &shader) const;
-	unsigned m_terrainRevision44;
-	bool m_completeTerrain44;
-#endif
 };
 
 // ======================================================================

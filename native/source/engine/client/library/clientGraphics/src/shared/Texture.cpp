@@ -12,7 +12,6 @@
 
 #include <string.h>
 #include <cstdio>
-#include "sharedFoundation/ConfigFile.h"
 #include "clientGraphics/Dds.h"
 #include "clientGraphics/Graphics.h"
 #include "clientGraphics/TextureFormatInfo.h"
@@ -25,8 +24,6 @@
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/MemoryBlockManager.h"
 #include "sharedFoundation/Production.h"
-
-int akhdStartupTextureTier();
 
 namespace DDS
 {
@@ -394,7 +391,7 @@ namespace TextureNamespace
 			return false;
 		if (format != TF_DXT1 && format != TF_DXT3 && format != TF_DXT5 && format != TF_BC5 && format != TF_ARGB_8888)
 			return false;
-		if (!swg_texture_demand_on(width, height) || !(isBudgetedFile(fileName) || !strncmp(fileName, "texture/pbr/", 12)))
+		if (!swg_texture_demand_on(width, height) || !isBudgetedFile(fileName))
 			return false;
 		TextureFormatInfo const &info = TextureFormatInfo::getInfo(format);
 		for (int i = 0; i < levels; ++i)
@@ -414,7 +411,7 @@ namespace TextureNamespace
 	}
 #endif
 
-	static int budgetMipCount(TextureFormat format, int width, int height, int levels, int tier,
+	static int budgetMipCount(TextureFormat format, int width, int height, int levels,
 	                          int payload, int &skipBytes)
 	{
 		skipBytes = 0;
@@ -428,7 +425,7 @@ namespace TextureNamespace
 			case TF_RGB_888: case TF_RGB_565: break;
 			default: return 0;
 		}
-		int const cap = 512 << (tier >= 0 && tier <= 3 ? tier : 2);
+		int const cap = 4096;
 		TextureFormatInfo const &info = TextureFormatInfo::getInfo(format);
 		int remaining = payload;
 		int discard = 0;
@@ -488,26 +485,6 @@ void Texture::loadSurface(TextureFormat format, CubeFace face, AbstractFile *fil
 
 				// if the file and surface pitches are the same, we can do this all in a single read
 				int surfacePitch = lockData.getPitch();
-				// Independent lab observation, never read back a write-only lock.
-				if (i == 0 && m_volume && width == 32 && height == 32 && depth == 32 &&
-					format == TF_ARGB_8888 && ConfigFile::getKeyBool("NextGen/PostProcessing", "sceneLutLayoutTrace", false))
-				{
-					static unsigned rows = 0;
-					char const * const name = getName();
-					if (rows < 16 && name && (!strcmp(name, "texture/ng_lut_aces_filmic.dds") || !strcmp(name, "texture/ng_lut_neutral.dds")))
-					{
-						++rows;
-						int const slice = lockData.getSlicePitch();
-						std::FILE * const report = std::fopen("lut-layout.tsv","a");
-						if (report)
-						{
-							std::fprintf(report,"%u\t%s\t%d\t%d\t%d\t%d\t%d\n",rows,name,
-								filePitch,fileHeight,surfacePitch,slice,
-								surfacePitch >= filePitch && slice == surfacePitch * fileHeight ? 1 : 0);
-							std::fclose(report);
-						}
-					}
-				}
 				if (filePitch == surfacePitch)
 				{
 					surfacePitch = filePitch *= fileHeight * fileSlices;
@@ -762,7 +739,7 @@ void Texture::load(const char * fileName)
 		int const length = fileInterface->length();
 		int skipBytes = 0;
 		int const discard = budgetMipCount(sourceFormat,m_width,m_height,m_mipmapLevelCount,
-		                                   akhdStartupTextureTier(),start >= 0 && length > start ? length-start : 0,skipBytes);
+		                                   start >= 0 && length > start ? length-start : 0,skipBytes);
 		if (discard > 0)
 		{
 			if (fileInterface->seek(AbstractFile::SeekCurrent,skipBytes) && fileInterface->tell() == start+skipBytes)

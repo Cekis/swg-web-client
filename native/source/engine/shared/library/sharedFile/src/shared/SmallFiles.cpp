@@ -9,7 +9,6 @@
 
 #ifdef __EMSCRIPTEN__
 
-#include "sharedFile/FileEdition.h"
 #include "sharedFile/OsFile.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedCompression/ZlibCompressor.h"
@@ -96,11 +95,10 @@ namespace SmallFilesNamespace
 	int             ms_numberOfTables;
 	int             ms_nextTable;
 
-	// Files that name others. Each is taken once per edition; two whose numbers are the same count as one.
+	// Track each file once by name hash.
 	struct Opened
 	{
 		Opened *           next;
-		FileEdition::Type  edition;
 		char               name[1];
 	};
 	int const       cms_opened = 16384;        // a power of two
@@ -242,8 +240,7 @@ void SmallFiles::opened(char const * const fileName)
 	if (!__atomic_load_n(&ms_namedLimit, __ATOMIC_RELAXED) || !isFollowed(fileName))
 		return;
 
-	FileEdition::Type const edition = FileEdition::getCurrent();
-	uint32 number = 2166136261u + static_cast<uint32>(edition);
+	uint32 number = 2166136261u;
 	for (char const *i = fileName; *i; ++i)
 		number = (number ^ static_cast<byte>(*i)) * 16777619u;
 	if (!number)
@@ -264,7 +261,6 @@ void SmallFiles::opened(char const * const fileName)
 				ms_known[at] = number;
 				++ms_numberOfKnown;
 				file->next = NULL;
-				file->edition = edition;
 				memcpy(file->name, fileName, length + 1);
 				wake = !ms_firstOpened;
 				if (wake)
@@ -656,7 +652,6 @@ void SmallFilesNamespace::addNamed(byte const * const data, int const length, ch
 
 void SmallFilesNamespace::readNames(Opened const &file)
 {
-	FileEdition::Scope const edition(file.edition);
 	byte *data = NULL;
 	int length = 0;
 	if (!SmallFiles::readFile(file.name, data, length))

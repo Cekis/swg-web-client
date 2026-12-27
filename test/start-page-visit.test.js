@@ -58,6 +58,6 @@ test('everything else from another site is still refused', async t => {
   await refused('GET', '/native/', { ...cross, host: 'play.example' });
   await refused('POST', '/native/', cross, 'x');
   await refused('HEAD', '/native/', cross);
-  for (const path of ['/native', '/native/boot.mjs', '/native/SwgClient.wasm', '/native/SwgClient.mjs', '/native/perf', '/native/hd-choice.json', '/native/x'])
+  for (const path of ['/native', '/native/boot.mjs', '/native/SwgClient.wasm', '/native/SwgClient.mjs', '/native/perf', '/native/extra-choice.json', '/native/x'])
     await refused('GET', path, cross);
 });

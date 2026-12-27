@@ -80,7 +80,7 @@ test('F5-726: VisualAssets.prepare handles corrupt/empty model payloads cleanly 
 });
 
 test('F5-726: previewScene and Scene.target guard missing triangles, unset pose, and non-array links/matrices', () => {
-  const mkAssets = (rooms, edition = 'hd') => ({
+  const mkAssets = (rooms, edition = 'extra') => ({
     edition,
     archiveReady: true,
     building: () => rooms,

@@ -1,11 +1,5 @@
 #include "sharedFoundation/ConfigFile.h"
 #ifdef SWG_TRANSFER_PRESENT
-extern "C" void swg_material_calm(bool);
-extern "C" void swg_material_seamless(bool);
-extern "C" void swg_material_steady(bool);
-extern "C" void swg_material_families_rest(bool);
-extern "C" void swg_material_never_darker(bool);extern "C" void swg_ground_never_darker(bool);
-extern "C" void swg_material_families(bool);extern "C" void swg_program_room_relief(bool);extern "C" void swg_material_named_relief(bool);
 #include "PresentBridge.inc"
 #endif
 #ifndef SWG_CANVAS
@@ -49,15 +43,8 @@ void registration(Gl_api::CallbackFunction *p,Gl_api::CallbackFunction f,bool ad
 }
 static bool pendingLost=false,pendingRestored=false;
 static void contextLost(){
- keptLost();
  g.lost=true;g.scene=false;g.shader=nullptr;clearBuffers();g.target=nullptr;
-#ifdef SWG_GL07_RIVER
- River::release(true);
-#endif
-#ifdef SWG_CONTACT
- Contact::remove();
-#endif
- Primary::release(true);Gamma::release(true);gradeDrop(true);forgetResources();GlState::forget();Layouts::forget();dropPoses(true);callbacks(g.lostList);
+ Primary::release(true);Gamma::release(true);forgetResources();GlState::forget();Layouts::forget();dropPoses(true);callbacks(g.lostList);
 #ifdef SWG_TRANSFER_PRESENT
  gate.forget();
 #endif
@@ -158,7 +145,6 @@ void clear(bool c,uint32 color,bool depth,real z,bool st,uint32 stencil){
  if(g.scissor)glGetIntegerv(GL_SCISSOR_BOX,before);
  glEnable(GL_SCISSOR_TEST);glScissor(rect[0],rect[1],rect[2],rect[3]);
  glClear((c?GL_COLOR_BUFFER_BIT:0)|(depth?GL_DEPTH_BUFFER_BIT:0)|(st?GL_STENCIL_BUFFER_BIT:0));
- if(depth)++depthChanges;
  if(g.scissor)glScissor(before[0],before[1],before[2],before[3]);else glDisable(GL_SCISSOR_TEST);
 }
 void resetViewport(int w,int h){
@@ -216,9 +202,6 @@ void resize(int w,int h){
   emscripten_webgl_get_drawing_buffer_size(g.handle,&actualW,&actualH);
  }
  if(actualW!=w||actualH!=h){fail("resize","size mismatch");return;}
-#ifdef SWG_CONTACT
- if(g.width!=w||g.height!=h)Contact::release();
-#endif
  g.width=w;g.height=h;Primary::sync();resetViewport(w,h);
 }
 // Direct3d9.cpp updateWindowSettings (windowed branch; this renderer is always windowed) and its remove(): the
@@ -243,18 +226,12 @@ static void updateWindowSettings(Gl_install const*p){
  if(!SetWindowPos(s_window,HWND_NOTOPMOST,x,y,rect.right-rect.left,rect.bottom-rect.top,SWP_NOCOPYBITS|SWP_SHOWWINDOW))fail("install","SetWindowPos failed");
 }
 void remove(){
-#ifdef SWG_GL07_RIVER
- River::release(g.lost||!g.handle);
-#endif
  Gamma::release(g.lost||!g.handle);
  Primary::release(g.lost||!g.handle);
  clearBuffers();
  if(s_engineOwnsWindow&&s_window)SetWindowPos(s_window,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOCOPYBITS|SWP_HIDEWINDOW);
  s_window=0;s_engineOwnsWindow=false;
  if(!g.handle)return;
-#ifdef SWG_CONTACT
- Contact::remove();
-#endif
 #ifdef SWG_TRANSFER_PRESENT
  if(g.handle&&!g.lost)gate.clear();else gate.forget();
  SwgScreen::detach();
@@ -263,7 +240,7 @@ void remove(){
  emscripten_set_webglcontextrestored_callback(SWG_CANVAS,nullptr,false,nullptr);
  free(g.lock);g.lock=nullptr;
  if(!g.lost){
-  keptRemove();gradeDrop(false);disposeShaders();
+  disposeShaders();
   Layouts::drop();dropPoses(false);
   if(g.vao)glDeleteVertexArrays(1,&g.vao);
   if(g.remap)glDeleteBuffers(1,&g.remap);
@@ -272,40 +249,6 @@ void remove(){
  forgetResources();
  if(g.owns)emscripten_webgl_destroy_context(g.handle);
  GlState::forget();Layouts::forget();dropPoses(true);g=Context{};
-}
-namespace Closeup{void configure();}
-// Settings that each edition has its own values for. They are read at the start, and again when the player switches.
-#ifdef SWG_GL07_RIVER
-static void readRiver(){
- if(!ConfigFileEdition::isReadingAgain()){River::install();return;}
-#ifdef SWG_GL07_RIVER_DEPTH
- Tex const*const sky=River::Depth::d.approved;GLuint const id=River::Depth::d.candidate; // the engine tells them only when they change
-#endif
- River::release(g.lost||!g.handle);
- River::install();
-#ifdef SWG_GL07_RIVER_DEPTH
- River::Depth::d.approved=sky;River::Depth::d.candidate=id;
-#endif
-}
-#endif
-static void readLook(){
-#ifdef SWG_CONTACT
- if(ConfigFileEdition::isReadingAgain()&&!g.lost)Contact::remove();
- Contact::configure();
-#endif
- ParticleForm::configure();
-#ifdef SWG_NATIVE_MATERIALS
- swg_material_calm(ConfigFile::getKeyBool("NextGen/Materials","calmHighlights",false)); // R5-FILAMENT-06
- swg_material_never_darker(ConfigFile::getKeyBool("NextGen/Materials","neverDarker",false)); // R5-SHADERS-11, off: not looked at in the game
- swg_ground_never_darker(ConfigFile::getKeyBool("NextGen/Materials","groundNeverDarker",false)); // R5-SHADERS-12, off: not looked at in the game
- swg_material_seamless(ConfigFile::getKeyBool("NextGen/Materials","seamlessSkin",false)); // R5-SHADERS-10, off: not looked at in the game
- swg_material_families_rest(ConfigFile::getKeyBool("NextGen/Materials","shinyReliefRest",false)); // R5-OBJECTS-14, off: not looked at in the game
- swg_material_steady(ConfigFile::getKeyBool("NextGen/Materials","steadyFrame",false)); // R5-OBJECTS-13, off: not looked at in the game
- swg_material_named_relief(ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false)&&ConfigFile::getKeyBool("NextGen/Materials","remasterBump",false));
- swg_program_room_relief(ConfigFile::getKeyBool("NextGen/Materials","roomRelief",false)&&ConfigFile::getKeyBool("NextGen/Materials","reliefByName",false)&&ConfigFile::getKeyBool("NextGen/Materials","remasterBump",false));
- swg_material_families(ConfigFile::getKeyBool("NextGen/Materials","moreMaterialFamilies",false));
- Closeup::configure();
-#endif
 }
 bool install(Gl_install*p){
  if(!p||g.handle||p->width<=0||p->height<=0)return fail("install","invalid parameters");
@@ -350,9 +293,6 @@ bool install(Gl_install*p){
  updateMatrices();
  for(int i=0;i<3;i++)g.vs[49+i][i]=1;
  resize(p->width,p->height);
-#ifdef SWG_GL07_RIVER
- ConfigFileEdition::read(readRiver);
-#endif
  if(!g.width||!glCheckAlways("install")){remove();return fail("install","GL initialization");}
  g.lazyGL=ConfigFile::getKeyBool("Direct3d9","lazyGlChecks",true);g.strictGL=!g.lazyGL;
  SwgLive::at("lazyGlChecks", g.lazyGL);
@@ -369,33 +309,19 @@ bool install(Gl_install*p){
  hiddenPause=ConfigFile::getKeyBool("Direct3d9","hiddenPause",true);
  SwgLive::at("hiddenPause", hiddenPause);
 #endif
- keptConfigure();
  if(!p->skipInitialClearViewport)clear(true,0xff000000,true,1,true,0);
- ConfigFileEdition::read(readLook);
  return true;
 }
 void begin(){
  contextEvents();
  if(!g.handle||g.scene||g.lost){fail("begin scene","invalid state");return;}
  Primary::begin();
- keptStep();
  Demand::begin();
  g.scene=true;g.draws=g.triangles=0;g.reset=false;g.frameError=false;
-#if defined(SWG_GRADE_PROVIDER) && defined(SWG_CONTACT)
- Grade::begin();
-#endif
 
-#ifdef SWG_GL07_RIVER
- River::begin();
-#endif
-#ifdef SWG_CONTACT
- Contact::begin();
-#endif
- ParticleForm::begin();
 }
 void end(){
  if(!g.scene){fail("end scene","no scene active");return;}
- keptGoAll();
  g.scene=false;g.lastDraws=g.draws;glCheck("end scene");
 }
 bool present(){

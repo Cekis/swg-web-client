@@ -1,47 +1,34 @@
 # SWG web client
 
-Play Star Wars Galaxies in a web browser with your own copy of the game. A small program on your computer, the gateway, reads your game files and talks to the game server. The browser draws the game.
+Build the Classic C++ client as 64-bit WebAssembly, start the local gateway, and select your existing Star Wars Galaxies folder on the start page. The checkout supplies the program source. Your installation supplies `client.cfg`, the archives it names and your server’s game data.
 
-There are two clients, started by the same gateway:
+## Build Classic
 
-- **The original game client**, the C++ client compiled to WebAssembly so that it runs in a browser. Its source is in [native/](native/README.md).
-- **The web client**, a new client in JavaScript, started by Cekis. It covers a small part of the game so far: signing in, walking around, talking to characters, items, chat and mail. Combat, quests and crafting are missing.
-
-This is an early test version.
-
-## What you need
-
-- **Your own game folder**, the one your game starts from. No game files are included, and yours are only read.
-- **[Node.js](https://nodejs.org/) 24 or newer.**
-- **A browser.** The original client needs Chrome or Edge 133 or newer; Safari cannot run it and Firefox is untested. The web client needs WebGL 2.
-- **A server** that lets you play with this client. It may run on your own computer or in your home network.
-
-## Start
-
-Clone or download this repository. Then, in its folder, on Windows, Mac or Linux:
+Use a Linux checkout on a case-sensitive filesystem with Node.js 24+, Emscripten 7.0.5 and Python with libclang. See [toolchain setup](native/README.md#toolchain) for the full list. Run these commands from the checkout root.
 
 ```sh
 npm ci --ignore-scripts
-node server.js
+npm run build:classic
+npm run classic
 ```
 
-Open the address it prints, normally `http://127.0.0.1:8787/`. Press Ctrl+C to stop. On Windows you can also run **Start Web Client.cmd** and **Stop Web Client.cmd** after the first line.
+The build produces `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` locally. On subsequent starts, run **`npm run classic`**. Rebuild after changing native code, compiler settings or the WebGL renderer. You can change the game folder or the server without rebuilding.
 
-**With the original client:** its built files belong in a folder named `native-app` next to `server.js`. The Windows start file finds that folder by itself. Otherwise start with:
+## Connect to a server
 
-```sh
-node server.js --native-app native-app
-```
+1. Open the address the gateway prints, normally `http://127.0.0.1:8787/`, in Chrome or Edge. The Classic client requires shared Memory64. Use version 137 or newer where possible.
+2. Select **Choose client folder**, open your SWG installation and select **Use folder**. Wait for **Game files ready**.
+3. Enter your server address and login port, or leave both empty to use `login.cfg`. Enter your account details and select **Sign in**. Classic opens at `/native/`.
+4. Log out in game. Press Ctrl+C in the terminal to stop the gateway.
 
-This repository does not contain the built files; [native/](native/README.md) describes how they are made. Without them you get the web client.
+Use a complete client folder patched for your server. The gateway follows `client.cfg`, its local includes and the archives they name. Server patches can have their own filenames. You can skip `indices.json`. See [supported files and limits](docs/NATIVE.md) if a folder fails the check.
 
-## Play
+**4K and graphics settings** stay available in Classic. Use **Change folder** to switch installations. The browser keeps a separate profile for each folder. If you used an earlier build, check your settings on first launch.
 
-1. Select **Choose client folder**, open your game folder and select **Use folder**. Wait for **Game files ready**.
-2. Enter the server address and login port. With the original client you can leave both empty; it then uses the server in your game folder's `login.cfg`.
-3. Enter your account name and password and select **Sign in**. The original client opens and signs you in, so you do this only once. The web client shows your characters instead; it works only with accounts that have no password.
+## Other ways to start
 
-The game folder can be any folder the original client can start from. No archive is required by name: the client uses the ones your game's own settings files list, and separate files in the folder too. The web client is stricter: it needs `sku0_client.toc` and the archives it names.
+- `npm run classic` runs `node server.js --native-app native-app`. To use an existing build elsewhere, pass its directory to `--native-app`. On Windows, [Start Web Client.cmd](Start%20Web%20Client.cmd) detects the two files under `native-app/`.
+- `node server.js` with no native app configured starts Cekis’s separate JavaScript client. It supports a subset of gameplay, requires `sku0_client.toc` with its archives and currently supports accounts with blank passwords. Three.js belongs to this path. Classic uses the C++ WebGL renderer.
 
 ## Guides
 

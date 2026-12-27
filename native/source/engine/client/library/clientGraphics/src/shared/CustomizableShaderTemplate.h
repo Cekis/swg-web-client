@@ -60,7 +60,6 @@ public:
 	virtual bool                   castsShadows() const;
 	virtual const Shader          *fetchShader() const;
 	virtual Shader                *fetchModifiableShader() const;
-	virtual bool                   changeEdition(FileEdition::Type edition) const;
 
 	int                            getIntVariableCount() const;
 	const std::string             &getIntVariableName(int index) const;

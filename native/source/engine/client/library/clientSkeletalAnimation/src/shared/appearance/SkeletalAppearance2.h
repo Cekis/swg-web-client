@@ -13,7 +13,6 @@
 
 #include "sharedCollision/BoxExtent.h"
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/Timer.h"
-#include "sharedFile/FileEdition.h"
 #include "sharedObject/Appearance.h"
 #include <vector>
 
@@ -36,7 +35,6 @@ class Skeleton;
 class Sphere;
 class TransformAnimationController;
 class TransformAnimationResolver;
-class TransformNameMap;
 class TransformModifier;
 class Vector;
 
@@ -115,11 +113,6 @@ public:
 	virtual ~SkeletalAppearance2(void);
 
 	virtual SkeletalAppearance2 *       asSkeletalAppearance2();
-
-	// The player switches: skeleton, animation, colours, sliders and what is worn stay; the meshes of every detail level
-	// are built again from the files of this edition when they are drawn next. Each piece of clothing is asked itself.
-	void                                changeEdition(FileEdition::Type edition);
-	FileEdition::Type                   getFileEdition() const { return m_fileEdition; }
 	virtual SkeletalAppearance2 const * asSkeletalAppearance2() const;
 
 	virtual bool collide(Vector const & start_o, Vector const & end_o, CollideParameters const & collideParameters, CollisionInfo& result) const;
@@ -158,7 +151,6 @@ public:
 
 	bool                                rebuildIfDirtyAndAvailable();
 	void                                rebuildMesh(int lodIndex);
-	int                                 findNearestAncestorTransform(CrcString const &transformName, TransformNameMap const &transformNameMap) const;
 
 	void                                setShowMesh(bool showIt);
 	void                                setShowAttachments(bool enabled);
@@ -506,9 +498,6 @@ private:
 	mutable ShaderTemplate const *			  m_holoShaderTemplate[m_maxShaderSize];	
     mutable ShaderTemplate const *            m_holonetShaderTemplate;
 	mutable ShaderTemplate const *            m_holonetBumpShaderTemplate;
-
-	// What this one loads later comes from the files it was read from itself.
-	FileEdition::Type                         m_fileEdition;
 };
 
 // ==================================================================

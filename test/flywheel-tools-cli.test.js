@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { smallGame } from './fixtures/small-game.mjs';
+import { smallGame, smallTre } from './fixtures/small-game.mjs';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const toolsDir = join(repoRoot, 'tools');
@@ -397,11 +397,17 @@ test('generate-native-pins.mjs: usage/error exits and temp indices.json generati
 
   // Positive read-only-on-repo smoke: write a checked list into the temp dir.
   const out = join(work, 'indices.json');
-  const okRes = runCli(SCRIPTS.pins, ['--stock-dir', smallGame(join(work, 'game')), '--out-indices', out]);
+  const game = smallGame(join(work, 'game'), { 'swgsource_3.0.tre': smallTre(2) });
+  const okRes = runCli(SCRIPTS.pins, ['--stock-dir', game, '--out-indices', out]);
   assertNoUnhandled(okRes, 'generate-native-pins valid --out-indices');
   assert.equal(okRes.status, 0, okRes.stderr);
-  assert.match(okRes.stdout, /indices: wrote 2 validated rows/);
-  assert.equal(JSON.parse(readFileSync(out, 'utf8')).length, 2);
+  assert.match(okRes.stdout, /indices: wrote 3 validated rows/);
+  const rows = JSON.parse(readFileSync(out, 'utf8'));
+  assert.deepEqual(rows.map(row => [row.name, row.role, row.priority]), [
+    ['sku0_client.toc', 'stock', 0],
+    ['data_00.tre', 'stock', null],
+    ['swgsource_3.0.tre', 'source', 1],
+  ]);
 
   assert.deepEqual(snapshotGitRepo(repoRoot), repoBefore, 'repo mutated by generate-native-pins CLI checks');
 });

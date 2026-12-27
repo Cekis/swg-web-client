@@ -252,12 +252,11 @@ namespace ClientTerrainStaticBatchesNamespace
 	}
 
 	// The same nine vertices ClientTerrainSorter writes for this tile and shader.
-	void packTile(unsigned char *dest, Primitive const &p, Shader const *shader, int sets)
+	void packTile(unsigned char *dest, Primitive const &p, int sets)
 	{
 		for (int j = 0; j < cs_tileVertices; ++j)
 		{
 			UV uv = { cs_vid[j].u * p.getBaseUvScale(), cs_vid[j].v * p.getBaseUvScale() };
-			p.offsetMaterialUv(shader, j, uv.u, uv.v);
 			std::memcpy(dest, p.getPositionList() + j, 12);
 			std::memcpy(dest + 12, p.getNormalList() + j, 12);
 			std::memcpy(dest + 24, p.getColorList() + j, 4);
@@ -900,7 +899,7 @@ bool ClientTerrainStaticBatches::queue(Blocks *&blocks, Shader const *const shad
 		block->seen = 0;
 		unsigned char *const data = append(*block, sets);
 		for (int i = 0; i < count; ++i)
-			packTile(data + size_t(i) * cs_tileVertices * stride(sets), *tiles[i], shader, sets);
+			packTile(data + size_t(i) * cs_tileVertices * stride(sets), *tiles[i], sets);
 		writeIndices(*block, tiles);
 		s_counts.packed += count;
 		s_counters[C_packedTiles] += count;

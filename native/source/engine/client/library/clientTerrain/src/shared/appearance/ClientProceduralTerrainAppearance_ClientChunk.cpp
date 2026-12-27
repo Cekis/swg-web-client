@@ -29,7 +29,6 @@
 #include "sharedCollision/CollisionInfo.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFoundation/ConfigFile.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedMath/IndexedTriangleList.h"
 #include "sharedFoundation/MemoryBlockManager.h"
 #include "sharedObject/Object.h"
@@ -154,14 +153,11 @@ void ClientProceduralTerrainAppearance::ClientChunk::install ()
 	DEBUG_REPORT_LOG_PRINT (ConfigSharedTerrain::getDebugReportInstall (), ("ClientProceduralTerrainAppearance::ClientChunk::install\n"));
 	DEBUG_FATAL (ms_memoryBlockManager, ("ClientProceduralTerrainAppearance::ClientChunk already installed"));
 	// Use integral repeats so adjacent terrain fans agree at wrap boundaries.
-	ConfigFileEdition::read([]
-	{
-		int const repeat = ConfigFile::getKeyInt("ClientTerrain", "materialRepeat", 1);
-		s_materialRepeat = repeat == 2 ? 2.f : 1.f;
-		s_fanNormals = ConfigFile::getKeyBool("ClientTerrain", "terrainFanNormals", false);
-		s_cavityStrength = 0.01f * clamp(0, ConfigFile::getKeyInt("ClientTerrain", "terrainCavityPercent", 0), 100);
-		s_keepMaterialVariants = ConfigFile::getKeyBool("ClientTerrain", "keepMaterialVariants", false);
-	});
+	int const repeat = ConfigFile::getKeyInt("ClientTerrain", "materialRepeat", 1);
+	s_materialRepeat = repeat == 2 ? 2.f : 1.f;
+	s_fanNormals = ConfigFile::getKeyBool("ClientTerrain", "terrainFanNormals", false);
+	s_cavityStrength = 0.01f * clamp(0, ConfigFile::getKeyInt("ClientTerrain", "terrainCavityPercent", 0), 100);
+	s_keepMaterialVariants = ConfigFile::getKeyBool("ClientTerrain", "keepMaterialVariants", false);
 	ms_memoryBlockManager = new MemoryBlockManager ("ClientProceduralTerrainAppearance::ClientChunk::ms_memoryBlockManager", false, sizeof(ClientChunk), 1000, 2, 0);
 }
 
@@ -384,23 +380,6 @@ struct PrioritizedFamily
 	int key;
 	int familyId;
 };
-
-//-------------------------------------------------------------------
-
-void ClientProceduralTerrainAppearance::ClientChunk::useShaderCache (const ShaderCache& newShaderCache, std::map<const Shader*, const Shader*> const & pairs)
-{
-	shaderCache = &newShaderCache;
-#if defined(PLATFORM_WASM)
-	ClientTerrainStaticBatches::forget (static_cast<ClientTerrainStaticBatches::Record*> (m_staticRecord));
-#endif
-
-	for (uint i = 0; i < m_shaderSetList.size(); ++i)
-	{
-		std::map<const Shader*, const Shader*>::const_iterator const pair = pairs.find (m_shaderSetList[i]->getShader ());
-		FATAL (pair == pairs.end (), ("terrain material without its other edition"));
-		m_shaderSetList[i]->setShader (pair->second);
-	}
-}
 
 //-------------------------------------------------------------------
 
@@ -640,7 +619,7 @@ void ClientProceduralTerrainAppearance::ClientChunk::createTileShader (ShaderDat
 
 			DEBUG_FATAL (next_sgi.getPriority () == sgi [1][1].getPriority (), ("blend shader not selected"));
 
-			//-- Stock optimizes lower blend layers to child zero. The HD preset keeps their authored choices.
+			// Lower blend layers can use the first child when material selection is disabled.
 			if (doUseFirstChild)
 				next_sgi.setChildChoice (0.f);
 

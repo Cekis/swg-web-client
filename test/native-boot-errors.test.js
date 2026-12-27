@@ -34,11 +34,11 @@ const BASE_FORBIDDEN = [
   'bootId',
   'profileNamespace',
   'sku0_client.toc',
-  'texture/panel.dds',
+  'defaultLights.iff',
   'client.cfg',
   'custom.cfg',
-  'remaster_gfx.cfg',
-  'nextgen.cfg',
+  'options.cfg',
+  'user.cfg',
   'isolated',
   'folder',
   'changed',
@@ -58,9 +58,9 @@ function makeConfig(overrides = {}) {
     edition,
     entry: `boot-err-fixture-${++fixtureCounter}.mjs`,
     present: 'draw',
-    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'options.cfg'] : ['client.cfg'],
     args: ['--'],
-    profileNamespace: `swg-v1-${edition === 'source' ? 'hd' : edition}-0123456789ab`,
+    profileNamespace: `swg-v1-${edition}-0123456789ab`,
     udp: 'ws://127.0.0.1:41002/udp',
     archives: true,
     ...overrides,
@@ -72,7 +72,7 @@ function makeManifest(overrides = {}) {
     version: 1,
     edition: 'source',
     files: [{ name: 'sku0_client.toc', id: 'b'.repeat(32), bytes: 72, priority: 0 }],
-    playerFiles: [{ name: 'texture/panel.dds', id: 'c'.repeat(32), bytes: 128 }],
+    playerFiles: [{ name: 'defaultLights.iff', id: 'c'.repeat(32), bytes: 24 }],
     ...overrides,
   };
 }
@@ -384,7 +384,7 @@ test('boot() rejects on invalid launch selection (checkLaunch) before reading ma
     ['unknown edition', { edition: 'modded', profileNamespace: 'swg-v1-modded-0123456789ab' }],
     ['mismatched profileNamespace', { profileNamespace: 'swg-v1-historical-0123456789ab' }],
     ['duplicate cfgs', { cfgs: ['client.cfg', 'client.cfg', 'custom.cfg'] }],
-    ['disallowed cfg traversal', { cfgs: ['../secret.cfg', 'custom.cfg', 'remaster_gfx.cfg'] }],
+    ['disallowed cfg traversal', { cfgs: ['../secret.cfg', 'custom.cfg', 'options.cfg'] }],
     ['wrong args vector', { args: ['--', '@other.cfg'] }],
   ]) {
     await t.test(label, async sub => {
@@ -539,8 +539,8 @@ test('boot() rejects on missing/404 cfg and network error during cfg fetch witho
       if (url === '/native/cfg/custom.cfg') {
         return new Response('missing', { status: 404 });
       }
-      if (url === '/native/cfg/remaster_gfx.cfg') {
-        return new Response('[Graphics]\n', { status: 200 });
+      if (url === '/native/cfg/options.cfg') {
+        return new Response('[ClientGraphics]\nscreenWidth=3840\n', { status: 200 });
       }
       throw new Error('unexpected fetch: ' + url);
     });

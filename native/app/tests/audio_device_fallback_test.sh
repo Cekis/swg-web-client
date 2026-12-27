@@ -8,10 +8,9 @@ M=${SWG_PORT_ROOT}
 SRC=${SWG_SRC_TREE:-$M/platform}
 A=$SRC/engine/client/library/clientAudio/src/win32/Audio.cpp; B=$SRC/engine/client/library/clientGraphics/src/Bink/BinkVideo.cpp
 [ -n "${AUDIO2_DIR:-}" ] && A=$AUDIO2_DIR/Audio.cpp B=$AUDIO2_DIR/Bink/BinkVideo.cpp
-NAT=${SWG_NEXTGEN_SRC}/engine/client/library/clientAudio/src/win32/Audio.cpp
 T=$(cd "$(dirname "$0")" && pwd)/audio_device_fallback_test; N=audio_device_fallback_test; O=${OUT:-$M/logs/wasm64-tests}/$N.build; LOG=${OUT:-$M/logs/wasm64-tests}/$N.out; mkdir -p $O
 source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1
-python3 -I $T/extract.py $A $B $NAT $O || { echo "extract failed"; exit 2; }
+python3 -I "$T/extract.py" "$A" "$B" "$O" || { echo "extract failed"; exit 2; }
 g++ -std=c++17 -O1 -I$O $T/main.cpp -o $O/host > $O/build.log 2>&1 || { tail $O/build.log; exit 2; }
 em++ -sMEMORY64=1 -std=c++17 -O1 -I$O $T/main.cpp -sEXIT_RUNTIME=1 -sNODERAWFS=1 -o $O/wasm64.js >> $O/build.log 2>&1 || { tail $O/build.log; exit 2; }
 $O/host $O/native.txt > $O/host.txt 2>&1; h=$?; node $O/wasm64.js $O/native.txt > $O/wasm64.txt 2>&1; w=$?

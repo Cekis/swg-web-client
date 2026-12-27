@@ -48,11 +48,11 @@ function makeFixture(t, { withLoose = false, withIndices = true } = {}) {
   tre.writeUInt32LE(4096, 12);
   tre.writeUInt32LE(100, 20);
   tre.writeUInt32LE(28, 28);
-  const hd = Buffer.alloc(64, 0x42);
+  const extra = Buffer.alloc(64, 0x42);
 
   writeFileSync(join(game, 'sku0_client.toc'), toc);
-  writeFileSync(join(game, 'data_test_00.tre'), tre);
-  writeFileSync(join(game, 'hd_test.tre'), hd);
+  writeFileSync(join(game, 'data_00.tre'), tre);
+  writeFileSync(join(game, 'swgsource_3.0.tre'), extra);
   writeFileSync(join(game, 'client.cfg'), '[Client]\nmaxFps=60\n');
   writeFileSync(join(game, 'custom.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
   writeFileSync(join(game, 'secret.txt'), 'TOP_SECRET_GAME_FILE');
@@ -61,7 +61,7 @@ function makeFixture(t, { withLoose = false, withIndices = true } = {}) {
   const pins = [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
     {
-      name: 'data_test_00.tre',
+      name: 'data_00.tre',
       role: 'stock',
       priority: null,
       bytes: tre.length,
@@ -69,7 +69,7 @@ function makeFixture(t, { withLoose = false, withIndices = true } = {}) {
       sha256: sha(tre.subarray(0, 36)),
       indexHash: sha(tre.subarray(4096, 4096 + 128)),
     },
-    { name: 'hd_test.tre', role: 'hd', priority: 60, bytes: hd.length, head: 36, sha256: sha(hd.subarray(0, 36)) },
+    { name: 'swgsource_3.0.tre', role: 'source', priority: 60, bytes: extra.length, head: 36, sha256: sha(extra.subarray(0, 36)) },
   ];
   const pinsText = JSON.stringify(pins);
   if (withIndices) writeFileSync(join(app, 'indices.json'), pinsText);
@@ -85,7 +85,7 @@ function makeFixture(t, { withLoose = false, withIndices = true } = {}) {
     writeFileSync(join(app, 'loose.json'), looseText);
   }
 
-  return { root, app, game, external, toc, tre, hd, pins, pinsText, looseRows, looseText };
+  return { root, app, game, external, toc, tre, extra, pins, pinsText, looseRows, looseText };
 }
 
 async function start(t, { native, edition = 'historical', folder, ready = true } = {}) {
@@ -240,8 +240,8 @@ test('path traversal variants, double slashes, null bytes, backslashes, and mixe
     '/native/cfg/User.cfg',
     '/native/cfg/CUSTOM.CFG',
     '/native/cfg/Custom.Cfg',
-    '/native/cfg/Remaster_Gfx.cfg',
-    '/native/cfg/NEXTGEN.CFG',
+    '/native/cfg/Unlisted.cfg',
+    '/native/cfg/ALTERNATE.CFG',
     // archive traversal & invalid ids
     '/native/archive/../manifest',
     '/native/archive/../../secret.txt',
@@ -253,8 +253,8 @@ test('path traversal variants, double slashes, null bytes, backslashes, and mixe
     '/native/archive/manifest%00',
     '/native/archive/manifest/',
     '/native/archive/sku0_client.toc',
-    '/native/archive/data_test_00.tre',
-    '/native/archive/hd_test.tre',
+    '/native/archive/data_00.tre',
+    '/native/archive/swgsource_3.0.tre',
     '/native/archive/indices.json',
     '/native/archive/loose.json',
     '/native/archive/' + 'A'.repeat(32),
@@ -516,19 +516,19 @@ test('oversized cfgs (> 1 MiB) are excluded from config, args, and /native/cfg/'
   writeFileSync(join(f.game, 'client.cfg'), Buffer.alloc(MAX_CFG, 0x61)); // exact 1 MiB: allowed
   writeFileSync(join(f.game, 'login.cfg'), Buffer.alloc(MAX_CFG + 1, 0x62)); // 1 MiB + 1: rejected
   writeFileSync(join(f.game, 'custom.cfg'), Buffer.alloc(MAX_CFG + 16, 0x63)); // never served
-  writeFileSync(join(f.game, 'nextgen.cfg'), Buffer.alloc(MAX_CFG + 1, 0x64)); // never served
+  writeFileSync(join(f.game, 'ignored.cfg'), Buffer.alloc(MAX_CFG + 1, 0x64)); // never served
   const { get } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
 
   const cfg = await (await get('/native/config.json')).json();
   assert.deepEqual(cfg.cfgs, ['client.cfg', 'historical.cfg']);
   assert.deepEqual(cfg.args, ['--', '@historical.cfg']);
-  assert.equal(cfg.args.includes('@nextgen.cfg'), false);
+  assert.equal(cfg.args.includes('@ignored.cfg'), false);
 
   const exact = await get('/native/cfg/client.cfg');
   assert.equal(exact.status, 200);
   assert.equal((await exact.arrayBuffer()).byteLength, MAX_CFG);
 
-  for (const name of ['login.cfg', 'custom.cfg', 'nextgen.cfg']) {
+  for (const name of ['login.cfg', 'custom.cfg', 'ignored.cfg']) {
     const r = await get('/native/cfg/' + name);
     assert.equal(r.status, 404, `expected 404 for oversized ${name}`);
     assert.deepEqual(await r.json(), { error: 'missing' });

@@ -50,7 +50,7 @@ async function start(t, { edition = 'historical', hash = '', store = new Map(), 
       if (body.take) return Response.json(signIn ?? {});
       return Response.json({ ok: true });
     }
-    if (url === '/native/config.json') return Response.json({ ready: true, edition, entry, present: 'canvas', profileNamespace: 'swg-v1-' + (edition === 'source' ? 'hd' : edition) + '-123456789abc',
+    if (url === '/native/config.json') return Response.json({ ready: true, edition, entry, present: 'canvas', profileNamespace: 'swg-v1-' + (edition) + '-123456789abc',
       cfgs: edition === 'source' ? ['client.cfg', 'custom.cfg'] : ['client.cfg'], args: ['--'], bootId: '1'.repeat(32) });
     return new Response('[Client]');
   });

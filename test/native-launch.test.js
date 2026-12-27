@@ -4,8 +4,8 @@ import { checkLaunch, sameLaunch } from '../public/native/boot.mjs';
 
 function launch(edition = 'historical') {
   const source = edition === 'source';
-  return { ready: true, bootId: '1'.repeat(32), edition, profileNamespace: 'swg-v1-' + (edition === 'source' ? 'hd' : edition) + '-123456789abc',
-    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
+  return { ready: true, bootId: '1'.repeat(32), edition, profileNamespace: `swg-v1-${edition}-123456789abc`,
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'options.cfg'] : ['client.cfg'],
     args: ['--'],
     entry: 'client.mjs', present: 'canvas', archives: true };
 }
@@ -17,8 +17,8 @@ test('native startup checks edition, namespace, filenames and argument vector be
   for (const override of [
     { ready: false }, { bootId: '' }, { edition: null }, { edition: 'unknown' }, { profileNamespace: null },
     { profileNamespace: launch('source').profileNamespace }, { profileNamespace: 'swg-v1-historical-../saved' },
-    { cfgs: ['client.cfg', 'client.cfg'] }, { cfgs: ['nextgen.cfg'] }, { cfgs: ['../user.cfg'] },
-    { cfgs: ['remaster_gfx.cfg'] }, { args: ['--', '@other.cfg'] },
+    { cfgs: ['client.cfg', 'client.cfg'] }, { cfgs: ['other.cfg'] }, { cfgs: ['../user.cfg'] },
+    { cfgs: ['CLIENT.CFG'] }, { args: ['--', '@other.cfg'] },
   ]) assert.throws(() => checkLaunch({ ...base, ...override }), /selection/);
 });
 
@@ -31,13 +31,22 @@ test('a changed launch must be retried even when the edition string is unchanged
   ].map(change => ({ ...base, ...change }))]) assert.equal(sameLaunch(base, value), false);
 });
 
-test('the player\'s nextgen.cfg is placed for the game but never loaded from the command line (as native launchers)', () => {
-  const source = launch('source');
-  const cfgs = [...source.cfgs, 'nextgen.cfg'];
-  const args = [...source.args, '@nextgen.cfg'];
+test('source accepts custom settings and includes while historical uses its own startup list', () => {
+  const standard = ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg'];
+  const source = { ...launch('source'), cfgs: [...standard, 'custom.cfg', 'myserver.cfg', 'display.v2.inc', 'a'.repeat(61) + '.cfg'] };
+  const historical = { ...launch(), cfgs: [...standard, 'historical.cfg'], args: ['--', '@historical.cfg'] };
   checkLaunch(source);
-  checkLaunch({ ...source, cfgs });
-  assert.throws(() => checkLaunch({ ...source, args }), /selection/);
-  assert.throws(() => checkLaunch({ ...source, cfgs, args }), /selection/);
-  assert.throws(() => checkLaunch({ ...launch(), cfgs, args }), /selection/);
+  checkLaunch(historical);
+  for (const name of ['display_fit.cfg', 'start_page_sign_in.cfg', 'sub/a.cfg', 'my..file.inc', 'unsafe.exe',
+    'caps.CFG', 'a'.repeat(62) + '.inc', '.cfg']) {
+    assert.throws(() => checkLaunch({ ...source, cfgs: [name] }), /selection/, name);
+  }
+  for (const name of ['myserver.cfg', 'display.v2.inc']) {
+    assert.throws(() => checkLaunch({ ...historical, cfgs: [...historical.cfgs, name] }), /selection/, name);
+  }
+  assert.throws(() => checkLaunch({ ...source, args: ['--', '@custom.cfg'] }), /selection/);
+  assert.throws(() => checkLaunch({ ...historical, args: ['--'] }), /selection/);
+  assert.throws(() => checkLaunch({ ...historical, cfgs: standard }), /selection/);
+  assert.throws(() => checkLaunch({ ...source, cfgs: historical.cfgs, args: historical.args }), /selection/);
+  assert.throws(() => checkLaunch({ ...historical, cfgs: source.cfgs, args: source.args }), /selection/);
 });

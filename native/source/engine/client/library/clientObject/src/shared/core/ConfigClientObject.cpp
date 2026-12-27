@@ -9,7 +9,6 @@
 #include "clientObject/ConfigClientObject.h"
 
 #include "sharedFoundation/ConfigFile.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 
 //===================================================================
 
@@ -103,20 +102,17 @@ bool ConfigClientObject::getDisableMeshTestShapes ()
 
 void ConfigClientObject::install()
 {
-	ConfigFileEdition::read([]
-	{
-		KEY_BOOL   (forceLowDetailLevels,            false);
-		KEY_BOOL   (forceHighDetailLevels,           false);
-		KEY_FLOAT  (detailLevelBias,                 1.f);
-		KEY_FLOAT  (detailLevelStretch,              10.f);
-		KEY_FLOAT  (detailOverlapFraction,           0.10f);
-		KEY_FLOAT  (detailOverlapCap,                25.0f);
-		KEY_BOOL   (preloadDetailLevels,             false);
-		KEY_BOOL   (detailAppearancesWithoutSprites, false);
-		KEY_FLOAT  (interiorShadowAlpha,             0.1f);
-		KEY_STRING (screenShader,                    0);
-		KEY_BOOL   (disableMeshTestShapes,           false);
-	});
+	KEY_BOOL   (forceLowDetailLevels,            false);
+	KEY_BOOL   (forceHighDetailLevels,           false);
+	KEY_FLOAT  (detailLevelBias,                 1.f);
+	KEY_FLOAT  (detailLevelStretch,              10.f);
+	KEY_FLOAT  (detailOverlapFraction,           0.10f);
+	KEY_FLOAT  (detailOverlapCap,                25.0f);
+	KEY_BOOL   (preloadDetailLevels,             false);
+	KEY_BOOL   (detailAppearancesWithoutSprites, false);
+	KEY_FLOAT  (interiorShadowAlpha,             0.1f);
+	KEY_STRING (screenShader,                    0);
+	KEY_BOOL   (disableMeshTestShapes,           false);
 }
 
 //===================================================================

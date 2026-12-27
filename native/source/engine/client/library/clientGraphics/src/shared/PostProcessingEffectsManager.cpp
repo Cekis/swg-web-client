@@ -32,7 +32,6 @@
 #include "sharedDebug/InstallTimer.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConfigFile.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/ExitChain.h"
 #include "sharedFoundation/FloatMath.h"
 #include "sharedMath/VectorRgba.h"
@@ -331,18 +330,13 @@ void PostProcessingEffectsManager::install()
 
 	ExitChain::add(PostProcessingEffectsManager::remove, "PostProcessingEffectsManager::remove");
 
-	ConfigFileEdition::read([]
-	{
-		LocalMachineOptionManager::registerOption(ms_enable, "ClientGraphics/PostProcessingEffectsManager", "enable");
-		LocalMachineOptionManager::registerOption(ms_antialiasEnabled, "ClientGraphics/Antialias", "enable");
+	LocalMachineOptionManager::registerOption(ms_enable, "ClientGraphics/PostProcessingEffectsManager", "enable");
+	LocalMachineOptionManager::registerOption(ms_antialiasEnabled, "ClientGraphics/Antialias", "enable");
 
-		loadConfig();
-		if (ms_enable)
-			enable();
-		else if (ConfigFileEdition::isReadingAgain())
-			disable();
-		setAntialiasEnabled(ms_antialiasEnabled);
-	});
+	loadConfig();
+	if (ms_enable)
+		enable();
+	setAntialiasEnabled(ms_antialiasEnabled);
 
 #ifdef _DEBUG
 	DebugFlags::registerFlag(ms_enable, "ClientGraphics/PostProcessingEffectsManager", "enabled");

@@ -6,8 +6,8 @@
 #   bink.inc    : BinkVideoNamespace::install body (built with SWG_FFMPEG, as wasm builds it)
 #   native.txt  : native's fallback WARNING text (first line of the retry), for the parity check
 import sys, re
-audio, bink, native, out = sys.argv[1:5]
-a = open(audio).read(); b = open(bink).read(); n = open(native).read()
+audio, bink, out = sys.argv[1:4]
+a = open(audio).read(); b = open(bink).read()
 i = a.index('#ifdef SWG_MINIAUDIO\n\ts_maxDigitalMixerChannels')
 j = a.index('\n#else', i)
 open(out + '/install.inc', 'w').write('bool installBlock()\n{\n' + a[i + len('#ifdef SWG_MINIAUDIO\n'):j] + '\n\treturn true;\n}\n')
@@ -17,5 +17,5 @@ open(out + '/driver.inc', 'w').write('void *getMilesDigitalDriver_()' + a[k + le
 k = b.index('bool BinkVideoNamespace::install(void *hMilesDigitalDriver)')
 e = b.index('\n}\n', k)
 open(out + '/bink.inc', 'w').write('bool binkInstall(void *hMilesDigitalDriver)' + b[k + len('bool BinkVideoNamespace::install(void *hMilesDigitalDriver)'):e] + '\n}\n')
-m = re.search(r'WARNING\(true, \("(Audio:  Digital Audio - Attempting to use a generic stereo seting[^"%]*)', n)
+m = re.search(r'WARNING\(true, \("(Audio:  Digital Audio - Attempting to use a generic stereo seting[^"%]*)', a[j:])
 open(out + '/native.txt', 'w').write(m.group(1) if m else '')

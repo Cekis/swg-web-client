@@ -11,9 +11,9 @@ import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  MAX_RANGE, buildCatalog, checkLooseProgram, createNativeApp, looseProgramSizes, parsePins,
-  parseRange,
+  MAX_RANGE, buildCatalog, createNativeApp, parsePins, parseRange,
 } from '../lib/native-app.js';
+import { folderNames, looseFiles, playerArchives, playerSettings } from '../lib/player-archives.js';
 
 const INT_MAX = 2147483647;
 const MAX_HEAD = 16 * 1024 * 1024;
@@ -121,7 +121,7 @@ function makeTempAppFixture(t, { withLoose = false, edition = 'historical', pins
   writeFileSync(join(appDir, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(appDir, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
-  const tocData = tableHeader(patternBytes(2048, 0x13579bdf), 'data_fuzz_00.tre');
+  const tocData = tableHeader(patternBytes(2048, 0x13579bdf), 'data_00.tre');
   const treData = patternBytes(MAX_RANGE + 1024, 0x2468ace1);
   treData.write('EERT5000', 0, 'latin1');
   treData.writeUInt32LE(512, 12);
@@ -129,13 +129,13 @@ function makeTempAppFixture(t, { withLoose = false, edition = 'historical', pins
   treData.writeUInt32LE(64, 28);
 
   writeFileSync(join(gameDir, 'sku0_client.toc'), tocData);
-  writeFileSync(join(gameDir, 'data_fuzz_00.tre'), treData);
-  writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=data_fuzz_00.tre\n');
+  writeFileSync(join(gameDir, 'data_00.tre'), treData);
+  writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=data_00.tre\n');
 
   const pins = pinsOverride ?? [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: tocData.length, head: tocData.length, sha256: sha(tocData) },
     {
-      name: 'data_fuzz_00.tre',
+      name: 'data_00.tre',
       role: 'stock',
       priority: null,
       bytes: treData.length,
@@ -243,7 +243,7 @@ const ADVERSARIAL_NAMES = [
   'a.tre.json',
   'a.exe',
   'indices.json',
-  'loose.json',
+  'settings.json',
   'client.cfg',
   '__proto__',
   'constructor',
@@ -278,8 +278,8 @@ const ADVERSARIAL_NAMES = [
   'defaultlights.iff', // wrong case
   'DefaultLights.iff', // wrong case
   'defaultLights.iff\x00',
-  'shaders_nextgen/gl07_parity/../aces_colorgrade_ps30.cso',
-  'shaders_nextgen/gl07_parity/aces_colorgrade_ps30.cso\n',
+  'settings/../defaultLights.iff',
+  'defaultLights.iff\n',
 ];
 
 const CORRUPT_JSON_CORPUS = [
@@ -367,7 +367,7 @@ test('parsePins deterministic seeded PRNG fuzz (260 cases) enforces strict invar
   const rng = makeRng(0x219a0001);
   const nameSetRe = /^[a-z0-9_][a-z0-9_.-]{0,90}\.(tre|toc)$/;
   const hex64Re = /^[0-9a-f]{64}$/;
-  const roles = ['stock', 'source', 'hd'];
+  const roles = ['stock', 'source'];
   let accepted = 0;
   let rejected = 0;
 
@@ -422,7 +422,7 @@ test('parsePins deterministic seeded PRNG fuzz (260 cases) enforces strict invar
         { priority: '0' },
         { priority: false },
         { role: 'admin' },
-        { role: 'HD' },
+        { role: 'SOURCE' },
         { role: 'toString' },
         { role: '__proto__' },
         { role: null },
@@ -614,53 +614,25 @@ test('parseRange deterministic seeded PRNG fuzz (260 cases) + negative/NaN lengt
   assertProtoClean(proto, 'parseRange fuzz');
 });
 
-test('checkLooseProgram deterministic fuzz (120 cases) enforces exact size, stage magic, and trailer', () => {
+test('source enforces the root lighting file size independently of nested game files', t => {
+  const { gameDir } = makeTempAppFixture(t);
   const rng = makeRng(0x219d0004);
-  const programs = [...looseProgramSizes.entries()];
-
-  // Non-program names are ignored without throwing.
-  assert.doesNotThrow(() => checkLooseProgram('defaultLights.iff', Buffer.alloc(0)));
-  assert.doesNotThrow(() => checkLooseProgram('__proto__', Buffer.alloc(0)));
-
-  for (let i = 0; i < 120; i += 1) {
-    const [name, expectedSize] = programs[i % programs.length];
-    const stage = name.endsWith('_vs30.cso') ? 0xfffe0300 : 0xffff0300;
-    const mode = i % 5;
-
-    if (mode === 0) {
-      const buf = patternBytes(expectedSize, 0x1000 + i);
-      buf.writeUInt32LE(stage, 0);
-      buf.writeUInt32LE(0xffff, expectedSize - 4);
-      assert.doesNotThrow(() => checkLooseProgram(name, buf));
-    } else if (mode === 1) {
-      // Wrong length (shorter or longer).
-      const len = pick(rng, [0, 1, 3, expectedSize - 1, expectedSize + 1]);
-      const buf = Buffer.alloc(len);
-      if (len >= 4) buf.writeUInt32LE(stage, 0);
-      if (len >= 8) buf.writeUInt32LE(0xffff, len - 4);
-      assert.throws(() => checkLooseProgram(name, buf));
-    } else if (mode === 2) {
-      // Wrong stage magic (including swapped VS/PS magic).
-      const buf = Buffer.alloc(expectedSize);
-      const wrongStage = stage === 0xfffe0300 ? 0xffff0300 : 0xfffe0300;
-      buf.writeUInt32LE(pick(rng, [wrongStage, 0, 0xdeadbeef, (stage ^ 1) >>> 0]), 0);
-      buf.writeUInt32LE(0xffff, expectedSize - 4);
-      assert.throws(() => checkLooseProgram(name, buf));
-    } else if (mode === 3) {
-      // Wrong trailer word.
-      const buf = Buffer.alloc(expectedSize);
-      buf.writeUInt32LE(stage, 0);
-      buf.writeUInt32LE(pick(rng, [0, 0xfffe, 0x10000, 0xffffffff]), expectedSize - 4);
-      assert.throws(() => checkLooseProgram(name, buf));
-    } else {
-      // Random bytes of exact length almost certainly fail magic/trailer.
-      const buf = patternBytes(expectedSize, 0x7000 + i);
-      if (buf.readUInt32LE(0) === stage && buf.readUInt32LE(expectedSize - 4) === 0xffff) {
-        assert.doesNotThrow(() => checkLooseProgram(name, buf));
-      } else {
-        assert.throws(() => checkLooseProgram(name, buf));
-      }
-    }
+  const name = 'defaultLights.iff';
+  const path = join(gameDir, name);
+  const nested = { name: 'misc/defaultlights.iff', path: join(gameDir, 'misc', name) };
+  mkdirSync(join(gameDir, 'misc'));
+  writeFileSync(nested.path, Buffer.alloc(30));
+  writeFileSync(join(gameDir, 'misc', 'invalid.exe'), Buffer.alloc(24));
+  writeFileSync(join(gameDir, 'other.iff'), Buffer.alloc(24));
+  const names = folderNames(gameDir);
+  const settings = playerSettings(gameDir, names).files;
+  const { rows } = playerArchives(gameDir, names, settings);
+  const selected = () => looseFiles(gameDir, settings, rows).files;
+  assert.deepEqual(selected(), [nested]);
+  for (let i = 0; i < 120; ++i) {
+    const size = i % 4 === 0 ? randInt(rng, 0, 256) : 22 + i % 4;
+    writeFileSync(path, patternBytes(size, i + 1));
+    assert.deepEqual(selected(), size === 24 ? [{ name, path }, nested] : [nested], 'size ' + size);
   }
 });
 
@@ -676,7 +648,7 @@ test('HTTP archive manifest/range/traversal fuzz (240 deterministic requests) ho
   assert.equal(manifest.version, 1);
   assert.equal(manifest.edition, 'source');
   assert.equal(manifest.files.length, 2);
-  assert.equal(manifest.playerFiles.length, 1);
+  assert.deepEqual(manifest.playerFiles.map(({ name, bytes }) => ({ name, bytes })), [{ name: 'defaultLights.iff', bytes: 24 }]);
 
   const ids = new Set();
   for (const row of manifest.files) {
@@ -692,7 +664,7 @@ test('HTTP archive manifest/range/traversal fuzz (240 deterministic requests) ho
     ids.add(row.id);
   }
 
-  const treRow = manifest.files.find(x => x.name === 'data_fuzz_00.tre');
+  const treRow = manifest.files.find(x => x.name === 'data_00.tre');
   const tocRow = manifest.files.find(x => x.name === 'sku0_client.toc');
   const looseRow = manifest.playerFiles[0];
   const targets = [
@@ -864,10 +836,10 @@ test('HTTP archive manifest/range/traversal fuzz (240 deterministic requests) ho
   assertProtoClean(proto, 'HTTP archive fuzz');
 });
 
-test('buildCatalog rejects invalid editions, corrupt indexHash bounds, and invalid loose pins', t => {
+test('buildCatalog checks launch modes, index bounds and archive roles', t => {
   const f = makeTempAppFixture(t, { withLoose: true, edition: 'historical' });
   const trePin = {
-    name: 'data_fuzz_00.tre',
+    name: 'data_00.tre',
     role: 'stock',
     priority: null,
     bytes: f.treData.length,
@@ -876,7 +848,7 @@ test('buildCatalog rejects invalid editions, corrupt indexHash bounds, and inval
     indexHash: sha(f.treData.subarray(512, 640)),
   };
 
-  for (const badEdition of ['HD', 'dev', '', null, undefined, '__proto__']) {
+  for (const badEdition of ['SOURCE', 'dev', '', null, undefined, '__proto__']) {
     assert.throws(() => buildCatalog(f.gameDir, badEdition, [trePin]));
   }
 
@@ -905,7 +877,13 @@ test('buildCatalog rejects invalid editions, corrupt indexHash bounds, and inval
   };
   assert.throws(() => buildCatalog(f.gameDir, 'historical', [overflowPin]));
 
-  // Valid loose pin with traversal or bad edition passed directly to buildCatalog fails closed.
-  assert.throws(() => buildCatalog(f.gameDir, 'historical', [trePin], [{ name: 'defaultLights.iff', bytes: 24, sha256: sha(f.looseData) }]));
-  assert.throws(() => buildCatalog(f.gameDir, 'hd', [trePin], [{ name: '../defaultLights.iff', bytes: 24, sha256: sha(f.looseData) }]));
+  // Pinned launches use only the applicable archive rows, even when a root file exists.
+  const serverPin = { ...trePin, name: 'swgsource_3.0.tre', role: 'source', priority: 2 };
+  writeFileSync(join(f.gameDir, serverPin.name), f.treData);
+  const rows = [trePin, serverPin];
+  const historical = JSON.parse(buildCatalog(f.gameDir, 'historical', rows).manifest);
+  assert.deepEqual(historical.files.map(row => row.name), [trePin.name]);
+  const source = JSON.parse(buildCatalog(f.gameDir, 'source', rows).manifest);
+  assert.deepEqual(source.files.map(row => row.name), [trePin.name, serverPin.name]);
+  assert.equal(Object.hasOwn(source, 'playerFiles'), false);
 });

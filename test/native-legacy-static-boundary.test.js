@@ -92,7 +92,7 @@ function makeFixture(t) {
   toc.write('TOCS', 0);
   const pins = [
     { name: 'sku0_client.toc', role: 'stock', priority: null, bytes: toc.length, head: toc.length, sha256: sha256(toc) },
-    { name: SENTINELS.pin, role: 'hd', priority: 1, bytes: 64, head: 64, sha256: 'a'.repeat(64) },
+    { name: SENTINELS.pin, role: 'source', priority: 1, bytes: 64, head: 64, sha256: 'a'.repeat(64) },
   ];
 
   writeFileSync(join(app, 'SwgClient.mjs'), `export default "${SENTINELS.mjs}";\n`);

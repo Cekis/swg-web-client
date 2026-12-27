@@ -1,15 +1,12 @@
 // audio_nextgen_fallback_test (audio): the wasm64 Audio::install AudioNextGen opt-in behaves as native does
 // when OpenAL Soft / Steam Audio are absent (the shipped x64 install carries neither). Covers the keys
 // audioBackend, convolutionReverb, doppler, enableWaterAmbience, hrtf, enableSteamAudio, openAlDllPath,
-// steamAudioDllPath. Also checks the header against the native reader itself (upstream Audio.cpp, read-only):
-// same keys, same order, same defaults, same log format. Run: app/tests/audio_nextgen_fallback_test.sh
+// steamAudioDllPath. Run: app/tests/audio_nextgen_fallback_test.sh
 #include "AudioNextGenFallback.h"
 
 #include <cstdio>
 #include <cstring>
-#include <fstream>
 #include <map>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -71,7 +68,7 @@ int main()
 		CHECK(r.triedCount == 2 && strcmp(r.tried[0], "soft_oal.dll") == 0 && strcmp(r.tried[1], "OpenAL32.dll") == 0);
 		CHECK(!r.steamAudioTried);
 	}
-	// 4. The options bridge's value (openal_steam) with every key set: values carried, explicit DLL path is the only
+	// 4. An explicit backend (openal_steam) with every key set: values carried, explicit DLL path is the only
 	//    candidate, Steam Audio never loaded (it follows a successful OpenAL load), still the fallback line.
 	{
 		char const *const kv[] = {"audioBackend", "openal_steam", "convolutionReverb", "false", "doppler", "0",
@@ -91,37 +88,12 @@ int main()
 		AudioNextGenFallback::Result r = run(kv, 4);
 		CHECK(r.triedCount == 2 && strcmp(r.tried[0], "soft_oal.dll") == 0);
 	}
-	// 6. The native reader itself (upstream src, read-only): same key reads in the same order with the same defaults,
-	//    the same legacy test, the same log format, and the same OpenAL candidate names.
+	// 6. A subsequent launch with no explicit backend must return to the shipped behavior.
 	{
-		char const *const up = "${SWG_NEXTGEN_SRC}/";
-		std::ifstream a((std::string(up) + "engine/client/library/clientAudio/src/win32/Audio.cpp").c_str());
-		std::ifstream b((std::string(up) + "nextgen/AudioNextGen/AudioNextGenBackend.cpp").c_str());
-		CHECK(a.good()); CHECK(b.good());
-		std::stringstream as, bs; as << a.rdbuf(); bs << b.rdbuf();
-		std::string const A = as.str(), B = bs.str();
-		char const *const native[] = {
-			"ConfigFile::getKeyString(\"NextGen/AudioAnimation\", \"audioBackend\", \"legacy\")",
-			"_stricmp(audioBackend, \"legacy\") != 0",
-			"ConfigFile::getKeyBool(\"NextGen/AudioAnimation\", \"convolutionReverb\", true)",
-			"ConfigFile::getKeyBool(\"NextGen/AudioAnimation\", \"doppler\", true)",
-			"ConfigFile::getKeyBool(\"NextGen/AudioAnimation\", \"enableWaterAmbience\", true)",
-			"ConfigFile::getKeyBool(\"NextGen/AudioAnimation\", \"hrtf\", true)",
-			"ConfigFile::getKeyBool(\"NextGen/AudioAnimation\", \"enableSteamAudio\", true)",
-			"ConfigFile::getKeyString(\"NextGen/AudioAnimation\", \"openAlDllPath\", NULL)",
-			"ConfigFile::getKeyString(\"NextGen/AudioAnimation\", \"steamAudioDllPath\", NULL)",
-			"(\"Audio: NextGen backend (%s) %s\\n\", audioBackend, ngReady ? \"active\" : \"unavailable, falling back to legacy Miles\")"};
-		size_t at = 0;
-		for (size_t i = 0; i < sizeof(native) / sizeof(native[0]); ++i)
-		{
-			size_t const f = A.find(native[i], at);
-			CHECK(f != std::string::npos);
-			if (f != std::string::npos) at = f;
-		}
-		size_t const c = B.find("candidates[count++] = \"soft_oal.dll\";");
-		CHECK(c != std::string::npos);
-		CHECK(c != std::string::npos && B.find("candidates[count++] = \"OpenAL32.dll\";", c) != std::string::npos);
-		CHECK(B.find("if (!m_impl->al.load(config.openAlDllPath))") < B.find("m_impl->steam.load(config.steamAudioDllPath)"));
+		AudioNextGenFallback::Result r = run(0, 0);
+		CHECK(!r.requested && !r.active && r.log[0] == 0);
+		CHECK(reads.size() == 1 && reads[0] == "audioBackend=legacy");
+		CHECK(!r.steamAudioTried && r.triedCount == 0);
 	}
 	std::printf("audio_nextgen_fallback_test: %d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

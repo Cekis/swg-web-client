@@ -108,16 +108,12 @@ namespace
 struct ClientStaticRadialFloraManager::AheadKind
 {
 	std::string const          fileName;
-	FileEdition::Type const    edition;
 	AppearanceTemplate const * appearanceTemplate;
 
-	AheadKind (std::string const & file, FileEdition::Type const fileEdition) :
+	explicit AheadKind (std::string const & file) :
 		fileName (file),
-		edition (fileEdition),
 		appearanceTemplate (0)
 	{
-		// the loader keeps it for the callback
-		FileEdition::Scope const editionScope (edition);
 		if (AsynchronousLoader::isEnabled ())
 			AsynchronousLoader::add (fileName.c_str (), load, this);
 		else
@@ -156,7 +152,6 @@ public:
 	const ClientProceduralTerrainAppearance::StaticFloraData& getStaticFloraData () const;
 	Appearance* createAppearance () const;
 	void        destroyAppearance (Appearance* appearance) const;
-	bool        changeEdition (FileEdition::Type edition);
 
 private:
 
@@ -174,7 +169,7 @@ private:
 	mutable AppearanceList                                   m_appearanceList;
 	const AppearanceTemplate*                                m_appearanceTemplate;
 
-	const AppearanceTemplate* fetchAppearanceTemplate (bool forWorld) const;
+	const AppearanceTemplate* fetchAppearanceTemplate () const;
 };
 
 //-------------------------------------------------------------------
@@ -183,12 +178,12 @@ ClientStaticRadialFloraManager::StaticFloraNode::StaticFloraNode (const ClientPr
 	m_staticFloraData (staticFloraData),
 	m_appearanceTemplate (0)
 {
-	m_appearanceTemplate = fetchAppearanceTemplate (true);
+	m_appearanceTemplate = fetchAppearanceTemplate ();
 }
 
 //-------------------------------------------------------------------
 
-const AppearanceTemplate* ClientStaticRadialFloraManager::StaticFloraNode::fetchAppearanceTemplate (bool const forWorld) const
+const AppearanceTemplate* ClientStaticRadialFloraManager::StaticFloraNode::fetchAppearanceTemplate () const
 {
 	ClientProceduralTerrainAppearance::StaticFloraData const & staticFloraData = m_staticFloraData;
 	const AppearanceTemplate* appearanceTemplate = 0;
@@ -199,7 +194,7 @@ const AppearanceTemplate* ClientStaticRadialFloraManager::StaticFloraNode::fetch
 
 	FileName aptName (FileName::P_appearance, baseName, "apt");
 	if (TreeFile::exists (aptName))
-		appearanceTemplate = forWorld ? AppearanceTemplateList::fetchWorld (aptName, found) : AppearanceTemplateList::fetch (aptName);
+		appearanceTemplate = AppearanceTemplateList::fetchWorld (aptName, found);
 	else
 	{
 		FileName satName (FileName::P_appearance, baseName, "sat");
@@ -247,29 +242,6 @@ const ClientProceduralTerrainAppearance::StaticFloraData& ClientStaticRadialFlor
 
 //-------------------------------------------------------------------
 
-bool ClientStaticRadialFloraManager::StaticFloraNode::changeEdition (FileEdition::Type const edition)
-{
-	FileEdition::Type current = edition;
-	IGNORE_RETURN (AppearanceTemplateList::getEdition (m_appearanceTemplate, current));
-	if (current == edition || (edition == FileEdition::Hd && !FileEdition::isReady (m_appearanceTemplate->getName ())))
-		return false;
-
-	FileEdition::Scope const editionScope (edition);
-	const AppearanceTemplate* const appearanceTemplate = fetchAppearanceTemplate (false);
-
-	while (!m_appearanceList.empty ())
-	{
-		delete m_appearanceList.back ();
-		m_appearanceList.pop_back ();
-	}
-
-	AppearanceTemplateList::release (m_appearanceTemplate);
-	m_appearanceTemplate = appearanceTemplate;
-	return true;
-}
-
-//-------------------------------------------------------------------
-
 Appearance* ClientStaticRadialFloraManager::StaticFloraNode::createAppearance () const
 {
 	Appearance* appearance = 0;
@@ -293,7 +265,6 @@ Appearance* ClientStaticRadialFloraManager::StaticFloraNode::createAppearance ()
 
 void ClientStaticRadialFloraManager::StaticFloraNode::destroyAppearance (Appearance* appearance) const
 {
-	// not kept when its kind has changed to the other edition meanwhile
 	if (appearance && appearance->getAppearanceTemplate () != m_appearanceTemplate)
 		delete appearance;
 	else
@@ -788,26 +759,6 @@ ClientStaticRadialFloraManager::~ClientStaticRadialFloraManager (void)
 
 //-------------------------------------------------------------------
 
-bool ClientStaticRadialFloraManager::changeEditionNext (FileEdition::Type const edition)
-{
-	for (FloraNodeList::iterator i = m_floraNodeList.begin (); i != m_floraNodeList.end (); ++i)
-		if ((*i)->changeEdition (edition))
-			return true;
-
-	for (size_t i = 0; i < m_aheadKinds.size (); ++i)
-		if (m_aheadKinds [i]->edition != edition && (edition != FileEdition::Hd || FileEdition::isReady (m_aheadKinds [i]->fileName.c_str ())))
-		{
-			AheadKind* const old = m_aheadKinds [i];
-			m_aheadKinds [i] = new AheadKind (old->fileName, edition);
-			delete old;
-			return true;
-		}
-
-	return false;
-}
-
-//-------------------------------------------------------------------
-
 void ClientStaticRadialFloraManager::maximumDistanceChanged ()
 {
 	// The nodes are about to be replaced; alter() assigns new slots.
@@ -828,9 +779,8 @@ void ClientStaticRadialFloraManager::loadNextKindAhead ()
 	{
 		if (m_aheadChild < group.getNumberOfChildren (m_aheadFamily))
 		{
-			// the edition a plant made now would have
 			std::string const file (getPlantFile (group.getChild (m_aheadFamily, m_aheadChild++).appearanceTemplateName));
-			m_aheadKinds.push_back (new AheadKind (file, AppearanceTemplateList::getEditionForWorld (file.c_str ())));
+			m_aheadKinds.push_back (new AheadKind (file));
 			return;
 		}
 	}

@@ -45,9 +45,9 @@ Source:    Upstream FFmpeg source archives (ffmpeg-8.1.4.tar.xz and
 2. libxml2 (MIT License)
 ------------------------------------------------------------------------------
 Component: libxml2 (libxml2-2.6.7, built --without-zlib)
-Usage:     Unmodified upstream release fetched by
-           native/third_party/fetch-third-party.sh and built via
-           native/build3rd.sh.
+Usage:     native/third_party/fetch-third-party.sh fetches the unchanged
+           release. native/build3rd.sh builds a local copy of xmlIO.c with
+           the xmlNop input callback typed for WebAssembly.
 License:   MIT License (native/source/external/3rd/library/libxml/Copyright).
 
   Except where otherwise noted in the source code (trio files, hash.c and

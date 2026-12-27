@@ -87,7 +87,7 @@ Watches `Module.SWGUSERFS.onFileWritten` for safe image writes under `/swg/scree
 
 ### `public/native/audio-zones.mjs` — `/native/native-audio-zones.mjs`
 
-Maps OpenAL EFX reverb preset fields to WebAudio `ConvolverNode` wet/early/dry/lowpass parameters and resolves footstep surface classes and sample parameters from `footstep_surface_map.json`. Clamps derived wet/early/dry gains into `[0, 1]` to prevent bus clipping, applies `FOOTSTEP_BUS_HEADROOM = 0.8` scaling so jittered high-gain surfaces remain below `1.0`, and evaluates `match_priority` (prefix then token, honoring `exclude_substrings`) before falling back to global `prefix_lookup`.
+Maps OpenAL EFX reverb preset fields to WebAudio `ConvolverNode` wet/early/dry/lowpass parameters and resolves footstep surface classes and sample parameters from the supplied surface map. Clamps derived wet/early/dry gains into `[0, 1]` to prevent bus clipping, applies `FOOTSTEP_BUS_HEADROOM = 0.8` scaling so jittered high-gain surfaces remain below `1.0`, and evaluates `match_priority` (prefix then token, honoring `exclude_substrings`) before falling back to global `prefix_lookup`.
 
 - **Exports (6):**
   - Constants: `DEFAULT_PRESET_GAIN` (`0.32`), `DEFAULT_WET_BUS_CAP` (`1.0`), `FOOTSTEP_BUS_HEADROOM` (`0.8`)

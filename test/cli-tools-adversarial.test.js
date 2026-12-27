@@ -29,7 +29,7 @@ import { percentile } from '../tools/native-bench.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS = Object.freeze({
-  hd: join(REPO_ROOT, 'tools', 'hd-library.mjs'),
+  extra: join(REPO_ROOT, 'tools', 'extra-library.mjs'),
   repo: join(REPO_ROOT, 'tools', 'native-repo-summary.mjs'),
   graph: join(REPO_ROOT, 'tools', 'native-render-graph-summary.mjs'),
   bench: join(REPO_ROOT, 'tools', 'native-bench.mjs'),

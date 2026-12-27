@@ -38,7 +38,6 @@ public:
 	virtual Appearance*        createAppearance () const;
 
 	virtual void               preloadAssets() const;
-	virtual bool               changeEdition(FileEdition::Type) const { return false; }   // holds its parts
 
 	int                        getNumberOfComponents () const;
 	const AppearanceTemplate*  getAppearanceTemplate (int componentIndex) const;

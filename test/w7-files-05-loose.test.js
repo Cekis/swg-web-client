@@ -42,8 +42,7 @@ test('FILES-05: exports editions, default caps, and rejects invalid policy/editi
   assert.equal(DEFAULT_LOOSE_POLICY.maxTotalBytes, 256 * 1024 * 1024);
   assert.equal(DEFAULT_LOOSE_POLICY.maxFiles, 4096);
   assert.equal(DEFAULT_LOOSE_POLICY.maxDepth, 12);
-  assert.equal(FIXED_LOOSE_SIZES.get('defaultLights.iff'), 24);
-  assert.equal(FIXED_LOOSE_SIZES.get('shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso'), 344);
+  assert.deepEqual([...FIXED_LOOSE_SIZES], [['defaultLights.iff', 24]]);
 
   for (const ext of ['.exe', '.dll', '.key', '.pem', '.env', '.bat', '.sh', '.ps1']) {
     assert.equal(BLOCKED_EXTENSIONS.has(ext), true, `expected blocked extension ${ext}`);
@@ -83,7 +82,7 @@ test('FILES-05: parseSearchEntries parses [SharedFile] searchPath/searchAbsolute
     'maxSearchPriority = 95',
     'searchPath_00_80 = override_base',
     'searchPath_01_80="mods\\textures"',
-    'searchAbsolute_02_90=shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso',
+    'searchAbsolute_02_90=defaultLights.iff',
     'searchPath_00_50=/etc/passwd',
     'searchPath_00_50=\\windows\\system32',
     'searchPath_00_50=\\\\server\\share\\mods',
@@ -110,7 +109,7 @@ test('FILES-05: parseSearchEntries parses [SharedFile] searchPath/searchAbsolute
     [
       { kind: 'path', sku: 0, priority: 80, relPath: 'override_base' },
       { kind: 'path', sku: 1, priority: 80, relPath: 'mods/textures' },
-      { kind: 'absolute', sku: 2, priority: 90, relPath: 'shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso' },
+      { kind: 'absolute', sku: 2, priority: 90, relPath: 'defaultLights.iff' },
     ],
   );
   assert.equal(parsed.rejected.length, 16);
@@ -135,13 +134,13 @@ test('FILES-05: parseSearchEntries parses [SharedFile] searchPath/searchAbsolute
 test('FILES-05: supports both editions (historical, source) with correct cfg isolation', t => {
   const root = makeTempDir(t);
   const stockBytes = Buffer.from('DDS-stock-override-payload-0123456789abcdef');
-  const hdBytes = Buffer.from('DDS-hd-custom-override-payload-0123456789');
+  const customBytes = Buffer.from('DDS-custom-override-payload-0123456789');
 
   writeRel(root, 'client.cfg', '[SharedFile]\nmaxSearchPriority=99\nsearchPath_00_50=stock_ov\n');
-  writeRel(root, 'custom.cfg', '[SharedFile]\nmaxSearchPriority=99\nsearchPath_00_90=hd_ov\n');
+  writeRel(root, 'custom.cfg', '[SharedFile]\nmaxSearchPriority=99\nsearchPath_00_90=custom_ov\n');
   writeRel(root, 'stock_ov/texture/sky.dds', stockBytes);
-  writeRel(root, 'hd_ov/texture/sky.dds', hdBytes);
-  writeRel(root, 'hd_ov/appearance/hero.msh', Buffer.from('MSH-hero-data-012345678901234567890123456'));
+  writeRel(root, 'custom_ov/texture/sky.dds', customBytes);
+  writeRel(root, 'custom_ov/appearance/hero.msh', Buffer.from('MSH-hero-data-012345678901234567890123456'));
 
   const hist = indexLooseOverrides(root, 'historical');
   assert.equal(hist.edition, 'historical');
@@ -159,9 +158,12 @@ test('FILES-05: supports both editions (historical, source) with correct cfg iso
   assert.equal(src.truncated, false);
   assert.deepEqual(src.files, hist.files);
 
-  // Explicit roots work in both editions.
+  const custom = indexLooseOverrides(root, 'source', { configFiles: ['client.cfg', 'custom.cfg'] });
+  assert.equal(custom.files.find(f => f.name === 'texture/sky.dds').sha256, sha256(customBytes));
+
+  // Explicit roots take precedence over lower priority entries.
   const extraHist = indexLooseOverrides(root, 'historical', {
-    roots: [{ path: 'hd_ov', priority: 95 }],
+    roots: [{ path: 'custom_ov', priority: 95 }],
   });
   assert.equal(extraHist.files.length, 2);
   assert.equal(extraHist.files.find(f => f.name === 'texture/sky.dds').priority, 95);
@@ -230,8 +232,6 @@ test('FILES-05: rejects symlinks, FIFOs, masquerading dirs, blocked/secret exten
 
   writeRel(root, 'ov/texture/good.dds', 'valid-dds-data');
   writeRel(root, 'ov/defaultLights.iff', Buffer.alloc(24, 1));
-  writeRel(root, 'ov/pbr_materials.json', Buffer.alloc(16, 2));
-  writeRel(root, 'ov/shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso', Buffer.alloc(344, 3));
 
   // Blocked secret / executable / config / dotfile / double-extension files.
   for (const rel of [
@@ -285,8 +285,6 @@ test('FILES-05: rejects symlinks, FIFOs, masquerading dirs, blocked/secret exten
     res.files.map(f => f.name),
     [
       'defaultLights.iff',
-      'pbr_materials.json',
-      'shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso',
       'texture/good.dds',
     ],
   );
@@ -323,17 +321,16 @@ test('FILES-05: rejects symlinks, FIFOs, masquerading dirs, blocked/secret exten
   assert.equal(reasonByPath.get('ov/notes.txt'), 'unsupported_extension');
   assert.equal(reasonByPath.get('ov/secrets.json'), 'unsupported_extension');
 
-  // enforceFixedSizes rejects mismatched fixed HD root sizes.
-  const fixedRes = indexLooseOverrides(root, 'source', {
-    roots: [{ path: 'ov', priority: 90 }],
-    policy: { enforceFixedSizes: true },
-  });
-  assert.equal(fixedRes.files.some(f => f.name === 'defaultLights.iff'), true);
-  assert.equal(fixedRes.files.some(f => f.name === 'pbr_materials.json'), false);
-  assert.equal(
-    fixedRes.rejected.some(r => r.relPath === 'ov/pbr_materials.json' && r.reason === 'fixed_size_mismatch'),
-    true,
-  );
+  // The fixed root file is optional, but when present must have its exact layout.
+  for (const size of [23, 24, 25]) {
+    writeRel(root, 'ov/defaultLights.iff', Buffer.alloc(size));
+    const fixed = indexLooseOverrides(root, 'source', {
+      roots: [{ path: 'ov', priority: 90 }],
+      policy: { enforceFixedSizes: true },
+    });
+    assert.equal(fixed.files.some(f => f.name === 'defaultLights.iff'), size === 24);
+    assert.equal(fixed.rejected.some(r => r.relPath === 'ov/defaultLights.iff' && r.reason === 'fixed_size_mismatch'), size !== 24);
+  }
 });
 
 test('FILES-05: enforces maxFileBytes, maxTotalBytes, maxFiles, maxDepth, minFileBytes, and deterministic order', t => {

@@ -328,7 +328,7 @@ test('filterStockConfig is deterministic across interleaved calls and preserves 
     'GROUNDCOVERBATCH=1',
     '[NextGen]',
     'enabled=1',
-    '[Remaster]',
+    '[ThirdParty]',
     'mode=ultra',
     '[ClientGraphics/PostProcessing]',
     'enableHdr=1',
@@ -432,12 +432,12 @@ test('mapStockRestore preserves caller Uint8Array views, handles >8 KiB Latin-1 
   assert.equal(sameRef, view);
   assert.deepEqual(backing, backingSnapshot);
 
-  // Non-startup paths return the exact same reference even if they contain HD settings.
+  // Non-startup paths return the exact same reference even if they contain EXTRA settings.
   const dirtyText = '[ClientTerrain]\nterrainHexBlend=1\nradialFlora=1\n';
   const dirtyBytes = asciiBytes(dirtyText);
   assert.equal(stockMod.mapStockRestore('profiles/user.cfg', dirtyBytes), dirtyBytes);
   assert.equal(stockMod.mapStockRestore('custom.cfg', dirtyBytes), dirtyBytes);
-  assert.equal(stockMod.mapStockRestore('nextgen.cfg', dirtyBytes), dirtyBytes);
+  assert.equal(stockMod.mapStockRestore('ignored.cfg', dirtyBytes), dirtyBytes);
 
   // Modified startup config allocates a fresh Uint8Array and never mutates caller's backing buffer.
   const modText = `[ClientTerrain]\nterrainHexBlend=1\nradialFlora=1\nlabel="caf\u00e9\u0080\u009f\u00ff"\n` + 'k'.repeat(9000) + '=1\n';

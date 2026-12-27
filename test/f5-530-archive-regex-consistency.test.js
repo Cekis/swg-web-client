@@ -59,17 +59,17 @@ function makeFakeDds(tag = 'A') {
   return buf;
 }
 
-test('F5-530 indexToc and fromArchive agree on dotted archive names and reject malformed names', t => {
+test('F5-530 indexToc handles dotted names and Assets reads named TOC members', t => {
   const accepted = [
     'Mixed V3.0.tre',
-    'patch.1.2.tre',
+    'swgsource_3.0.tre',
     'a.tre',
     'PATCH_00.TRE',
   ];
   for (const archive of accepted) {
     const entries = new Map();
     const toc = buildToc({ archives: [archive], entries: [{ name: 'texture/panel.dds' }] });
-    assert.equal(indexToc(toc, entries, 0, false), true, `expected indexToc to accept ${archive}`);
+    assert.equal(indexToc(toc, entries, 0), true, `expected indexToc to accept ${archive}`);
     assert.equal(entries.get('texture/panel.dds')?.archive, archive);
   }
 
@@ -80,7 +80,7 @@ test('F5-530 indexToc and fromArchive agree on dotted archive names and reject m
     'a..tre',
     ' leading.tre',
     'trailing .tre',
-    ' akilleez_hd_01.tre',
+    ' custom_pack_40.tre',
     'sub/patch.tre',
     'sub\\patch.tre',
     'c:patch.tre',
@@ -89,17 +89,17 @@ test('F5-530 indexToc and fromArchive agree on dotted archive names and reject m
     'patch.toc',
   ];
   for (const archive of rejected) {
-    const entries = new Map();
     const toc = buildToc({ archives: [archive], entries: [{ name: 'texture/panel.dds' }] });
-    indexToc(toc, entries, 0, true);
+    const entries = new Map();
+    indexToc(toc, entries, 0);
     assert.equal(entries.has('texture/panel.dds'), false, `expected indexToc to reject ${JSON.stringify(archive)}`);
   }
 
-  // Round-trip: Assets.file() reads both dotted archive name and allowlisted stock double-dot key,
+  // Assets.file() reads allowlisted stock double-dot keys from a custom archive,
   // while still rejecting non-allowlisted double-dot keys.
   const dir = makeTempDir(t, 'f5-530-assets-');
   const dds = makeFakeDds('Z');
-  const treName = 'Mixed V3.0.tre';
+  const treName = 'patch.v1.tre';
   writeFileSync(join(dir, treName), dds);
   const toc = buildToc({
     archives: [treName],
@@ -111,25 +111,29 @@ test('F5-530 indexToc and fromArchive agree on dotted archive names and reject m
     ],
   });
   writeFileSync(join(dir, 'sku0_client.toc'), toc);
-  const assets = new Assets(undefined, dir, 'historical');
+  const assets = new Assets(undefined, dir);
   assert.deepEqual(assets.file('TEXTURE\\ECHO_BASE_SIGNS..DDS'), dds);
   assert.deepEqual(assets.file('texture/frn_all_painting_256x256_temple_blue_leaf..dds'), dds);
   assert.deepEqual(assets.file('texture/case_test.dds'), dds);
   assert.equal(assets.file('texture/evil..dds'), undefined);
 });
 
-test('F5-530 replacementArchive leading-space bypass is blocked in historical indexToc', () => {
+test('F5-530 indexToc accepts named server members and skips names with leading spaces', () => {
   const entries = new Map();
   const toc = buildToc({
-    archives: [' akilleez_hd_01.tre', 'akilleez_hd_01.tre'],
+    archives: [' custom_pack_40.tre', 'custom_pack_40.tre', 'swgsource_3.0.tre', 'patch_00.tre'],
     entries: [
       { name: 'texture/a.dds', fileIndex: 0 },
       { name: 'texture/b.dds', fileIndex: 1 },
+      { name: 'texture/c.dds', fileIndex: 2 },
+      { name: 'texture/d.dds', fileIndex: 3 },
     ],
   });
-  indexToc(toc, entries, 0, true);
+  indexToc(toc, entries, 0);
   assert.equal(entries.has('texture/a.dds'), false);
-  assert.equal(entries.has('texture/b.dds'), false);
+  assert.equal(entries.get('texture/b.dds')?.archive, 'custom_pack_40.tre');
+  assert.equal(entries.get('texture/c.dds')?.archive, 'swgsource_3.0.tre');
+  assert.equal(entries.get('texture/d.dds')?.archive, 'patch_00.tre');
 });
 
 test('F5-530 Assets.resource handles uppercase APPEARANCE\\ mesh/lod references without double prefix', t => {
@@ -141,15 +145,15 @@ test('F5-530 Assets.resource handles uppercase APPEARANCE\\ mesh/lod references 
   mesh.write('MESH', 8, 4, 'ascii');
   const combined = Buffer.concat([apt, mesh]);
   const toc = buildToc({
-    archives: ['patch.1.tre'],
+    archives: ['data_00.tre'],
     entries: [
       { name: 'appearance/box.apt', offset: 0, length: apt.length, packed: apt.length },
       { name: 'appearance/mesh/box.msh', offset: apt.length, length: mesh.length, packed: mesh.length },
     ],
   });
-  writeFileSync(join(dir, 'patch.1.tre'), combined);
+  writeFileSync(join(dir, 'data_00.tre'), combined);
   writeFileSync(join(dir, 'sku0_client.toc'), toc);
-  const assets = new Assets(undefined, dir, 'historical');
+  const assets = new Assets(undefined, dir);
   const key = assets.register('APPEARANCE/BOX.APT');
   // Without the fix, resolved becomes 'appearance/appearance/mesh/box.msh' and never loads box.msh.
   // Verify resource() returns a gzipped JSON payload without throwing.
@@ -199,13 +203,16 @@ test('F5-530 generate-native-pins aligns with parsePins archive name rules', t =
     const res = spawnSync(process.execPath, [GEN_PINS, '--stock-dir', game, '--out-indices', out], { encoding: 'utf8' });
     return { res, out };
   };
-  for (const [n, name] of ['.hidden.tre', '-dash.tre', 'a'.repeat(92) + '.tre'].entries()) {
+  for (const [n, name] of ['.hidden.tre', '-dash.tre', 'patch_' + '1'.repeat(86) + '.tre'].entries()) {
     const { res, out } = scan(name, n);
     assert.notEqual(res.status, 0, `expected a refusal for ${name}`);
     assert.equal(existsSync(out), false);
   }
-  // A lower-case name with a dot inside passes both.
-  const { res, out } = scan('patch.v1.tre', 'ok');
-  assert.equal(res.status, 0, res.stderr);
-  assert.equal(parsePins(readFileSync(out, 'utf8')).at(-1).name, 'patch.v1.tre');
+  for (const name of ['patch.v1.tre', 'swgsource_3.0.tre', 's'.repeat(91) + '.tre']) {
+    const { res, out } = scan(name, name);
+    assert.equal(res.status, 0, res.stderr);
+    const pins = parsePins(readFileSync(out, 'utf8'));
+    assert.deepEqual(pins.map(row => row.name), ['sku0_client.toc', 'data_00.tre', name]);
+    assert.equal(pins.at(-1).role, 'source');
+  }
 });

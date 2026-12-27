@@ -54,7 +54,7 @@ libxml2)
       -e 's/(xmlInputReadCallback) xmlNop;/xmlNop;/' "$d/xmlIO.c" > "$g/xmlIO.c"
   grep -q '^xmlNop(void \*ctx ' "$g/xmlIO.c" && grep -q 'readcallback = xmlNop;' "$g/xmlIO.c" \
     || { echo "libxml2: unexpected xmlNop declaration or callback" >&2; exit 1; }
-  ( cd $g && emmake make -j8 libxml2.la > make.log 2>&1 )
+  ( cd $g && emmake make -j"${JOBS:-8}" libxml2.la > make.log 2>&1 )
   cp $g/.libs/libxml2.a $SWG_BLD/lib/libxml2.a
   SWG_RECORD_FLAGS="configure CFLAGS=-O2 -DNDEBUG $WASMFLAGS --without-debug" bash $M/record-src.sh libxml2.a $N $d/configure $d/*.c "$g/xmlIO.c"   # all top-level C units of the source dir (configure picks the set)
   echo "libxml2.a objects=$(emar t $SWG_BLD/lib/libxml2.a | wc -l) (release config; xmlversion.h = native except the 2 debug switches)";;

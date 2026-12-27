@@ -1,6 +1,6 @@
 #pragma once
 // Bootstrap, one writer. Seal before starting the engine or any reader threads.
-// An install never changes edition underneath open native handles.
+// Keep the sealed archive catalog stable while native handles are open.
 extern "C" {
 int swg_archive_add(char const* basename,char const* id,int length);
 int swg_archive_seal();

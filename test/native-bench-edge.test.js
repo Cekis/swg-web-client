@@ -451,7 +451,7 @@ test('CLI leaks no secrets or host paths and removes temporary fixture directori
     canaryAppDir,
     canaryGameDir,
     'sku0_client.toc',
-    'data_bench_00.tre',
+    'data_00.tre',
     'client.cfg',
     'indices.json',
     'loose.json',

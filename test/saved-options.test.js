@@ -1,61 +1,83 @@
-// Earlier versions of the page could keep two sets of graphics options. The set of this client goes back into the options file
-// before a start, and nothing of the other one is lost.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { normalizeProfilePath } from '../public/native/profile-import.mjs';
+import { applyProfileImport, normalizeProfilePath } from '../public/native/profile-import.mjs';
 
-// boot.mjs keeps a fixed export list, so its internal helpers are taken from the source as written.
-const src = readFileSync(process.env.BOOT_UNDER_TEST ?? new URL('../public/native/boot.mjs', import.meta.url), 'utf8');
-const from = src.indexOf('const OPTIONS_FILE = '), to = src.indexOf('\n}\n', src.indexOf('\nfunction editionOptions(')) + 3;
-const { savedOptions, editionOptions } = new Function([/^const sameBytes = .*$/m.exec(src)[0], 'const safeErrorText = e => String(e?.message ?? e);',
-  src.slice(from, to), 'return { savedOptions, editionOptions };'].join('\n'))();
+const optionsFile = 'local_machine_options.iff';
+const target = '/swg/' + optionsFile;
 
-// The files as those versions left them, and as they themselves prepared them for a start of this client.
-const saved = JSON.parse(readFileSync(new URL('./fixtures/options-two-sets.json', import.meta.url), 'utf8'));
-const PATHS = { main: '/swg/local_machine_options.iff', other: '/swg/local_machine_options.other.iff', backup: '/swg/local_machine_options.iff.bak' };
-const bytes = n => new Uint8Array(Buffer.from(saved.files[n], 'base64'));
-function memFs(state) {
-  const map = new Map(Object.entries(state).filter(([, n]) => n !== null).map(([k, n]) => [PATHS[k], bytes(n)])), writes = [];
-  return { map, writes, fail: null,
-    readFile(p) { if (!map.has(p)) throw Error('ENOENT'); return map.get(p).slice(); },
-    writeFile(p, data) { writes.push(p); if (this.fail?.(p)) { map.set(p, new Uint8Array(3)); throw Error('no space'); } map.set(p, new Uint8Array(data)); },
-    unlink(p) { map.delete(p); } };
-}
-const all = FS => Object.fromEntries(Object.entries(PATHS).map(([k, p]) => [k, FS.map.has(p) ? Buffer.from(FS.map.get(p)).toString('base64') : null]));
-const expected = state => Object.fromEntries(Object.entries(state).map(([k, n]) => [k, n === null ? null : saved.files[n]]));
-function start(FS, imported = {}, edition = 'source') {
-  const before = savedOptions(FS);
-  for (const [k, n] of Object.entries(imported)) if (n !== null) FS.map.set(PATHS[k], bytes(n));
-  editionOptions(FS, edition, before);
+// OptionManager writes FORM OPTN, version 0003. A BOOL stores its value,
+// section, name and a four-byte version. The importer must treat it as binary.
+function shadowOptions(enabled) {
+  function block(tag, ...parts) {
+    const body = Buffer.concat(parts);
+    const header = Buffer.alloc(8);
+    header.write(tag);
+    header.writeUInt32BE(body.length, 4);
+    return Buffer.concat([header, body]);
+  }
+  const option = block('BOOL', Buffer.of(Number(enabled)), Buffer.from('ClientObject\0renderShadows\0'), Buffer.alloc(4));
+  return Uint8Array.from(block('FORM', Buffer.from('OPTN'), block('FORM', Buffer.from('0003'), option)));
 }
 
-for (const c of saved.cases) test('two sets of options, ' + c.name + ': the same files as before', () => {
-  const FS = memFs(c.before);
-  start(FS, c.imported);
-  assert.deepEqual(all(FS), expected(c.after));
-  const once = all(FS); FS.writes.length = 0;
-  start(FS); assert.deepEqual(all(FS), once, 'a second start changes nothing'); assert.deepEqual(FS.writes, []);
+function descriptor(path, bytes, lastModified) {
+  return { path, bytes, size: bytes.byteLength, lastModified };
+}
+
+function profile() {
+  const files = new Map(), writes = [];
+  const fs = {
+    mkdirTree() {},
+    analyzePath(path) {
+      const file = files.get(path);
+      return { exists: !!file, object: file };
+    },
+    writeFile(path, bytes) {
+      writes.push(path);
+      files.set(path, { contents: Uint8Array.from(bytes) });
+    },
+    utime(path, _, timestamp) { files.get(path).timestamp = timestamp; },
+  };
+  return { fs, writes, files };
+}
+
+test('profile import preserves machine settings and character layout bytes', async () => {
+  const { fs, files, writes } = profile();
+  const layout = 'profiles/u/cluster/1.uis';
+  assert.equal(normalizeProfilePath(optionsFile).targetPath, target);
+  const settings = shadowOptions(true);
+  const result = await applyProfileImport([
+    descriptor(optionsFile, settings),
+    descriptor(layout, Uint8Array.of(0, 127, 255)),
+  ], fs);
+  assert.equal(result.imported.length, 2);
+  assert.deepEqual(writes, [target, '/swg/' + layout]);
+  settings.fill(0);
+  assert.deepEqual(files.get(target).contents, shadowOptions(true));
+  assert.deepEqual(files.get('/swg/' + layout).contents, Uint8Array.of(0, 127, 255));
 });
-test('one set of options, a damaged file, or Historical Preservation: nothing is written', () => {
-  const first = saved.cases[0].before;
-  for (const [state, edition] of [[{ main: first.main, other: null, backup: null }, 'source'], [{ main: null, other: null, backup: null }, 'source'], [first, 'historical']]) {
-    const FS = memFs(state), old = all(FS); start(FS, {}, edition);
-    assert.deepEqual(all(FS), old); assert.deepEqual(FS.writes, []);
+
+test('an older import preserves current graphics settings and a newer import updates one IFF', async () => {
+  const { fs, files, writes } = profile();
+  const restore = (enabled, lastModified) =>
+    applyProfileImport([descriptor(optionsFile, shadowOptions(enabled), lastModified)], fs);
+  assert.equal((await restore(true, 2000)).imported.length, 1);
+  assert.equal((await restore(false, 1000)).skipped.length, 1);
+  assert.deepEqual(files.get(target).contents, shadowOptions(true));
+  assert.equal((await restore(false, 3000)).imported.length, 1);
+  assert.deepEqual(files.get(target).contents, shadowOptions(false));
+  assert.deepEqual(writes, [target, target]);
+  assert.deepEqual([...files.keys()], [target]);
+});
+
+test('importing a layout and root configs cannot create or overwrite machine settings', async () => {
+  const layout = 'profiles/u/window.uis';
+  for (const existing of [false, true]) {
+    const { fs, files, writes } = profile();
+    if (existing) files.set(target, { contents: shadowOptions(true) });
+    const result = await applyProfileImport([layout, 'options.cfg', 'startup.inc']
+      .map(path => descriptor(path, Uint8Array.of(1))), fs);
+    assert.deepEqual(writes, ['/swg/' + layout]);
+    assert.deepEqual(files.get(target)?.contents, existing ? shadowOptions(true) : undefined);
+    assert.deepEqual(result.rejected.map(entry => entry.rawPath), ['options.cfg', 'startup.inc']);
   }
-  const FS = memFs({ main: first.main, other: null, backup: null }); FS.map.set(PATHS.main, new Uint8Array(40)); start(FS); assert.deepEqual(FS.writes, []);
-});
-test('two sets of options: each write can fail, and everything is as before', () => {
-  const FS0 = memFs({ ...saved.cases[0].before, backup: null }), was = all(FS0), warn = console.warn;
-  for (const path of Object.values(PATHS)) {
-    const FS = memFs({ ...saved.cases[0].before, backup: null }); let once = true, lines = 0;
-    FS.fail = p => p === path && once && !(once = false);
-    console.warn = () => { lines++; }; try { start(FS); } finally { console.warn = warn; }
-    assert.deepEqual([lines, all(FS)], [1, was], path);
-  }
-});
-test('the files with options can be imported, and are prepared after an import and before the game starts', () => {
-  for (const path of Object.values(PATHS)) assert.equal(normalizeProfilePath(path.slice(5)).targetPath, path);
-  const at = ['const optionsBefore = hasUserFs ? savedOptions(FS) : null;', 'if (await openFilesPanel(doc, Module, config, bootSignal))', 'if (hasUserFs) editionOptions(FS, config.edition, optionsBefore)', 'Module.callMain(launchArgs)'].map(s => src.indexOf(s));
-  assert.ok(at.every((x, i) => x > (at[i - 1] ?? 0)), String(at));
 });

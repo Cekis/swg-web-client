@@ -812,7 +812,7 @@ float4 main(float3 indirect:COLOR0,float3 vertex:COLOR1,
 	void * volatile pendingTerrainBinds[terrainProgramCount] = {};
 	volatile LONG hasTerrainTrace = 0;
 
-	void selectTerrainProgram(char const * path, DWORD const * program, IDirect3DPixelShader9 *& original, IDirect3DPixelShader9 *&base44, IDirect3DPixelShader9 *&mask44, unsigned &passes44, unsigned &variant44)
+	void selectTerrainProgram(char const * path, DWORD const * program, IDirect3DPixelShader9 *& original)
 	{
 		if (!path || !original || !ConfigFile::getKeyBool("ClientTerrain", "terrainHexBlend", false))
 			return;
@@ -880,10 +880,6 @@ float4 main(float3 indirect:COLOR0,float3 vertex:COLOR1,
 			original->Release();
 			original = replacement;
 			// Tied to the verified stock executable and successful replacement above.
-			variant44=static_cast<unsigned>(i);
-			(void)base44;
-			(void)mask44;
-			(void)passes44;
 			if (trace)
 			{
 				logSurface("terrain-created", entry, ground ? (soften ? "ground-both" : "ground-irradiance") : soften ? "ground-filter" : continuous ? "landscape-continuous" : flight ? "landscape-flight" : (landscape ? "landscape" : "hex"));
@@ -900,7 +896,7 @@ float4 main(float3 indirect:COLOR0,float3 vertex:COLOR1,
 	// with no edge alpha in the shipped shaders. Fade to the visible sky
 	// using the true elevation of each ray, independent of player heading.
 	SurfaceProgram const cloudProgram = {
-		"pixel_program/cloudlayer.psh", 148, 0x0e45a6ff957cbb5cULL, "horizon", false
+		"pixel_program/cloudlayer.psh", 148, 0x0e45a6ff957cbb5cULL, "horizon"
 	};
 	void * volatile pendingCloudBind = NULL;
 

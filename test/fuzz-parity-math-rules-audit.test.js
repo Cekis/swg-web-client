@@ -149,13 +149,11 @@ test('terrain-math: blendTerrainLayers rejects overflow/non-finite weights and c
   assert.equal(bl.layers[1].weight, 0.5);
 });
 
-test('terrain-math: selectLodTransitionMorph avoids float32 span collapse and 1e308 NaN', () => {
-  const m1 = tm.selectLodTransitionMorph(1, 1, 1 + 1e-10, { profile: 'hd' });
-  assert.ok(Number.isFinite(m1.rawT) && Number.isFinite(m1.morph));
-
-  const m2 = tm.selectLodTransitionMorph(1e308, 0, 1e308, { profile: 'hd' });
-  assert.equal(m2.rawT, 1);
-  assert.equal(m2.morph, 1);
+test('terrain-math: Classic LOD stays discrete for tiny spans and extreme finite distances', () => {
+  const snap = { profile: 'historical', enabled: false, rawT: 0, morph: 0 };
+  assert.deepEqual(tm.selectLodTransitionMorph(1, 1, 1 + 1e-10), snap);
+  assert.deepEqual(tm.selectLodTransitionMorph(1e308, 0, 1e308), snap);
+  assert.throws(() => tm.selectLodTransitionMorph(Infinity, 0, 1e308), RangeError);
 });
 
 test('terrain-math: sampleTileFanHeight rejects NaN coordinates and out-of-bounds tiles', () => {

@@ -222,24 +222,14 @@ test('blendTerrainLayers normalizes weights deterministically, handles zero-weig
 // 4. selectLodTransitionMorph
 // ---------------------------------------------------------------------
 
-test('selectLodTransitionMorph defaults strictly to Historical snap and supports opt-in HD geomorph', () => {
-  const hist = selectLodTransitionMorph(750, 500, 1000);
-  assert.equal(hist.profile, 'historical');
-  assert.equal(hist.enabled, false);
-  assert.equal(hist.morph, 0);
-
-  const hdStart = selectLodTransitionMorph(400, 500, 1000, { profile: 'hd' });
-  assert.equal(hdStart.enabled, true);
-  assert.equal(hdStart.morph, 0);
-
-  const hdMidLinear = selectLodTransitionMorph(750, 500, 1000, { profile: 'hd', curve: 'linear' });
-  assert.equal(hdMidLinear.morph, 0.5);
-
-  const hdQuarterSmooth = selectLodTransitionMorph(625, 500, 1000, { profile: 'hd', curve: 'smoothstep' });
-  assert.ok(Math.abs(hdQuarterSmooth.morph - (3 - 0.5) * 0.25 * 0.25) < 1e-6);
-
-  const hdEnd = selectLodTransitionMorph(1200, 500, 1000, { profile: 'hd' });
-  assert.equal(hdEnd.morph, 1);
+test('selectLodTransitionMorph uses discrete Classic LOD steps throughout the transition range', () => {
+  const snap = { profile: 'historical', enabled: false, morph: 0, rawT: 0 };
+  for (const distance of [400, 500, 625, 750, 1000, 1200]) {
+    assert.deepEqual(selectLodTransitionMorph(distance, 500, 1000), snap);
+    assert.deepEqual(selectLodTransitionMorph(distance, 500, 1000, {
+      profile: 'historical', curve: 'linear',
+    }), snap);
+  }
 
   assert.equal(morphVertexHeight(10, 20, 0), 10);
   assert.equal(morphVertexHeight(10, 20, 0.5), 15);
@@ -249,6 +239,7 @@ test('selectLodTransitionMorph defaults strictly to Historical snap and supports
   assert.throws(() => selectLodTransitionMorph(100, 500, 500), RangeError);
   assert.throws(() => selectLodTransitionMorph(-1, 0, 10), RangeError);
   assert.throws(() => selectLodTransitionMorph(5, 0, 10, { profile: 'custom' }), RangeError);
+  assert.throws(() => selectLodTransitionMorph(5, 0, 10, { curve: 'unknown' }), RangeError);
 });
 
 // ---------------------------------------------------------------------

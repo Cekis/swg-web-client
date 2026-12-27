@@ -52,7 +52,7 @@ const sha256 = value => createHash('sha256').update(value).digest('hex');
 
 function expectedNamespace(folder, edition) {
   const canonical = realpathSync.native(folder);
-  const normalizedEdition = edition === 'source' ? 'hd' : 'historical';
+  const normalizedEdition = edition === 'source' ? 'source' : 'historical';
   return `swg-v1-${normalizedEdition}-${sha256(Buffer.from(canonical)).slice(0, 12)}`;
 }
 
@@ -183,7 +183,7 @@ test('createNativeApp validates present option and defaults to draw (BH-01)', t 
 
 test('constant cfg lists and default args have expected order and disjointness', () => {
   assert.deepEqual(STOCK_CFG_NAMES, ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg']);
-  assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, 'custom.cfg', 'remaster_gfx.cfg']);
+  assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, 'custom.cfg']);
   assert.equal(new Set(CFG_NAMES).size, CFG_NAMES.length);
   assert.deepEqual(NATIVE_ARGS, ['--']);
 });
@@ -240,7 +240,7 @@ test('any edition value normalizes to historical for config, args, namespace, an
   resetCfgs(ws.gameDir, CFG_NAMES);
   const nsHist = expectedNamespace(ws.gameDir, 'historical');
 
-  for (const rawEdition of ['historical', 'hd', 'other', '', null, undefined]) {
+  for (const rawEdition of ['historical', 'extra', 'other', '', null, undefined]) {
     const h = makeHarness({ appDir: ws.appDir, folder: ws.gameDir, edition: rawEdition });
     const cfg = await h.getJson('config.json');
     const status = await h.getJson('status.json');
@@ -253,7 +253,7 @@ test('any edition value normalizes to historical for config, args, namespace, an
       profileNamespace: nsHist,
       archives: true,
     });
-    for (const added of ['custom.cfg', 'remaster_gfx.cfg']) {
+    for (const added of ['custom.cfg']) {
       assert.equal((await h.request(`cfg/${added}`)).status, 404, `${String(rawEdition)} must block ${added}`);
     }
   }
@@ -374,7 +374,7 @@ test('profileNamespace is deterministic, canonicalized across symlinks, and isol
   // Isolation across all folder x edition pairs.
   assert.equal(new Set([nsHistA1, nsHistB, nsOwnA, nsOwnB]).size, 4);
   for (const ns of [nsHistA1, nsHistB]) assert.match(ns, /^swg-v1-historical-[0-9a-f]{12}$/);
-  for (const ns of [nsOwnA, nsOwnB]) assert.match(ns, /^swg-v1-hd-[0-9a-f]{12}$/);
+  for (const ns of [nsOwnA, nsOwnB]) assert.match(ns, /^swg-v1-source-[0-9a-f]{12}$/);
 
   // Unready state clears profileNamespace to null.
   histA1.state.ready = false;

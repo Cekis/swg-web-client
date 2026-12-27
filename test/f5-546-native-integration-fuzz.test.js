@@ -56,16 +56,16 @@ function makeConfig(overrides = {}) {
     memory64: source,
     entry: `f5-546-client-${++clientSeq}.mjs`,
     present: source ? 'draw' : 'canvas',
-    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg', 'historical.cfg'],
+    cfgs: source ? ['client.cfg', 'custom.cfg'] : ['client.cfg', 'historical.cfg'],
     args: source ? ['--'] : ['--', '@historical.cfg'],
-    profileNamespace: `swg-v1-${edition === 'source' ? 'hd' : edition}-${source ? '22222222bbbb' : '11111111aaaa'}`,
+    profileNamespace: `swg-v1-${edition}-${source ? '22222222bbbb' : '11111111aaaa'}`,
     udp: 'ws://127.0.0.1:41002/udp',
     archives: false,
     ...overrides,
   };
 }
 
-function makeDom({ hash = '', modalChoice = 'installed', modalThrow = null } = {}) {
+function makeDom() {
   const els = new Map();
   const makeEl = id => {
     const elListeners = new Map();
@@ -74,7 +74,6 @@ function makeDom({ hash = '', modalChoice = 'installed', modalThrow = null } = {
       textContent: '',
       hidden: false,
       disabled: false,
-      returnValue: '',
       onclick: null,
       style: {},
       classList: {
@@ -87,28 +86,15 @@ function makeDom({ hash = '', modalChoice = 'installed', modalThrow = null } = {
         elListeners.get(type).add(fn);
       },
       removeEventListener(type, fn) { elListeners.get(type)?.delete(fn); },
-      showModal() {
-        if (modalThrow) throw modalThrow;
-        this.close(modalChoice);
-      },
-      close(value) {
-        this.returnValue = value ?? '';
-        const list = [...(elListeners.get('close') ?? [])];
-        elListeners.delete('close');
-        for (const fn of list) fn();
-      },
       listenerCount(type) { return elListeners.get(type)?.size ?? 0; },
     };
   };
-  for (const id of [
-    'status', 'canvas', 'draw', 'graphics',
-    'terrain-current', 'terrain-hd', 'materials-hd', 'graphics-note',
-  ]) {
+  for (const id of ['status', 'canvas', 'draw']) {
     els.set(id, makeEl(id));
   }
   const doc = {
     title: 'SWG native client',
-    location: { hash },
+    location: { hash: '' },
     getElementById: id => els.get(id) ?? null,
     createElement: () => ({
       href: '', download: '', rel: '', hidden: false, style: {},
@@ -306,9 +292,6 @@ function makeFakeModule(state, options = {}) {
         if (options.onWriteFile) options.onWriteFile(path, data);
       },
       readFile(path) {
-        if (options.corruptTerrain && path === '/swg/hd_environment.cfg') {
-          return new Uint8Array([0x00]);
-        }
         return files.get(path);
       },
       syncfs(populate, cb) {
@@ -382,13 +365,13 @@ test('combined lifecycle: Historical -> source (draw/mem64/player files) -> fetc
   t.mock.method(console, 'warn', () => {});
 
   const histCfg = makeConfig({ edition: 'historical' });
-  const hdCfg = makeConfig({
+  const sourceCfg = makeConfig({
     edition: 'source',
     memory64: true,
     present: 'draw',
     archives: true,
   });
-  const hdRebootCfg = makeConfig({
+  const sourceRebootCfg = makeConfig({
     edition: 'source',
     memory64: true,
     present: 'draw',
@@ -396,25 +379,25 @@ test('combined lifecycle: Historical -> source (draw/mem64/player files) -> fetc
   });
 
   const histState = { events: [], attachOpts: [], archiveAdds: [], freed: [] };
-  const hdState = { events: [], attachOpts: [], archiveAdds: [], freed: [] };
-  const hdRebootState = { events: [], attachOpts: [], archiveAdds: [], freed: [] };
-  const keys = ['__f546_hist', '__f546_hd', '__f546_hd_reboot'];
+  const sourceState = { events: [], attachOpts: [], archiveAdds: [], freed: [] };
+  const sourceRebootState = { events: [], attachOpts: [], archiveAdds: [], freed: [] };
+  const keys = ['__f546_hist', '__f546_source', '__f546_source_reboot'];
   t.after(() => { for (const k of keys) delete globalThis[k]; });
 
   globalThis.__f546_hist = opts => {
     histState.opts = opts;
     return makeFakeModule(histState, { memory64: false, swgScreen: { active: true, displayMs: 12, id: 1, shown: 5, failed: 0, width: 1024, height: 768 } });
   };
-  globalThis.__f546_hd = opts => {
-    hdState.opts = opts;
-    return makeFakeModule(hdState, {
+  globalThis.__f546_source = opts => {
+    sourceState.opts = opts;
+    return makeFakeModule(sourceState, {
       memory64: true,
       swgScreen: { active: true, displayMs: -0, id: 9, shown: 240, failed: 0, width: 2560, height: 1440 },
     });
   };
-  globalThis.__f546_hd_reboot = opts => {
-    hdRebootState.opts = opts;
-    return makeFakeModule(hdRebootState, {
+  globalThis.__f546_source_reboot = opts => {
+    sourceRebootState.opts = opts;
+    return makeFakeModule(sourceRebootState, {
       memory64: true,
       swgScreen: { active: false, displayMs: 33.7, id: 10, shown: 1, failed: 1, width: 1920, height: 1080 },
     });
@@ -422,13 +405,13 @@ test('combined lifecycle: Historical -> source (draw/mem64/player files) -> fetc
 
   registerClientFixtures(t, new Map([
     ['/native/' + histCfg.entry, '__f546_hist'],
-    ['/native/' + hdCfg.entry, '__f546_hd'],
-    ['/native/' + hdRebootCfg.entry, '__f546_hd_reboot'],
+    ['/native/' + sourceCfg.entry, '__f546_source'],
+    ['/native/' + sourceRebootCfg.entry, '__f546_source_reboot'],
   ]));
 
-  // 1. Boot Historical (with the hash of the former HD choice: nothing answers to it)
+  // 1. Launch Historical and check its startup inputs.
   const histFetches = [];
-  const { doc: histDoc, els: histEls } = makeDom({ hash: '#graphics', modalChoice: 'installed' });
+  const { doc: histDoc } = makeDom();
   const revoked = env.setMockDownloadGlobals(histDoc);
   t.mock.method(globalThis, 'fetch', async url => {
     histFetches.push(String(url));
@@ -440,18 +423,16 @@ test('combined lifecycle: Historical -> source (draw/mem64/player files) -> fetc
   });
 
   const histMod = await boot(histDoc);
-  assert.equal(histFetches.some(u => u.includes('terrain.cfg') || u.includes('materials.cfg')), false);
-  assert.equal(histEls.get('graphics').listenerCount('close'), 0);
+  assert.deepEqual(histFetches.filter(u => u.startsWith('/native/cfg/')).sort(),
+    histCfg.cfgs.map(name => '/native/cfg/' + name).sort());
   assert.equal(globalThis.__swgScreenSnapshot(), null);
   assert.equal(env.listenerCount('pagehide'), 1);
-  assert.deepEqual(histState.attachOpts[0].ignoredRootNames, [
-    'historical.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg', 'hd_environment.cfg', 'display_fit.cfg', 'start_page_sign_in.cfg',
-  ]);
-  // Verify mapStockRestore strips HD leaks on Historical restore
-  const dirtyHist = '\xef\xbb\xbf[ClientGraphics]\nsquarePixelWorldCamera=1\n// [NextGen]\n[clientterrain]\noutdoorSkyFillPercent=95\n[ClientAudio]\nhost=bad\n[ClientGame]\nkeep=1\n';
-  const cleaned = fromLatin1Bytes(histState.attachOpts[0].mapRestoredFile('sub/../OPTIONS.CFG', toLatin1Bytes(dirtyHist)));
-  assert.equal(cleaned.includes('squarePixelWorldCamera'), false);
-  assert.equal(cleaned.includes('outdoorSkyFillPercent'), false);
+  assert.equal(histState.attachOpts[0].ignoreRootConfigs, true);
+  assert.equal(histState.attachOpts[0].namespace, histCfg.profileNamespace);
+  const dirty = '\xef\xbb\xbf[ClientGraphics]\nscreenWidth=3840\n[SharedFile]\nsearchPath_00_20=other\n[ClientAudio]\nhost=bad\n[ClientGame]\nkeep=1\n';
+  const cleaned = fromLatin1Bytes(histState.attachOpts[0].mapRestoredFile('sub/../OPTIONS.CFG', toLatin1Bytes(dirty)));
+  assert.equal(cleaned.includes('screenWidth=3840'), true);
+  assert.equal(cleaned.includes('searchPath_00_20'), false);
   assert.equal(cleaned.includes('host=bad'), false);
   assert.equal(cleaned.includes('keep=1'), true);
 
@@ -460,56 +441,55 @@ test('combined lifecycle: Historical -> source (draw/mem64/player files) -> fetc
   assert.equal(histDoc.downloads.length, 1);
   assert.equal(histDoc.downloads[0].download, 'shot_hist.tga');
 
-  // 2. Switch to HD (present: draw, Memory64 BigInt pointers, loose files, player files)
-  const hdCatalog = {
+  // 2. Launch source with 64-bit pointers and the optional lighting file.
+  const sourceCatalog = {
     version: 1,
     edition: 'source',
     files: [{ name: 'patch_00.tre', id: '0'.repeat(32), bytes: 1024, priority: 0 }],
     playerFiles: [
       { name: 'defaultLights.iff', id: '1'.repeat(32), bytes: 24 },
-      { name: 'footstep_surface_map.json', id: '3'.repeat(32), bytes: 22926 },
-      { name: 'pbr_materials.json', id: '2'.repeat(32), bytes: 27316 },
-      { name: 'reverb_zones.json', id: '4'.repeat(32), bytes: 2733894 },
     ],
   };
-  const { doc: hdDoc, els: hdEls } = makeDom({ hash: '#graphics', modalChoice: 'materials' });
-  env.setMockDownloadGlobals(hdDoc);
+  const { doc: sourceDoc } = makeDom();
+  env.setMockDownloadGlobals(sourceDoc);
   globalThis.fetch.mock.restore();
   t.mock.method(globalThis, 'fetch', async url => {
-    if (url === '/native/config.json') return Response.json(hdCfg);
+    if (url === '/native/config.json') return Response.json(sourceCfg);
     if (url === '/native/archive/manifest') {
-      return Response.json(hdCatalog);
+      return Response.json(sourceCatalog);
     }
     if (String(url).startsWith('/native/cfg/')) {
-      return new Response('[ClientGame]\nhd=1\n', { headers: { 'content-type': 'text/plain' } });
+      return new Response('[ClientGame]\nlaunch=source\n', { headers: { 'content-type': 'text/plain' } });
     }
-    throw new Error('unexpected hd fetch: ' + url);
+    throw new Error('unexpected source fetch: ' + url);
   });
 
-  const hdMod = await boot(hdDoc);
-  assert.equal(env.listenerCount('pagehide'), 1, 'HD boot must replace Historical pagehide listener');
-  assert.equal(hdEls.get('graphics').listenerCount('close'), 0);
-  assert.equal(hdState.archiveAdds.length, 5);
-  assert.equal(typeof hdState.archiveAdds[0].namePtr, 'bigint');
-  assert.equal(typeof hdState.archiveAdds[0].idPtr, 'bigint');
-  assert.equal(hdState.freed.length, 1);
-  assert.equal(hdState.callMainArgs.includes('@hd_environment.cfg'), false);
+  const sourceMod = await boot(sourceDoc);
+  assert.equal(env.listenerCount('pagehide'), 1, 'Source boot must replace Historical pagehide listener');
+  assert.equal(sourceState.attachOpts[0].ignoreRootConfigs, true);
+  assert.equal(sourceState.attachOpts[0].namespace, sourceCfg.profileNamespace);
+  assert.equal(sourceState.attachOpts[0].mapRestoredFile, undefined);
+  assert.equal(sourceState.archiveAdds.length, 2);
+  assert.equal(typeof sourceState.archiveAdds[0].namePtr, 'bigint');
+  assert.equal(typeof sourceState.archiveAdds[0].idPtr, 'bigint');
+  assert.equal(sourceState.freed.length, 1);
+  assert.deepEqual(sourceState.callMainArgs, sourceCfg.args);
   assert.equal(globalThis.__swgBootTelemetry.memory64, true);
-  assert.equal(globalThis.__swgBootTelemetry.archiveCount, 5);
-  const hdSnap = globalThis.__swgScreenSnapshot();
-  assert.deepEqual(hdSnap, {
+  assert.equal(globalThis.__swgBootTelemetry.archiveCount, 2);
+  const sourceSnap = globalThis.__swgScreenSnapshot();
+  assert.deepEqual(sourceSnap, {
     active: true, displayMs: 0, id: 9, shown: 240, failed: 0, width: 2560, height: 1440,
   });
-  assert.equal(Object.is(hdSnap.displayMs, 0), true);
-  assert.equal(Object.isFrozen(hdSnap), true);
+  assert.equal(Object.is(sourceSnap.displayMs, 0), true);
+  assert.equal(Object.isFrozen(sourceSnap), true);
 
   // Trigger rumble, visibilitychange (no-op in boot.mjs, must not throw), and pagehide
-  assert.equal(hdMod.SWGHAPTICS.rumble({ weakMagnitude: 0.4, strongMagnitude: 0.8, durationMs: 2500 }).ok, true);
+  assert.equal(sourceMod.SWGHAPTICS.rumble({ weakMagnitude: 0.4, strongMagnitude: 0.8, durationMs: 2500 }).ok, true);
   env.emit('visibilitychange');
   env.emit('pagehide');
   assert.ok(hapticLog.some(e => e.op === 'reset'));
-  assert.equal(hdState.events.includes('userfs.flush'), true);
-  assert.equal(hdState.events.includes('syncfs:false'), true);
+  assert.equal(sourceState.events.includes('userfs.flush'), true);
+  assert.equal(sourceState.events.includes('syncfs:false'), true);
 
   // 3. Simulated fetch failures on attempted reboot: 404 HTML, wrong MIME 200, AbortError timeout
   for (const mode of ['404-html', 'wrong-mime', 'timeout']) {
@@ -541,10 +521,10 @@ test('combined lifecycle: Historical -> source (draw/mem64/player files) -> fetc
     assert.equal(env.listenerCount('pagehide'), 0, `no dangling pagehide after ${mode}`);
   }
 
-  // 4. Clean reboot into HD + dispose via onExit
+  // 4. Clean reboot into source + dispose via onExit
   globalThis.fetch.mock.restore();
   t.mock.method(globalThis, 'fetch', async url => {
-    if (url === '/native/config.json') return Response.json(hdRebootCfg);
+    if (url === '/native/config.json') return Response.json(sourceRebootCfg);
     if (String(url).startsWith('/native/cfg/')) {
       return new Response('[ClientGame]\nreboot=1\n', { headers: { 'content-type': 'text/plain' } });
     }
@@ -557,8 +537,8 @@ test('combined lifecycle: Historical -> source (draw/mem64/player files) -> fetc
     active: false, displayMs: 34, id: 10, shown: 1, failed: 1, width: 1920, height: 1080,
   });
   assert.equal(rebootMod.SWGHAPTICS.rumble({ weakMagnitude: 0.2, strongMagnitude: 0.5, durationMs: 1000 }).ok, true);
-  hdRebootState.opts.onExit(0);
-  assert.equal(hdRebootState.events.includes('userfs.flush'), true);
+  sourceRebootState.opts.onExit(0);
+  assert.equal(sourceRebootState.events.includes('userfs.flush'), true);
 
   // Since 9ef3e965 the exporter revokes its pending download URLs when the game exits (its last
   // attachment detaches) instead of leaving 60 s revoke timers behind: clean teardown at onExit.
@@ -615,7 +595,7 @@ test('REGRESSION DEFECT-2: attachUserProfile and boot detach screenshot wrapper 
   await assert.rejects(
     () => attachUserProfile(
       { SWGUSERFS: sharedUserFs, IDBFS: {}, FS: badFs },
-      { edition: 'source', profileNamespace: 'swg-v1-hd-aabbccddeeff' },
+      { edition: 'source', profileNamespace: 'swg-v1-source-aabbccddeeff' },
       {},
       { screenshots: exporter },
     ),
@@ -709,7 +689,7 @@ test('strict Historical isolation: player files and launch overrides rejected', 
     version: 1,
     edition: 'historical',
     files: [{ name: 'patch_00.tre', id: '0'.repeat(32), bytes: 1024, priority: 0 }],
-    playerFiles: [{ name: 'pbr_materials.json', id: '1'.repeat(32), bytes: 27316 }],
+    playerFiles: [{ name: 'defaultLights.iff', id: '1'.repeat(32), bytes: 24 }],
   }), /invalid game file list/);
   assert.throws(() => checkLaunch(makeConfig({
     edition: 'historical',
@@ -718,40 +698,38 @@ test('strict Historical isolation: player files and launch overrides rejected', 
   })));
   assert.throws(() => checkLaunch(makeConfig({
     edition: 'historical',
-    profileNamespace: 'swg-v1-hd-11111111aaaa',
+    profileNamespace: 'swg-v1-source-11111111aaaa',
   })));
   assert.equal(screenSnapshot({
     swgScreen: { active: true, displayMs: Number.MAX_SAFE_INTEGER + 1, id: 1, shown: 1, failed: 0, width: 100, height: 100 },
   }), null);
 });
 
-test('deterministic cross-module fuzz: stock + audio-zones + haptics + pbr + frustum-hiz + screenshots', async () => {
+test('deterministic cross-module fuzz: stock + audio-zones + haptics + frustum-hiz + screenshots', async () => {
   const rng = mulberry32(0x546C0001);
 
-  // 1. stock.mjs: 200 adversarial Historical configs
-  const hdKeys = [
-    'squarePixelWorldCamera=1', 'sceneGrade=2', 'shadowMapTier=3', 'cloudHorizon=1',
-    'outdoorSkyFillPercent=99', 'remasterBump=1', 'host=evil.invalid', 'TOCTreePath=x',
+  // 1. Preserve ordinary preferences while removing mount and audio overrides.
+  const cases = [
+    ['SharedFile', 'TOCTreePath=other'],
+    ['SharedFile', 'searchTree_00_01=sample.tre'],
+    ['SharedFile', 'maxSearchPriority=99'],
+    ['ClientAudio', 'host=other.invalid'],
+    ['ClientAudio', 'dll=other'],
   ];
   for (let i = 0; i < 200; i++) {
-    const bom = i % 3 === 0 ? '\xef\xbb\xbf' : '';
-    const key = hdKeys[i % hdKeys.length];
-    const sec = i % 4 === 0 ? '[ClientGraphics]' : (i % 4 === 1 ? '[ClientTerrain]' : (i % 4 === 2 ? '[ClientAudio]' : '[SharedFile]'));
-    const eol = i % 2 === 0 ? '\r\n' : '\n';
-    const raw = `${bom}${sec}${eol}${key}${eol}// [NextGen]${eol}enabled=1${eol}[ClientGame]${eol}safe_${i}=1${eol}`;
-    const out = fromLatin1Bytes(stockMod.mapStockRestore(`a/../${i % 2 ? 'CLIENT.CFG' : 'options.cfg'}`, toLatin1Bytes(raw)));
-    if (i % 3 === 1) {
-      const utf16Out = stockMod.filterStockConfig('options.cfg', `\ufeff${sec}${eol}${key}${eol}// [NextGen]${eol}enabled=1${eol}[ClientGame]${eol}safe_${i}=1${eol}`);
-      assert.equal(utf16Out.includes(`safe_${i}=1`), true);
-      assert.equal(utf16Out.includes('enabled=1'), false);
+    const [section, key] = cases[i % cases.length];
+    const eol = ['\r\n', '\n', '\r'][i % 3];
+    const body = ['[' + section + ']', key, '[ClientGraphics]', 'screenWidth=3840',
+      '[ClientGame]', 'safe_' + i + '=1', ''].join(eol);
+    const name = i % 2 ? 'CLIENT.CFG' : 'options.cfg';
+    const bytes = toLatin1Bytes((i % 4 === 0 ? '\xef\xbb\xbf' : '') + body);
+    const restored = fromLatin1Bytes(stockMod.mapStockRestore('a/../' + name, bytes));
+    for (const text of [restored, stockMod.filterStockConfig('options.cfg', '\ufeff' + body)]) {
+      const lines = stockMod.stockLines(text);
+      assert.ok(lines.includes('safe_' + i + '=1'));
+      assert.ok(lines.includes('screenWidth=3840'));
+      assert.equal(text.includes(key), false);
     }
-    assert.equal(out.includes(`safe_${i}=1`), true);
-    assert.equal(out.includes('enabled=1'), false);
-    if (key.startsWith('squarePixelWorldCamera') && sec === '[ClientGraphics]') assert.equal(out.includes(key), false);
-    if (key.startsWith('outdoorSkyFillPercent') && sec === '[ClientTerrain]') assert.equal(out.includes(key), false);
-    if (key.startsWith('host=') && sec === '[ClientAudio]') assert.equal(out.includes(key), false);
-    if (key.startsWith('TOCTreePath') && sec === '[SharedFile]') assert.equal(out.includes(key), false);
-    assert.ok(stockMod.stockLines(out).length >= 1);
   }
 
   // 2. audio-zones -> haptics: 400 deterministic frames
@@ -893,6 +871,9 @@ test('deterministic cross-module fuzz: stock + audio-zones + haptics + pbr + fru
     '/swg/options.cfg',
     'C:\\swg\\options.cfg',
     'client.cfg',
+    'options.cfg',
+    'user.cfg',
+    'custom.cfg',
     'profiles/alice/CON.txt',
     'profiles/alice/bad.exe',
   ];
@@ -900,7 +881,7 @@ test('deterministic cross-module fuzz: stock + audio-zones + haptics + pbr + fru
     assert.equal(profileImportMod.normalizeProfilePath(badPath).ok, false, badPath);
   }
   const acceptedPaths = [
-    ['options.cfg', 'root-option'],
+    ['local_machine_options.iff', 'root-option'],
     ['profiles/alice/ui.opt', 'profile'],
     ['mail_bria_alice/12345', 'mail'],
   ];
@@ -910,19 +891,22 @@ test('deterministic cross-module fuzz: stock + audio-zones + haptics + pbr + fru
     assert.equal(res.category, expectedCategory, goodPath);
   }
   const profileEntries = [
-    { path: 'options.cfg', size: 64, lastModified: 2000 },
-    { path: 'options.cfg', size: 64, lastModified: 3000 },
-    { path: 'user.cfg', size: 32, lastModified: 500 },
+    { path: 'local_machine_options.iff', size: 64, lastModified: 2000 },
+    { path: 'local_machine_options.iff', size: 64, lastModified: 3000 },
+    { path: 'local_machine_options.iff.bak', size: 32, lastModified: 500 },
     { path: 'client.cfg', size: 16, lastModified: 5000 },
     { path: 'profiles/alice/macros.inc', size: 48, lastModified: 1500 },
   ];
-  const existingProfile = { 'options.cfg': { mtimeMs: 1000, size: 64 }, 'user.cfg': { mtimeMs: 1000, size: 32 } };
+  const existingProfile = {
+    'local_machine_options.iff': { mtimeMs: 1000, size: 64 },
+    'local_machine_options.iff.bak': { mtimeMs: 1000, size: 32 },
+  };
   const skipNewerPlan = profileImportMod.planProfileImport(profileEntries, {
     existing: existingProfile,
     conflictPolicy: 'skip-newer',
   });
-  assert.deepEqual(skipNewerPlan.toImport.map(e => e.relativePath), ['options.cfg', 'profiles/alice/macros.inc']);
-  assert.deepEqual(skipNewerPlan.skipped.map(e => e.relativePath), ['user.cfg']);
+  assert.deepEqual(skipNewerPlan.toImport.map(e => e.relativePath), ['local_machine_options.iff', 'profiles/alice/macros.inc']);
+  assert.deepEqual(skipNewerPlan.skipped.map(e => e.relativePath), ['local_machine_options.iff.bak']);
   assert.equal(skipNewerPlan.rejected.length, 2);
   const overwritePlan = profileImportMod.planProfileImport(profileEntries, {
     existing: existingProfile,

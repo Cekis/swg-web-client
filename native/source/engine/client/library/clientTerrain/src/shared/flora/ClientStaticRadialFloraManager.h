@@ -12,7 +12,6 @@
 
 //===================================================================
 
-#include "sharedFile/FileEdition.h"
 #include "clientTerrain/ClientRadialFloraManager.h"
 #include "clientTerrain/ClientProceduralTerrainAppearance.h"
 
@@ -40,8 +39,6 @@ public:
 	virtual void alter (float elapsedTime);
 	virtual void draw () const;
 
-	// New plants of one more kind in this edition. False: every kind has it.
-	bool changeEditionNext (FileEdition::Type edition);
 	virtual bool collide (const Vector& start_w, const Vector& end_w, CollisionInfo& result) const;
 	virtual bool approximateCollide (const Vector& start_w, const Vector& end_w, CollisionInfo& result) const;
 
@@ -78,8 +75,8 @@ private:
 		float x, y, z;    // world sphere around the collision box of the level at rest
 		float radius;     // 0: not known, always run the exact test
 
-		// The model at rest, for comparison only. HD sharpening exchanges an
-		// object's model without telling the plant, which wakes it.
+		// Compare the resting model with the current appearance.
+		// A changed appearance wakes the plant.
 		Appearance const * appearance;
 
 		PlantRest () : state (S_awake), x (0.f), y (0.f), z (0.f), radius (0.f), appearance (0) {}

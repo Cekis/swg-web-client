@@ -41,28 +41,16 @@ test('computeChunkLodLevel matches native historical defaults and rejects out-of
   const outside = computeChunkLodLevel(5800, 64);
   assert.equal(outside, null);
 
-  // Historical profile strictly ignores HD keys even if passed
-  const histIgnored = computeChunkLodLevel(7000, 64, {
+  // The Classic radius and detail stay fixed even with a longer view distance.
+  const farSettings = {
     profile: 'historical',
     farTerrainRadius: 8192,
     farPlane: 8192,
     farTerrainDetailPercent: 50,
-  });
-  assert.equal(histIgnored, null);
-
-  // Explicit HD profile opts in cleanly without changing historical defaults
-  const hdEnabled = computeChunkLodLevel(7000, 64, {
-    profile: 'hd',
-    farTerrainRadius: 8192,
-    farPlane: 8192,
-    farTerrainDetailPercent: 50,
-  });
-  assert.ok(hdEnabled !== null);
-  assert.equal(hdEnabled.profile, 'hd');
-  assert.equal(hdEnabled.buildRadius, 8192);
-
-  // Subsequent default call remains strictly historical
-  assert.equal(computeChunkLodLevel(7000, 64), null);
+  };
+  assert.equal(computeChunkLodLevel(7000, 64, farSettings), null);
+  assert.deepEqual(computeChunkLodLevel(5000, 64, farSettings), computeChunkLodLevel(5000, 64));
+  assert.equal(near.buildRadius, Math.fround(4096 * Math.sqrt(2)));
 
   // Height bias reduces desiredSize (increases detail) only when opted in
   const noBias = computeChunkLodLevel(2000, 64, { useHeightBias: false, minY: 0, maxY: 2048, nodeSize: 8 });
@@ -74,6 +62,7 @@ test('computeChunkLodLevel matches native historical defaults and rejects out-of
   assert.throws(() => computeChunkLodLevel(-1, 64), RangeError);
   assert.throws(() => computeChunkLodLevel(10, 0), RangeError);
   assert.throws(() => computeChunkLodLevel(NaN, 64), RangeError);
+  assert.throws(() => computeChunkLodLevel(10, 64, { farPlane: -1 }), RangeError);
   assert.throws(() => computeChunkLodLevel(10, 64, { profile: 'ultra' }), RangeError);
 });
 
@@ -428,7 +417,7 @@ test('EnvironmentClock drives solar cycle and wind interpolation deterministical
   assert.deepEqual(restored.sample(), clock.sample());
 });
 
-test('EnvironmentClock respects lockedRatio and separates Historical vs HD renderSettings', () => {
+test('EnvironmentClock respects lockedRatio and preserves Classic settings across profile requests', () => {
   const clock = new EnvironmentClock({ dayCycleSeconds: 1000, lockedRatio: 0.5 });
   clock.applyServerTime({ timeSeconds: 0 }, 0);
   clock.applyServerWeather({ index: 1, wind: [3, 0, 4] }, 0);
@@ -438,25 +427,21 @@ test('EnvironmentClock respects lockedRatio and separates Historical vs HD rende
   assert.equal(hist.locked, true);
   assert.equal(hist.timeRatio, 0.5);
   assert.equal(hist.hour, 12);
-  assert.equal(hist.renderSettings.mode, 'historical');
-  assert.equal(hist.renderSettings.useColorRampOnly, true);
-  assert.equal(hist.renderSettings.allowVolumetricClouds, false);
+  assert.deepEqual(hist.renderSettings, {
+    mode: 'historical',
+    useColorRampOnly: true,
+    allowVolumetricClouds: false,
+    allowAtmosphericScattering: false,
+    shadowCascadeCount: 1,
+  });
+  assert.ok(Object.isFrozen(hist.renderSettings));
   assert.equal(hist.weather.windSpeed, 5);
 
-  // Historical mode never accepts silent HD overrides
-  clock.setRenderProfile('historical', { allowVolumetricClouds: true });
-  assert.equal(clock.renderSettings.allowVolumetricClouds, false);
-
-  // Switching to HD only updates renderSettings; server clock & weather are untouched
-  clock.setRenderProfile('hd', { shadowCascadeCount: 4 });
-  const hd = clock.sample();
-  assert.equal(hd.renderSettings.mode, 'hd');
-  assert.equal(hd.renderSettings.allowVolumetricClouds, true);
-  assert.equal(hd.renderSettings.shadowCascadeCount, 4);
-  assert.deepEqual(hd.solar, hist.solar);
-  assert.deepEqual(hd.weather, hist.weather);
-  assert.equal(hd.timeSeconds, hist.timeSeconds);
-  assert.equal(hd.timeRatio, hist.timeRatio);
+  clock.setRenderProfile('historical', { allowVolumetricClouds: true, shadowCascadeCount: 4 });
+  assert.deepEqual(clock.sample(), hist);
+  assert.throws(() => new EnvironmentClock({ renderProfile: 'unknown' }), RangeError);
+  assert.throws(() => clock.setRenderProfile('unknown'), RangeError);
+  assert.deepEqual(clock.sample(), hist);
 
   // Input validation
   assert.throws(() => new EnvironmentClock({ dayCycleSeconds: 0 }), RangeError);

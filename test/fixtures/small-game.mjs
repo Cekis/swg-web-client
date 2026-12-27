@@ -13,13 +13,13 @@ export function smallTre(seed = 1) {
 }
 
 export function smallGame(dir, archives = {}) {
-  const table = Buffer.from('a.tre\0'), head = Buffer.alloc(36);
+  const table = Buffer.from('data_00.tre\0'), head = Buffer.alloc(36);
   head.write(' COT1000', 0, 'latin1');
   head.writeUInt32LE(1, 28);
   head.writeUInt32LE(table.length, 32);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'sku0_client.toc'), Buffer.concat([head, table]));
-  writeFileSync(join(dir, 'a.tre'), smallTre());
+  writeFileSync(join(dir, 'data_00.tre'), smallTre());
   const mounts = Object.keys(archives).map((name, i) => `searchTree_00_${i + 1}=${name}`);
   writeFileSync(join(dir, 'client.cfg'), ['[SharedFile]', 'searchTOC_00_0=sku0_client.toc', ...mounts, ''].join('\n'));
   for (const [name, data] of Object.entries(archives)) if (data) writeFileSync(join(dir, name), data);

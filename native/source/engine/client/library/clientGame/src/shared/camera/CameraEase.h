@@ -18,7 +18,7 @@
 
 namespace CameraEase
 {
-	// The original's share is the frame time itself. A quickSpeed (per second) other than 0 is the HD ease instead.
+	// Positive speeds use exponential easing. Zero preserves the frame-time rule.
 	inline float share(float const quickSpeed, float const elapsedTime)
 	{
 		if (quickSpeed > 0.0f)

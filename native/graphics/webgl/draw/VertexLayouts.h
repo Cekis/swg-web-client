@@ -5,7 +5,6 @@
 // and the order of the texture coordinates. For buffers that are filled once it is kept here and one bind replaces the
 // rest. Buffers refilled every picture keep the old way: their layouts would pile up.
 // [Direct3d9] keepVertexLayouts, default off until compared on a real card.
-// Its use grows with "ground kept on the card" (GROUND-DRAW); before that most draws use refilled buffers.
 #pragma once
 #include <vector>
 #include <cstring>

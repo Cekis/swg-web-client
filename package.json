@@ -10,6 +10,8 @@
   "config": { "webPort": 8787 },
   "scripts": {
     "start": "node server.js",
+    "build:classic": "node native/build-classic.mjs",
+    "classic": "node server.js --native-app native-app",
     "flywheel": "node tools/flywheel-eval.mjs",
     "flywheel:ship": "node tools/flywheel-ship.mjs",
     "flywheel:doctor": "node tools/flywheel-doctor.mjs",

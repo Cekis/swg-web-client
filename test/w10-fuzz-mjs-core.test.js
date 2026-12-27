@@ -753,8 +753,8 @@ test('audio-zones: normalizeTextureBasename and createFootstepResolver fuzz with
 
     const surf = rng() < 0.7 ? pick(rng, [...POISON_KEYS, 'stone', 'missing']) : pick(rng, NON_OBJECTS);
     const vel = pick(rng, NUMERIC_EXTREMES);
-    const hd = pick(rng, NUMERIC_EXTREMES);
-    const sample = resolver.sampleFootstep(surf, () => pick(rng, NUMERIC_EXTREMES), vel, hd);
+    const extra = pick(rng, NUMERIC_EXTREMES);
+    const sample = resolver.sampleFootstep(surf, () => pick(rng, NUMERIC_EXTREMES), vel, extra);
     assert.ok(Number.isFinite(sample.pitch) && sample.pitch >= 0.01);
     assert.ok(Number.isFinite(sample.volume) && sample.volume >= 0 && sample.volume <= 1.0);
     assert.ok(Number.isFinite(sample.lowpassHz) && sample.lowpassHz > 0);

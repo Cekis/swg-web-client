@@ -22,11 +22,11 @@ em++ $CXXFLAGS $SI $INC $T/$n.cpp $T/$n.c99.cpp $SRC -o $OUT/$n.js $LINK 2> $OUT
 (
   echo "# tree=$(basename ${SWG_SRC_TREE:-live}) lib=$(readlink -f $L) staged=${ST:-installed}"
   timeout 300 node $OUT/$n.js; rc=$?
-  # call-site compile check: native-origin TUs (those with a nextgen original) that call snprintf/vsnprintf
-  NG=${SWG_NEXTGEN_SRC}; bad=0; cnt=0
+  # call-site compile check: native-origin TUs (those in the Classic source tree) that call snprintf/vsnprintf
+  bad=0; cnt=0
   H=$ST/wasm/win32/include/win32api/WasmCrtSnprintf.h; [ -n "$ST" ] || H=$R/wasm/win32/include/win32api/WasmCrtSnprintf.h
   for f in $(grep -rlE --include=*.cpp '(^|[^_a-zA-Z])v?snprintf *\(' $R/engine $R/game); do
-    rel=${f#$R/}; [ -f $NG/$rel ] || continue
+    rel=${f#$R/}; [ -f "$M/source/$rel" ] || continue
     lib=$(echo $rel | sed -nE 's#^engine/([a-z]+)/library/([^/]+)/.*#\2 \1#p; s#^game/([a-z]+)/library/([^/]+)/.*#\2 game-\1#p')
     [ -n "$lib" ] || continue; set -- $lib
     cnt=$((cnt+1))

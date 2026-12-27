@@ -98,7 +98,7 @@ test('evaluateWaterSurfaceAt combines WMAP lot bits, global water, and local ove
 
 test('DeterministicFloraSeeder is reproducible and filters by exclusion, slope, elevation, and water', () => {
   const hist = new DeterministicFloraSeeder({ profile: 'historical', densityMultiplier: 3 });
-  // Historical MUST strictly ignore HD density multiplier
+  assert.equal(hist.profile, 'historical');
   assert.equal(hist.densityMultiplier, 1);
 
   const families = [
@@ -143,11 +143,11 @@ test('DeterministicFloraSeeder is reproducible and filters by exclusion, slope, 
     assert.ok(inst.yaw >= 0 && inst.yaw < 2 * Math.PI);
   }
 
-  // Explicit HD profile opts in to density multiplier cleanly
-  const hd = new DeterministicFloraSeeder({ profile: 'hd', densityMultiplier: 2 });
-  assert.equal(hd.densityMultiplier, 2);
-  const hdRes = hd.seedChunk(input, sampler);
-  assert.equal(hdRes.candidateCount, 80);
+  assert.deepEqual(new DeterministicFloraSeeder().seedChunk(input, sampler), a);
+  assert.equal(a.profile, 'historical');
+  assert.equal(a.densityMultiplier, 1);
+  assert.equal(new DeterministicFloraSeeder({ maxInstances: 12 }).seedChunk(input, sampler).candidateCount, 12);
+  assert.throws(() => new DeterministicFloraSeeder({ densityMultiplier: NaN }), RangeError);
   assert.throws(() => new DeterministicFloraSeeder({ profile: 'ultra' }), RangeError);
 });
 

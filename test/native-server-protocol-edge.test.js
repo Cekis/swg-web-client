@@ -741,7 +741,7 @@ test('POST /api/target and POST /api/game-files handle chunked, oversized, inval
     ['proto-only', '{"__proto__":{"polluted260":true}}'],
     ['proto-action', '{"__proto__":{"action":"status"}}'],
     ['proto-plus-action', '{"action":"status","__proto__":{"polluted260":true}}'],
-    ['proto-edition', '{"action":"edition","__proto__":{"edition":"hd"}}'],
+    ['proto-edition', '{"action":"edition","__proto__":{"edition":"extra"}}'],
     ['constructor-proto', '{"constructor":{"prototype":{"polluted260":true}}}'],
   ];
   for (const [label, payload] of badJsonBodies) {

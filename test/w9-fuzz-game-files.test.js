@@ -58,7 +58,7 @@ function makeDds(pixel = 42, size = 136) {
   return dds;
 }
 
-function makeInstall(dir, pixel = 33, archiveName = 'demo.tre') {
+function makeInstall(dir, pixel = 33, archiveName = 'data_00.tre') {
   mkdirSync(dir, { recursive: true });
   const triangle = cat(word(1), word(0), word(1), word(2));
   const files = {
@@ -90,7 +90,7 @@ function makeInstall(dir, pixel = 33, archiveName = 'demo.tre') {
 }
 
 function makeToc({
-  archives = ['demo.tre'],
+  archives = ['data_00.tre'],
   entries = [],
   countOverride,
   archiveTableExtra = Buffer.alloc(0),
@@ -344,7 +344,9 @@ test('W9 fuzz: GameFiles settings hardening (hardlink, symlink, duplicate keys, 
     `{"client":"${escapedClient}","extra":1e309}`,
     `{"client":123}`,
     `{"clientdata":false}`,
-    `{"edition":"ultra"}`,
+    '{"edition":"ultra"}',
+    '{"edition":null}',
+    '{"edition":["source"]}',
     `[]`,
     `"${escapedClient}"`,
     `42`,
@@ -359,6 +361,16 @@ test('W9 fuzz: GameFiles settings hardening (hardlink, symlink, duplicate keys, 
     const gf = new GameFiles({ file, client: '' });
     t.after(() => gf.close());
     assert.equal((await gf.reload()).issue, 'settings', `bad settings #${i} should fail`);
+  }
+
+  for (const edition of ['historical', 'source']) {
+    const file = join(root, edition + '.json');
+    writeFileSync(file, JSON.stringify({ client: clientA, edition }));
+    const gf = new GameFiles({ file, client: '' });
+    t.after(() => gf.close());
+    const state = await gf.reload();
+    assert.equal(state.ready, true);
+    assert.equal(state.savedEdition, edition === 'historical' ? edition : undefined);
   }
 
   // Symlinked settings file rejected.
@@ -577,7 +589,7 @@ test('W9 fuzz: historical displayFile rejects 150 fuzzed mixed ^// lines and val
   ];
   const eols = ['\n', '\r', '\r\n'];
   const slashPayloads = [
-    '// [NextGen]', '// [Remaster]', '// hidden=1', '// note',
+    '// [NextGen]', '// [ThirdParty]', '// hidden=1', '// note',
     '/// double', '//', '// screenWidth=800', '//[SharedFile]',
   ];
 
@@ -596,7 +608,7 @@ test('W9 fuzz: historical displayFile rejects 150 fuzzed mixed ^// lines and val
     lines.splice(insertAt, 0, slashLine);
     const body = (rng() < 0.2 ? '\xef\xbb\xbf' : '') + lines.join(eol) + eol;
 
-    for (const cfg of ['remaster_gfx.cfg', 'custom.cfg']) {
+    for (const cfg of ['unlisted.cfg', 'custom.cfg']) {
       const out = historicalFiles(makeHistInputs({ [cfg]: body }), pins)
         .get('historical.cfg').toString('latin1');
       assert.equal(out, baseline, `${cfg} fuzz #${i} must reject mixed body: ${JSON.stringify(body)}`);
@@ -606,7 +618,7 @@ test('W9 fuzz: historical displayFile rejects 150 fuzzed mixed ^// lines and val
   // Clean display file applies and overrides conflicting client.cfg key.
   const outClean = historicalFiles(makeHistInputs({
     'client.cfg': '[ClientGraphics]\nscreenWidth=800\nscreenHeight=600\n',
-    'remaster_gfx.cfg': '[ClientGraphics]\nscreenWidth=1920\nscreenHeight=1080\nwindowed=true\nuseHardwareMouseCursor=0\n[ClientUserInterface]\nuiScalingFactor=1.5\n',
+    'custom.cfg': '[ClientGraphics]\nscreenWidth=1920\nscreenHeight=1080\nwindowed=true\nuseHardwareMouseCursor=0\n[ClientUserInterface]\nuiScalingFactor=1.5\n',
   }), pins);
   assert.equal(outClean.get('historical.cfg').toString('latin1'),
     baseline + '[ClientGraphics]\nscreenWidth=1920\nscreenHeight=1080\nwindowed=true\nuseHardwareMouseCursor=0\n[ClientUserInterface]\nuiScalingFactor=1.5\n');
@@ -628,7 +640,7 @@ test('W9 fuzz: historical displayFile rejects 150 fuzzed mixed ^// lines and val
   ];
   for (const body of badDisplay) {
     assert.equal(
-      historicalFiles(makeHistInputs({ 'remaster_gfx.cfg': body }), pins).get('historical.cfg').toString('latin1'),
+      historicalFiles(makeHistInputs({ 'custom.cfg': body }), pins).get('historical.cfg').toString('latin1'),
       baseline,
       `bad display must be rejected: ${JSON.stringify(body)}`,
     );
@@ -637,7 +649,7 @@ test('W9 fuzz: historical displayFile rejects 150 fuzzed mixed ^// lines and val
 
 test('W9 fuzz: historical stockMounts slash, bidi, trailing invisible, and priority edge cases', () => {
   const rng = mulberry32(0x9a000006);
-  const pins = makePins([['sku0_client.toc', 0], ['extra_pack.tre', 5]]);
+  const pins = makePins([['sku0_client.toc', 0], ['patch_05.tre', 5]]);
   const bidis = [
     '\xe2\x80\x8e', '\xe2\x80\x8f', '\xe2\x80\xaa', '\xe2\x80\xae',
     '\xe2\x81\xa6', '\xe2\x81\xa9', '\xc2\xad', '\xcd\x8f', '\xd8\x9c', '\xe1\xa0\x8e',
@@ -650,7 +662,7 @@ test('W9 fuzz: historical stockMounts slash, bidi, trailing invisible, and prior
   // '// [Section]' with random leading invisibles and bidi must clear [SharedFile] so later searchTree does not map.
   for (let i = 0; i < 40; i++) {
     const slashHeader = pick(rng, bidis) + '//' + pick(rng, trailInvis) + pick(rng, bidis) + '[ClientGraphics]' + pick(rng, trailInvis);
-    const cfg = `[SharedFile]\n${slashHeader}\nsearchTree_01_5=extra_pack.tre\n`;
+    const cfg = `[SharedFile]\n${slashHeader}\nsearchTree_01_5=patch_05.tre\n`;
     assert.throws(
       () => historicalFiles(makeHistInputs({ 'client.cfg': cfg }), pins),
       /No stock SKU mapping/,
@@ -661,20 +673,20 @@ test('W9 fuzz: historical stockMounts slash, bidi, trailing invisible, and prior
   // Bidi-wrapped valid [SharedFile] header and trailing UTF-8 invisibles still map properly.
   for (let i = 0; i < 20; i++) {
     const b1 = pick(rng, bidis), b2 = pick(rng, bidis), tr = pick(rng, trailInvis);
-    const cfg = `${b1}[Sh${b2}aredFile]${tr}\n${b1}searchTree_02_5=extra_pack.tre${tr}\n`;
+    const cfg = `${b1}[Sh${b2}aredFile]${tr}\n${b1}searchTree_02_5=patch_05.tre${tr}\n`;
     // Pass Uint8Array slice with non-zero byteOffset to exercise toLatin1 subarray path.
     const raw = Buffer.from('PAD' + cfg, 'latin1');
     const slice = new Uint8Array(raw.buffer, raw.byteOffset + 3, raw.length - 3);
     const out = historicalFiles(makeHistInputs({ 'client.cfg': slice }), pins)
       .get('historical.cfg').toString('latin1');
-    assert.match(out, /searchTree_02_5=extra_pack\.tre\n/);
+    assert.match(out, /searchTree_02_5=patch_05\.tre\n/);
   }
 
   // Conflicting SKU across config files throws.
   assert.throws(
     () => historicalFiles(makeHistInputs({
-      'client.cfg': '[SharedFile]\nsearchTree_01_5=extra_pack.tre\n',
-      'live.cfg': '[SharedFile]\nsearchTree_02_5=extra_pack.tre\n',
+      'client.cfg': '[SharedFile]\nsearchTree_01_5=patch_05.tre\n',
+      'live.cfg': '[SharedFile]\nsearchTree_02_5=patch_05.tre\n',
     }), pins),
     /Conflicting stock mounts/,
   );
@@ -685,13 +697,13 @@ test('W9 fuzz: historical stockMounts slash, bidi, trailing invisible, and prior
     /Invalid stock SKU/,
   );
   assert.throws(
-    () => historicalFiles(makeHistInputs({ 'client.cfg': '[SharedFile]\nsearchTree_32_5=extra_pack.tre\n' }), pins),
+    () => historicalFiles(makeHistInputs({ 'client.cfg': '[SharedFile]\nsearchTree_32_5=patch_05.tre\n' }), pins),
     /No stock SKU mapping/,
   );
 
   // Wrong method (searchTOC for .tre, searchTree for .toc) is ignored.
   assert.throws(
-    () => historicalFiles(makeHistInputs({ 'client.cfg': '[SharedFile]\nsearchTOC_01_5=extra_pack.tre\n' }), pins),
+    () => historicalFiles(makeHistInputs({ 'client.cfg': '[SharedFile]\nsearchTOC_01_5=patch_05.tre\n' }), pins),
     /No stock SKU mapping/,
   );
 
@@ -709,8 +721,8 @@ test('W9 fuzz: historical stockMounts slash, bidi, trailing invisible, and prior
   assert.match(retail100, /searchTOC_00_100=sku0_client\.toc/);
   assert.throws(
     () => historicalFiles(
-      makeHistInputs({ 'client.cfg': '[SharedFile]\nsearchTree_01_100=extra_pack.tre\n' }),
-      makePins([['extra_pack.tre', 100]]),
+      makeHistInputs({ 'client.cfg': '[SharedFile]\nsearchTree_01_100=patch_05.tre\n' }),
+      makePins([['patch_05.tre', 100]]),
     ),
     /No stock SKU mapping/,
   );
@@ -741,14 +753,14 @@ test('W9 fuzz: fromArchive / indexToc / readTree bounds and hardlink rejection',
   // 1) Fuzz 100 malformed TOC records fed through indexToc -> Assets.file() (fromArchive).
   const badArchiveNames = [
     '../evil.tre', 'sub/evil.tre', 'sub\\evil.tre', '.hidden.tre',
-    ' lead.tre', 'a..b.tre', 'not_a_tre.txt', 'demo.tre ', '.tre', '',
+    ' lead.tre', 'a..b.tre', 'not_a_tre.txt', 'data_00.tre ', '.tre', '',
   ];
   for (let i = 0; i < 100; i++) {
     const dir = join(root, `toc-fuzz-${i}`);
     mkdirSync(dir, { recursive: true });
     const mode = i % 7;
     let entry;
-    let archiveName = 'demo.tre';
+    let archiveName = 'data_00.tre';
     let trePayload = Buffer.from('tiny-payload');
     if (mode === 0) {
       // offset + packed past EOF
@@ -781,7 +793,7 @@ test('W9 fuzz: fromArchive / indexToc / readTree bounds and hardlink rejection',
       trePayload = Buffer.alloc(32, 0xfe);
       entry = { name: 'texture/a.dds', method: 2, offset: 0, length: 64, packed: trePayload.length };
     }
-    writeFileSync(join(dir, 'demo.tre'), trePayload);
+    writeFileSync(join(dir, 'data_00.tre'), trePayload);
     const toc = makeToc({ archives: [archiveName], entries: [entry] });
     writeFileSync(join(dir, 'sku0_client.toc'), toc);
 
@@ -793,6 +805,8 @@ test('W9 fuzz: fromArchive / indexToc / readTree bounds and hardlink rejection',
     indexToc(toc, map, 0, true);
     if (mode >= 2 && mode <= 4) {
       assert.equal(map.size, 0, `indexToc mode=${mode} #${i} should reject entry`);
+    } else {
+      assert.equal(map.get('texture/a.dds')?.archive, 'data_00.tre', 'the file reader gets this indexed entry');
     }
   }
 

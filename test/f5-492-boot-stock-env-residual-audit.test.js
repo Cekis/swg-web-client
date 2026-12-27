@@ -18,7 +18,7 @@ const fromBytes = bytes => {
 
 const VALID_HEX32 = 'a'.repeat(32);
 const HIST_NS = 'swg-v1-historical-0123456789ab';
-const HD_NS = 'swg-v1-hd-0123456789ab';
+const SOURCE_NS = 'swg-v1-source-0123456789ab';
 
 function makeBaseLaunch(edition = 'historical', overrides = {}) {
   const source = edition === 'source';
@@ -26,8 +26,8 @@ function makeBaseLaunch(edition = 'historical', overrides = {}) {
     ready: true,
     bootId: VALID_HEX32,
     edition,
-    profileNamespace: source ? HD_NS : HIST_NS,
-    cfgs: source ? ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'] : ['client.cfg'],
+    profileNamespace: source ? SOURCE_NS : HIST_NS,
+    cfgs: source ? ['client.cfg', 'custom.cfg', 'unlisted.cfg'] : ['client.cfg'],
     args: ['--'],
     entry: 'client-fixture.mjs',
     present: 'canvas',
@@ -87,8 +87,8 @@ function makeDom() {
     draw: { hidden: false },
     'graphics-note': { textContent: '' },
     'terrain-current': {},
-    'terrain-hd': {},
-    'materials-hd': {},
+    'terrain-extra': {},
+    'materials-extra': {},
     graphics: {
       returnValue: '',
       addEventListener(name, fn) { if (name === 'close') this._close = fn; },
@@ -107,9 +107,9 @@ function makeDom() {
 test('STOCK-1: whitespace-, blank-line-, or comment-preceded raw UTF-8 BOMs cannot bypass stock.mjs', () => {
   const cases = [
     ['user.cfg', ' \xef\xbb\xbf[NextGen]\nwaterMirror=1\n', ''],
-    ['user.cfg', '\t\xef\xbb\xbf\xef\xbb\xbf[Remaster]\nmode=1\n', ''],
-    ['client.cfg', '\n\xef\xbb\xbf.include "nextgen.cfg"\n', ''],
-    ['client.cfg', '# header\n  \xef\xbb\xbf.include "hd_environment.cfg"\n', ''],
+    ['user.cfg', '\t\xef\xbb\xbf\xef\xbb\xbf[ThirdParty]\nmode=1\n', ''],
+    ['client.cfg', '\n\xef\xbb\xbf.include "ignored.cfg"\n', ''],
+    ['client.cfg', '# header\n  \xef\xbb\xbf.include "unexpected.cfg"\n', ''],
     ['user.cfg', '[ClientGame]\n\xef\xbb\xbf// [NextGen]\nwaterMirror=1\n', '[ClientGame]\n'],
     ['user.cfg', '[ClientGame]\n  \xef\xbb\xbfsceneGrade=1\nkeep=2\n', '[ClientGame]\nkeep=2\n'],
     ['user.cfg', '\n\xef\xbb\xbf   \n[ClientGame]\nkeep=1\n', '[ClientGame]\nkeep=1\n'],
@@ -121,7 +121,7 @@ test('STOCK-1: whitespace-, blank-line-, or comment-preceded raw UTF-8 BOMs cann
     assert.equal(fromBytes(mapped), expected, `mapStockRestore ${name}: ${JSON.stringify(input)}`);
   }
   // Mixed UTF-16 U+FEFF + raw UTF-8 BOM decoded as Latin-1 in filterStockConfig / stockLines.
-  assert.equal(filterStockConfig('user.cfg', '\t\xef\xbb\xbf\ufeff\xef\xbb\xbf[Remaster]\nmode=1\n'), '');
+  assert.equal(filterStockConfig('user.cfg', '\t\xef\xbb\xbf\ufeff\xef\xbb\xbf[ThirdParty]\nmode=1\n'), '');
   assert.equal(filterStockConfig('user.cfg', '[ClientGame]\n  \ufeff\xef\xbb\xbfsceneGrade=1\nkeep=2\n'), '[ClientGame]\nkeep=2\n');
   assert.deepEqual(stockLines(' \xef\xbb\xbf[ClientGame]\n\t\xef\xbb\xbf\ufefflabel=ok\n'), ['[ClientGame]', 'label=ok']);
 });

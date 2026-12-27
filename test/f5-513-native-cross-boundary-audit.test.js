@@ -57,7 +57,7 @@ function makeNativeFixture(t, { withPins = true } = {}) {
   writeFileSync(join(gameDir, 'sku0_client.toc'), toc);
   writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
   writeFileSync(join(gameDir, 'custom.cfg'), '[ClientGraphics]\nscreenWidth=1280\n');
-  writeFileSync(join(gameDir, 'remaster_gfx.cfg'), '[ClientGraphics]\nscreenHeight=720\n');
+  writeFileSync(join(gameDir, 'unlisted.cfg'), '[ClientGraphics]\nscreenHeight=720\n');
   if (withPins) {
     writeFileSync(
       join(appDir, 'indices.json'),
@@ -194,7 +194,7 @@ test('F5-513/2: createNativeApp validates entry identically to boot.mjs checkLau
   assert.equal(sameLaunch(cfg, { ...cfg }), true);
   assert.equal(sameLaunch(cfg, { ...cfg, bootId: '0'.repeat(32) }), false);
   assert.equal(sameLaunch(cfg, { ...cfg, memory64: true }), false);
-  assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, 'custom.cfg', 'remaster_gfx.cfg']);
+  assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, 'custom.cfg']);
   assert.deepEqual(NATIVE_ARGS, ['--']);
   assert.equal(MAX_RANGE, 524288);
 });
@@ -228,7 +228,7 @@ test('F5-513/3: stock.mjs and native-historical.js close BOM/NUL/slash-header/un
 
   // historicalFiles() applies the exact same BOM-hardened filter.
   const out = historicalFiles(new Map([
-    ['client.cfg', Buffer.from('[\xef\xbb\xbfNextGen]\nfoo=1\n//\xef\xbb\xbf[Remaster]\nbar=2\n', 'latin1')],
+    ['client.cfg', Buffer.from('[\xef\xbb\xbfNextGen]\nfoo=1\n//\xef\xbb\xbf[ThirdParty]\nbar=2\n', 'latin1')],
   ]));
   assert.equal(out.get('client.cfg').length, 0);
 

@@ -807,7 +807,7 @@ test('sameLaunch treats only strict boolean true as memory64', () => {
     ready: true,
     bootId: 'f'.repeat(32),
     edition: 'historical',
-    profileNamespace: 'swg-v1-hd-0123456789ab',
+    profileNamespace: 'swg-v1-source-0123456789ab',
     entry: 'SwgClient.mjs',
     present: 'canvas',
     udp: 'ws://127.0.0.1:41121/udp',

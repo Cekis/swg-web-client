@@ -41,7 +41,7 @@ function makeFixture(t, { withPins = true, memory64 = false } = {}) {
     memory64 ? makeMemory64Wasm() : Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]),
   );
 
-  const archive = 'original.tre';
+  const archive = 'data_000.tre';
   const names = Buffer.from('texture/surface.dds\0');
   const toc = Buffer.alloc(36 + archive.length + 1 + 24 + names.length);
   const at = 36 + archive.length + 1;
@@ -57,7 +57,7 @@ function makeFixture(t, { withPins = true, memory64 = false } = {}) {
   writeFileSync(join(gameDir, archive), tre);
   writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n[Client]\nmaxFps=60\n');
   writeFileSync(join(gameDir, 'custom.cfg'), '[ClientGraphics]\nscreenWidth=1280\n');
-  writeFileSync(join(gameDir, 'remaster_gfx.cfg'), '[ClientGraphics]\nscreenHeight=720\n');
+  writeFileSync(join(gameDir, 'unlisted.cfg'), '[ClientGraphics]\nscreenHeight=720\n');
 
   const pins = [
     {
@@ -554,7 +554,7 @@ test('W10/7: sameRealPath accepts win32 NTFS case diffs in loadPins, buildCatalo
   writeFileSync(join(appDir, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
   writeFileSync(join(appDir, 'indices.json'), JSON.stringify(f.pins));
   writeFileSync(join(gameDir, 'sku0_client.toc'), f.toc);
-  writeFileSync(join(gameDir, 'original.tre'), Buffer.alloc(76));
+  writeFileSync(join(gameDir, 'data_000.tre'), Buffer.alloc(76));
   writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
   const symDir = join(gameDir, 'symSub');
   const realSub = join(gameDir, 'realSub');
@@ -571,7 +571,7 @@ test('W10/7: sameRealPath accepts win32 NTFS case diffs in loadPins, buildCatalo
   const caseTargets = new Set([
     join(appDir, 'indices.json'),
     join(gameDir, 'sku0_client.toc'),
-    join(gameDir, 'original.tre'),
+    join(gameDir, 'data_000.tre'),
   ]);
 
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
@@ -617,7 +617,7 @@ test('Commit 15f: readLaunch stat-keyed cache hits, invalidates on cfg/selectedS
   writeFileSync(join(appDir, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
   writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n[Client]\nmaxFps=60\n');
   writeFileSync(join(gameDir, 'custom.cfg'), '[ClientGraphics]\nscreenWidth=1280\n');
-  writeFileSync(join(gameDir, 'remaster_gfx.cfg'), '[ClientGraphics]\nscreenHeight=720\n');
+  writeFileSync(join(gameDir, 'options.cfg'), '[ClientGraphics]\nscreenHeight=720\n');
   writeFileSync(join(root, 'outside.cfg'), '[ClientGraphics]\nscreenHeight=1080\n');
 
   let selected = { host: 'srv1.example', ip: '127.0.0.1', port: 44453 };
@@ -679,14 +679,14 @@ test('Commit 15f: readLaunch stat-keyed cache hits, invalidates on cfg/selectedS
     assert.notEqual(c4.bootId, c3.bootId);
     assert.equal(c4.cfgs.includes('custom.cfg'), false);
 
-    // Replace remaster_gfx.cfg with symlink -> immediate cache invalidation and rejection.
+    // Replace options.cfg with symlink -> immediate cache invalidation and rejection.
     const opensBeforeSym = cfgOpens;
-    cjsFs.unlinkSync(join(gameDir, 'remaster_gfx.cfg'));
-    symlinkSync(join(root, 'outside.cfg'), join(gameDir, 'remaster_gfx.cfg'));
+    cjsFs.unlinkSync(join(gameDir, 'options.cfg'));
+    symlinkSync(join(root, 'outside.cfg'), join(gameDir, 'options.cfg'));
     const c5 = await getConfig();
     assert.ok(cfgOpens > opensBeforeSym, 'cfg symlink replacement must invalidate readLaunch cache');
     assert.notEqual(c5.bootId, c4.bootId);
-    assert.equal(c5.cfgs.includes('remaster_gfx.cfg'), false);
+    assert.equal(c5.cfgs.includes('options.cfg'), false);
 
     // Change selectedServer -> immediate cache invalidation.
     const opensBeforeSel = cfgOpens;

@@ -11,7 +11,6 @@
 #include "sharedUtility/OptionManager.h"
 
 #include "sharedFoundation/ConfigFile.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/PointerDeleter.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/SettingsWriter.h"
@@ -39,69 +38,13 @@ namespace OptionManagerNamespace
 
 	bool ms_optionManagersEnabled = true;
 
-	// The choices that each edition has for itself: OPTIONS_OWN of the page (boot.mjs), the same names.
-	struct Name { char const * section; char const * name; };
-	Name const cs_own [] =
-	{
-		{"SharedUtility/WorldSnapshot", "detailLevelBias"},
-		{"ClientObject", "forceLowDetailLevels"},
-		{"ClientObject", "forceHighDetailLevels"},
-		{"ClientObject", "detailLevelBias"},
-		{"ClientObject", "crossFadeEnabled"},
-		{"ClientObject", "fadeInEnabled"},
-		{"ClientObject", "renderShadows"},
-		{"ClientObject", "meshShadows"},
-		{"ClientObject", "skeletalShadows"},
-		{"ClientObject", "shadowDetailLevel"},
-		{"ClientObject", "volumetricShadowDistanceLevel"},
-		{"ClientSkeletalAnimation", "lodBias"},
-		{"ClientTerrain", "staticNonCollidableFloraEnabled"},
-		{"ClientTerrain", "staticNonCollidableFloraDistance"},
-		{"ClientTerrain", "dynamicNearFloraEnabled"},
-		{"ClientTerrain", "dynamicNearFloraDistance"},
-		{"ClientTerrain", "dynamicFarFloraEnabled"},
-		{"ClientTerrain", "specularTerrainEnabled"},
-		{"ClientTerrain", "deferredSpecularTerrainEnabled"},
-		{"RemasterFlora", "staticNonCollidableFloraDistance"},
-		{"RemasterFlora", "dynamicNearFloraDistance"},
-		{"ClientProceduralTerrainAppearance_LevelOfDetail", "threshold"},
-		{"ClientProceduralTerrainAppearance_LevelOfDetail", "forceHighThreshold"},
-		{"ClientProceduralTerrainAppearance_LevelOfDetail", "useHeightBias"},
-		{"ClientGraphics/Antialias", "enable"},
-		{"ClientGraphics/PostProcessingEffectsManager", "enable"},
-		{"ClientGame/Bloom", "enable"},
-		{"ClientGraphics", "brightness"},
-		{"ClientGraphics", "contrast"},
-		{"ClientGraphics", "gamma"},
-		{"Game", "groundBrightness"},
-		{"Game", "groundContrast"},
-		{"Game", "groundGamma"},
-		{"ClientGame", "cameraFarPlane"}
-	};
-
-	char const * const cs_note = "PageOptions";   // the page's notes in the second file: live 1 HD, 0 Classic: whose choices the first file has
-
-	bool isOnlyInHd (char const * const section)
-	{
-		return !strcmp (section, "RemasterFlora");
-	}
-
-	bool isOwn (char const * const section, char const * const name)
-	{
-		for (unsigned int i = 0; i < sizeof (cs_own) / sizeof (cs_own [0]); ++i)
-			if (!strcmp (cs_own [i].section, section) && !strcmp (cs_own [i].name, name))
-				return true;
-		return false;
-	}
-
-	// Does a line in a settings file (remaster_gfx.cfg and the others) name this option?
+	// Does a line in a settings file name this option?
 	// Asked before the option is looked up the first time, because looking up an option
 	// that no file names adds a line for it (ConfigFile::getKeyFloat, overrideLazyAdds).
 	bool namedInSettingsFile (char const * const section, char const * const name)
 	{
 		typedef std::map<std::string, bool> Named;
-		static Named namedInEdition [2];
-		Named & named = namedInEdition [ConfigFileEdition::isOriginal () ? 1 : 0];
+		static Named named;
 
 		if (!section || !name || !ConfigFile::isInstalled ())
 			return false;
@@ -115,29 +58,23 @@ namespace OptionManagerNamespace
 		ConfigFile::Key * const line = lines ? lines->findKey (name) : 0;
 		return named [key] = line && !line->getLazyAdd ();
 	}
-
-	bool namedForHd (char const * const section, char const * const name)
-	{
-		ConfigFileEdition::Scope const answer (false);
-		return namedInSettingsFile (section, name);
-	}
 }
 
 using namespace OptionManagerNamespace;
 
 // The shipped value of an option: the line in the settings file, or the original
 // game's default when no file names it. Never what the player saved.
-bool akhdShippedOption (char const * const section, char const * const name, bool const original)
+bool classicShippedOption (char const * const section, char const * const name, bool const original)
 {
 	return namedInSettingsFile (section, name) ? ConfigFile::getKeyBool (section, name, original) : original;
 }
 
-int akhdShippedOption (char const * const section, char const * const name, int const original)
+int classicShippedOption (char const * const section, char const * const name, int const original)
 {
 	return namedInSettingsFile (section, name) ? ConfigFile::getKeyInt (section, name, original) : original;
 }
 
-float akhdShippedOption (char const * const section, char const * const name, float const original)
+float classicShippedOption (char const * const section, char const * const name, float const original)
 {
 	return namedInSettingsFile (section, name) ? ConfigFile::getKeyFloat (section, name, original) : original;
 }
@@ -151,13 +88,7 @@ OptionManager::Option::Option (Option::Type const type) :
 	m_name (0),
 	m_section (0),
 	m_void (0),
-	m_type (type),
-	m_shipped (0.0),
-	m_found (0.0),
-	m_chosen (false),
-	m_start (0.0),
-	m_readAgain (false),
-	m_rests (false)
+	m_type (type)
 {
 }
 
@@ -174,13 +105,7 @@ OptionManager::Option::Option (Option const & rhs) :
 	m_name (rhs.m_name),
 	m_section (rhs.m_section),
 	m_void (rhs.m_void),
-	m_type (rhs.m_type),
-	m_shipped (rhs.m_shipped),
-	m_found (rhs.m_found),
-	m_chosen (rhs.m_chosen),
-	m_start (rhs.m_start),
-	m_readAgain (rhs.m_readAgain),
-	m_rests (rhs.m_rests)
+	m_type (rhs.m_type)
 {
 }
 
@@ -193,12 +118,6 @@ OptionManager::Option & OptionManager::Option::operator= (Option const & rhs)
 	m_section  = rhs.m_section;
 	m_void     = rhs.m_void;
 	m_type     = rhs.m_type;
-	m_shipped  = rhs.m_shipped;
-	m_found    = rhs.m_found;
-	m_chosen   = rhs.m_chosen;
-	m_start    = rhs.m_start;
-	m_readAgain = rhs.m_readAgain;
-	m_rests    = rhs.m_rests;
 
 	return *this;
 }
@@ -258,8 +177,6 @@ void OptionManager::setOptionManagersEnabled(bool enabled)
 OptionManager::OptionManager () :
 	m_registeredOptionList (new OptionList),
 	m_savedOptionList (new OptionList),
-	m_second (0),
-	m_secondFileName (0),
 	m_stringList (new StringList),
 	m_boolList (new BoolList),
 	m_floatList (new FloatList),
@@ -275,7 +192,6 @@ OptionManager::~OptionManager ()
 {
 	clearSavedLists ();
 
-	delete m_second;   // the two hold values of each other
 	delete m_registeredOptionList;
 	delete m_savedOptionList;
 	delete m_stringList;
@@ -341,8 +257,6 @@ void OptionManager::save (char const * const fileName)
 	save (iff);
 	if (!SettingsWriter::write (fileName, iff.getRawData (), iff.getRawDataSize (), false))
 		DEBUG_REPORT_LOG (true, ("OptionManager::save: could not write %s\n", fileName));
-	if (m_second)
-		saveSecond ();
 
 	if (ConfigSharedUtility::getLogOptionManager())
 	{
@@ -386,13 +300,9 @@ void OptionManager::registerOption (bool & variable, char const * const section,
 	option.m_section = section;
 	option.m_name    = name;
 	option.m_version = version;
-	option.m_start   = variable;
-	double const shipped = ConfigFileEdition::hasBoth () ? static_cast<double> (akhdShippedOption (section, name, variable)) : 0.0;
-	if (!registerAgain (option))
-		m_registeredOptionList->push_back (option);
+	m_registeredOptionList->push_back (option);
 
 	variable = findBool (section, name, variable, version);
-	found (option, shipped);
 }
 
 //-------------------------------------------------------------------
@@ -404,13 +314,9 @@ void OptionManager::registerOption (float & variable, char const * const section
 	option.m_section = section;
 	option.m_name    = name;
 	option.m_version = version;
-	option.m_start   = variable;
-	double const shipped = ConfigFileEdition::hasBoth () ? static_cast<double> (akhdShippedOption (section, name, variable)) : 0.0;
-	if (!registerAgain (option))
-		m_registeredOptionList->push_back (option);
+	m_registeredOptionList->push_back (option);
 
 	variable = findFloat (section, name, variable, version);
-	found (option, shipped);
 }
 
 //-------------------------------------------------------------------
@@ -422,13 +328,9 @@ void OptionManager::registerOption (int & variable, char const * const section, 
 	option.m_section = section;
 	option.m_name    = name;
 	option.m_version = version;
-	option.m_start   = variable;
-	double const shipped = ConfigFileEdition::hasBoth () ? static_cast<double> (akhdShippedOption (section, name, variable)) : 0.0;
-	if (!registerAgain (option))
-		m_registeredOptionList->push_back (option);
+	m_registeredOptionList->push_back (option);
 
 	variable = findInt (section, name, variable, version);
-	found (option, shipped);
 }
 
 //----------------------------------------------------------------------
@@ -440,8 +342,6 @@ void OptionManager::registerOption (std::string & variable, char const * const s
 	option.m_section    = section;
 	option.m_name       = name;
 	option.m_version    = version;
-	if (registerAgain (option))
-		return;
 	m_registeredOptionList->push_back (option);
 
 	variable = findStdString (section, name, variable, version);
@@ -457,8 +357,6 @@ void OptionManager::registerOption (Unicode::String & variable, char const * con
 	option.m_section    = section;
 	option.m_name       = name;
 	option.m_version    = version;
-	if (registerAgain (option))
-		return;
 	m_registeredOptionList->push_back (option);
 
 	variable = findUnicodeString (section, name, variable, version);
@@ -616,266 +514,6 @@ Unicode::String OptionManager::findUnicodeString (char const * const section, ch
 
 //----------------------------------------------------------------------
 
-namespace OptionManagerNamespace
-{
-	template <class Option> double getNumber (Option const & option)
-	{
-		switch (option.getType ())
-		{
-		case Option::T_bool:  return *option.m_bool ? 1.0 : 0.0;
-		case Option::T_float: return *option.m_float;
-		case Option::T_int:   return *option.m_int;
-		default:              return 0.0;
-		}
-	}
-}
-
-//-------------------------------------------------------------------
-// True: this variable is in the list already (both editions, after a switch).
-
-bool OptionManager::registerAgain (Option & option)
-{
-	if (!ConfigFileEdition::isReadingAgain ())
-		return false;
-
-	OptionList::iterator iter = m_registeredOptionList->begin ();
-	for (; iter != m_registeredOptionList->end (); ++iter)
-		if (iter->m_void == option.m_void && !strcmp (iter->m_section, option.m_section) && !strcmp (iter->m_name, option.m_name))
-			return true;
-	return false;
-}
-
-//-------------------------------------------------------------------
-
-void OptionManager::found (Option const & option, double const shipped)
-{
-	if (!ConfigFileEdition::hasBoth ())
-		return;
-
-	OptionList::iterator iter = m_registeredOptionList->begin ();
-	for (; iter != m_registeredOptionList->end (); ++iter)
-		if (iter->m_void == option.m_void && !strcmp (iter->m_section, option.m_section) && !strcmp (iter->m_name, option.m_name))
-		{
-			iter->m_shipped = shipped;
-			iter->m_found   = getNumber (option);
-			iter->m_chosen  = findSaved (option) != 0;
-			iter->m_readAgain = true;
-			return;
-		}
-}
-
-//-------------------------------------------------------------------
-// The player changed it since, or it was his before.
-
-bool OptionManager::isChosen (Option const & option) const
-{
-	double const value = getNumber (option);
-	return value == option.m_found ? option.m_chosen : value != option.m_shipped;
-}
-
-//-------------------------------------------------------------------
-
-OptionManager::Option * OptionManager::findSaved (Option const & option)
-{
-	OptionList::iterator iter = m_savedOptionList->begin ();
-	for (; iter != m_savedOptionList->end (); ++iter)
-		if (iter->getType () == option.getType () && iter->m_version == option.m_version && !strcmp (iter->m_section, option.m_section) && !strcmp (iter->m_name, option.m_name))
-			return &*iter;
-	return 0;
-}
-
-//-------------------------------------------------------------------
-
-// The value of an option that no ConfigFileEdition::read function registers again.
-
-void OptionManager::findAgain (Option & option)
-{
-	double shipped = 0.0;
-	switch (option.getType ())
-	{
-	case Option::T_bool:
-		shipped = akhdShippedOption (option.m_section, option.m_name, *option.m_bool);
-		*option.m_bool = findBool (option.m_section, option.m_name, *option.m_bool, option.m_version);
-		break;
-	case Option::T_float:
-		shipped = akhdShippedOption (option.m_section, option.m_name, *option.m_float);
-		*option.m_float = findFloat (option.m_section, option.m_name, *option.m_float, option.m_version);
-		break;
-	case Option::T_int:
-		shipped = akhdShippedOption (option.m_section, option.m_name, *option.m_int);
-		*option.m_int = findInt (option.m_section, option.m_name, *option.m_int, option.m_version);
-		break;
-	default:
-		return;
-	}
-	found (option, shipped);
-}
-
-//-------------------------------------------------------------------
-
-void OptionManager::readAgain ()
-{
-	// A search writes its result into the settings, as a line that no file has. Such a line is of the last time this
-	// edition was on. Without it the search below finds, and writes, what a start in this edition would.
-	OptionList::iterator iter = m_registeredOptionList->begin ();
-	for (; iter != m_registeredOptionList->end (); ++iter)
-		if (iter->getType () <= Option::T_int && !namedInSettingsFile (iter->m_section, iter->m_name))
-			if (ConfigFile::Section * const lines = ConfigFile::getSection (iter->m_section))
-				if (lines->findKey (iter->m_name))
-					lines->removeKey (iter->m_name);
-
-	ConfigFileEdition::readAgain ();
-	iter = m_registeredOptionList->begin ();
-	for (; iter != m_registeredOptionList->end (); ++iter)
-	{
-		// The editions may keep one option in different variables. The variable of the other edition can have a second
-		// use in this one, so it is left alone, and what is in it is neither remembered nor saved.
-		iter->m_rests = isOnlyInHd (iter->m_section) && ConfigFileEdition::isOriginal ();
-		OptionList::const_iterator other = m_registeredOptionList->begin ();
-		for (; !iter->m_readAgain && !iter->m_rests && other != m_registeredOptionList->end (); ++other)
-			iter->m_rests = other->m_readAgain && other->m_void != iter->m_void && !strcmp (other->m_section, iter->m_section) && !strcmp (other->m_name, iter->m_name);
-
-		if (!iter->m_readAgain && !iter->m_rests)
-			findAgain (*iter);
-	}
-}
-
-//-------------------------------------------------------------------
-
-void OptionManager::rememberChoices (char const * const secondFileName)
-{
-	OptionList::iterator iter = m_registeredOptionList->begin ();
-	for (; iter != m_registeredOptionList->end (); ++iter)
-	{
-		Option const & option = *iter;
-		if (option.getType () > Option::T_int || option.m_rests)
-			continue;
-
-		Option * const saved = findSaved (option);
-		// The value that this edition's settings files ship is left out, as in save ().
-		if (!isChosen (option) || (getNumber (option) == option.m_shipped && namedInSettingsFile (option.m_section, option.m_name)))
-		{
-			if (saved)
-				m_savedOptionList->erase (m_savedOptionList->begin () + (saved - &m_savedOptionList->front ()));
-			continue;
-		}
-
-		// the list keeps its own copies, as after loading the file
-		Option copy (option);
-		if (!saved)
-		{
-			copy.m_section = DuplicateString (option.m_section);
-			copy.m_name    = DuplicateString (option.m_name);
-			m_stringList->push_back (const_cast<char*> (copy.m_section));
-			m_stringList->push_back (const_cast<char*> (copy.m_name));
-		}
-		switch (option.getType ())
-		{
-		case Option::T_bool:
-			if (saved) *saved->m_bool = *option.m_bool;
-			else       m_boolList->push_back (copy.m_bool = new bool (*option.m_bool));
-			break;
-		case Option::T_float:
-			if (saved) *saved->m_float = *option.m_float;
-			else       m_floatList->push_back (copy.m_float = new float (*option.m_float));
-			break;
-		default:
-			if (saved) *saved->m_int = *option.m_int;
-			else       m_intList->push_back (copy.m_int = new int (*option.m_int));
-			break;
-		}
-		if (!saved)
-			m_savedOptionList->push_back (copy);
-	}
-	exchangeOwn (secondFileName);
-
-	// backwards: of a variable with two names the first registration saw the value in the code
-	OptionList::reverse_iterator back = m_registeredOptionList->rbegin ();
-	for (; back != m_registeredOptionList->rend (); ++back)
-	{
-		back->m_readAgain = false;
-		switch (back->getType ())
-		{
-		case Option::T_bool:  *back->m_bool  = back->m_start != 0.0; break;
-		case Option::T_float: *back->m_float = static_cast<float> (back->m_start); break;
-		case Option::T_int:   *back->m_int   = static_cast<int> (back->m_start); break;
-		default: break;
-		}
-	}
-}
-
-//-------------------------------------------------------------------
-// What the edition of now has for itself goes to the second list, what waited there comes here.
-
-void OptionManager::exchangeOwn (char const * const secondFileName)
-{
-	Option live (Option::T_int);
-	live.m_section = cs_note;
-	live.m_name    = "live";
-	if (!m_second)
-	{
-		m_second = new OptionManager;
-		m_secondFileName = secondFileName;
-		m_second->load (secondFileName);
-		Option const * const note = m_second->findSaved (live);
-		if (note && *note->m_int != (ConfigFileEdition::isOriginal () ? 0 : 1))   // it waits for this edition, not for the other
-			m_second->m_savedOptionList->clear ();
-	}
-
-	OptionList here, there;
-	OptionList * const lists [2] = {m_savedOptionList, m_second->m_savedOptionList};
-	for (int i = 0; i < 2; ++i)
-		for (OptionList::const_iterator iter = lists [i]->begin (); iter != lists [i]->end (); ++iter)
-			if (isOwn (iter->m_section, iter->m_name))
-				(i ? here : there).push_back (*iter);
-			else if (!i)
-				here.push_back (*iter);
-			else if (!strcmp (iter->m_section, cs_note) && strcmp (iter->m_name, "live"))
-				there.push_back (*iter);   // the page's other notes
-	m_savedOptionList->swap (here);
-	m_second->m_savedOptionList->swap (there);
-}
-
-//-------------------------------------------------------------------
-
-void OptionManager::saveSecond () const
-{
-	int const live = ConfigFileEdition::isOriginal () ? 0 : 1;
-	Iff iff (1024);
-	iff.insertForm (TAG_OPTN);
-	iff.insertForm (TAG_0003);
-
-		iff.insertChunk (TAG_INT);
-			iff.insertChunkData (live);
-			iff.insertChunkString (cs_note);
-			iff.insertChunkString ("live");
-			iff.insertChunkData (static_cast<int> (0));
-		iff.exitChunk (TAG_INT);
-
-		for (OptionList::const_iterator iter = m_second->m_savedOptionList->begin (); iter != m_second->m_savedOptionList->end (); ++iter)
-		{
-			Tag const tag = iter->getType () == Option::T_bool ? TAG_BOOL : iter->getType () == Option::T_float ? TAG_FLT : TAG_INT;
-			iff.insertChunk (tag);
-				if (tag == TAG_BOOL)
-					iff.insertChunkData (static_cast<int8> (*iter->m_bool ? 1 : 0));
-				else if (tag == TAG_FLT)
-					iff.insertChunkData (*iter->m_float);
-				else
-					iff.insertChunkData (*iter->m_int);
-				iff.insertChunkString (iter->m_section);
-				iff.insertChunkString (iter->m_name);
-				iff.insertChunkData (iter->m_version);
-			iff.exitChunk (tag);
-		}
-
-	iff.exitForm (TAG_0003);
-	iff.exitForm (TAG_OPTN);
-	if (!SettingsWriter::write (m_secondFileName, iff.getRawData (), iff.getRawDataSize (), false))
-		DEBUG_REPORT_LOG (true, ("OptionManager::saveSecond: could not write %s\n", m_secondFileName));
-}
-
-//-------------------------------------------------------------------
-
 void OptionManager::load (Iff & iff)
 {
 	iff.enterForm (TAG_OPTN);
@@ -930,19 +568,13 @@ void OptionManager::save (Iff & iff)
 			for (; iter != m_registeredOptionList->end (); ++iter)
 			{
 				const Option& option = *iter;
-				if (option.m_rests)
-					continue;
-
-				// Both editions: what is not a choice of the player in one must not become a saved one in the other.
-				if (ConfigFileEdition::hasBoth () && option.getType () <= Option::T_int && !isChosen (option) && namedForHd (option.m_section, option.m_name))
-					continue;
 
 				// The shipped value is not a choice of the player. It is left out, so that a
 				// later version can ship another one.
 				if (namedInSettingsFile (option.m_section, option.m_name) &&
-					((option.getType () == Option::T_bool && *option.m_bool == akhdShippedOption (option.m_section, option.m_name, false)) ||
-					 (option.getType () == Option::T_float && *option.m_float == akhdShippedOption (option.m_section, option.m_name, 0.f)) ||
-					 (option.getType () == Option::T_int && *option.m_int == akhdShippedOption (option.m_section, option.m_name, 0))))
+					((option.getType () == Option::T_bool && *option.m_bool == classicShippedOption (option.m_section, option.m_name, false)) ||
+					 (option.getType () == Option::T_float && *option.m_float == classicShippedOption (option.m_section, option.m_name, 0.f)) ||
+					 (option.getType () == Option::T_int && *option.m_int == classicShippedOption (option.m_section, option.m_name, 0))))
 					continue;
 
 				switch (option.getType ())

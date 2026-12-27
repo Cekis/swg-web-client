@@ -247,7 +247,7 @@ function createFixture(archiveBytes, existingRoot = null) {
     tre.writeUInt32LE(56, 28);
 
     writeFileSync(join(gameDir, 'sku0_client.toc'), toc);
-    writeFileSync(join(gameDir, 'data_bench_00.tre'), tre);
+    writeFileSync(join(gameDir, 'data_00.tre'), tre);
     writeFileSync(join(gameDir, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
 
     const pins = [
@@ -260,7 +260,7 @@ function createFixture(archiveBytes, existingRoot = null) {
         sha256: sha256(toc),
       },
       {
-        name: 'data_bench_00.tre',
+        name: 'data_00.tre',
         role: 'stock',
         priority: null,
         bytes: tre.length,
@@ -486,9 +486,9 @@ export async function runBench(options = {}) {
     if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest) || !Array.isArray(manifest.files)) {
       throw Error('archive/manifest returned unexpected payload');
     }
-    const archiveEntry = manifest.files.find(file => file && typeof file === 'object' && !Array.isArray(file) && file.name === 'data_bench_00.tre');
+    const archiveEntry = manifest.files.find(file => file && typeof file === 'object' && !Array.isArray(file) && file.name === 'data_00.tre');
     if (!archiveEntry?.id) {
-      throw Error('archive/manifest missing data_bench_00.tre entry');
+      throw Error('archive/manifest missing data_00.tre entry');
     }
 
     const archiveRange = await measureEndpoint('GET /native/archive/<id>', {

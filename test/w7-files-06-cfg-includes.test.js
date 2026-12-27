@@ -33,7 +33,7 @@ function writeCfg(root, relPath, content) {
 describe('FILES-06 lib/native-cfg-includes.js', () => {
   it('exports constants matching lib/native-app.js conventions', () => {
     assert.deepEqual(STOCK_CFG_NAMES, ['client.cfg', 'login.cfg', 'live.cfg', 'preload.cfg', 'options.cfg', 'user.cfg']);
-    assert.deepEqual(EXTRA_CFG_NAMES, ['custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg']);
+    assert.deepEqual(EXTRA_CFG_NAMES, ['custom.cfg']);
     assert.deepEqual(CFG_NAMES, [...STOCK_CFG_NAMES, ...EXTRA_CFG_NAMES]);
     assert.equal(DEFAULT_MAX_DEPTH, 8);
     assert.equal(DEFAULT_MAX_FILES, 64);

@@ -8,7 +8,6 @@
 #ifndef INCLUDED_LightningAppearanceTemplate_H
 #define INCLUDED_LightningAppearanceTemplate_H
 
-#include "sharedFile/FileEdition.h"
 #include "clientParticle/ColorRamp.h"
 #include "clientParticle/ParticleTexture.h"
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/Tag.h"
@@ -37,8 +36,6 @@ public:
 	virtual ~LightningAppearanceTemplate();
 
 	virtual Appearance *       createAppearance() const;
-	virtual bool               changeEdition(FileEdition::Type edition) const { m_fileEdition = edition; return true; }
-	FileEdition::Type getFileEdition() const { return m_fileEdition; }
 
 	static AppearanceTemplate *create(const char *name, Iff *iff);
 	static void                install();
@@ -158,8 +155,7 @@ private:
 	std::string     m_soundPath;
 	AppearanceCount m_startAppearanceCount;
 	AppearanceCount m_endAppearanceCount;
-	// Later loads of this effect use the edition it was read in.
-	mutable FileEdition::Type m_fileEdition;
+
 
 private:
 

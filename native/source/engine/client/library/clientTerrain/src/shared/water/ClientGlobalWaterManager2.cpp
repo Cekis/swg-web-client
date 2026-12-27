@@ -134,7 +134,6 @@ protected:
 	float              _shaderSize()       const { return m_shaderSize; }
 	double             _time()             const { return m_time; }
 	const Rectangle2d &_clipRegion()       const { return m_clipRegion; }
-	bool               _usesClipRegion()   const { return m_usesClipRegion; }
 
 	mutable VertexArray         m_vertexArray;
 	mutable IndexArray          m_indexArray;
@@ -325,8 +324,6 @@ void ClientGlobalWaterManager2::StaticShaderPrimitive::prepareToDraw () const
 
 //-------------------------------------------------------------------
 
-extern void akhdSubmitGlobalWater(Camera const &eye, float level);
-
 void ClientGlobalWaterManager2::StaticShaderPrimitive::draw () const
 {
 	if (m_renderQuadrants==0)
@@ -357,10 +354,6 @@ void ClientGlobalWaterManager2::StaticShaderPrimitive::draw () const
 	int const quadrants[] = { Z_QUADRANT, X_QUADRANT, NZ_QUADRANT, NX_QUADRANT };
 	Camera const &eye = ShaderPrimitiveSorter::getCurrentCamera();
 	bool const underWater = eye.isUnderWater();
-	// Global water has identity object transform. Its authored mean Y lives in
-	// the manager, independent of quadrant quantization and wave displacement.
-	if (!underWater && numQuadPrimitives>0 && !_usesClipRegion())
-		akhdSubmitGlobalWater(eye, _height());
 	for (int q = 0; q < 4; ++q)
 	{
 		if (!(m_renderQuadrants & quadrants[q]))

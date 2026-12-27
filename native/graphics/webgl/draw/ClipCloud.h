@@ -76,4 +76,4 @@ inline bool cloud(char const*vn,const void*v,size_t nv,char const*pn,const void*
  return h==0x0e45a6ff957cbb5cULL;
 }
 }
-extern "C" unsigned swg_cloud_link(char const*,const void*,size_t,char const*,const void*,size_t,bool);
+extern "C" unsigned swg_cloud_link(char const*,const void*,size_t,char const*,const void*,size_t);

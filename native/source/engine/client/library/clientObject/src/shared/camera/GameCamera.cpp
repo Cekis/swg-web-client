@@ -40,7 +40,7 @@ namespace GameCameraNamespace
 	bool          ms_userEnableGlare = true;
 	bool          ms_disableScreenShader;
 	bool          ms_disableCameraJitter;
-	bool          ms_useTraumaShake;   // [NextGen/GameFeel] traumaShake: the HD shake; off is the original's
+	bool          ms_useTraumaShake;   // Enable trauma-based camera shake.
 	CameraJitter  ms_cameraJitter;     // only the active camera shakes
 	VectorArgb    ms_color (0.f, 0.f, 0.f, 0.f);
 	const float   ms_alpha = 0.75f;

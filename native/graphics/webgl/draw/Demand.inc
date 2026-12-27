@@ -37,7 +37,7 @@ static float nearMetres=30;
 // [ClientGraphics] demandLevels (off unless set): of a picture that no character wears only the levels the screen can show, and demandReserve (1)
 // more. The next level comes before it is needed: as soon as the reserve is used up. What is too much goes after ten seconds.
 static bool bySize=false;static int reserve=1;
-// [ClientGraphics] demandCardMb: megabytes for all game pictures and ground arrays together; 0: as many as there are. The page can't
+// [ClientGraphics] demandCardMb: megabytes for all game pictures; 0: as many as there are. The page can't
 // ask how much the card has, so the start value is a careful one, and it goes down when the card refuses storage.
 static double most=0,wanted=0;static unsigned lastRefused=0;static bool pressed=false,careful=false; // careful: refused once, so from then on the card is asked before anything is shown
 // Every texture made here gets a number, and is shown only when the card has confirmed the storage of all up to it. A question for errors waits
@@ -71,7 +71,7 @@ static bool put(Tex&dst,int level,TextureFormat f,int y,int rowsPx,unsigned char
  if(bytes)memcpy(l.getPixelData(),bytes+size_t(at),n);else swg_texture_source_copy(source,at,n,l.getPixelData());
  dst.unlock(l);return dst.valid;
 }
-static double onCard(){return double(cardBytes.now)+KeptGround::megabytes*1048576.;}
+static double onCard(){return double(cardBytes.now);}
 static void drop(Later&l){delete l.next;l.next=nullptr;l.row=0;l.at=0;l.fullMade=0;}
 // A texture of one texel; the nearest colour when all 256 are taken.
 static GLuint colourFor(Later const&l){
@@ -535,10 +535,10 @@ bool Gl08TextureData::Later::readDone(Web::Tex&t,TextureGraphicsData::LockData&l
  t.later->held=false;t.later->tiny->unlock(l);return true;
 }
 // What the engine calls (Texture.cpp and others in clientGraphics).
-// Would the renderer make the next picture this way? Not for a copy into a ground array, which needs all levels at once.
+// Would the renderer make the next picture this way?
 extern "C" int swg_texture_demand_on(int w,int h){
  using namespace Web;Demand::configure();
- return Demand::on&&!Tex::copy&&g.handle&&!g.lost&&Demand::baseOf(w,h)>0;
+ return Demand::on&&g.handle&&!g.lost&&Demand::baseOf(w,h)>0;
 }
 // The next createTextureData() is for this picture. bytes: all its levels, valid until that call returns.
 extern "C" void swg_texture_demand_next(void*source,void const*bytes,int format){Web::Demand::next=Web::Demand::Next{source,bytes,format};}

@@ -438,7 +438,7 @@ test('W10 fuzz profile-import: custom plan mountPoint/conflictPolicy escalation 
     const callerPolicy = pick(rng, CONFLICT_POLICIES);
     const planPolicy = pick(rng, CONFLICT_POLICIES);
     const seedState = pick(rng, ['absent', 'older', 'same', 'newer', 'unknown-mtime']);
-    const rel = pick(rng, ['options.cfg', 'user.cfg', 'profiles/alice/macros.txt']);
+    const rel = pick(rng, ['local_machine_options.iff', 'local_machine_options.iff.bak', 'profiles/alice/macros.txt']);
     const sourceMtime = 5000;
 
     const mem = makeMemoryFs();
@@ -507,14 +507,14 @@ test('W10 fuzz profile-import: custom plan mountPoint/conflictPolicy escalation 
   }
 
   // Tampered targetPath escaping mountPoint is always rejected even with overwrite.
-  const escapeTargets = ['/etc/passwd', '/swg2/options.cfg', '/other/options.cfg', '/swg/../etc/options.cfg'];
+  const escapeTargets = ['/etc/passwd', '/swg2/local_machine_options.iff', '/other/local_machine_options.iff', '/swg/../etc/local_machine_options.iff'];
   for (const targetPath of escapeTargets) {
     const mem = makeMemoryFs();
     const res = await applyProfileImport({
       toImport: [{
         source: { size: 1, bytes: new Uint8Array([65]) },
-        rawPath: 'options.cfg',
-        relativePath: 'options.cfg',
+        rawPath: 'local_machine_options.iff',
+        relativePath: 'local_machine_options.iff',
         targetPath,
         size: 1,
         mtimeMs: 1000,
@@ -753,8 +753,8 @@ test('W10 fuzz profile-import: surrogate-safe rawPath truncation across planProf
       toImport: [{
         source: { size: 1, bytes: new Uint8Array([65]) },
         rawPath,
-        relativePath: 'options.cfg',
-        targetPath: '/swg/options.cfg',
+        relativePath: 'local_machine_options.iff',
+        targetPath: '/swg/local_machine_options.iff',
         size: 1,
         mtimeMs: 1000,
       }],
@@ -1069,8 +1069,8 @@ test('BUG-1 (user-files.mjs:218-229): sanitizeDownloadName slices after trailing
 
 test('BUG-2 (profile-import.mjs:155): safeErrorMessage 256-char slice splits UTF-16 surrogate pair', async () => {
   const res = await applyProfileImport([{
-    name: 'options.cfg',
-    webkitRelativePath: 'options.cfg',
+    name: 'local_machine_options.iff',
+    webkitRelativePath: 'local_machine_options.iff',
     size: 1,
     lastModified: 1,
     async arrayBuffer() { throw new Error('a'.repeat(255) + '😀' + 'b'); },
@@ -1080,8 +1080,8 @@ test('BUG-2 (profile-import.mjs:155): safeErrorMessage 256-char slice splits UTF
 
 test('BUG-3 (profile-import.mjs:152): safeErrorMessage POSIX path redaction misses bracketed paths', async () => {
   const res = await applyProfileImport([{
-    name: 'options.cfg',
-    webkitRelativePath: 'options.cfg',
+    name: 'local_machine_options.iff',
+    webkitRelativePath: 'local_machine_options.iff',
     size: 1,
     lastModified: 1,
     async arrayBuffer() { throw new Error('bad [/home/user/secret.cfg]'); },
@@ -1092,7 +1092,7 @@ test('BUG-3 (profile-import.mjs:152): safeErrorMessage POSIX path redaction miss
 test('BUG-4 (profile-import.mjs:1153-1156): applyProfileImport does not truncate plan.skipped[i].rawPath to limits.maxPathLength', async () => {
   const res = await applyProfileImport({
     toImport: [],
-    skipped: [{ rawPath: 's'.repeat(200), relativePath: 'options.cfg', reason: 'existing-file' }],
+    skipped: [{ rawPath: 's'.repeat(200), relativePath: 'local_machine_options.iff', reason: 'existing-file' }],
     rejected: [],
     totalBytes: 0,
     mountPoint: '/swg',
@@ -1132,8 +1132,8 @@ test('BUG-7 (profile-import.mjs:1308,1314): applyProfileImport reads error.code/
     get() { throw new Error('proxy-get-boom'); },
   });
   const res = await applyProfileImport([{
-    name: 'options.cfg',
-    webkitRelativePath: 'options.cfg',
+    name: 'local_machine_options.iff',
+    webkitRelativePath: 'local_machine_options.iff',
     size: 1,
     lastModified: 1,
     async arrayBuffer() { throw proxyErr; },

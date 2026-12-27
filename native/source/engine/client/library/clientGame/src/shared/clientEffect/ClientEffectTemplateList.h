@@ -10,7 +10,6 @@
 #ifndef INCLUDED_ClientEffectTemplateList_H
 #define INCLUDED_ClientEffectTemplateList_H
 
-#include "sharedFile/FileEdition.h"
 #include <string>
 #include <vector>
 
@@ -21,7 +20,8 @@ class ClientEffect;
 class ClientEffectTemplate;
 class CrcLowerString;
 class Iff;
-class FileEditionKey;
+class CrcString;
+class LessPointerComparator;
 class Object;
 class Transform;
 class Vector;
@@ -37,10 +37,6 @@ class ClientEffectTemplateList
 	friend ClientEffectTemplate;
 
 public:
-
-	// The player switches: files that are the same in both editions change over; the others keep their edition until released.
-	static int                   changeEdition(FileEdition::Type edition);
-	static void                  listOthers(FileEdition::Type edition, std::vector<std::string> &names);
 
 	static void install();
 	static void remove();
@@ -61,7 +57,7 @@ private:
 	ClientEffectTemplateList& operator=(const ClientEffectTemplateList&);
 
 private:
-	typedef stdmap<FileEditionKey, ClientEffectTemplate*>::fwd  TemplateMap;
+	typedef stdmap<CrcString const *, ClientEffectTemplate*, LessPointerComparator>::fwd  TemplateMap;
 
 	static bool         ms_installed;
 	///a container holding all currently loaded ClientEffectTemplates

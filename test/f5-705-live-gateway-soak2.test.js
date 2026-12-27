@@ -182,10 +182,6 @@ function makeArchiveFixture(t, { withLoose = true, tocBytes = MAX_RANGE + 8192, 
   sourceTre.write('SRCE', 0);
   for (let i = 4; i < sourceTre.length; i++) sourceTre[i] = (i * 29 + 11) & 0xff;
 
-  const hdTre = Buffer.allocUnsafe(3072);
-  hdTre.write('HDTR', 0);
-  for (let i = 4; i < hdTre.length; i++) hdTre[i] = (i * 41 + 5) & 0xff;
-
   const pins = [
     {
       name: 'sku0_client.toc',
@@ -197,7 +193,7 @@ function makeArchiveFixture(t, { withLoose = true, tocBytes = MAX_RANGE + 8192, 
       indexHash: sha256(sku0.subarray(64, 64 + 192)),
     },
     {
-      name: 'extra_stock.tre',
+      name: 'patch_00.tre',
       role: 'stock',
       priority: 5,
       bytes: extraStock.length,
@@ -205,41 +201,24 @@ function makeArchiveFixture(t, { withLoose = true, tocBytes = MAX_RANGE + 8192, 
       sha256: sha256(extraStock),
     },
     {
-      name: 'source_data.tre',
+      name: 'swgsource_3.0.tre',
       role: 'source',
       priority: 10,
       bytes: sourceTre.length,
       head: sourceTre.length,
       sha256: sha256(sourceTre),
     },
-    {
-      name: 'hd_override.tre',
-      role: 'hd',   // a row of another version, never served
-      priority: 20,
-      bytes: hdTre.length,
-      head: hdTre.length,
-      sha256: sha256(hdTre),
-    },
   ];
 
-  // A separate game file and the list another version keeps of such files: a Classic start uses neither.
-  const looseBytes = Buffer.alloc(64, 0x5a);
-  looseBytes.write('FORM', 0);
-  looseBytes.write('LOOS', 8);
-  if (withLoose) {
-    writeFileSync(join(game, 'misc', 'soak_hd.iff'), looseBytes);
-    writeFileSync(
-      join(app, 'loose.json'),
-      JSON.stringify([{ name: 'misc/soak_hd.iff', bytes: looseBytes.length, sha256: sha256(looseBytes) }]),
-    );
-  }
+  // A Historical launch should omit even the supported 24-byte root file.
+  if (withLoose) writeFileSync(join(game, 'defaultLights.iff'), Buffer.alloc(24, 0x5a));
 
   // Include raw UTF-8 invisible bytes and trailing invisibles (Batches AL-AT regression check).
   const clientCfg = Buffer.from(
     '\xef\xbb\xbf[SharedFile]\xe2\x80\x8b\r\n' +
-    '\xc2\xa0searchTree_00_5=extra_stock.tre\xe2\x81\xa0\n' +
+    '\xc2\xa0searchTree_00_5=patch_00.tre\xe2\x81\xa0\n' +
     '//\xe2\x80\x8b[ClientGame]\n' +
-    'searchTree_00_99=rogue_bypass.tre\n' +
+    'searchTree_00_99=patch_99.tre\n' +
     '[ClientGame]\xc2\x85\n' +
     'maxZoom=16\xe2\x80\x8d\n' +
     'soakMarker=f5705\n' +
@@ -247,8 +226,7 @@ function makeArchiveFixture(t, { withLoose = true, tocBytes = MAX_RANGE + 8192, 
     'latin1',
   );
   const customCfg = Buffer.from('[ClientGraphics]\nscreenWidth=1280\nscreenHeight=720\n', 'latin1');
-  const remasterCfg = Buffer.from('[Remaster]\nenabled=1\n', 'latin1');
-  const nextgenCfg = Buffer.from('[NextGen]\nsoak=1\n', 'latin1');
+  const externalCfg = Buffer.from('[ThirdParty]\nenabled=1\n', 'latin1');
 
   const wasm = Buffer.allocUnsafe(wasmBytes);
   Buffer.from('\0asm\x01\0\0\0').copy(wasm, 0);
@@ -260,13 +238,11 @@ function makeArchiveFixture(t, { withLoose = true, tocBytes = MAX_RANGE + 8192, 
   writeFileSync(join(app, 'indices.json'), JSON.stringify(pins));
 
   writeFileSync(join(game, 'sku0_client.toc'), sku0);
-  writeFileSync(join(game, 'extra_stock.tre'), extraStock);
-  writeFileSync(join(game, 'source_data.tre'), sourceTre);
-  writeFileSync(join(game, 'hd_override.tre'), hdTre);
+  writeFileSync(join(game, 'patch_00.tre'), extraStock);
+  writeFileSync(join(game, 'swgsource_3.0.tre'), sourceTre);
   writeFileSync(join(game, 'client.cfg'), clientCfg);
   writeFileSync(join(game, 'custom.cfg'), customCfg);
-  writeFileSync(join(game, 'remaster_gfx.cfg'), remasterCfg);
-  writeFileSync(join(game, 'nextgen.cfg'), nextgenCfg);
+  writeFileSync(join(game, 'unlisted.cfg'), externalCfg);
 
   return {
     root,
@@ -275,12 +251,9 @@ function makeArchiveFixture(t, { withLoose = true, tocBytes = MAX_RANGE + 8192, 
     sku0,
     extraStock,
     sourceTre,
-    hdTre,
-    looseBytes,
     clientCfg,
     customCfg,
-    remasterCfg,
-    nextgenCfg,
+    externalCfg,
     wasm,
     clientMjs,
   };
@@ -717,11 +690,11 @@ test('F5-705: multi-cycle folder switch, invisible-byte cfg filtering, and concu
 
     const names = man.files.map((x) => x.name);
     {
-      assert.deepEqual(names, ['sku0_client.toc', 'extra_stock.tre']);
+      assert.deepEqual(names, ['sku0_client.toc', 'patch_00.tre']);
       assert.equal(man.playerFiles, undefined);
       assert.ok(cfg.args.includes('@historical.cfg'));
       assert.equal(cfg.args.includes('@custom.cfg'), false);
-      assert.equal(cfg.args.includes('@nextgen.cfg'), false);
+      assert.equal(cfg.args.includes('@unlisted.cfg'), false);
 
       const histCfg = await httpReq(srv.port, '/native/cfg/historical.cfg', {
         agent,
@@ -730,10 +703,9 @@ test('F5-705: multi-cycle folder switch, invisible-byte cfg filtering, and concu
       assert.equal(histCfg.status, 200);
       const histText = histCfg.body.toString('utf8');
       assert.match(histText, /searchTOC_00_0=sku0_client\.toc/);
-      assert.match(histText, /searchTree_00_5=extra_stock\.tre/);
-      assert.doesNotMatch(histText, /rogue_bypass\.tre/);
-      assert.doesNotMatch(histText, /source_data\.tre/);
-      assert.doesNotMatch(histText, /hd_override\.tre/);
+      assert.match(histText, /searchTree_00_5=patch_00\.tre/);
+      assert.doesNotMatch(histText, /patch_99\.tre/);
+      assert.doesNotMatch(histText, /swgsource_3\.0\.tre/);
 
       // Raw UTF-8 invisible smuggling inside client.cfg must not survive as rogue mount.
       const filteredClient = await httpReq(srv.port, '/native/cfg/client.cfg', {
@@ -741,9 +713,9 @@ test('F5-705: multi-cycle folder switch, invisible-byte cfg filtering, and concu
         headers: { 'X-SWG-Boot': cfg.bootId },
       });
       assert.equal(filteredClient.status, 200);
-      assert.doesNotMatch(filteredClient.body.toString('latin1'), /rogue_bypass\.tre/);
+      assert.doesNotMatch(filteredClient.body.toString('latin1'), /patch_99\.tre/);
       assert.equal(
-        (await httpReq(srv.port, '/native/cfg/nextgen.cfg', { agent, headers: { 'X-SWG-Boot': cfg.bootId } })).status,
+        (await httpReq(srv.port, '/native/cfg/unlisted.cfg', { agent, headers: { 'X-SWG-Boot': cfg.bootId } })).status,
         404,
       );
       assert.equal(

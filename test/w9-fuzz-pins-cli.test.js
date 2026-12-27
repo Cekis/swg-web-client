@@ -113,7 +113,7 @@ test('fuzz generate-native-pins: single-open stability and hardlink rejection ac
   for (let i = 0; i < 12; i++) {
     const tag = `${i}-${randHex(rng, 4)}`;
     // 1. .tre in --stock-dir
-    const treName = `extra_${String((i % 26) + 1).padStart(2, '0')}.tre`;
+    const treName = `server-${tag}.v${i}.tre`;
     const treBuf = makeTre5(i + 1, randInt(rng, 16, 128));
     const game = smallGame(join(work, `game-${tag}`), { [treName]: treBuf });
     const rScan = out => spawnSync(
@@ -122,6 +122,8 @@ test('fuzz generate-native-pins: single-open stability and hardlink rejection ac
       { encoding: 'utf8', env: CPU_ENV, timeout: 10000 },
     );
     assert.equal(rScan(`ok-${tag}.json`).status, 0);
+    const pins = parsePins(readFileSync(join(work, `ok-${tag}.json`), 'utf8'));
+    assert.ok(pins.some(row => row.name === treName && row.role === 'source'));
     linkSync(join(game, treName), join(extra, `${tag}-${treName}`));
     const rTre = rScan(`out-${tag}.json`);
     assert.equal(rTre.status, 1);
@@ -148,10 +150,10 @@ test('fuzz generate-native-pins: single-open stability and hardlink rejection ac
   const validHashDir = join(work, 'valid-hash');
   mkdirSync(validHashDir);
   const treBuf = makeTre5(99, 32);
-  const treFile = join(validHashDir, 'extra_01.tre');
+  const treFile = join(validHashDir, 'swgsource_3.0.tre');
   writeFileSync(treFile, treBuf);
   const baseValid = join(work, 'base-valid.json');
-  writeFileSync(baseValid, JSON.stringify([makeValidPinRow('extra_01.tre', treBuf)], null, 2) + '\n');
+  writeFileSync(baseValid, JSON.stringify([makeValidPinRow('swgsource_3.0.tre', treBuf)], null, 2) + '\n');
   const rOverwrite = spawnSync(
     process.execPath,
     [TOOL('generate-native-pins.mjs'), '--base-indices', baseValid, '--hash-dir', validHashDir, '--out-indices', treFile],
@@ -174,7 +176,7 @@ test('fuzz generate-native-pins: MAX_PIN_FILE 512 KiB vs 512 KiB + 1 B boundary 
   const rng = makeRng(0x51200002);
   const work = makeTmp(t, 'w9-fuzz-pins-max-');
   const treBuf = makeTre5(5, 32);
-  const treName = 'extra_01.tre';
+  const treName = 'swgsource_3.0.tre';
   const hashDir = join(work, 'hash');
   mkdirSync(hashDir);
   writeFileSync(join(hashDir, treName), treBuf);
@@ -352,7 +354,7 @@ test('fuzz generate-native-pins: malformed JSON SyntaxError masking and duplicat
   for (const badKey of ['__proto__', 'constructor', 'prototype']) {
     const pIdx = join(work, `proto-${badKey}.json`);
     const treBuf = makeTre5(11, 16);
-    const row = JSON.stringify(makeValidPinRow('extra_01.tre', treBuf)).slice(0, -1) + `,"${badKey}":{"polluted":true}`;
+    const row = JSON.stringify(makeValidPinRow('swgsource_3.0.tre', treBuf)).slice(0, -1) + `,"${badKey}":{"polluted":true}`;
     writeFileSync(pIdx, `[${row}}]`, 'utf8');
     const rP = spawnSync(
       process.execPath,

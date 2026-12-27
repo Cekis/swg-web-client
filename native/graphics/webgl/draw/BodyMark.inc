@@ -14,8 +14,6 @@ inline void writeNumber(unsigned n){
  written=int(n);
  glStencilFuncSeparate(GL_FRONT_AND_BACK,GL_ALWAYS,GLint(n<<Shift),~0u);glStencilOpSeparate(GL_FRONT_AND_BACK,GL_KEEP,GL_KEEP,GL_REPLACE);
 }
-// Ground drawn in one go: number 0, or no stencil at all.
-inline void ground(){if(on)writeNumber(0);else glDisable(GL_STENCIL_TEST);}
 // After the pass's own state has been set.
 inline bool writes(bool stencil,bool writesDepth){return on&&!stencil&&writesDepth;}
 inline void pass(bool stencil,bool writesDepth){

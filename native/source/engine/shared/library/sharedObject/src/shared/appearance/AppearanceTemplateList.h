@@ -10,7 +10,6 @@
 #ifndef INCLUDED_AppearanceTemplateList_H
 #define INCLUDED_AppearanceTemplateList_H
 
-#include "sharedFile/FileEdition.h"
 
 // ======================================================================
 
@@ -50,25 +49,13 @@ public:
 
 	static Appearance               *createAppearance(const char *fileName);
 
-	// For buildings, props, plants and what else stands in the world, see FileEdition::setWorldOriginal().
-	// Otherwise the same as fetch() and createAppearance().
 	static const AppearanceTemplate *fetchWorld(const char *fileName, bool &found);
 	static Appearance               *createWorldAppearance(const char *fileName);
-	static FileEdition::Type         getEditionForWorld(const char *fileName);
-
-	// The edition a named template was loaded in; false when the list does not know the template.
-	static bool                      getEdition(const AppearanceTemplate *appearanceTemplate, FileEdition::Type &edition);
-
 	static const char*               getDefaultAppearanceTemplateName();
 
 	static void garbageCollect ();
 
-	// The player switches: templates that can stay change over, the others keep their edition until they are released.
-	static int  changeEdition (FileEdition::Type edition);
-	// For those who hold a template for objects made later (client data: flags, turrets, damage, moving parts). As
-	// createAppearance (), but after a switch in the edition that is in use now, if it has this file.
 	static Appearance * createFrom (AppearanceTemplate const & held);
-	static void listOthers (FileEdition::Type edition, std::vector<std::string> & names);
 
 private:
 

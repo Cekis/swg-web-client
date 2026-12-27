@@ -13,9 +13,9 @@ const eq = (input, want) => { ++checks; const got = clean(input);
   else console.log(`ok   clean(${JSON.stringify(input)}) = ${JSON.stringify(got)}`); };
 // canonical names are unchanged (rows the layer wrote keep restoring)
 eq('user.cfg', 'user.cfg'); eq('profiles/Acct/Galaxy/1234.uis', 'profiles/Acct/Galaxy/1234.uis'); eq('screenshots/a b.jpg', 'screenshots/a b.jpg');
-// native separator rules: backslash separates, '.' drops (F5-444: '.\hd_environment.cfg' is the root cfg)
-eq('.\\hd_environment.cfg', 'hd_environment.cfg'); eq('.\\user.cfg', 'user.cfg'); eq('profiles\\Acct\\x.uis', 'profiles/Acct/x.uis');
-eq('./custom.cfg', 'custom.cfg'); eq('a//b', 'a/b'); eq('a\\/b', 'a/b');
+// native separator rules: backslash separates, '.' drops (F5-444: '.\display_fit.cfg' is the root cfg)
+eq('.\\display_fit.cfg', 'display_fit.cfg'); eq('.\\user.cfg', 'user.cfg'); eq('profiles\\Acct\\x.uis', 'profiles/Acct/x.uis');
+eq('./client.cfg', 'client.cfg'); eq('a//b', 'a/b'); eq('a\\/b', 'a/b');
 // leaving the folder, absolute and drive paths are refused (OsFile key() refuses the same)
 eq('..\\user.cfg', ''); eq('a\\..\\b', ''); eq('../x', ''); eq('\\x', ''); eq('/x', ''); eq('c:x', ''); eq('C:\\x', '');
 eq('', ''); eq('.', ''); eq('.\\', ''); eq('a\0b', ''); eq(undefined, ''); eq(7, '');

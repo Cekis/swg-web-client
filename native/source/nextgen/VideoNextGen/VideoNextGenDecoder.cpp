@@ -82,36 +82,6 @@ inline bool isFiniteFloat(float v)
 #endif
 }
 
-inline char asciiToLower(char c)
-{
-	const unsigned char uc = static_cast<unsigned char>(c);
-	if (uc >= static_cast<unsigned char>('A') && uc <= static_cast<unsigned char>('Z'))
-		return static_cast<char>(uc + (static_cast<unsigned char>('a') - static_cast<unsigned char>('A')));
-	return c;
-}
-
-inline bool equalsIgnoreCaseAscii(const std::string & a, const std::string & b)
-{
-	if (a.size() != b.size())
-		return false;
-	for (size_t i = 0; i < a.size(); ++i)
-	{
-		if (asciiToLower(a[i]) != asciiToLower(b[i]))
-			return false;
-	}
-	return true;
-}
-
-inline bool containsCandidateIgnoreCase(const std::vector<std::string> & list, const std::string & candidate)
-{
-	for (size_t i = 0; i < list.size(); ++i)
-	{
-		if (equalsIgnoreCaseAscii(list[i], candidate))
-			return true;
-	}
-	return false;
-}
-
 inline bool hasTraversalSegment(const std::string & normalizedPath)
 {
 	size_t start = 0;
@@ -220,62 +190,34 @@ inline bool isSafeVideoDimensions(int width, int height)
 } // anonymous namespace
 
 // ----------------------------------------------------------------------
-// HD Override Resolver
+// Movie paths use the spelling requested by the game.
 // ----------------------------------------------------------------------
 
-std::vector<std::string> buildVideoCandidatePaths(const char * origVfsPath)
+std::string normalizeVideoVfsPath(const char * origVfsPath)
 {
-	std::vector<std::string> out;
-	if (!origVfsPath || origVfsPath[0] == '\0')
-		return out;
+	if (!origVfsPath)
+		return std::string();
 
 	const size_t rawLen = std::strlen(origVfsPath);
 	if (rawLen == 0 || rawLen > kMaxVfsPathLength)
-		return out;
+		return std::string();
 
 	bool hasNonWhitespace = false;
 	std::string normalized;
 	normalized.reserve(rawLen);
-
 	for (size_t i = 0; i < rawLen; ++i)
 	{
 		const unsigned char uc = static_cast<unsigned char>(origVfsPath[i]);
 		if (uc < 0x20u || uc == 0x7Fu)
-			return std::vector<std::string>();
+			return std::string();
 		if (uc != static_cast<unsigned char>(' '))
 			hasNonWhitespace = true;
 		normalized.push_back((origVfsPath[i] == '\\') ? '/' : origVfsPath[i]);
 	}
 
-	if (!hasNonWhitespace || hasTraversalSegment(normalized))
-		return out;
-
-	const size_t lastSlash = normalized.rfind('/');
-	const size_t nameStart = (lastSlash == std::string::npos) ? 0u : (lastSlash + 1u);
-	if (nameStart >= normalized.size())
-		return out;
-
-	const size_t lastDot = normalized.rfind('.');
-	std::string stem;
-	if (lastDot != std::string::npos && lastDot > nameStart)
-		stem = normalized.substr(0, lastDot);
-	else
-		stem = normalized;
-
-	out.reserve(3);
-
-	const std::string webmCandidate = stem + ".webm";
-	if (!containsCandidateIgnoreCase(out, webmCandidate))
-		out.push_back(webmCandidate);
-
-	const std::string mp4Candidate = stem + ".mp4";
-	if (!containsCandidateIgnoreCase(out, mp4Candidate))
-		out.push_back(mp4Candidate);
-
-	if (!containsCandidateIgnoreCase(out, normalized))
-		out.push_back(normalized);
-
-	return out;
+	if (!hasNonWhitespace || normalized.back() == '/' || hasTraversalSegment(normalized))
+		return std::string();
+	return normalized;
 }
 
 // ----------------------------------------------------------------------
@@ -782,8 +724,8 @@ bool VideoNextGenDecoder::openCodecForStream(
 	return true;
 }
 
-bool VideoNextGenDecoder::tryOpenCandidate(
-	const std::string & candidatePath,
+bool VideoNextGenDecoder::openStream(
+	const std::string & path,
 	const VideoVfsStreamCallbacks & vfs)
 {
 	closeInternal();
@@ -793,9 +735,12 @@ bool VideoNextGenDecoder::tryOpenCandidate(
 
 	if (vfs.open)
 	{
-		m_vfsState.handle = vfs.open(vfs.userData, candidatePath.c_str());
+		m_vfsState.handle = vfs.open(vfs.userData, path.c_str());
 		if (!m_vfsState.handle)
+		{
+			setError(VDS_openFailed, "Failed to open the requested VFS movie");
 			return false;
+		}
 		m_vfsState.ownsHandle = true;
 	}
 	else
@@ -844,7 +789,7 @@ bool VideoNextGenDecoder::tryOpenCandidate(
 
 	m_bridge.bind_format_io(m_fmtCtx, m_avioCtx);
 
-	if (m_api.avformat_open_input(&m_fmtCtx, candidatePath.c_str(), 0, 0) < 0 || !m_fmtCtx)
+	if (m_api.avformat_open_input(&m_fmtCtx, path.c_str(), 0, 0) < 0 || !m_fmtCtx)
 	{
 		closeInternal();
 		setError(VDS_openFailed, "avformat_open_input failed");
@@ -978,7 +923,7 @@ bool VideoNextGenDecoder::tryOpenCandidate(
 		return false;
 	}
 
-	m_info.resolvedPath      = candidatePath;
+	m_info.resolvedPath      = path;
 	m_info.width             = vWidth;
 	m_info.height            = vHeight;
 	m_info.fps               = fps;
@@ -1020,27 +965,14 @@ bool VideoNextGenDecoder::openFromVfs(const char * origVfsPath, const VideoVfsSt
 		return false;
 	}
 
-	const std::vector<std::string> candidates = buildVideoCandidatePaths(origVfsPath);
-	if (candidates.empty())
+	const std::string path = normalizeVideoVfsPath(origVfsPath);
+	if (path.empty())
 	{
 		setError(VDS_invalidArgument, "Invalid VFS video path");
 		return false;
 	}
 
-	if (vfs.open)
-	{
-		for (size_t i = 0; i < candidates.size(); ++i)
-		{
-			if (tryOpenCandidate(candidates[i], vfs))
-				return true;
-		}
-		if (m_lastStatus == VDS_ok)
-			setError(VDS_openFailed, "No candidate video path could be opened from VFS");
-		return false;
-	}
-
-	// Already-open single VFS stream handle: use original normalized candidate.
-	return tryOpenCandidate(candidates.back(), vfs);
+	return openStream(path, vfs);
 }
 
 void VideoNextGenDecoder::close()

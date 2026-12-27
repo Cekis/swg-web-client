@@ -8,7 +8,6 @@
 // ======================================================================
 
 #include "AudioNextGenBackend.h"
-#include "catalog/AudioCatalogData.h"
 
 #include <cmath>
 #include <limits>
@@ -898,7 +897,6 @@ struct AudioNextGenBackend::Impl
 	RoomType        currentRoomType;
 	EaxReverbPreset currentReverbPreset;
 	bool            hasCustomReverbPreset;
-	int             activeCatalogDefaultSurface; // catalog::FootstepSurface or -1
 
 	bool     initialized;
 	float    masterVolume;
@@ -940,7 +938,6 @@ struct AudioNextGenBackend::Impl
 		, currentRoomType(RT_generic)
 		, currentReverbPreset(kRoomPresets[RT_generic])
 		, hasCustomReverbPreset(false)
-		, activeCatalogDefaultSurface(-1)
 		, initialized(false)
 		, masterVolume(1.0f)
 		, tickCounter(0)
@@ -1597,7 +1594,6 @@ void AudioNextGenBackend::setRoomType(RoomType roomType)
 	m_impl->currentRoomType = roomType;
 	m_impl->currentReverbPreset = getEaxReverbPreset(roomType);
 	m_impl->hasCustomReverbPreset = false;
-	m_impl->activeCatalogDefaultSurface = -1;
 	m_impl->beginReverbCrossfade(m_impl->currentReverbPreset);
 }
 
@@ -1613,7 +1609,6 @@ void AudioNextGenBackend::setRoomPreset(RoomType roomType, const EaxReverbPreset
 	m_impl->currentRoomType = roomType;
 	m_impl->currentReverbPreset = customPreset;
 	m_impl->hasCustomReverbPreset = true;
-	m_impl->activeCatalogDefaultSurface = -1;
 	m_impl->beginReverbCrossfade(m_impl->currentReverbPreset);
 }
 
@@ -1632,82 +1627,6 @@ const EaxReverbPreset & AudioNextGenBackend::getEaxReverbPreset(RoomType roomTyp
 	if (roomType < 0 || roomType >= RT_notSupported)
 		return kRoomPresets[RT_generic];
 	return kRoomPresets[roomType];
-}
-
-bool AudioNextGenBackend::setRoomTypeByPob(
-	const char * pobPathOrName,
-	const char * cellName,
-	RoomType     fallbackRoomType)
-{
-	const catalog::PobAudioPreset * pob = catalog::lookupRoomPresetByPob(pobPathOrName);
-	if (pob != NULL)
-	{
-		RoomType resolvedType = pob->preset;
-		catalog::CoreEfxOverride resolvedEfx = pob->efx;
-		if (cellName != NULL && cellName[0] != '\0')
-		{
-			const catalog::PobRoomPreset * cell = catalog::lookupCellPresetByPob(pob, cellName);
-			if (cell != NULL)
-			{
-				resolvedType = cell->preset;
-				resolvedEfx  = cell->efx;
-			}
-		}
-		const EaxReverbPreset preset = catalog::applyCoreEfxToPreset(
-			getEaxReverbPreset(resolvedType), resolvedEfx);
-		setRoomPreset(resolvedType, preset);
-		m_impl->activeCatalogDefaultSurface = static_cast<int>(pob->defaultSurface);
-		return true;
-	}
-
-	if (fallbackRoomType >= 0 && fallbackRoomType < RT_notSupported)
-	{
-		// Avoid interior.iff's skewed rt=22 (sewerPipe) default on non-sewer interiors.
-		RoomType safeFallback = fallbackRoomType;
-		if (safeFallback == RT_sewerPipe && !pathSuggestsSewer(pobPathOrName))
-			safeFallback = RT_generic;
-		setRoomType(safeFallback);
-	}
-	return false;
-}
-
-bool AudioNextGenBackend::setZoneTypeByTrn(
-	const char * trnPathOrName,
-	RoomType     fallbackRoomType)
-{
-	const catalog::TrnZonePreset * trn = catalog::lookupZonePresetByTrn(trnPathOrName);
-	if (trn != NULL)
-	{
-		const EaxReverbPreset preset = catalog::applyCoreEfxToPreset(
-			getEaxReverbPreset(trn->preset), trn->efx);
-		setRoomPreset(trn->preset, preset);
-		m_impl->activeCatalogDefaultSurface = static_cast<int>(trn->defaultSurface);
-		return true;
-	}
-
-	if (fallbackRoomType >= 0 && fallbackRoomType < RT_notSupported)
-		setRoomType(fallbackRoomType);
-	return false;
-}
-
-int AudioNextGenBackend::getActiveCatalogDefaultSurface() const
-{
-	return m_impl->activeCatalogDefaultSurface;
-}
-
-const catalog::PobAudioPreset * AudioNextGenBackend::lookupRoomPresetByPob(const char * pobPathOrName)
-{
-	return catalog::lookupRoomPresetByPob(pobPathOrName);
-}
-
-const catalog::TrnZonePreset * AudioNextGenBackend::lookupZonePresetByTrn(const char * trnPathOrName)
-{
-	return catalog::lookupZonePresetByTrn(trnPathOrName);
-}
-
-int AudioNextGenBackend::lookupFootstepSurfaceByTexture(const char * texturePathOrStem, bool * outMatched)
-{
-	return static_cast<int>(catalog::lookupFootstepSurfaceByTexture(texturePathOrStem, outMatched));
 }
 
 void AudioNextGenBackend::setOcclusionCallback(OcclusionRayCastFn fn, void * userData)

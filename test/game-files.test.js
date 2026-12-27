@@ -46,10 +46,10 @@ async function install(dir, pixel = 33) {
     names.push(name + '\0');
     offset += payload.length;
   }
-  const archive = 'demo.tre\0';
+  const archive = 'data_00.tre\0';
   await writeFile(join(dir, 'sku0_client.toc'), cat(' COT1000', word(0), word(names.length),
     Buffer.alloc(16), word(archive.length), archive, ...records, ...names));
-  await writeFile(join(dir, 'demo.tre'), cat(...payloads));
+  await writeFile(join(dir, 'data_00.tre'), cat(...payloads));
   return dir;
 }
 
@@ -109,7 +109,7 @@ test('cancel, invalid replacement, and a missing drive never erase a good select
   next = join(dir, 'incomplete');
   await mkdir(next);
   await writeFile(join(next, 'sku0_client.toc'), ' COT1000');
-  await writeFile(join(next, 'exists.tre'), 'empty');
+  await writeFile(join(next, 'data_01.tre'), 'empty');
   const invalid = await game.choose();
   assert.equal(invalid.issue, 'index');
   assert.equal(invalid.folder, working);
@@ -126,11 +126,11 @@ test('a missing, truncated or unreadable archive fails even with loose files in 
   const { dir, file, game } = await fixture(t);
   const client = await install(join(dir, 'broken'));
   await writeFile(file, JSON.stringify({ client, clientdata: dir }));
-  const archive = join(client, 'demo.tre');
+  const archive = join(client, 'data_00.tre');
   const raw = await readFile(archive);
-  await rename(archive, join(dir, 'demo.tre'));
+  await rename(archive, join(dir, 'data_00.tre'));
   assert.equal((await game.status()).issue, 'archive');
-  assert.equal((await game.status()).detail, 'demo.tre');
+  assert.equal((await game.status()).detail, 'data_00.tre');
   await writeFile(archive, raw.subarray(0, -1));
   assert.equal((await game.reload()).issue, 'archive');
   await writeFile(archive, Buffer.alloc(raw.length));
@@ -349,7 +349,7 @@ test('a pasted path is browsed, verified and saved on Mac and Linux',
     assert.deepEqual((await send({ action: 'browse', folder: dir })).folders, ['link', 'SWG Files']);
     assert.equal((await send({ action: 'browse', folder: join(dir, 'link') })).folder, client);
     assert.deepEqual(await send({ action: 'browse', folder: client }), { folder: client, parent: dir, folders: [], index: true });
-    for (const name of ['missing', 'game-folders.json', 'SWG Files/demo.tre']) {
+    for (const name of ['missing', 'game-folders.json', 'SWG Files/data_00.tre']) {
       assert.deepEqual(await send({ action: 'browse', folder: join(dir, name) }),
         { issue: 'folder' }, name);
       const res = await send({ action: 'use', folder: join(dir, name) });

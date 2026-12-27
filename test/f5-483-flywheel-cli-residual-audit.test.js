@@ -355,6 +355,19 @@ test('flywheel-eval guards FIFOs, directory *.test.js entries, output overflow (
     timeout: 15000,
   });
   assert.equal(okRes.status, 0, okRes.stderr || okRes.stdout);
+  const { gates } = JSON.parse(readFileSync(report, 'utf8'));
+  assert.equal(gates.tests.tests, 1);
+  assert.equal(gates.nativeProbe.ok, true);
+
+  // Invalid counts must be rejected before replacing the last successful evaluation.
+  const counts = join(dir, 'counts.json');
+  writeFileSync(counts, '{"files":1e999}');
+  const invalid = spawnSync(process.execPath, ['tools/flywheel-eval.mjs', '--counts', counts, '--report', report], {
+    cwd: repo, encoding: 'utf8', env, timeout: 5000,
+  });
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /Invalid JSON/);
+  assert.deepEqual(JSON.parse(readFileSync(report, 'utf8')).gates, gates);
 
   // FIFO sidecar inputs & history.jsonl must fail promptly instead of hanging.
   const fifoPath = join(dir, 'sidecar.fifo');
@@ -464,7 +477,7 @@ test('native-coverage snapshots watch targets against post-validation mutation a
   const dir = makeTempDir(t, 'f5-483-cov-');
   const key = 'texture/surface.dds';
   const nameBuf = Buffer.from(key + '\0');
-  const archive = 'stock.tre';
+  const archive = 'data_00.tre';
   const archBuf = Buffer.from(archive + '\0');
   const at = 36 + archBuf.length;
   const toc = Buffer.alloc(at + 24 + nameBuf.length);

@@ -12,7 +12,6 @@
 
 //===================================================================
 
-#include "sharedFile/FileEdition.h"
 #include "sharedObject/AppearanceTemplate.h"
 
 #include <algorithm>
@@ -43,7 +42,6 @@ public:
 	virtual ~DetailAppearanceTemplate(void);
 
 	virtual void               preloadAssets() const;
-	virtual bool               changeEdition(FileEdition::Type) const { return false; }   // holds its levels; distances are measured in HD only
 	virtual Appearance        *createAppearance() const;
 
 	int                        getDetailLevelCount(void) const;
@@ -61,8 +59,6 @@ public:
 
 	// How many appearances have made this level. While there is one, that level is loaded or on its way.
 	enum { MaximumLevels = 8 };
-	// The distance from which each level will do, as the file gives it, if all but the finest were measured (DetailError.h). Else 0.
-	float const *getMeasuredDistances()            const { return m_hasMeasuredDistances ? m_measuredDistances : 0; }
 	int  getNumberMade(int detailLevel)            const { return m_numberMade[detailLevel]; }
 	void changeNumberMade(int detailLevel, int by) const { m_numberMade[detailLevel] += by; }
 	int  getNumberOfFinest()                       const { return getNumberMade(std::min(getDetailLevelCount(), static_cast<int>(MaximumLevels)) - 1); }
@@ -135,13 +131,10 @@ private:
 	DPVS::Model* m_dpvsTestShape;
 	DPVS::Model* m_dpvsWriteShape;
 	mutable int m_numberMade[MaximumLevels];
-	float m_measuredDistances[MaximumLevels];
-	bool m_hasMeasuredDistances;
 	bool m_usePivotPoint;
 	bool m_disableLodCrossFade;
 
 	// What this one loads later comes from the files it was read from itself.
-	FileEdition::Type const m_fileEdition;
 
 #ifdef __EMSCRIPTEN__
 	static void prepareCallback(void *data);

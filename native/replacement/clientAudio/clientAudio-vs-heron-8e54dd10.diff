@@ -201,19 +201,11 @@ diff -ruN h/build/win32/clientAudio.vcxproj b/build/win32/clientAudio.vcxproj
      </ClCompile>
      <ClCompile Include="..\..\src\win32\Sample2d.cpp">
        <Optimization Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">MaxSpeed</Optimization>
-@@ -236,10 +342,27 @@
+@@ -236,10 +342,19 @@
      <ClCompile Include="..\..\src\win32\SoundTemplateList.cpp">
        <Optimization Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">MaxSpeed</Optimization>
      </ClCompile>
 +    <ClCompile Include="..\..\..\..\..\..\nextgen\AudioNextGen\AudioNextGenBackend.cpp">
-+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">NotUsing</PrecompiledHeader>
-+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
-+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">NotUsing</PrecompiledHeader>
-+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">NotUsing</PrecompiledHeader>
-+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
-+      <Optimization Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">MaxSpeed</Optimization>
-+    </ClCompile>
-+    <ClCompile Include="..\..\..\..\..\..\nextgen\AudioNextGen\catalog\AudioCatalogData.cpp">
 +      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">NotUsing</PrecompiledHeader>
 +      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
 +      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">NotUsing</PrecompiledHeader>
@@ -229,12 +221,11 @@ diff -ruN h/build/win32/clientAudio.vcxproj b/build/win32/clientAudio.vcxproj
      <ClInclude Include="..\..\src\win32\AudioSampleInformation.h" />
      <ClInclude Include="..\..\src\win32\ConfigClientAudio.h" />
      <ClInclude Include="..\..\src\win32\Sample2d.h" />
-@@ -257,8 +380,13 @@
+@@ -257,8 +372,12 @@
      <ClInclude Include="..\..\src\win32\SoundObject3d.h" />
      <ClInclude Include="..\..\src\win32\SoundTemplate.h" />
      <ClInclude Include="..\..\src\win32\SoundTemplateList.h" />
 +    <ClInclude Include="..\..\..\..\..\..\nextgen\AudioNextGen\AudioNextGenBackend.h" />
-+    <ClInclude Include="..\..\..\..\..\..\nextgen\AudioNextGen\catalog\AudioCatalogData.h" />
 +    <ClInclude Include="..\..\..\..\..\..\nextgen\Wave3Integration\AudioNextGenWire.h" />
    </ItemGroup>
 +  <!-- configure-client-x64: generated -->
@@ -2262,7 +2253,7 @@ diff -ruN h/src/win32/GameAudio.h b/src/win32/GameAudio.h
  typedef GameVoice *HSAMPLE;
  typedef GameVoice *HSTREAM;
  typedef unsigned int U32;
-+// nextgen (HD x64) clientAudio uses the pointer-sized Miles integer types for file handles.
++// The x64 audio client uses pointer-sized Miles integers for file handles.
 +typedef __PTRDIFF_TYPE__ SINTa;
 +typedef unsigned __PTRDIFF_TYPE__ UINTa;
  typedef int S32;

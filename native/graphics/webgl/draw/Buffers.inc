@@ -10,7 +10,7 @@ namespace Web {
 // a buffer for its short life; its first unlock replaces the whole content (glBufferData), so nothing of the old one is seen.
 struct SpareNames {
  enum {Most=256};GLuint names[Most];int count=0;
- static bool on(){static bool const v=ConfigFile::getKeyBool("NextGen/Renderer","reuseStreamBuffers",true);return v;}
+ static bool on(){static bool const v=ConfigFile::getKeyBool("ClientGraphics","reuseStreamBuffers",true);return v;}
  bool give(GLuint id){if(count>=Most||!on())return false;names[count++]=id;return true;}
  GLuint take(){return count?names[--count]:0;}
 };
@@ -28,7 +28,7 @@ namespace Room{static void forget(Buffer*);}
 //    putDataInNewBufferAndStartUsingNewBuffer); after a write to the index ring the whole ring is searched for 0xffff.
 //  - Direct3D 11 (Windows): the first draw after a write copies the whole buffer (Buffer11.cpp, updateBufferStorage).
 // On NVIDIA's OpenGL it was slower as well (tests/ring-page: 1,000 writes 5.9 ms, separate buffers 2.4 ms).
-static bool streamRing(){static bool const v=ConfigFile::getKeyBool("NextGen/Renderer","streamRing",false);return v;}
+static bool streamRing(){static bool const v=ConfigFile::getKeyBool("ClientGraphics","streamRing",false);return v;}
 // Rule: a buffer above 64 KB does not get many small writes in a frame (tests/small-writes counts them). A browser may copy
 // the whole buffer for each write while the card still reads it (Metal, see above). Moving over the ground changes a page of
 // about 2 MB many times in a frame. The changed parts are now collected until the next draw, go to the card in one small
@@ -36,7 +36,7 @@ static bool streamRing(){static bool const v=ConfigFile::getKeyBool("NextGen/Ren
 // One write from the first to the last change was tried and is slower on NVIDIA (tests/page-writes: 18 ms instead of 4).
 struct Buffer;struct Change{Buffer*to;size_t at,from,size;};
 static std::vector<Change> s_changes;static std::vector<unsigned char> s_changed;static GLuint s_changeBuffer;
-static bool joinWrites(){static bool const v=ConfigFile::getKeyBool("NextGen/Renderer","joinBufferWrites",false);return v;}
+static bool joinWrites(){static bool const v=ConfigFile::getKeyBool("ClientGraphics","joinBufferWrites",false);return v;}
 struct Buffer {
  VertexBufferDescriptor d;
  uint8 dims[8]={};
@@ -138,14 +138,11 @@ struct Buffer {
   size_t const at=size_t(first)*sz,len=size_t(n)*sz;
   memcpy(bytes+at,data,len);
   if(!joinWrites()){glBindBuffer(target,id);glBufferSubData(target,at,len,data);return true;}
-  if(GlState::waiting)GlState::first(); // kept ground collected before this change shows the old content (KeptGround.inc)
   Change const c={this,at,s_changed.size(),len};s_changes.push_back(c);++waiting;
   s_changed.insert(s_changed.end(),(unsigned char const*)data,(unsigned char const*)data+len);
   return true;
  }
  void forgetChanges(){
-  if(!waiting)return;
-  if(g.handle&&!g.lost)GlState::first(); // kept ground collected after these changes still needs them; this sends them
   if(!waiting)return;
   for(Change&c:s_changes)if(c.to==this)c.to=nullptr;
   waiting=0;
@@ -153,7 +150,6 @@ struct Buffer {
  // Before anything is drawn from any buffer. In the order of the changes: a later one may cover an earlier one.
  static void sendChanges(){
   bool const alive=g.handle&&!g.lost;
-  if(alive)GlState::first(); // draws that wait come first; Kept::go() calls this again and sends what they need
   if(s_changes.empty())return;
   if(alive){
    if(!s_changeBuffer)glGenBuffers(1,&s_changeBuffer);
@@ -322,12 +318,11 @@ int capacity(){
  }
  return n;
 }
-static bool ownLayouts(){static bool const &on=SwgLive::keep("characterLayouts", ConfigFile::getKeyBool("NextGen/Renderer","characterLayouts",true));return on;}
+static bool ownLayouts(){static bool const &on=SwgLive::keep("characterLayouts", ConfigFile::getKeyBool("ClientGraphics","characterLayouts",true));return on;}
 // part: set for indexed draws; receives the stream whose own vertex array is bound, or null for the shared one.
 bool prepare(int base,GLenum mode,Buffer**part=nullptr){
  if(!g.scene||g.lost||!g.handle||g.wire)return fail("draw","invalid scene or mode");
  Buffer::sendChanges();
- keptGoAll();
  // Two streams may share the ring, and rewriting one can discard the other.
  for(int i=0;i<2;i++)for(auto *b:g.streams)if(b)b->refresh();
  for(auto *b:g.streams)if(b&&b->stale())b->ownStorage(b->count);
@@ -416,17 +411,7 @@ int elements(GLenum mode,int primitives){
   default:return 0;
  }
 }
-// Rises with everything that may have changed the depth, so that a copy of it can be used again (Contact.inc).
-static unsigned long long depthChanges=1;
-static void depthMayChange(){
-#if SWG_GL_STATE
- auto const&mask=GlState::s.depthMask;
- if(mask.known&&!mask.v&&!GlState::waiting)return;
-#endif
- ++depthChanges;
-}
 void record(GLenum mode,int n,int copies=1){
- depthMayChange();
  ++g.draws;++PerfBlock::draws;
  if(mode==GL_TRIANGLES)g.triangles+=n/3*copies;
  else if(mode==GL_TRIANGLE_STRIP||mode==GL_TRIANGLE_FAN)g.triangles+=n-2;
@@ -487,14 +472,10 @@ void indexed(GLenum mode,int base=0,int low=0,int span=-1,int first=0,int p=-1){
  if(!i->rangeKnown||(n!=i->count&&(lowest<low||highest>=low+span||highest==65535)))indexRange(src,n,lowest,highest);
  if(lowest<low||highest>=low+span){fail("indexed draw","out-of-range index");return;}
  rebase|=highest==65535;
- if(!rebase&&!Instances::issue&&keptTake(mode,base,*i,first,n)){record(mode,n);return;} // a run of copies goes the usual way
  if(rebase)Instances::issue=nullptr; // drawn one by one
  Buffer*part=nullptr;
  if(!rebase)i->refresh(); // before prepare: it may bind the main vertex array
  if(!prepare(rebase?0:base,mode,rebase?nullptr:&part))return;
-#ifdef SWG_GL07_RIVER
- River::Draw const river(mode);
-#endif
  if(!rebase&&ClipCloud::render(mode,base,src,n)){record(mode,ClipCloud::issued);return;}
  if(rebase){
    std::vector<GLuint> ix(n);
@@ -541,7 +522,7 @@ extern "C" bool swgWebUpdateVertices(StaticVertexBuffer const&vb,int firstVertex
 extern "C" void swg_body_shade(float dark){
  using namespace Web;
  if(g.lost||!g.handle||BodyShade::parts.empty()||!g.viewportW||!g.viewportH)return;
- Buffer::sendChanges();keptGoAll();GlState::beforeDraw();
+ Buffer::sendChanges();GlState::beforeDraw();
  float const raster[3]={1.f/g.viewportW,-1.f/g.viewportH,g.target?-1.f:1.f};
  BodyShade::draw(dark,raster);BodyShade::clear();
 }

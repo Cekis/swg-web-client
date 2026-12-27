@@ -177,7 +177,7 @@ public:
 	real                  getAppearanceSphereRadius() const;
 	void                  setAppearance(Appearance *appearance);
 	void                  setAppearanceByName(char const *path);
-	// The same appearance in the other edition. Keeps the default/alternate choice; deletes the old one.
+	// Replace the appearance and retain the current default or alternate selection.
 	void                  replaceAppearance(Appearance *newVersion);
 	char const *          getAppearanceTemplateName() const;
 

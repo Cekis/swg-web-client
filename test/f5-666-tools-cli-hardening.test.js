@@ -92,11 +92,11 @@ test('generate-native-pins redacts unknown/duplicate options, sanitizes TRE magi
   // Non-printable bytes in TRE magic are sanitized to '?'.
   const badMagic = Buffer.alloc(64);
   Buffer.from([0x1b, 0x5b, 0x33, 0x31, 0x6d, 0x58, 0x07, 0x0a]).copy(badMagic, 0);
-  const game = smallGame(join(work, 'game'), { 'esc.tre': badMagic });
+  const game = smallGame(join(work, 'game'), { 'swgsource_3.0.tre': badMagic });
   const magicRes = runCli('generate-native-pins.mjs', ['--stock-dir', game, '--out-indices', join(work, 'idx.json')]);
   assert.equal(magicRes.status, 1);
   assert.doesNotMatch(magicRes.stderr, /\x1b|\x07|\n\s+at\s+/);
-  assert.match(magicRes.stderr, /Invalid TRE magic in esc\.tre: \?\[31mX\?\?/);
+  assert.match(magicRes.stderr, /Invalid TRE magic in swgsource_3\.0\.tre: \?\[31mX\?\?/);
 
   // Non-existent --stock-dir redacts the path and emits no stack trace.
   const missingDir = join(work, 'nonexistent-secret-game');

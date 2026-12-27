@@ -8,7 +8,6 @@
 #ifndef INCLUDED_ShaderEffectList_H
 #define INCLUDED_ShaderEffectList_H
 
-#include "sharedFile/FileEdition.h"
 #include <string>
 #include <vector>
 
@@ -28,9 +27,6 @@ class ShaderEffectList
 
 public:
 
-	// The player switches: files that are the same in both editions change over; the others keep their edition until released.
-	static int                   changeEdition(FileEdition::Type edition);
-	static void                  listOthers(FileEdition::Type edition, std::vector<std::string> &names);
 
 	static void install();
 	static void assignAsynchronousLoaderFunctions();

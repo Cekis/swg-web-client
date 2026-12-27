@@ -26,12 +26,6 @@ namespace nextgen
 namespace audio
 {
 
-namespace catalog
-{
-struct PobAudioPreset;
-struct TrnZonePreset;
-} // namespace catalog
-
 // ----------------------------------------------------------------------
 // Basic math types (SWG coordinate convention: left-handed, Y-up, +Z fwd)
 // ----------------------------------------------------------------------
@@ -393,26 +387,12 @@ public:
 	void addSidechainRule(const SidechainRule & rule);
 	void installDefaultSidechainRules();
 
-	// Interior room reverb (prefers compiled .pob/.trn AudioCatalogData presets
-	// over interior.iff's skewed sewerPipe default when queried by asset path)
+	// Interior room reverb
 	void     setRoomType(RoomType roomType);
 	void     setRoomPreset(RoomType roomType, const EaxReverbPreset & customPreset);
 	RoomType getRoomType() const;
 	const EaxReverbPreset & getActiveEaxReverbPreset() const;
 	static const EaxReverbPreset & getEaxReverbPreset(RoomType roomType);
-
-	// AudioCatalogData integration (269 .pob interiors, 3089 cells, 68 .trn zones, 13 footstep surfaces)
-	bool setRoomTypeByPob(
-		const char * pobPathOrName,
-		const char * cellName = NULL,
-		RoomType     fallbackRoomType = RT_notSupported);
-	bool setZoneTypeByTrn(
-		const char * trnPathOrName,
-		RoomType     fallbackRoomType = RT_plain);
-	int  getActiveCatalogDefaultSurface() const;
-	static const catalog::PobAudioPreset * lookupRoomPresetByPob(const char * pobPathOrName);
-	static const catalog::TrnZonePreset *  lookupZonePresetByTrn(const char * trnPathOrName);
-	static int lookupFootstepSurfaceByTexture(const char * texturePathOrStem, bool * outMatched = NULL);
 
 	// Geometric occlusion / obstruction ray-cast hook (.pob / CollisionWorld)
 	void setOcclusionCallback(OcclusionRayCastFn fn, void * userData);

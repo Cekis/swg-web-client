@@ -40,10 +40,6 @@ public:
 	static void install();
 	static void remove();
 
-	// After programs or textures were made again. Does nothing unless the player can switch the edition.
-	// Nobody may be setting up a shader meanwhile: with a ground, ask ClientProceduralTerrainAppearance::updateAllShaders.
-	static void updateAll();
-
 	static void *operator new(size_t size);
 	static void  operator delete(void *pointer);
 
@@ -151,11 +147,6 @@ private:
 	StaticShaderTemplate::StencilReferenceValueMap      *m_stencilReferenceValueMap;
 	std::vector<uint8> m_isHeatPasses;
 	std::vector<Tag> m_optionTags;
-	StaticShader *m_previous;   // in the list of all; only if the player can switch the edition, and under its lock
-	StaticShader *m_next;
-
-	void addToAll();
-	void removeFromAll();
 };
 
 // ======================================================================

@@ -40,8 +40,7 @@ const Tag TAG_TOC  = TAG3(T,O,C);
 
 TreeFile::SearchNode::SearchNode(int priority)
 :
-	m_priority(priority),
-	m_hd(false)
+	m_priority(priority)
 {
 }
 

@@ -16,7 +16,6 @@
 #ifdef __EMSCRIPTEN__
 
 #include "sharedFile/AsynchronousLoader.h"
-#include "sharedFile/FileEdition.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConfigFile.h"
 #include "sharedFoundation/FrameBudget.h"
@@ -95,7 +94,6 @@ namespace TextureSourceNamespace
 		std::string       name;
 		int               start;
 		int               length;
-		FileEdition::Type edition;
 		double            id;
 		byte             *file;  // the whole file while it is in the heap; its bytes begin at start
 		unsigned          since; // the frame it came
@@ -202,7 +200,6 @@ namespace TextureSourceNamespace
 
 	bool read(Source &source)
 	{
-		FileEdition::Scope const edition(source.edition);
 		AbstractFile * const file = TreeFile::open(source.name.c_str(), AbstractFile::PriorityData, true);
 		if (!file)
 			return false;
@@ -242,7 +239,6 @@ extern "C" void *swg_texture_source_new(char const * const name, int const start
 	source->name = name;
 	source->start = start;
 	source->length = length;
-	source->edition = FileEdition::getCurrent();
 	source->id = ++ms_lastId;
 	source->asked = false;
 	source->failed = false;
@@ -271,7 +267,6 @@ extern "C" int swg_texture_source_ask(void * const data, int const how)
 	if (!AsynchronousLoader::isEnabled())
 		return read(source) ? 1 : -1;
 	source.asked = true;
-	FileEdition::Scope const edition(source.edition);
 	AsynchronousLoader::addFile(source.name.c_str(), loaded, &source);
 	return isThere(source) ? 1 : 0;
 }

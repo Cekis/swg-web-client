@@ -1,8 +1,6 @@
 # 64-bit Architecture Overview
 
-This guide gives contributors a single architectural map of the `Akilleez-QA/swg-web-client`
-64-bit web client (targeting Node.js `>=24`, CPU-only local verification, and WebGL2 /
-Memory64 WebAssembly execution). It complements the focused reference docs:
+Cekis’s gateway serves two programs. `npm run classic` starts the local gateway for the original C++ client compiled to 64-bit WebAssembly. The separate JavaScript client runs when the gateway starts without a configured native app. In Classic the browser runs the gameplay code and renders through WebGL 2. The local Node process reads the selected installation and relays traffic to the chosen server.
 
 - [NATIVE.md](NATIVE.md) — `/native/` route design, display contracts, and archive coverage checks.
 - [NATIVE-HTTP-API.md](NATIVE-HTTP-API.md) — `/native/*` and `/udp` HTTP/WebSocket API contract, headers, bounds, and status codes.
@@ -24,25 +22,22 @@ flowchart LR
   NativeRoute["Native Route (lib/native-app.js)"]
   UdpRelay["UDP Relay (lib/udp-relay.js)"]
   OwnAssets["Browser-safe ESM (public/native/)"]
-  AppDir["Operator SWG_NATIVE_APP (.mjs/.js/.wasm + pins)"]
+  AppDir["Local native-app (loader + wasm64 module)"]
   GameDir["Selected GameFiles Folder (cfgs, TRE/TOC, loose files)"]
-  Server["SWG Login / Game Server (loopback or RFC 1918)"]
-  Overlay["Memory64 Port Source & Overlay (native/source + platform + patches + replacement)"]
+  Server["Login / game endpoint allowed by the relay"]
+  Overlay["Memory64 build (source + platform + patches + WebGL renderer)"]
 
-  Browser <-->|HTTP GET /native/* + COOP/COEP/CSP| Gateway
+  Browser <-->|HTTP /native/* + COOP/COEP/CSP| Gateway
   Browser <-->|WS /udp (6-byte IPv4+port header)| UdpRelay
   Gateway --> NativeRoute
   NativeRoute --> OwnAssets
   NativeRoute --> AppDir
   NativeRoute --> GameDir
   UdpRelay <-->|UDP datagrams| Server
-  Overlay -.->|builds SwgClient.wasm| AppDir
+  Overlay -.->|npm run build:classic| AppDir
 ```
 
-The repository ships code only — no game assets, `.tre`/`.toc` archives, proprietary third-party
-SDKs, or prebuilt `.wasm` binaries are committed (see [../native/HELD.md](../native/HELD.md)).
-Operators supply both the compiled Emscripten output directory (`SWG_NATIVE_APP` / `--native-app`)
-and the game installation selected via `GameFiles`.
+The [build command](../native/README.md) creates `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` without reading a game installation. For play, select the local client folder prepared for your server. The gateway reads its `client.cfg`, included settings, archives and eligible loose resources. Keep each server’s patches in the appropriate client folder. Selecting a login address does not download patches or verify server compatibility. The archive reference list is optional.
 
 ---
 
@@ -51,16 +46,10 @@ and the game installation selected via `GameFiles`.
 The HTTP gateway lives in `server.js` and mounts `createNativeApp()` from `lib/native-app.js`
 alongside `attachUdpRelay()` from `lib/udp-relay.js`.
 
-- **Opt-in enablement:** `/native/` is disabled (returns `404`) unless `--native-app <dir>` or
-  `SWG_NATIVE_APP` is set.
-- **Optional archive coverage check:** `--native-coverage <watch.json>` enables `lib/native-coverage.js`
-  to summarize whether watched virtual keys transferred as `bounded`, `overlap`, `partial`,
-  `none`, `unobserved`, or `unindexed` on process exit without adding browser endpoints or UDP fields.
-- **Display contracts (`SWG_NATIVE_PRESENT`):**
-  - `canvas`: Emscripten `canvas` is `#canvas`, and `mainScriptUrlOrBlob` is supplied.
-  - `draw` (default; the shipped present bridge requires it): offscreen pthread presentation using `#draw` (hidden) and `SWG_CANVAS: '#canvas'`,
-    omitting `mainScriptUrlOrBlob`. In both modes `#canvas` in `public/native/index.html` is the
-    sole visible, focusable HWND element sized by `#stage` in `public/native/native.css`.
+- `npm run classic` supplies `--native-app native-app`. With neither `--native-app <dir>` nor `SWG_NATIVE_APP`, the gateway returns `404` for `/native/`.
+- `--native-coverage <watch.json>` enables `lib/native-coverage.js` for one manifest with matching reference pins. On shutdown it summarizes byte transfers for the watched virtual keys without adding browser endpoints or UDP fields. Read [the coverage guide](NATIVE.md#check-archive-transfers-locally) for result meanings.
+- `SWG_NATIVE_PRESENT=draw` is the default. Emscripten transfers the hidden `#draw` canvas to the game thread. The Classic display bridge presents frames on the visible `#canvas`. Direct presentation uses JSPI when available, with a copy path for browsers without JSPI. Boot omits `mainScriptUrlOrBlob` in this mode.
+- `SWG_NATIVE_PRESENT=canvas` supports the boot harness. Emscripten receives `#canvas` and `mainScriptUrlOrBlob`. Both modes pass `SWG_CANVAS: '#canvas'` for input and `SWG_FULLSCREEN: ':root'` for fullscreen.
 
 ### Route map
 
@@ -70,90 +59,49 @@ alongside `attachUdpRelay()` from `lib/udp-relay.js`.
 | `/native/` | `public/native/index.html` | Serves the native client host page (`#canvas`, hidden `#draw`, `#status`). |
 | `/native/native.css` | `public/native/native.css` | Host layout CSS (`#stage { height: 100vh; }`, `#draw { display: none; }`, `safe-area-inset-*` padding on `#status`, `#status.error` start border, `@media (hover: hover)`, `forced-colors: active` rules, tap-highlight reset). |
 | `/native/native-<name>.mjs` | `public/native/<name>.mjs` | `OWN`-registered zero-dependency ESM modules (`text/javascript`); unprefixed paths return `404`. |
-| `/native/config.json` | `lib/native-app.js`, `lib/native-width.js` | Launch metadata (`ready`, `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace`, `udp`, `archives`, `bootId`, plus optional `memory64: true` hint). Commits/mints `bootId` when the launch snapshot changes. |
+| `/native/config.json` | `lib/native-app.js`, `lib/native-width.js` | Commits a launch snapshot. A ready response includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileNamespace`, `udp`, `archives` and `bootId`. Optional fields include `memory64`, `udpAllow`, `selectedServer` and `historicalNotUsed`. |
 | `/native/status.json` | `lib/native-app.js` | Read-only launch snapshot with `archivesConfigured`; never mints or rotates `bootId`. |
 | `/native/udp-stats.json` | `lib/native-app.js`, `lib/udp-relay.js` | Read-only counters (`activeSessions`, `packetsIn`, `packetsOut`, `bytesIn`, `bytesOut`, `droppedPackets`, `rejectedOrigins`). |
-| `/native/resolve?name=<host>` | `lib/native-app.js`, `lib/udp-relay.js` | Read-only DNS resolver backing `SWG_UDP_RESOLVE`; returns only IPv4 answers accepted by the relay policy (loopback, RFC 1918, `SWG_UDP_ALLOW`). One DNS-syntax `name` (≤ `253` chars, non-numeric), `3 s` timeout, ≤ `8` answers, `20`-request burst refilling every `500 ms`. |
-| `/native/cfg/<name>` | `lib/native-app.js`, `lib/native-historical.js` | Loose cfgs from the selected folder (max `1 MiB`), plus synthetic `historical.cfg`. Supports optional `Range` and `X-Swg-Boot`. |
-| `/native/archive/manifest` | `lib/native-app.js` | Requires `X-SWG-Archive: range-v1`. Returns `{ version: 1, edition, files, loose? }` with opaque 32-hex IDs (HMAC-SHA256 when a key is set, random fallback); rejects `Range` with `416` and returns `503` when `indices.json` is absent (not with the local gateway, which takes the archives from the player's settings files), `409` with a named reason when archives cannot be used. |
+| `/native/resolve?name=<host>` | `lib/native-app.js`, `lib/udp-relay.js` | Resolves IPv4 addresses allowed by the current relay policy, including any selected login target. Accepts one non-numeric DNS name of up to 253 characters. Limits include a 3 s timeout, eight answers and a 20-request burst refilling every 500 ms. |
+| `/native/cfg/<name>` | `lib/native-app.js`, `lib/player-archives.js`, `lib/native-historical.js` | Serves settings from the selected snapshot, including in-memory login overrides. Supports a single `Range` and optional `X-SWG-Boot`. |
+| `/native/archive/manifest` | `lib/native-app.js` | Requires `X-SWG-Archive: range-v1`. Returns `{ version: 1, edition, files, playerFiles? }` with opaque 32-hex IDs. Rejects `Range` with `416`. An unusable selection returns `409`. An embedded stock launch without supplied pins returns `503` when `indices.json` is absent. The local gateway reads mounts from the selected client. |
 | `/native/archive/<id>` | `lib/native-app.js` | Requires `X-SWG-Archive: range-v1` and a single explicit `Range: bytes=a-b` (`b - a < 524288`, max `512 KiB`). Returns `206`, `416`, `409`, `403`, or `404`. |
 | `/native/<file>` | `SWG_NATIVE_APP` | One-level startup allow-list for regular files matching `*.mjs`, `*.js`, or `*.wasm` (`409` `{ error: 'changed' }` on open-time identity mismatch). `OWN` entries always take precedence. |
-| `/udp` | `lib/udp-relay.js` | Same-origin WebSocket-to-UDP bridge (`1` WebSocket = `1` UDP socket, 6-byte IPv4 + uint16 BE port header per binary datagram frame). |
+| `POST /native/perf` | `lib/native-perf-log.js` | Optional frame measurements from `?perf=1`. The gateway writes allow-listed fields to the configured local log directory. |
+| `/udp` | `lib/udp-relay.js` | Same-origin WebSocket bridge to UDP. Datagram frames carry a 6-byte IPv4 and big-endian port header. A session may use a primary socket and per-peer sockets. |
 
 ### Settings files and profile isolation
 
-- **Without `followGame` (strict stock settings, edition `historical`):** exposes the 6 stock cfgs (`client.cfg`,
-  `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg`, `user.cfg`), excludes all others,
-  and launches with `NATIVE_ARGS_HISTORICAL` (`['--']`, appending `'@historical.cfg'` when
-  present). `lib/native-historical.js` (install cfgs) and `public/native/boot.mjs` (saved
-  profile restores via `mapStockRestore()`) share the same filtering policy from
-  `public/native/stock.mjs` (`stockLines`, `filterStockConfig`, `mapStockRestore`): it strips
-  sections of added graphics programs and `ClientGraphics/PostProcessing` (keeping original bloom
-  and `PostProcessingEffectsManager`), preserves stock section boundaries to the first `]`,
-  keeps commented allow-listed `client.cfg` `.include` lines (rejecting chained `&`), enforces
-  native `//` slash-line handling so skipped assignments cannot survive, strips enhanced
-  camera/post/terrain/sky/vegetation keys (`squarePixelWorldCamera`, `sceneGrade`,
-  `sceneContact`, `shadowMapTier`, `cloudHorizon`, and `42` enhanced `ClientTerrain` controls),
-  `SharedFile` mount overrides, `TOCTreePath`, `ClientAudio` `host`/`dll`/`uploadBudget`,
-  absolute/`..` paths, and chained `&` assignments. Synthetic `historical.cfg` contains only
-  active stock catalog mounts and unambiguous validated display overrides, while
-  `mapStockRestore()` preserves unchanged saves byte-for-byte via direct Latin-1 decoding.
-- **With `followGame` (the local gateway, edition `source`):** adds two
-  names to the cfg allow-list, because a player's own `client.cfg` may include further files (`CFG_NAMES`).
-  It starts with `NATIVE_ARGS` (`['--']`).
-- **Saved window layouts** (`profiles/**/*.uis|.cht`, `carryLayouts()` in `public/native/boot.mjs`): an earlier version
-  of this client kept one copy per picture size as `<file>.<W>x<H>.fit` and a one-time `<file>.pre-fit.bak`. A start
-  brings only the toolbars of its own size back from such a copy, as the engine places the other windows itself. The
-  live file is kept as `<file>.before-start.bak` before it is replaced. A file that cannot be read as a layout is left
-  alone. An experience bar or button bar that versions up to 27 left short or pushed inside is mended if a kept copy
-  proves that nobody moved it since (`layoutHeal()`). A player without such copies gets no new file.
-- **Saved graphics options (`editionOptions()` in `public/native/boot.mjs`):** earlier versions kept two sets of the
-  graphics and detail options and left one of them in `local_machine_options.other.iff`, with a note of whose values
-  are live. Before `callMain` the page brings the Classic set back once if the other one is live. All other options
-  stay as they are. A player who never had two sets gets no new file and no changed byte.
-- **Memory64 companion-prefix detection (`lib/native-width.js`):** exports `WIDTH_PREFIX`
-  (`128 KiB`) and `importsSharedMemory64(bytes, length)`. When `entry === 'SwgClient.mjs'` and
-  companion `SwgClient.wasm` exists, `hasMemory64()` in `lib/native-app.js` reads at most the
-  first `128 KiB` via `readHead()` (cached by file identity stamp), checks the WebAssembly
-  import section for `env.memory` with limit flags `7` (`maximum | shared | i64`), and rejects
-  ambiguous defined memory sections (section id `5`). The boolean joins the launch snapshot
-  fingerprint and is emitted as optional `memory64: true` on `GET /native/config.json`
-  (`status.json` is unchanged). It is scoped as a telemetry hint for `public/native/boot.mjs`
-  (where `detectMemory64()` checks `type?.index === 'i64' || type?.address === 'i64'` and
-  `sameLaunch()` compares `memory64`); JS allocation and archive calls keep the pointer type
-  returned by the running module.
-- **Profile namespace:** `lib/native-app.js` derives an opaque namespace
-  `swg-v1-<edition>-<sha256(realpath(folder))[0..12]>`. `source` keeps the name that
-  earlier versions gave it, so saved settings are found again. Local filesystem paths never leave the gateway.
-  `attachUserProfile()` in `public/native/boot.mjs` mounts `SWGUSERFS` at `/swg` and
-  `IDBFS` at `/profile-<profileNamespace>` symlinked to `/profile` (falling back to `/profile`
-  directly when `FS.symlink` or a namespace is absent).
+The [local gateway](../server.js) sets `followGame: true`. Its launch metadata uses `source`. The embedded stock setup uses `historical`. Both use the same Classic program. The start page selects a folder and a login target.
+
+- **Local settings.** `playerSettings()` starts at `client.cfg`, follows local `.cfg` and `.inc` includes and stages at most 32 files of up to 1 MiB each. Names are flat and matched case-insensitively. The last `maxSearchPriority` in textual include order applies, with a default of 20. `playerArchives()` reads active `[SharedFile]` mounts, including server-specific `.tre` and `.toc` names and the TRE members of mounted tables. Optional missing declarations and mounts above the priority limit are skipped. The gateway reports missing required members.
+- **Embedded stock settings.** `lib/native-historical.js` filters the six stock inputs (`client.cfg`, `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`). It can use validated display settings from `custom.cfg` when generating `historical.cfg` from the active stock pins. `public/native/stock.mjs` supplies `stockLines()`, `filterStockConfig()` and `mapStockRestore()` for filtering installed files and restored stock profiles.
+- **Launch arguments.** The gateway starts with `NATIVE_ARGS` (`['--']`). It appends `@historical.cfg` only for the generated stock file. Selecting a login target changes `login.cfg` and its include precedence in memory. Boot uses `checkLaunch()`, `sameLaunch()` and `X-SWG-Boot` to keep the configuration and manifest tied to the same `bootId`. For a one-time sign-in from the start page, the browser appends `@start_page_sign_in.cfg` to its copy of the arguments before `callMain()`. That file stays in memory and is excluded from profile saves.
+- **Profile storage.** `lib/native-app.js` combines `swg-v1-source-` or `swg-v1-historical-` with the first 12 lowercase hexadecimal digits of the SHA-256 hash of the resolved game folder path. `attachUserProfile()` in `public/native/boot.mjs` mounts `SWGUSERFS` at `/swg` using this namespace and `ignoreRootConfigs: true`. Every launch gets fresh root settings from the selected installation. The browser keeps native IFF options and character layouts in IndexedDB. IDBFS mounts at `/profile-<profileNamespace>` with a symlink from `/profile`, falling back to `/profile` when symlinks are unavailable.
+- **Saved window layouts.** When `options.cfg` or `user.cfg` provide display dimensions, `carryLayouts()` checks the character’s `.uis` and `.cht` layouts against the drawing size and UI scale. It keeps backup copies before changing a layout, reuses saved toolbar positions where applicable and leaves unrecognized files alone. The optional `#files` panel imports a profile or displays browser-saved files using `profile-import.mjs` and `user-files.mjs`.
+- **Memory64 detection.** For the default `SwgClient.mjs` entry, `lib/native-width.js` checks at most the first 128 KiB of `SwgClient.wasm` for an imported shared 64-bit `env.memory` with a declared maximum (flags 7). The gateway caches the result by file identity and includes the detected binary’s `wasmStamp` in the launch fingerprint. The `memory64: true` hint on `config.json` triggers a browser capability check before instantiation. `status.json` omits it. Boot also inspects the running module, and archive calls preserve the pointer type returned by the allocator.
 
 ### Node file-handling helper wiring
 
-`lib/native-app.js` imports confined helpers from all four Node modules while preserving the
-strictly pinned-only (`indices.json`) admission contract (`profile-import.mjs` and
-`user-files.mjs` are registered in `OWN` and dynamically imported by `boot.mjs` on `#files`):
+The normal launch builds a catalog from the selected installation. `lib/native-app.js` reads optional reference pins for diagnostics. The embedded stock setup builds its catalog from pins.
 
 | Module | Runtime | Current wiring status |
-| --- | --- | --- | --- |
-| `lib/native-archives.js` | Node | **Helper-wired:** `normalizeArchiveRelPath` validates pinned `indices.json` names in `buildCatalog()`; `lib/player-archives.js` uses `parseSharedFileCfg` to take the original and server archives from the player's settings files (`MAGIC_TRE5` / `MAGIC_TOC1`, `O_NOFOLLOW`, `DEFAULT_MAX_ARCHIVES = 512`). |
-| `lib/native-loose.js` | Node | **Helper-wired:** `FIXED_LOOSE_SIZES`, `FIXED_LOOSE_ALT_SIZES`, and `validateRelativePath` check names and fixed sizes; `[SharedFile]` loose override discovery uses `DEFAULT_LOOSE_POLICY` (`16 MiB` / `256 MiB` / `4096` files). |
-| `lib/native-cfg-includes.js` | Node | **Helper-wired (depth 0):** `discoverCfgIncludes` filters the fixed `CFG_NAMES` allowlist in `readLaunch()` (`maxDepth: 0`); recursive `.include` discovery (`DEFAULT_MAX_DEPTH = 8`, `DEFAULT_MAX_FILES = 64`) remains unwired. |
-| `lib/native-archive-handles.js` | Node | **Live-wired:** `createArchiveHandlePool({ openFn: open, lstatFn: lstat, verifyPathOnRead: true })` serves `/native/archive/<id>` reads, releases retired catalogs on swap, and closes on `nativeRoute.close()`. |
+| --- | --- | --- |
+| `lib/player-archives.js` | Node | `playerSettings()` and `classicSearchPriority()` determine the reachable configuration and effective priority. `playerArchives()` collects direct mounts and table members. `looseFiles()` indexes eligible local resources. |
+| `lib/native-archives.js` | Node | `parseSharedFileCfg()` reads `[SharedFile]` entries. The gateway uses `normalizeArchiveRelPath()` for archive names and `validateArchiveMagic()` when measuring TOCs. |
+| `lib/native-loose.js` | Node | `parseSearchEntries()` supplies relative search paths. `FIXED_LOOSE_SIZES` specifies the sole fixed loose resource at the virtual root, `defaultLights.iff` at exactly 24 bytes. |
+| `lib/native-cfg-includes.js` | Node | `extractCfgIncludes()` identifies include lines for the local client. The embedded stock path calls `discoverCfgIncludes()` at `maxDepth: 0` to read its fixed input set. |
+| `lib/native-archive-handles.js` | Node | `createArchiveHandlePool()` serves bounded reads for `/native/archive/<id>`, checks paths on every read, releases handles for retired catalogs and closes on gateway shutdown. |
+
+`files` holds up to 512 archive entries. Optional `playerFiles` holds up to 3,584 separate resources, each addressed by opaque ID. The gateway checks the client folder first, then eligible relative `searchPath` roots in descending priority. A search folder must meet or exceed the highest active archive priority and stay within `maxSearchPriority`. The first match for a virtual name wins. Loose files take precedence over archive entries. See [loose game resources](SECURITY-ISOLATION.md#loose-game-resources) for type, path and traversal limits.
 
 ---
 
 ## Security isolation contract
 
-Every layer enforces defense-in-depth so the local gateway cannot expose host files, bypass
-cross-origin isolation, or relay traffic to arbitrary external networks:
+The native route and UDP relay check the local request origin and limit access to the selected installation and permitted network destinations.
 
-1. **Loopback and origin enforcement:** Both `server.js` and `lib/native-app.js` verify
-   `remoteAddress === '127.0.0.1'`, `localAddress === '127.0.0.1'`, and exact
-   `Host: 127.0.0.1:<port>`. Any `Origin` must equal `http://127.0.0.1:<port>`, and
-   `Sec-Fetch-Site` must be `same-origin` (or `none` on `/native/`, or any value when a tab itself opens `/native/`).
-   Non-`GET` requests to `/native/*` return `405`.
+1. The gateway checks loopback requests and the exact `Host: 127.0.0.1:<port>`. The native handler also checks that the socket’s local address is `127.0.0.1`. A supplied `Origin` must be `http://127.0.0.1:<port>`. The handler accepts `Sec-Fetch-Site: same-origin`, with exceptions for a top-level navigation or `none` on `/native/`. Native routes accept GET except for `POST /native/perf`. An unsupported method returns `405` on an enabled route.
 2. **Cross-origin isolation headers (`nativeHeaders(port)`):** Every `/native/*` response sends:
    - `Cross-Origin-Opener-Policy: same-origin`
    - `Cross-Origin-Embedder-Policy: require-corp`
@@ -161,37 +109,15 @@ cross-origin isolation, or relay traffic to arbitrary external networks:
    - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: private, no-store`
    - Strict CSP: `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' ws://127.0.0.1:<port> wss://127.0.0.1:<port>; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'`
    No inline scripts, inline styles, or `'unsafe-eval'` are permitted.
-3. **No client-supplied filesystem paths:** App binaries are resolved strictly through the
-   startup `scanApp()` allow-list (`OWN` entries cannot be shadowed). Configs are constrained to
-   `CFG_NAMES` (plus synthetic `historical.cfg`). Archives and loose files are addressed only
-   by opaque 32-hex IDs (HMAC-SHA256 of `(real path, size, mtimeNs)` using the
-   per-install `0600` secret in `runtime/native-archive-id.key` or `SWG_NATIVE_ID_KEY`, falling
-   back to random per-catalog IDs when unset or unreadable; a changed file mints a new ID).
-4. **Symlink and TOCTOU protection:** Archive, pin, and cfg reads verify regular files via
-   `lstat`, `O_NOFOLLOW`, and `realpathSync.native` equality. Every range read checks the file
-   identity stamp (`dev:ino:size:mtimeNs:ctimeNs`) before and after reading, returning `409` if
-   the file or game selection changed (`bootId` / `X-Swg-Boot` mismatch also returns `409`).
-5. **Catalog pin admission:** `indices.json` lives inside `SWG_NATIVE_APP`, is
-   capped at `512 KiB`, rejects symlinks, and is never publicly served.
-   - `parsePins()` admits `1`–`512` unique archive rows (`stock` or `source`; other rows of older files are read and not used), verifying
-     byte bounds (`36` B to `2147483647` B), pinned head SHA-256, and optional index-block SHA-256.
-   - To identify verified local copies, run `npm run pins -- --base-indices indices.json --hash-dir <game-dir> --out-indices pinned.json`.
-     It reads each selected TRE and TOC once, checks existing head, index and whole-file pins,
-     and adds `fileSha256`. Review the result before installing it as `indices.json`.
-     The manifest exposes the optional whole-file digest as `files[].sha256` for the active edition.
-     Older rows omit that field. The pin file's original `sha256` still covers only `head` bytes.
-     Gateway admission stays bounded to head and index reads. Consumers must verify the complete copy.
-6. **UDP relay confinement (`lib/udp-relay.js`):** Strict dotted-quad IPv4 validation permits
-   only loopback (`127.0.0.0/8`) and RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`)
-   destinations, plus an explicit operator allow-list (`SWG_UDP_ALLOW`, `/16` or narrower, max
-   `32` canonical unicast entries). Bound primary and per-peer UDP sockets request
-   `RELAY_RECV_BUFFER = 4 MiB`, and `GET /native/resolve?name=<host>` resolves
-   hostnames only to relay-allowed IPv4 answers. Client WebSocket frames must be
-   masked and are capped at `65507` payload bytes plus the 6-byte address header; graceful opcode
-   `8` Close frames pause reads and drain pending/in-flight UDP sends (bounded by
-   `CLOSE_DRAIN_MS = 1000`, `CLOSE_FLUSH_MS = 25` fallback) before echoing close
-   and tearing down UDP sockets.
-7. **Upstream push safety (`origin=no_push`):** `tools/flywheel-remotes.mjs` verifies that every
+3. Native app files come from the one-level `scanApp()` list. The `OWN` map takes precedence. The configuration route accepts names from the launch snapshot. Archives and loose resources use opaque 32-hex IDs. The gateway derives them with HMAC-SHA256 from the resolved path, size and modification time using a local key in `runtime/native-archive-id.key` or the file named by `SWG_NATIVE_ID_KEY`. If the key is unavailable the gateway generates random IDs.
+4. The local launch follows filesystem links in the selected installation. Choose a trusted client folder and review any linked directories. The gateway checks the regular file’s identity (`dev:ino:size:mtimeNs:ctimeNs`) before and after range reads. A changed file or cleared selection returns `409`. Switching folders can leave a retired ID usable for the same file version. A stale `X-SWG-Boot` value on a manifest or configuration request also returns `409`.
+5. The optional `indices.json` is a regular, singly linked file in the app directory, limited to 512 KiB and excluded from public routes.
+   - `parsePins()` validates the schema of 1–512 unique rows with `stock` or `source` roles. Each archive must be 36 to 2,147,483,647 bytes. In the pinned setup, `buildCatalog()` checks file size, the SHA-256 digest of the pinned prefix or full TOC, and any pinned index block. During ordinary play the gateway measures the local files and uses pins for comparison. The roles impose no filename restrictions on a server’s local client.
+   - To add whole-file digests to a reference list, set `GAME_DIR` to the corresponding client folder and run `npm run pins -- --base-indices indices.json --hash-dir "$GAME_DIR" --out-indices pinned.json`. The generator checks the existing pins before writing `fileSha256`. The original `sha256` covers the first `head` bytes.
+   - When the manifest is built from pins, a supplied `fileSha256` appears as `files[].sha256`. Boot can use the optional browser archive cache only with eligible whole-file digests, browser storage support and the native cache exports. Consumers must verify the complete copy. The ordinary folder-based catalog does not copy digests from the reference list.
+6. Without an explicit target the UDP relay permits loopback and RFC 1918 IPv4 destinations, plus entries in `SWG_UDP_ALLOW` (up to 32 canonical entries, `/16` or narrower). A selected login target changes the policy to that address and eligible game-server addresses learned from the login server or separately approved. The resolver applies the current policy. See the [relay contract](NATIVE-HTTP-API.md#bounds-opcodes-and-error-semantics) for the message format and limits.
+   - Primary and per-peer UDP sockets request `RELAY_RECV_BUFFER = 4 MiB`. The relay requires masked client WebSocket frames and caps datagram payloads at 65,507 bytes plus a 6-byte address header. A graceful opcode `8` Close pauses reads and drains queued sends (`CLOSE_DRAIN_MS = 1000`, `CLOSE_FLUSH_MS = 25` fallback).
+7. **Optional fork tooling (`origin=no_push`):** `tools/flywheel-remotes.mjs` verifies that every
    push destination either targets `Akilleez-QA/swg-web-client` or is locked to `no_push`,
    preventing accidental pushes upstream.
 
@@ -199,21 +125,18 @@ cross-origin isolation, or relay traffic to arbitrary external networks:
 
 ## Browser-safe native modules (`public/native/*.mjs`)
 
-All **13** `.mjs` modules under `public/native/` are zero-dependency, pure ES modules that import
-cleanly in both modern browsers and Node.js (`>=24`) without DOM, WebGL, or Node-only APIs. Each
-is registered in the `OWN` map of `lib/native-app.js` alongside `native.css` (14 `OWN` entries
-total) and audited by `npm run native:modules`.
+All **13** `.mjs` modules under `public/native/` can be imported in modern browsers and Node.js 24+ without creating a DOM or WebGL context. Boot loads the browser integrations it needs. The `OWN` map in `lib/native-app.js` reserves a route for each module and `native.css` (14 `OWN` entries total). Run `npm run native:modules` to audit the mappings and validators.
 
 | Source file | Route | Size | Exports | Role & wiring |
 | --- | --- | ---: | ---: | --- |
-| `public/native/audio-zones.mjs` | `/native/native-audio-zones.mjs` | 13,321 B | 6 | OpenAL EFX → WebAudio parameter mapper & footstep surface resolver (standalone helper). |
-| `public/native/boot.mjs` | `/native/native-boot.mjs` | 113,669 B | 10 | Boot orchestrator, Memory64 `bigint` pointer support & pre-start `memory64` browser check, archive binding, profile mount that skips startup files of earlier versions, `SWG_UDP_ALLOW` mirror (`NET-01`), `SWG_UDP_RESOLVE` hook (`R2-NET-01`), `terminateAllThreads()` on crash (`R2-NET-06`), `JSPI` notice & non-awaited `callMain()` promise error handling, allow-listed `globalThis.__swgBootTelemetry`, passive frozen `screenSnapshot` / `globalThis.__swgScreenSnapshot`, parallel cfg fetches & overlapped module loads, `openFilesPanel()` (`#files`), `SWG_FULLSCREEN: ':root'` focus restore, KLID layout detection (`BH-09`/`INP-19`), and player-friendly manifest errors (loaded by `public/native/index.html`). |
+| `public/native/audio-zones.mjs` | `/native/native-audio-zones.mjs` | 13,275 B | 6 | OpenAL EFX → WebAudio parameter mapper & footstep surface resolver (standalone helper). |
+| `public/native/boot.mjs` | `/native/native-boot.mjs` | 104,577 B | 10 | Entry point from `public/native/index.html`. Checks Memory64 support, loads the module and launch snapshot, mounts profiles, binds archives, configures input and relay hooks and calls `callMain()`. Exposes `globalThis.__swgBootTelemetry` and passive `globalThis.__swgScreenSnapshot` diagnostics. |
 | `public/native/frustum-hiz-cull.mjs` | `/native/native-frustum-hiz-cull.mjs` | 55,724 B | 39 | Float64 WebGL2 frustum culling, conservative `HiZPyramid`, and 64-bit `BigInt` sort keys (standalone helper). |
 | `public/native/haptics.mjs` | `/native/native-haptics.mjs` | 11,167 B | 2 | Web Gamepad `dual-rumble` controller attached to `Module.SWGHAPTICS` before `callMain()` (imported by `boot.mjs`). |
-| `public/native/stock.mjs` | `/native/native-stock.mjs` | 18,824 B | 3 | Shared Historical settings policy (`stockLines`, `filterStockConfig`, `mapStockRestore`) imported by `lib/native-historical.js` and `public/native/boot.mjs`. |
+| `public/native/stock.mjs` | `/native/native-stock.mjs` | 19,111 B | 3 | Shared Historical settings policy (`stockLines`, `filterStockConfig`, `mapStockRestore`) imported by `lib/native-historical.js` and `public/native/boot.mjs`. |
 | `public/native/opfs-import.mjs` | `/native/native-opfs-import.mjs` | 24,216 B | 2 | Optional archive reader and dedicated worker for checked local copies. |
 | `public/native/perf.mjs` | `/native/native-perf.mjs` | 22,649 B | 12 | frame recorder for normal play (`?perf=1` only): per-second frame stats, posts to `POST /native/perf` (gateway writes `runtime/perf/`). Imported by `boot.mjs` only when asked. |
-| `public/native/profile-import.mjs` | `/native/native-profile-import.mjs` | 54,818 B | 16 | Zero-import read-only `/swg` profile importer preserving `.uis`/`.cht` window layouts & chat windows (dynamically imported by `boot.mjs` on `#files`). |
+| `public/native/profile-import.mjs` | `/native/native-profile-import.mjs` | 54,629 B | 16 | Imports selected profile data into browser storage, including `.uis` layouts and `.cht` chat windows. Reads local source files without modifying them. Loaded for `#files`. |
 | `public/native/render-graph-slots.mjs` | `/native/native-render-graph-slots.mjs` | 29,008 B | 12 | Frozen WebGL2 render-graph contract, schema `2.0.0`, 16-pass DAG, `validatePassBindings()` (standalone helper). |
 | `public/native/render-graph-v3.mjs` | `/native/native-render-graph-v3.mjs` | 91,754 B | 26 | Frozen WebGL2 render-graph v3 registry, schema `3.0.0`, 23-pass DAG, 29-target VRAM budgets, `validateGraphV3()` (standalone helper; keeps 1 non-fatal `resource-alias` warning on `P06_Clouds_NightSky` unit `0`). |
 | `public/native/render-graph-v4.mjs` | `/native/native-render-graph-v4.mjs` | 94,503 B | 28 | Frozen WebGL2 render-graph v4 registry, schema `4.0.0`, 23-pass DAG, 32-target VRAM budgets, `validateGraphV4()` (`0` errors, `0` warnings; standalone helper). |
@@ -224,12 +147,9 @@ See [NATIVE-MODULES.md](NATIVE-MODULES.md) for full export lists and test mappin
 
 ### Render Graph v4 (`public/native/render-graph-v4.mjs`)
 
-`render-graph-v4.mjs` is the active WebGL2 / GLSL ES 3.00 render-graph contract (schema `4.0.0`,
-superseding `3.0.0` in `render-graph-v3.mjs` and `2.0.0` in `render-graph-slots.mjs`):
+`render-graph-v4.mjs` is the standalone WebGL 2 / GLSL ES 3.00 registry checked by `npm run native:graph`. Its schema `4.0.0` follows `3.0.0` in `render-graph-v3.mjs` and `2.0.0` in `render-graph-slots.mjs`. The pass list and budgets describe the registry. Classic renders with the C++ implementation in `native/graphics/webgl/`. Boot does not load this JavaScript graph to draw the game.
 
-- **Modules & verification:** 20 completed shader modules (0 reserved), 83 hashed files
-  (`1,397,738` B), and 237 glslang checks (191 compiles, 46 links) with 0 non-comment
-  layout/binding violations.
+- The registry records 20 shader modules, 83 hashed files (`1,397,738` B) and 237 glslang checks (191 compiles, 46 links). These figures describe recorded validation data. The CLI checks graph consistency in memory.
 - **Pass DAG:** 23 acyclic passes (`10` required, `13` optional) ordered from
   `P01_CSM_ShadowAtlas` through `P23_Bloom_AE_Tonemap_CAS`, verified via Kahn topological sort.
 - **Bindings:** 16 guaranteed texture-image units (`0..7` pass-local, `8..15` global bus; unit
@@ -251,28 +171,13 @@ superseding `3.0.0` in `render-graph-v3.mjs` and `2.0.0` in `render-graph-slots.
 
 ## Native source, overlay, and mirror parity (`native/`)
 
-The `native/` directory holds the full published open-source Emscripten Memory64 port alongside
-its overlay layers and replacement subsystems (see [../native/README.md](../native/README.md)
-for the SDK replacement table and burn-down list, and [../native/HELD.md](../native/HELD.md) for
-excluded proprietary SDKs and held files).
+Run `npm run build:classic` from the repository root. The [native guide](../native/README.md) documents prerequisites, intermediate outputs and common failures. The [exclusion list](../native/HELD.md) records which files and SDKs are outside the checkout.
 
-- **`native/source/` (`11,923` files):** published open-source wasm64 port tree (`1b79a2d..9a0a48f`):
-  `engine/` (`8,588`: `engine/shared` 3,999, `engine/client/library` 2,775, `engine/client/application` 1,814),
-  `game/` (`1,548`), `nextgen/` (`264`, renderer additions), and `external/` (`1,523`: `external/ours`
-  and open-source `external/3rd` libraries).
-- **`native/platform/` (`390` files):** Win32 emulation (`wasm/win32`: 35), WebSocket-backed
-  Winsock (`wasm/winsock`: 19), SSE/intrin headers (`wasm/include`: 11), 16-bit wchar CRT
-  (`wasm/wchar`: 2), IndexedDB-backed user filesystem (`wasm/userfs`: 1), plus engine/external/game/SDK
-  platform counterparts (`engine/client`: 132, `engine/shared`: 79, `external/3rd`: 97,
-  `external/ours`: 2, `sdk-replacements`: 10, `game/client`: 1, `tools`: 1).
-- **`native/patches/` (`159` files):** whole-file compile-fix replacements laid over the upstream
-  tree with original notices preserved.
-- **`native/replacement/` (`69` files):** replacement subsystems for `clientAudio`
-  (miniaudio/WebAudio in place of Miles: 50 files including `src/` 10, `heron-tools/` 3, `tests/` 34,
-  and build/diff files 3), `clientGraphics` Bink movie path (FFmpeg: 11 files), top-level movie
-  `tests/` (4), `overlay.sh` (1), and diff files (3).
-- **Held & excluded (`native/HELD.md`):** `41` proprietary third-party SDK directories omitted and
-  `746` files held (assets/binaries, files over `5 MB`, and lab-only QA controls).
+1. `native/source/` contains the game, engine and supporting libraries. **`native/platform/` (`413` files):** Browser implementations of Win32, Winsock, the filesystem and device interfaces. `native/patches/` supplies compile fixes.
+2. `native/freeze64.sh` assembles these layers and pins the flags for every library in a build. `native/build-all.sh` verifies each archive’s inputs and tests the C++ code for width and format errors specific to Memory64.
+3. `native/build-graphics-set.sh` uses the same frozen tree to build the Classic terrain, material and WebGL code. The renderer and shader translator in `native/graphics/webgl/` compile with `SWG_CLASSIC_ONLY`. At runtime the client reads and translates shader programs from the selected installation.
+4. `native/app/build-app.sh` links the game, graphics and platform libraries. The build checks the generated JavaScript and WebAssembly before installing the pair locally.
+5. `npm run classic` passes `--native-app native-app` to `server.js`. The start page selects the game folder and server. On sign-in, the browser opens `/native/` and fetches the matching loader and WebAssembly module.
 
 ### Mirror normalization and parity contract
 
@@ -301,22 +206,18 @@ node --test test/native-audio-mirror-parity.test.js
 
 ## Flywheel and CLI commands
 
-All verification scripts target Node.js `>=24` and run strictly CPU-only without game archives or
-a GPU:
+Use Node.js 24 or newer. The commands below have different scopes. `npm test` and the native module checks can run without an installation or GPU. Playing Classic requires a compatible browser, your game folder and a server.
 
-```sh
-export CUDA_VISIBLE_DEVICES=""
-export HIP_VISIBLE_DEVICES=""
-export LIBGL_ALWAYS_SOFTWARE=1
-export __GLX_VENDOR_LIBRARY_NAME=mesa
-```
+The optional `flywheel` commands are configured for a particular fork. Their remote checks expect `origin=no_push`. They are separate from the Cekis build, tests and contribution process. Do not change your remotes to run Classic.
 
 ### `package.json` scripts
 
 | Command | Script | Mode | Purpose |
 | --- | --- | --- | --- |
+| `npm run build:classic` | `node native/build-classic.mjs` | Compile | Build and verify the Classic program pair locally. |
+| `npm run classic` | `node server.js --native-app native-app` | Server | Start Classic with the generated pair. |
 | `npm start` | `node server.js` | Server | Start the local loopback gateway (add `--native-app <dir>` or `SWG_NATIVE_APP`). |
-| `npm test` | `node --test --import ./test/real-tmpdir.mjs --test-isolation=none test/*.test.js` | Synthetic tests | Run all unit and integration tests. |
+| `npm test` | `node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-concurrency=6 test/*.test.js` | Synthetic tests | Run all unit and integration tests. |
 | `npm run flywheel` | `node tools/flywheel-eval.mjs` | Writes scorecard | Run the 4 CPU-only gates (`tests` via `--test-isolation=process` and `--test-concurrency=12`, `nativeProbe`, `remotes`, optional `pins`) and append `history.jsonl`. |
 | `npm run flywheel:ship` | `node tools/flywheel-ship.mjs` | Publish helper | Verify remotes, commit staged changes (`-m`), rebase onto `fork/main`, run `flywheel-eval.mjs`, and fast-forward push to `Akilleez-QA/swg-web-client`. |
 | `npm run flywheel:doctor` | `node tools/flywheel-doctor.mjs` | Read-only | Run 7 health checks (`node`, `origin`, `fork`, `ownFiles`, `forbiddenTokens`, `trackedFiles`, `syntax` covering `tools/*.mjs`, `lib/*.js`, `public/native/*.mjs`, `public/*.js`, `server.js`, and `check.js`). |
@@ -328,19 +229,19 @@ export __GLX_VENDOR_LIBRARY_NAME=mesa
 | `npm run native:graph` | `node tools/native-render-graph-summary.mjs --check` | Read-only | Summarize `public/native/render-graph-v4.mjs` and fail unless `validateGraphV4()` passes with `0` errors and `0` warnings. |
 | `npm run native:summary` | `node tools/native-repo-summary.mjs --check` | Read-only | Report counts across `public/native/*.mjs`, `test/*.test.js`, `docs/*.md`, `tools/*.mjs`, mirror pairs, and `OWN` routes. |
 
-Additional standalone and library utilities in `tools/` (7 non-aliased scripts; see
-[TOOLS-CLI-REFERENCE.md](TOOLS-CLI-REFERENCE.md) for all 18 `tools/*.mjs` scripts, flags, and exit codes):
+Eight tools have no npm alias. See [TOOLS-CLI-REFERENCE.md](TOOLS-CLI-REFERENCE.md) for all 18 `tools/*.mjs` scripts, flags and exit codes.
 
-- `tools/activity-graphic.mjs`, `tools/flywheel-activity.mjs` — commit-activity report and SVG infographic helpers.
-- `tools/check-native-presentation.mjs`, `tools/check-native-viewport.mjs` — headless Chromium checks for presentation and 4K layout scaling.
-- `tools/flywheel-remotes.mjs` — shared remote push-URL safety gate imported by the evaluator and doctor.
-- `tools/native-browser.mjs`, `tools/native-environment-fixture.mjs` — browser harness and WebAssembly memory fixture helpers.
+- `tools/activity-graphic.mjs` and `tools/flywheel-activity.mjs` produce an offline history report and SVG graphic.
+- `tools/check-native-presentation.mjs` reads timestamped display counters from stdin. `tools/check-native-viewport.mjs` checks a synthetic 4K layout in headless Chromium.
+- `tools/flywheel-remotes.mjs` checks the fork workflow’s Git push destinations.
+- `tools/launcher.mjs` starts and stops the Windows gateway and selects the client folder for the Windows shortcuts.
+- `tools/native-browser.mjs` and `tools/native-environment-fixture.mjs` provide Chromium control-pipe and WebAssembly memory helpers for checks.
 
 ---
 
 ## Contributor checklist
 
-1. Keep `origin` locked to `no_push` and verify with `npm run flywheel:doctor`.
+1. Review `git diff --cached`. Exclude game assets, generated modules, server addresses and local settings.
 2. When adding or modifying a module in `public/native/*.mjs`, keep it zero-dependency and
    browser/Node-safe, register its `native-<name>.mjs` route in `OWN` of `lib/native-app.js`, add
    unit + route tests, and run `npm run native:modules`.
@@ -352,5 +253,4 @@ Additional standalone and library utilities in `tools/` (7 non-aliased scripts; 
    `npm run native:graph`.
 4. When modifying any mirrored file under `native/platform/` or `native/replacement/`, keep both
    copies in sync and run `node --test test/native-audio-mirror-parity.test.js`.
-5. Run `npm run flywheel` (or `npm test` + `npm run native:modules` + `npm run native:graph`)
-   before publishing changes.
+5. Run `npm test`, `npm run native:modules` and `npm run native:graph` before submitting changes. For a native code change, run `npm run build:classic` and repeat the module check with `-- --glue native-app/SwgClient.mjs`.

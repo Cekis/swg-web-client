@@ -436,7 +436,7 @@ test('switching server mid-session returns 409 "Leave the game first" and blocke
   assert.equal(Object.keys(status).length, 9);
 });
 
-test('boot.mjs locks login.cfg in ignoredRootNames only when selectedServer is set', async () => {
+test('boot uses the current installation for login settings with or without a selected server', async () => {
   const baseCfg = {
     ready: true,
     bootId: 'a'.repeat(32),
@@ -454,11 +454,14 @@ test('boot.mjs locks login.cfg in ignoredRootNames only when selectedServer is s
 
   let attachedOpts;
   const mod = { SWGUSERFS: { attach: async opts => { attachedOpts = opts; } } };
-  await attachUserProfile(mod, { profileNamespace: baseCfg.profileNamespace }, {});
-  assert.equal('ignoredRootNames' in attachedOpts, false);
-
-  await attachUserProfile(mod, { profileNamespace: baseCfg.profileNamespace, selectedServer: { host: '203.0.113.10', port: 44453 } }, {});
-  assert.deepEqual(attachedOpts.ignoredRootNames, ['login.cfg', 'client.cfg']);
+  for (const config of [baseCfg, selCfg]) {
+    const inputs = { 'client.cfg': Uint8Array.of(1) };
+    if (config.selectedServer) inputs['login.cfg'] = Uint8Array.of(2);
+    await attachUserProfile(mod, config, inputs);
+    assert.equal(attachedOpts.ignoreRootConfigs, true);
+    assert.equal(attachedOpts.inputs, inputs);
+    assert.deepEqual(Object.keys(attachedOpts.inputs), config.cfgs);
+  }
 });
 
 test('Commit D3b red-team fixes: .255 broadcast, defaultHost DNS bypass, blocked clobber, aborted select, and applyLoginTarget precedence', async t => {

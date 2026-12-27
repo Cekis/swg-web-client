@@ -34,16 +34,6 @@ Tag TAG_DOT3 = TAG(D,O,T,3);
 
 MemoryBlockManager  *StaticShader::ms_memoryBlockManager;
 
-namespace
-{
-	// All shaders, for updateAll. The ground threads make shaders too, so a lock guards the list. A shader enters when it
-	// is complete and leaves before anything of it is gone. Entering and leaving call nothing while they hold the lock.
-	// Without the switch between the editions nobody walks through the list, and then there is none.
-	RecursiveMutex ms_allMutex;
-	StaticShader  *ms_all;
-	bool           ms_listed;    // set before other threads make shaders
-}
-
 // ======================================================================
 
 StaticShaderGraphicsData::~StaticShaderGraphicsData()
@@ -57,9 +47,6 @@ void StaticShader::install()
 	DEBUG_FATAL(ms_memoryBlockManager, ("Already installed"));
 	ms_memoryBlockManager = new MemoryBlockManager("StaticShader", true, sizeof(StaticShader), 0, 0, 0);
 	ExitChain::add(remove, "StaticShader::remove()");
-
-	// as EditionSwap::install asks: only a player who can switch needs updateAll
-	ms_listed = ConfigFile::getKeyBool("EditionSwap", "button", false);
 }
 
 // ----------------------------------------------------------------------
@@ -129,7 +116,6 @@ StaticShader::StaticShader(const StaticShaderTemplate &staticShaderTemplate)
 		createGlData();
 	}
 	m_sceneId = SceneChange::born(SceneChange::shader, this, stateNumber);
-	addToAll();
 }
 
 // ----------------------------------------------------------------------
@@ -169,7 +155,6 @@ StaticShader::StaticShader(const StaticShaderTemplate &staticShaderTemplate, Mod
 		createGlData();
 	}
 	m_sceneId = SceneChange::born(SceneChange::shader, this, stateNumber);
-	addToAll();
 }
 
 // ----------------------------------------------------------------------
@@ -226,14 +211,12 @@ StaticShader::StaticShader(const StaticShader &staticShader)
 
 	createGlData();
 	m_sceneId = SceneChange::born(SceneChange::shader, this, stateNumber);
-	addToAll();
 }
 
 // ----------------------------------------------------------------------
 
 StaticShader::~StaticShader()
 {
-	removeFromAll();
 	SceneChange::gone(m_sceneId);
 
 	if (m_shared)
@@ -275,52 +258,6 @@ StaticShader::~StaticShader()
 	if (m_stencilReferenceValueMap != getStaticShaderTemplate().m_stencilReferenceValueMap)
 		delete m_stencilReferenceValueMap;
 	m_stencilReferenceValueMap = NULL;
-}
-
-// ----------------------------------------------------------------------
-
-void StaticShader::addToAll()
-{
-	m_previous = NULL;
-	m_next = NULL;
-	if (!ms_listed)
-		return;
-
-	ms_allMutex.enter();
-		m_next = ms_all;
-		if (m_next)
-			m_next->m_previous = this;
-		ms_all = this;
-	ms_allMutex.leave();
-}
-
-// ----------------------------------------------------------------------
-
-void StaticShader::removeFromAll()
-{
-	if (!ms_listed)
-		return;
-
-	ms_allMutex.enter();
-		(m_previous ? m_previous->m_next : ms_all) = m_next;
-		if (m_next)
-			m_next->m_previous = m_previous;
-	ms_allMutex.leave();
-}
-
-// ----------------------------------------------------------------------
-
-void StaticShader::updateAll()
-{
-	ms_allMutex.enter();
-	for (StaticShader *shader = ms_all; shader; shader = shader->m_next)
-		if (shader->m_graphicsData)
-		{
-			shader->m_graphicsData->update(*shader);
-			shader->m_textureSortKey = shader->m_graphicsData->getTextureSortKey();
-			SceneChange::tell(shader->m_sceneId, 1u << SceneChange::settings);
-		}
-	ms_allMutex.leave();
 }
 
 // ----------------------------------------------------------------------

@@ -65,9 +65,9 @@ static void *reader(void *)
 {
 	while (!s_stop)
 	{
-		if (OsFile::exists("custom.cfg"))
+		if (OsFile::exists("client.cfg"))
 		{
-			std::string const s = readOs("custom.cfg");
+			std::string const s = readOs("client.cfg");
 			if (s != "[ClientGame]\n") __atomic_add_fetch(&s_threadErrors, 1, __ATOMIC_RELAXED);
 			__atomic_add_fetch(&s_threadHits, 1, __ATOMIC_RELAXED);
 		}
@@ -89,14 +89,14 @@ int main()
 	CHECK(swg_archive_seal() == 1);
 
 	// Staged input (a loose cfg) is a folder file like on the native disk.
-	CHECK(OsFile::exists("custom.cfg"));
-	CHECK(OsFile::getFileSize("custom.cfg") == 13);
-	CHECK(readOs("./custom.cfg") == "[ClientGame]\n");
-	CHECK(readOs("CUSTOM.CFG") == "[ClientGame]\n");
+	CHECK(OsFile::exists("client.cfg"));
+	CHECK(OsFile::getFileSize("client.cfg") == 13);
+	CHECK(readOs("./client.cfg") == "[ClientGame]\n");
+	CHECK(readOs("CLIENT.CFG") == "[ClientGame]\n");
 
 	// Missing, refused and directory names.
 	CHECK(!OsFile::exists("local_machine_options.iff") && OsFile::getFileSize("local_machine_options.iff") == -1 && !OsFile::open("local_machine_options.iff"));
-	CHECK(!OsFile::exists("../swg/custom.cfg") && !OsFile::exists("/swg/custom.cfg") && !OsFile::exists("c:custom.cfg"));
+	CHECK(!OsFile::exists("../swg/client.cfg") && !OsFile::exists("/swg/client.cfg") && !OsFile::exists("c:client.cfg"));
 
 	// Os::writeFile (CreateFile/WriteFile, as Iff::write) into a new directory tree, then case-variant reads.
 	CHECK(Os::createDirectories("profiles/Acct/Galaxy"));

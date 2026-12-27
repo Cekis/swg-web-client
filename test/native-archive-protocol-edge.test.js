@@ -68,11 +68,11 @@ function makeFixture(t, { withLoose = false, withSource = false, missingOptional
   writeFileSync(join(app, 'SwgClient.mjs'), 'export default async function SwgClient(){}\n');
   writeFileSync(join(app, 'SwgClient.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
-  const toc = tableHeader(pattern(4096, 0x1a2b3c4d), 'data_edge_00.tre');
+  const toc = tableHeader(pattern(4096, 0x1a2b3c4d), 'data_00.tre');
   const tre = makeTre(MAX_RANGE + 4096, 0x51a7c3d9);
   const src = pattern(8192, 0x7f4a7c15);
-  const hd = pattern(MAX_RANGE + 17, 0x9e3779b9);
-  for (const data of [tre, src]) {
+  const extra = pattern(MAX_RANGE + 17, 0x9e3779b9);
+  for (const data of [tre, src, extra]) {
     data.fill(0, 0, 36);
     data.write('EERT5000', 0, 'latin1');
     data.writeUInt32LE(4096, 12);
@@ -81,17 +81,17 @@ function makeFixture(t, { withLoose = false, withSource = false, missingOptional
   }
 
   writeFileSync(join(game, 'sku0_client.toc'), toc);
-  writeFileSync(join(game, 'data_edge_00.tre'), tre);
-  if (withSource && !missingOptionalRoles) writeFileSync(join(game, 'source_edge_00.tre'), src);
-  if (!missingOptionalRoles) writeFileSync(join(game, 'hd_edge_00.tre'), hd);
-  writeFileSync(join(game, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=data_edge_00.tre\nsearchTree_00_2=source_edge_00.tre\n');
+  writeFileSync(join(game, 'data_00.tre'), tre);
+  if (withSource && !missingOptionalRoles) writeFileSync(join(game, 'swgsource_2.0.tre'), src);
+  if (!missingOptionalRoles) writeFileSync(join(game, 'swgsource_3.0.tre'), extra);
+  writeFileSync(join(game, 'client.cfg'), '[SharedFile]\nmaxSearchPriority=99\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=swgsource_2.0.tre\nsearchTree_00_99=swgsource_3.0.tre\n');
   writeFileSync(join(game, 'custom.cfg'), '[Client]\nmaxFps=60\n');
 
   const pins = [
-    { name: 'data_edge_00.tre', role: 'stock', priority: null, bytes: tre.length, head: 36, sha256: sha(tre.subarray(0, 36)), indexHash: sha(tre.subarray(4096, 4096 + 256)) },
-    { name: 'hd_edge_00.tre', role: 'hd', priority: 99, bytes: hd.length, head: 36, sha256: sha(hd.subarray(0, 36)) },
+    { name: 'data_00.tre', role: 'stock', priority: null, bytes: tre.length, head: 36, sha256: sha(tre.subarray(0, 36)), indexHash: sha(tre.subarray(4096, 4096 + 256)) },
+    { name: 'swgsource_3.0.tre', role: 'source', priority: 99, bytes: extra.length, head: 36, sha256: sha(extra.subarray(0, 36)) },
     ...(withSource
-      ? [{ name: 'source_edge_00.tre', role: 'source', priority: 1, bytes: src.length, head: 36, sha256: sha(src.subarray(0, 36)) }]
+      ? [{ name: 'swgsource_2.0.tre', role: 'source', priority: 1, bytes: src.length, head: 36, sha256: sha(src.subarray(0, 36)) }]
       : []),
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
   ];
@@ -111,7 +111,7 @@ function makeFixture(t, { withLoose = false, withSource = false, missingOptional
     }
   }
 
-  return { root, app, game, toc, tre, src, hd, pins, looseData };
+  return { root, app, game, toc, tre, src, extra, pins, looseData };
 }
 
 async function start(t, { appDir, folder, edition = 'historical', ready = true, createApp = null }) {
@@ -198,7 +198,7 @@ test('Range edge matrix: MAX_RANGE boundary, no EOF clamp, inverted, multi, suff
   const f = makeFixture(t);
   const { port, archive } = await start(t, { appDir: f.app, folder: f.game, edition: 'historical' });
   const manifest = await (await archive('manifest')).json();
-  const treId = manifest.files.find(x => x.name === 'data_edge_00.tre').id;
+  const treId = manifest.files.find(x => x.name === 'data_00.tre').id;
   const size = f.tre.length;
 
   // Exact MAX_RANGE (524288 B) boundary from offset 0 and offset 1.
@@ -305,7 +305,7 @@ test('X-SWG-Archive header gate enforces exact range-v1 value on manifest and ar
   const f = makeFixture(t);
   const { port, archive } = await start(t, { appDir: f.app, folder: f.game, edition: 'historical' });
   const manifest = await (await archive('manifest')).json();
-  const treId = manifest.files.find(x => x.name === 'data_edge_00.tre').id;
+  const treId = manifest.files.find(x => x.name === 'data_00.tre').id;
 
   const badHeaders = [
     ['missing', {}],
@@ -359,7 +359,13 @@ test('opaque random IDs are unique, non-predictable, path-free, and reject malfo
 
   const allA = [...manifestA.files, ...manifestA.playerFiles];
   const allB = [...manifestB.files, ...manifestB.playerFiles];
-  assert.equal(allA.length, 5);
+  for (const manifest of [manifestA, manifestB]) {
+    assert.deepEqual(manifest.files.map(row => row.name), ['sku0_client.toc', 'data_00.tre', 'swgsource_2.0.tre', 'swgsource_3.0.tre']);
+    assert.deepEqual(manifest.playerFiles.map(row => [row.name, row.bytes]), [
+      ['defaultLights.iff', 24], ['ui/ui_edge_panel.ui', 512],
+    ]);
+  }
+  assert.equal(allA.length, 6);
 
   const idsA = allA.map(r => r.id);
   const idsB = allB.map(r => r.id);
@@ -396,6 +402,7 @@ test('opaque random IDs are unique, non-predictable, path-free, and reject malfo
     '../manifest',
     '%2e%2e/manifest',
     'sku0_client.toc',
+    ...f.looseData.keys(),
   ];
   for (const badId of badIds) {
     const res = await rawGet(a.port, `/native/archive/${badId}`, { 'X-SWG-Archive': 'range-v1', Range: 'bytes=0-0' });
@@ -502,7 +509,7 @@ test('X-SWG-Boot staleness returns 409 on manifest and rotates IDs on a folder s
   }
 });
 
-test('priority ordering, role filtering (stock/source, never a row of another version), and manifest schema across editions', async t => {
+test('priority ordering, stock and source role filtering, and manifest schema across editions', async t => {
   const f = makeFixture(t, { withLoose: true, withSource: true });
 
   // Direct buildCatalog honors the roles and preserves input order (no priority sorting).
@@ -511,7 +518,7 @@ test('priority ordering, role filtering (stock/source, never a row of another ve
   assert.equal(histJson.version, 1);
   assert.equal(histJson.edition, 'historical');
   assert.deepEqual(histJson.files.map(x => [x.name, x.priority]), [
-    ['data_edge_00.tre', null],
+    ['data_00.tre', null],
     ['sku0_client.toc', 0],
   ]);
   assert.equal('playerFiles' in histJson, false);
@@ -520,8 +527,9 @@ test('priority ordering, role filtering (stock/source, never a row of another ve
   const sourceJson = JSON.parse(source.manifest.toString('utf8'));
   assert.equal(sourceJson.edition, 'source');
   assert.deepEqual(sourceJson.files.map(x => [x.name, x.priority]), [
-    ['data_edge_00.tre', null],
-    ['source_edge_00.tre', 1],
+    ['data_00.tre', null],
+    ['swgsource_3.0.tre', 99],
+    ['swgsource_2.0.tre', 1],
     ['sku0_client.toc', 0],
   ]);
   assert.equal('playerFiles' in sourceJson, false);
@@ -533,11 +541,11 @@ test('priority ordering, role filtering (stock/source, never a row of another ve
 
   // buildCatalog rejects invalid editions.
   assert.throws(() => buildCatalog(f.game, 'retail', f.pins));
-  assert.throws(() => buildCatalog(f.game, 'hd', f.pins));
+  assert.throws(() => buildCatalog(f.game, 'extra', f.pins));
 
   // parsePins rejects invalid role and out-of-range priority values.
   const basePin = { name: 'a.tre', role: 'stock', priority: 0, bytes: 36, head: 36, sha256: '0'.repeat(64) };
-  for (const badRole of ['patch', 'HD', '', null, 1]) {
+  for (const badRole of ['patch', 'EXTRA', '', null, 1]) {
     assert.throws(() => parsePins(JSON.stringify([{ ...basePin, role: badRole }])), `role=${badRole}`);
   }
   for (const badPriority of [-1, 100, 1.5, '0', true]) {
@@ -546,22 +554,22 @@ test('priority ordering, role filtering (stock/source, never a row of another ve
   assert.doesNotThrow(() => parsePins(JSON.stringify([
     { ...basePin, name: 'a.tre', priority: null },
     { ...basePin, name: 'b.tre', role: 'source', priority: 0 },
-    { ...basePin, name: 'c.tre', role: 'hd', priority: 99 },
+    { ...basePin, name: 'c.tre', role: 'source', priority: 99 },
   ])));
 
   // What a folder's status says about an edition changes nothing.
   const srv = await start(t, { appDir: f.app, folder: f.game });
-  srv.state.edition = 'hd';
+  srv.state.edition = 'extra';
   const httpSource = await (await srv.archive('manifest')).json();
   assert.equal(httpSource.edition, 'historical');
-  assert.deepEqual(httpSource.files.map(x => x.name), ['data_edge_00.tre', 'sku0_client.toc']);
+  assert.deepEqual(httpSource.files.map(x => x.name), ['data_00.tre', 'sku0_client.toc']);
 
   // Missing files of other roles do not block historical admission.
   const partial = makeFixture(t, { withSource: true, missingOptionalRoles: true });
   const partialSrv = await start(t, { appDir: partial.app, folder: partial.game, edition: 'historical' });
   const partialHist = await partialSrv.archive('manifest');
   assert.equal(partialHist.status, 200);
-  assert.deepEqual((await partialHist.json()).files.map(x => x.name), ['data_edge_00.tre', 'sku0_client.toc']);
+  assert.deepEqual((await partialHist.json()).files.map(x => x.name), ['data_00.tre', 'sku0_client.toc']);
 });
 
 test('modified-file mid-read detection returns 409 empty body with zero partial data and closes fd', async t => {
@@ -663,12 +671,12 @@ test('modified-file mid-read detection returns 409 empty body with zero partial 
         createApp: createHookedApp,
       });
       const manifest = await (await archive('manifest')).json();
-      const treId = manifest.files.find(x => x.name === 'data_edge_00.tre').id;
+      const treId = manifest.files.find(x => x.name === 'data_00.tre').id;
       const tocId = manifest.files.find(x => x.name === 'sku0_client.toc').id;
-      const targetPath = join(f.game, 'data_edge_00.tre');
+      const targetPath = join(f.game, 'data_00.tre');
 
       activeHook = {
-        targetSuffix: 'data_edge_00.tre',
+        targetSuffix: 'data_00.tre',
         when,
         fired: false,
         opens: 0,
@@ -714,13 +722,13 @@ test('post-admission deletion, directory replacement, and dangling symlink retur
       const f = makeFixture(sub);
       const { archive } = await start(sub, { appDir: f.app, folder: f.game, edition: 'historical' });
       const manifest = await (await archive('manifest')).json();
-      const treId = manifest.files.find(x => x.name === 'data_edge_00.tre').id;
+      const treId = manifest.files.find(x => x.name === 'data_00.tre').id;
       const tocId = manifest.files.find(x => x.name === 'sku0_client.toc').id;
 
       const before = await archive(treId, { Range: 'bytes=0-31' });
       assert206(before, Buffer.from(await before.arrayBuffer()), f.tre, 0, 31, `${label}: before`);
 
-      mutate(join(f.game, 'data_edge_00.tre'), f.root);
+      mutate(join(f.game, 'data_00.tre'), f.root);
 
       const after = await archive(treId, { Range: 'bytes=0-31' });
       const body = Buffer.from(await after.arrayBuffer());

@@ -345,14 +345,6 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
       <Optimization Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">MaxSpeed</Optimization>
     </ClCompile>
-    <ClCompile Include="..\..\..\..\..\..\nextgen\AudioNextGen\catalog\AudioCatalogData.cpp">
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
-      <Optimization Condition="'$(Configuration)|$(Platform)'=='Optimized|Win32'">MaxSpeed</Optimization>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\src\shared\FirstClientAudio.h" />
@@ -376,7 +368,6 @@
     <ClInclude Include="..\..\src\win32\SoundTemplate.h" />
     <ClInclude Include="..\..\src\win32\SoundTemplateList.h" />
     <ClInclude Include="..\..\..\..\..\..\nextgen\AudioNextGen\AudioNextGenBackend.h" />
-    <ClInclude Include="..\..\..\..\..\..\nextgen\AudioNextGen\catalog\AudioCatalogData.h" />
     <ClInclude Include="..\..\..\..\..\..\nextgen\Wave3Integration\AudioNextGenWire.h" />
   </ItemGroup>
   <!-- configure-client-x64: generated -->

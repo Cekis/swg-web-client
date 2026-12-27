@@ -11,7 +11,6 @@
 
 // ======================================================================
 
-#include "sharedFile/FileEdition.h"
 #include "clientSkeletalAnimation/BasicMeshGeneratorTemplate.h"
 #include "../../../../../../engine/shared/library/sharedFoundation/include/public/sharedFoundation/MemoryBlockManagerMacros.h"
 
@@ -27,7 +26,6 @@ class MeshConstructionHelper;
 class OcclusionZoneSet;
 class Quaternion;
 class ShaderPrimitive;
-class SkeletalAppearance2;
 class SkeletalMeshGenerator;
 class Skeleton;
 class TextureRenderer;
@@ -68,7 +66,6 @@ public:
 	virtual MeshGenerator         *createMeshGenerator() const;
 	virtual void                   preloadAssets() const;
 	virtual void                   garbageCollect() const;
-	virtual void                              changeEdition(FileEdition::Type edition) const { m_fileEdition = edition; }
 	virtual bool                   hasOnlyNonCollidableShaderTemplates() const;
 
 	int                            getBlendVariableCount() const;
@@ -147,8 +144,7 @@ private:
 
 	void asynchronousLoadCallback();
 
-	void fillMeshConstructionHelper(MeshConstructionHelper &meshConstructionHelper, const IntVector *blendValues, const TransformNameMap &transformNameMap, const OcclusionZoneSet &zonesCurrentlyOccluded, OcclusionZoneSet &zonesOccludedByThisLayer, SkeletalAppearance2 const *wearer = 0) const;
-	void addMergedPositionWeights(MeshConstructionHelper &meshConstructionHelper, int positionIndex, int firstTransformWeightIndex, int transformWeightCount) const;
+	void fillMeshConstructionHelper(MeshConstructionHelper &meshConstructionHelper, const IntVector *blendValues, const TransformNameMap &transformNameMap, const OcclusionZoneSet &zonesCurrentlyOccluded, OcclusionZoneSet &zonesOccludedByThisLayer) const;
 	const Dot3VectorVector *prepareDot3Vectors(const IntVector *blendValues) const;
 
 	void removeAsynchronouslyLoadedMeshGenerator(SkeletalMeshGenerator *meshGenerator) const;
@@ -175,7 +171,6 @@ private:
 
 	bool                         m_isLoaded;
 	mutable bool                 m_asynchronousLoadInProgress;
-	mutable bool                 m_missingBoneReported;
 	mutable MeshGeneratorVector *m_uninitializedMeshGenerators;
 
 	int                        m_maxTransformsPerVertex;
@@ -209,10 +204,6 @@ private:
 	HardpointVector           *m_dynamicHardpoints;
 
 	Dot3VectorVector          *m_dot3Vectors;
-
-
-	// What this one loads later comes from the files it was read from itself.
-	mutable FileEdition::Type m_fileEdition;
 };
 
 // ======================================================================

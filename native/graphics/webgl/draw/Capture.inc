@@ -1,5 +1,5 @@
 // Capture.inc (Claude ENGINE lane, GU-26/GU-27, 21 Dec 2026): Gl_api::screenShot for the WebGL renderer.
-// Native x64 HD (Direct3d9.cpp Direct3d9Namespace::screenShot) copies the displayed frame and writes
+// Native x64 (Direct3d9.cpp Direct3d9Namespace::screenShot) copies the displayed frame and writes
 // <fileName>.tga / .bmp / .jpg in the format Options > Graphics picked (Graphics::ms_screenShotFormat,
 // default jpg, quality 100). Here the displayed frame is the preserved backbuffer (State.inc install keeps
 // preserveDrawingBuffer, as D3DSWAPEFFECT_COPY), read through lockBack(): BGRA, top row first, the same

@@ -53,81 +53,6 @@ namespace
 //== START LocalShaderPrimitiveRibbonDefault
 //===================================================================
 
-extern bool akhdReflectingWater;
-namespace AkhdMirrorDemand
-{
-    // Scene thread only. Identity is never dereferenced after the frame.
-    static Camera const *watched = NULL;
-    static unsigned frame = 0;
-    static float best = 0.f, level = 0.f;
-    static Vector origin;
-    static float planetY = 0.f;
-    static bool global = false;
-
-    static void note(Transform const &world, Sphere const &bound)
-    {
-        if (!watched || akhdReflectingWater || frame != static_cast<unsigned>(Graphics::getFrameNumber()) ||
-            &ShaderPrimitiveSorter::getCurrentCamera() != watched)
-            return;
-        float const r = bound.getRadius();
-        Vector const n = world.getLocalFrameJ_p();
-        if (!(r > .1f && r < 100000.f && n.y > .99999f &&
-            (n.x*n.x+n.z*n.z)*r*r < .0001f))
-            return;
-        Vector const p = world.rotateTranslate_l2p(bound.getCenter());
-        float const height = origin.y-p.y;
-        float const d2 = (p-origin).magnitudeSquared();
-        float const reach = r+128.f;
-        if (!(height > .15f && height < 96.f && d2 <= reach*reach))
-            return;
-        float const rank = (r*r)/(d2+1.f);
-        if (rank > best)
-        {
-            level = p.y;
-            best = rank;
-        }
-    }
-}
-
-void akhdClearMirrorDemand()
-{
-    using namespace AkhdMirrorDemand;
-    watched=NULL; frame=0; best=0.f; level=0.f; global=false; planetY=0.f;
-}
-
-void akhdSubmitGlobalWater(Camera const &eye, float height)
-{
-    using namespace AkhdMirrorDemand;
-    if (watched!=&eye || akhdReflectingWater || frame!=static_cast<unsigned>(Graphics::getFrameNumber()))
-        return;
-    if (!(origin.y>height+.15f && origin.y<height+96.f))
-        return;
-    planetY=height;
-    global=true;
-}
-
-bool akhdConsumeWaterMirror(Camera const &view, unsigned now, float &plane, unsigned &state)
-{
-    using namespace AkhdMirrorDemand;
-    Vector const here = view.getPosition_w();
-    // A visible local plane outranks the planetary background at another Y.
-    // Every body still checks the actual sampled plane in the shader.
-    float const selected = best>0.f ? level : planetY;
-    state = (watched==&view?1u:0u) | (frame+1u==now?2u:0u) |
-        (best>0.f?4u:0u) | (global?8u:0u) |
-        ((here-origin).magnitudeSquared()<=64.f?16u:0u) |
-        (here.y>selected+.15f && here.y<selected+96.f?32u:0u);
-    bool const valid = (state&51u)==51u && (state&12u)!=0;
-    if (valid)
-        plane = selected;
-    global = false;
-    watched = &view;
-    origin = here;
-    best = 0.f;
-    frame = now;
-    return valid;
-}
-
 class ClientLocalWaterManager::LocalShaderPrimitiveDefault : public ShaderPrimitive
 {
 public:
@@ -157,7 +82,6 @@ private:
 
 	const Appearance&     m_appearance;
 	Sphere                m_sphere;
-	bool                  m_level;
 
 	Shader*               m_shader;
 	const bool            m_usesVertexShader;
@@ -174,7 +98,6 @@ ClientLocalWaterManager::LocalShaderPrimitiveDefault::LocalShaderPrimitiveDefaul
 	ShaderPrimitive (),
 	m_appearance (appearance),
 	m_sphere (),
-	m_level(false),
 	m_shader (0),
 	m_usesVertexShader(Graphics::getShaderCapability() >= ShaderCapability(1,1)),
 	m_vertexBuffer (0),
@@ -196,7 +119,6 @@ ClientLocalWaterManager::LocalShaderPrimitiveDefault::LocalShaderPrimitiveDefaul
 
 	extent.calculateCenterAndRadius ();
 	m_sphere = extent.getSphere ();
-	m_level = extent.getHeight() <= 0.01f;
 
 	bool clockwiseWinding = true;
 	if (indices.size () >= 3)
@@ -329,7 +251,6 @@ ClientLocalWaterManager::LocalShaderPrimitiveDefault::LocalShaderPrimitiveDefaul
 	ShaderPrimitive (),
 	m_appearance (appearance),
 	m_sphere (),
-	m_level(false),
 	m_shader (0),
 	m_usesVertexShader(Graphics::getShaderCapability() >= ShaderCapability(1,1)),
 	m_vertexBuffer (0),
@@ -351,7 +272,6 @@ ClientLocalWaterManager::LocalShaderPrimitiveDefault::LocalShaderPrimitiveDefaul
 
 	extent.calculateCenterAndRadius ();
 	m_sphere = extent.getSphere ();
-	m_level = extent.getHeight() <= 0.01f;
 
 	bool clockwiseWinding = true;
 	if (indices.size () >= 3)
@@ -557,8 +477,6 @@ void ClientLocalWaterManager::LocalShaderPrimitiveDefault::draw () const
 
 	if (m_usesVertexShader && !ShaderPrimitiveSorter::getCurrentCamera().isUnderWater())
 	{
-        if (m_level)
-            AkhdMirrorDemand::note(m_appearance.getTransform_w(),m_sphere);
 		Graphics::drawLocalWater(false);
 	}
 	else
@@ -614,7 +532,6 @@ private:
 
 	const Appearance&     m_appearance;
 	Sphere                m_sphere;
-	bool                  m_level;
 
 	Shader*               m_shader;
 	const bool            m_usesVertexShader;
@@ -632,7 +549,6 @@ ClientLocalWaterManager::LocalShaderPrimitiveRibbonStrip::LocalShaderPrimitiveRi
 	ShaderPrimitive (),
 	m_appearance (appearance),
 	m_sphere (),
-	m_level(false),
 	m_shader (0),
 	m_usesVertexShader(Graphics::getShaderCapability() >= ShaderCapability(1,1)),
 	m_vertexBuffer (0),
@@ -653,7 +569,6 @@ ClientLocalWaterManager::LocalShaderPrimitiveRibbonStrip::LocalShaderPrimitiveRi
 
 	extent.calculateCenterAndRadius ();
 	m_sphere = extent.getSphere ();
-	m_level = extent.getHeight() <= 0.01f;
 
 	bool clockwiseWinding = true;
 	if (indices.size () >= 3)
@@ -829,8 +744,6 @@ void ClientLocalWaterManager::LocalShaderPrimitiveRibbonStrip::draw () const
 
 	if (m_usesVertexShader && !ShaderPrimitiveSorter::getCurrentCamera().isUnderWater())
 	{
-        if (m_level)
-            AkhdMirrorDemand::note(m_appearance.getTransform_w(),m_sphere);
 		Graphics::drawLocalWater(true);
 	}
 	else

@@ -1,6 +1,6 @@
 // drive.mjs: save_checkpoint_test in a real, headless, software-rendered, muted
 // Chromium through the guarded launcher: Stay, then Leave by reload, a tab close, and a reload without any click.
-import {chromium} from '${SWG_LAB}/evidence/cekis-web/node_modules/playwright-core/index.mjs';
+import {chromium} from 'playwright-core';
 import {createServer} from 'node:http';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {join, dirname} from 'node:path';
@@ -16,7 +16,7 @@ await new Promise(ok => srv.once('listening', ok));
 const base = `http://127.0.0.1:${srv.address().port}/index.html`, rec = {steps: []};
 let browser, last;
 try {
-  browser = await chromium.launch({headless: true, executablePath: '${HOME}/.local/bin/chromium-automation', env: {...process.env, CHROMIUM_AUTOMATION_GPU: '0'},
+  browser = await chromium.launch({headless: true, executablePath: process.env.HOME + '/.local/bin/chromium-automation', env: {...process.env, CHROMIUM_AUTOMATION_GPU: '0'},
     args: ['--mute-audio', '--disable-background-networking', '--disable-extensions', '--disable-sync', '--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1']});
   rec.browser = browser.version();
   const ctx = await browser.newContext({serviceWorkers: 'block'});

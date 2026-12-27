@@ -10,7 +10,6 @@
 
 #include "clientTextureRenderer/TextureRendererTemplate.h"
 #include "sharedDebug/DataLint.h"
-#include "sharedFile/FileEditionKey.h"
 #include "sharedFile/Iff.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/CrcLowerString.h"
@@ -27,7 +26,7 @@ namespace
 {
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-	typedef std::map<FileEditionKey, TextureRendererTemplate*>                                NamedContainer;
+	typedef std::map<CrcString const *, TextureRendererTemplate*, LessPointerComparator>                                NamedContainer;
 	typedef NamedContainer::iterator                                                          NCIterator;
 
 	typedef std::map<Tag, TextureRendererList::TemplateLoader>  LoaderContainer;
@@ -272,35 +271,6 @@ const TextureRendererTemplate *TextureRendererList::fetch(Iff *iff)
 
 // ----------------------------------------------------------------------
 
-namespace
-{
-	struct ChangeTextureRenderer
-	{
-		explicit ChangeTextureRenderer(FileEdition::Type const edition) : m_edition(edition) {}
-		bool operator()(CrcString const &name, TextureRendererTemplate *textureRendererTemplate) const
-		{
-			return FileEdition::compare(name.getString()) == FileEdition::Same && (textureRendererTemplate->changeEdition(m_edition), true);
-		}
-		FileEdition::Type const m_edition;
-	};
-}
-
-int TextureRendererList::changeEdition(FileEdition::Type const edition)
-{
-	ChangeTextureRenderer change(edition);
-	int const kept = FileEditionKey::changeAll(*ms_textureRendererTemplates, edition, change);
-	return kept;
-}
-
-// ----------------------------------------------------------------------
-
-void TextureRendererList::listOthers(FileEdition::Type const edition, std::vector<std::string> &names)
-{
-	FileEditionKey::listOthers(*ms_textureRendererTemplates, edition, names);
-}
-
-// ----------------------------------------------------------------------
-
 void TextureRendererList::removeFromList(const TextureRendererTemplate *textureRendererTemplate)
 {
 	DEBUG_FATAL(!ms_installed, ("TextureRendererList not installed"));
@@ -309,8 +279,8 @@ void TextureRendererList::removeFromList(const TextureRendererTemplate *textureR
 	NOT_NULL(ms_textureRendererTemplates);
 
 	const CrcLowerString &crcName = textureRendererTemplate->getCrcName();
-	NamedContainer::iterator it = FileEditionKey::find(*ms_textureRendererTemplates, crcName, textureRendererTemplate);
-	if (it != ms_textureRendererTemplates->end())
+	NamedContainer::iterator it = ms_textureRendererTemplates->find(&crcName);
+	if (it != ms_textureRendererTemplates->end() && it->second == textureRendererTemplate)
 	{
 		// we've got it in our named container, release it
 		ms_textureRendererTemplates->erase(it);

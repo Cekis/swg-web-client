@@ -96,7 +96,7 @@ function makeFixture(t, { wasmBytes = 256 * 1024, tocBytes = MAX_RANGE + 4096 } 
   const clientMjs = Buffer.from('export const gatewayStressMarker = "f5-626";\n');
   const clientCfg = Buffer.from('[ClientGame]\nmaxZoom=12\nstress=1\n');
   const customCfg = Buffer.from('[ClientGraphics]\nhdMode=1\n');
-  const remasterCfg = Buffer.from('[Remaster]\nenabled=1\n');
+  const externalCfg = Buffer.from('[ThirdParty]\nenabled=1\n');
 
   writeFileSync(join(app, 'SwgClient.mjs'), clientMjs);
   writeFileSync(join(app, 'SwgClient.wasm'), wasm);
@@ -104,7 +104,7 @@ function makeFixture(t, { wasmBytes = 256 * 1024, tocBytes = MAX_RANGE + 4096 } 
   writeFileSync(join(game, 'sku0_client.toc'), toc);
   writeFileSync(join(game, 'client.cfg'), clientCfg);
   writeFileSync(join(game, 'custom.cfg'), customCfg);
-  writeFileSync(join(game, 'remaster_gfx.cfg'), remasterCfg);
+  writeFileSync(join(game, 'unlisted.cfg'), externalCfg);
 
   return { root, app, game, toc, wasm, wasmDigest, clientMjs, clientCfg };
 }
@@ -1036,11 +1036,11 @@ test('mid-stream abort storm + edition churn + shutdown drain leave zero leaked 
     );
   }
 
-  // 24 concurrent config/status/manifest reads while toggling historical <-> hd.
+  // 24 concurrent config/status/manifest reads while toggling historical <-> extra.
   for (let i = 0; i < 24; i++) {
     tasks.push(
       (async () => {
-        ctrl.setEdition(i % 2 === 0 ? 'hd' : 'historical');
+        ctrl.setEdition(i % 2 === 0 ? 'extra' : 'historical');
         const path = i % 3 === 0 ? '/native/config.json' : i % 3 === 1 ? '/native/status.json' : '/native/archive/manifest';
         const r = await httpReq(srv.port, path, { headers: i % 3 === 2 ? ARCHIVE_HEADER : {} });
         assert.ok(r.status === 200 || r.status === 409, `unexpected status ${r.status} for ${path}`);

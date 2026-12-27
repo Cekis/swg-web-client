@@ -468,7 +468,7 @@ void MeshAppearance::setTexture(const Tag tag, const Texture &texture)
 }
 
 // ----------------------------------------------------------------------
-// The texture is kept after it was applied: a version in the other edition needs it too.
+// Retain the texture so that it can be applied again if the appearance changes.
 
 void MeshAppearance::applySetTexture()
 {

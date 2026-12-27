@@ -299,28 +299,34 @@ test('tools/native-browser.mjs controller handles malformed JSON, null/array fra
 
 test('tools/generate-native-pins.mjs rejects non-regular FIFO inputs cleanly', t => {
   const root = makeTempDir(t, 'f5-459-pins-');
-  const game = smallGame(join(root, 'game'), { 'pipe.tre': null });
-  makeFifo(join(game, 'pipe.tre'));
+  const game = smallGame(join(root, 'game'), { 'swgsource_3.0.tre': null });
+  makeFifo(join(game, 'swgsource_3.0.tre'));
   const res = spawnSync(
     process.execPath,
     [PINS_TOOL, '--stock-dir', game, '--out-indices', join(root, 'indices.json')],
     { encoding: 'utf8', timeout: 10000 },
   );
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /Not a regular file: pipe\.tre/);
+  assert.match(res.stderr, /Not a regular file: swgsource_3\.0\.tre/);
 });
 
-test('docs/ byte sizes and HTTP endpoints match current source', () => {
-  const bootBytes = readFileSync(join(REPO_ROOT, 'public/native/boot.mjs')).byteLength;
-  const formattedBoot = bootBytes.toLocaleString('en-US');
+test('Classic documentation matches the browser boot module and gateway routes', () => {
   const arch = readFileSync(join(REPO_ROOT, 'docs/ARCHITECTURE-64BIT.md'), 'utf8');
-  assert.match(arch, new RegExp(`public/native/boot\\.mjs.*${formattedBoot.replace(/,/g, ',')}\\s*B`));
-  assert.doesNotMatch(arch, /Run all `168` unit and integration test suites\./);
-
   const api = readFileSync(join(REPO_ROOT, 'docs/NATIVE-HTTP-API.md'), 'utf8');
-  assert.match(api, /GET \/native\/cfg\//);
-  assert.doesNotMatch(api, /\/native\/(?:terrain|materials)\.cfg/);
+  const boot = 'public/native/boot.mjs';
+  const route = '/native/native-boot.mjs';
+  const row = arch.split('\n').find(line => line.includes(boot) && line.includes(route));
+  assert.ok(row, 'expected the boot module and its route in the architecture table');
+  const size = row.match(/\|\s*([\d,]+)\s*B\s*\|/);
+  assert.ok(size, 'expected a documented byte count for the boot module');
+  assert.equal(size[1], readFileSync(join(REPO_ROOT, boot)).byteLength.toLocaleString('en-US'));
+  assert.ok(api.split('\n').some(line => line.includes(route) && line.includes(boot) && line.includes('text/javascript')));
 
+  for (const endpoint of ['config.json', 'cfg/<name>', 'archive/manifest', 'archive/<id>']) {
+    assert.ok(arch.includes('/native/' + endpoint), endpoint);
+    assert.ok(api.includes('GET /native/' + endpoint), endpoint);
+  }
   const benchDoc = readFileSync(join(REPO_ROOT, 'docs/TESTING-AND-BENCH.md'), 'utf8');
-  assert.doesNotMatch(benchDoc, /\b296\b/);
+  const { scripts } = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+  assert.ok(benchDoc.includes(scripts.test), 'documented test command should match npm test');
 });

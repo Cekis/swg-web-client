@@ -62,10 +62,10 @@ function makeInstall(dir, pixel = 33) {
     names.push(name + '\0');
     offset += payload.length;
   }
-  const archive = 'demo.tre\0';
+  const archive = 'data_00.tre\0';
   writeFileSync(join(dir, 'sku0_client.toc'), cat(' COT1000', word(0), word(names.length),
     Buffer.alloc(16), word(archive.length), archive, ...records, ...names));
-  writeFileSync(join(dir, 'demo.tre'), cat(...payloads));
+  writeFileSync(join(dir, 'data_00.tre'), cat(...payloads));
   return dir;
 }
 
@@ -79,7 +79,7 @@ test('W9: Assets rejects a hardlinked TOC index and archive', t => {
   const root = makeTemp(t);
   const client = makeInstall(join(root, 'client'));
   const tocPath = join(client, 'sku0_client.toc');
-  const trePath = join(client, 'demo.tre');
+  const trePath = join(client, 'data_00.tre');
 
   // Baseline valid install passes.
   const okAssets = new Assets(undefined, client, 'historical');
@@ -90,8 +90,8 @@ test('W9: Assets rejects a hardlinked TOC index and archive', t => {
   // Hardlinked archive is rejected by checkFiles(false), checkFiles(true), and fromArchive/verifyInstallation.
   const treLink = join(root, 'demo-hardlink.tre');
   linkSync(trePath, treLink);
-  assert.deepEqual(okAssets.checkFiles(false), { issue: 'archive', detail: 'demo.tre' });
-  assert.deepEqual(okAssets.checkFiles(true), { issue: 'archive', detail: 'demo.tre' });
+  assert.deepEqual(okAssets.checkFiles(false), { issue: 'archive', detail: 'data_00.tre' });
+  assert.deepEqual(okAssets.checkFiles(true), { issue: 'archive', detail: 'data_00.tre' });
   assert.equal(okAssets.file('texture/demo.dds'), undefined);
   rmSync(treLink);
   assert.equal(okAssets.checkFiles(true), undefined);
@@ -197,12 +197,13 @@ test('W9: historical displayFile rejects mixed files containing ^// lines', () =
   ).get('historical.cfg').toString('latin1');
 
   const clean = '[ClientGraphics]\nscreenWidth=1920\nscreenHeight=1080\n';
-  assert.match(hist({ 'remaster_gfx.cfg': clean }), /screenWidth=1920\nscreenHeight=1080\n/);
+  assert.equal(hist({ 'unlisted.cfg': clean }), hist({}));
+  assert.match(hist({ 'custom.cfg': clean }), /screenWidth=1920\nscreenHeight=1080\n/);
 
   const mixedCases = [
     '// [NextGen]\n[ClientGraphics]\nscreenWidth=1920\n',
     '   // comment\n[ClientGraphics]\nscreenWidth=1920\n',
-    '\u200b// [Remaster]\n[ClientGraphics]\nscreenWidth=1920\n',
+    '\u200b// [ThirdParty]\n[ClientGraphics]\nscreenWidth=1920\n',
     '\xef\xbb\xbf// note\n[ClientGraphics]\nscreenWidth=1920\n',
     '[ClientGraphics]\r// [NextGen]\rscreenWidth=1920\r',
     '[ClientGraphics]\r\n// hidden=1\r\nscreenWidth=1920\r\n',
@@ -210,9 +211,9 @@ test('W9: historical displayFile rejects mixed files containing ^// lines', () =
   ];
   for (const body of mixedCases) {
     assert.equal(
-      hist({ 'remaster_gfx.cfg': body }),
+      hist({ 'unlisted.cfg': body }),
       '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n',
-      `remaster_gfx.cfg should reject: ${JSON.stringify(body)}`,
+      `unlisted.cfg should reject: ${JSON.stringify(body)}`,
     );
     assert.equal(
       hist({ 'custom.cfg': body }),

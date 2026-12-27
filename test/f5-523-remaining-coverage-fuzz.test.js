@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import {
-   decodeDDS, decodeDDSCube, decodeDDSMipmaps,
-} from '../public/dds.js';
-import { applyBasis,    screenTracks,  textureCache } from '../public/materials.js';
-import {  priority, visualLoader } from '../public/visual-loader.js';
-
-const nativeArtworkCli = fileURLToPath(new URL('../tools/native-artwork.mjs', import.meta.url));
+import { decodeDDS, decodeDDSCube, decodeDDSMipmaps } from '../public/dds.js';
+import { applyBasis, screenTracks, textureCache } from '../public/materials.js';
+import { priority, visualLoader } from '../public/visual-loader.js';
 
 // ---------------------------------------------------------------------------
 // 4. public/dds.js
@@ -87,13 +81,20 @@ test('public/dds: rejects non-buffers, truncated headers, bad pitches, mips & cu
 // ---------------------------------------------------------------------------
 test('public/materials: guards null/truncated textures, applyBasis, and screenTracks NaN/negative dt', async () => {
 
-  // textureCache safely returns null on non-buffer / truncated bytes across every role.
-  let idx = 0;
+  // Every supported texture role must handle each malformed payload.
   const badPayloads = [null, undefined, 'bad', new Uint8Array(0), new Uint8Array(12), new Uint8Array(127)];
-  const cache = textureCache(THREE, async () => badPayloads[idx++ % badPayloads.length], true, 4);
-  for (const role of [false, 'hdEncoded', 'cellORM', 'cellNormal', 'sectorPacked', 'sectorNormal', 'propNormal', 'terrain']) {
-    assert.equal(await cache.texture('k-' + String(role), 0, role), null);
+  const roles = [false, 'encoded', 'actor', 'actorCompressed'];
+  let reads = 0;
+  const cache = textureCache(THREE, async key => {
+    reads++;
+    return badPayloads[Number(key)];
+  });
+  for (const role of roles) {
+    for (const index of badPayloads.keys()) {
+      assert.equal(await cache.texture(String(index), 0, role), null);
+    }
   }
+  assert.equal(reads, roles.length * badPayloads.length);
   cache.dispose();
 
   // applyBasis rejects malformed part/geo/index safely without mutating.
@@ -178,23 +179,12 @@ test('public/visual-loader: enforces concurrency cap of 3, priority queue, and a
   await Promise.allSettled([p2, p3, p5]);
 });
 
-// ---------------------------------------------------------------------------
-// 11. tools/native-artwork.mjs CLI
-// ---------------------------------------------------------------------------
-test('tools/native-artwork CLI: rejects missing/unknown actions, odd args, duplicate & prototype flags', () => {
-  for (const args of [
-    [],
-    ['bogus', '--app', '/tmp'],
-    ['status'],
-    ['status', '--app'],
-    ['status', '--app', '/tmp', '--app', '/tmp'],
-    ['status', '--app', '/tmp', '--from', '/tmp'],
-    ['clear', '--app', '/tmp', '--from', '/tmp'],
-    ['stage', '--app', '/tmp'],
-    ['status', '--__proto__', 'x'],
-    ['status', '--constructor', 'x'],
-  ]) {
-    const res = spawnSync(process.execPath, [nativeArtworkCli, ...args], { encoding: 'utf8', timeout: 5000 });
-    assert.equal(res.status, 1, `Expected exit 1 for ${JSON.stringify(args)}, got ${res.status}`);
+test('public/materials: unsupported texture roles are rejected before reading a resource', async () => {
+  let reads = 0;
+  const cache = textureCache(THREE, async () => { reads++; });
+  for (const role of ['unknown', 'Actor', true, 1]) {
+    assert.equal(await cache.texture('texture/unused.dds', 0, role), null);
   }
+  assert.equal(reads, 0);
+  cache.dispose();
 });

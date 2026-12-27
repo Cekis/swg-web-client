@@ -132,7 +132,7 @@ const TRACKED_FORBIDDEN_RULES = [
   { label: 'ssh-key', re: /(?:^|\/)(?:id_rsa|id_ed25519|id_ecdsa|id_dsa)(?:$|\.(?!pub$).+)/i },
   {
     label: 'secret/local-config',
-    re: /(?:^|\/)(?:game-folders\.json|hd-library\.json|server-address\.json|credentials\.json|secrets\.json|\.netrc|\.npmrc)$/i,
+    re: /(?:^|\/)(?:game-folders\.json|[^/]+-library\.json|server-address\.json|credentials\.json|secrets\.json|\.netrc|\.npmrc)$/i,
   },
 ];
 

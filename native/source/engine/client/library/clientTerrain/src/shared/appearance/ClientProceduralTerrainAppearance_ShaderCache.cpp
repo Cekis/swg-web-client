@@ -100,7 +100,7 @@ using namespace ClientProceduralTerrainAppearanceShaderCacheNamespace;
 //----------------------------------------------------------------------
 
 
-ClientProceduralTerrainAppearance::ShaderCache::ShaderCache (const ShaderGroup& newShaderGroup, FileEdition::Type const edition, bool const preload) :
+ClientProceduralTerrainAppearance::ShaderCache::ShaderCache (const ShaderGroup& newShaderGroup) :
 	shaderGroup (newShaderGroup),
 	cache (0),
 	maxNumberOfChildren (0),
@@ -114,12 +114,9 @@ ClientProceduralTerrainAppearance::ShaderCache::ShaderCache (const ShaderGroup& 
 	hasUnusedNodes (false),
 	m_whiteTexture(TextureList::fetchDefaultWhiteTexture()),
 	m_blackTexture(TextureList::fetchDefaultBlackTexture()),
-	m_fileEdition (edition),
 	m_nextFamily (0),
 	m_nextChild (0)
 {
-	FileEdition::Scope const editionScope (edition);
-
 	maxNumberOfFamilies = shaderGroup.getNumberOfFamilies ();
 	maxNumberOfChildren = 0;
 
@@ -185,8 +182,7 @@ ClientProceduralTerrainAppearance::ShaderCache::ShaderCache (const ShaderGroup& 
 
 	//-- preload shaders
 	// @todo avoid loading textures for entire planet up front
-	if (preload)
-		preloadShaders ();
+	preloadShaders ();
 }
 
 //-------------------------------------------------------------------
@@ -330,18 +326,6 @@ void ClientProceduralTerrainAppearance::ShaderCache::preloadShaders ()
 
 //-------------------------------------------------------------------
 
-bool ClientProceduralTerrainAppearance::ShaderCache::isReady (ShaderGroup const & shaderGroup)
-{
-	for (int i = 0; i < shaderGroup.getNumberOfFamilies (); ++i)
-		for (int j = 0; j < shaderGroup.getNumberOfChildren (i); ++j)
-			if (!FileEdition::isReady (FileName (FileName::P_shader, shaderGroup.getChild (i, j).shaderTemplateName)))
-				return false;
-
-	return true;
-}
-
-//-------------------------------------------------------------------
-
 // Loads one more material. False: all of them are there.
 bool ClientProceduralTerrainAppearance::ShaderCache::loadNext ()
 {
@@ -366,7 +350,6 @@ void ClientProceduralTerrainAppearance::ShaderCache::loadMaterial (int const i, 
 	if (c.diffuseTexture)
 		return;
 
-	FileEdition::Scope const editionScope (m_fileEdition);
 
 	ShaderGroup::FamilyChildData fcd = shaderGroup.getChild (i, j);
 
@@ -389,75 +372,6 @@ void ClientProceduralTerrainAppearance::ShaderCache::loadMaterial (int const i, 
 			c.normalTexture = m_defaultNormal;
 		c.normalTexture->fetch();
 	}
-}
-
-//-------------------------------------------------------------------
-
-// The place of a material in the shader group is the same in both caches.
-void ClientProceduralTerrainAppearance::ShaderCache::findCounterpart (ShaderCache const & other, StaticShader const * const otherShader, Texture const * const otherDiffuse, StaticShader const *& shader, Texture const *& diffuse, Texture const *& normal) const
-{
-	if (otherShader)
-		for (int i = 0; i < shaderGroup.getNumberOfFamilies (); ++i)
-			for (int j = 0; j < shaderGroup.getNumberOfChildren (i); ++j)
-				if (other.cache [i][j].shader == otherShader && other.cache [i][j].diffuseTexture == otherDiffuse)
-				{
-					shader = cache [i][j].shader;
-					diffuse = cache [i][j].diffuseTexture;
-					normal = cache [i][j].normalTexture;
-					return;
-				}
-
-	// a tile without a material
-	shader = 0;
-	diffuse = m_defaultTexture;
-	normal = ClientProceduralTerrainAppearance::getDot3Terrain () ? m_defaultNormal : 0;
-}
-
-//-------------------------------------------------------------------
-
-Texture const * ClientProceduralTerrainAppearance::ShaderCache::findMask (ShaderCache const & other, Texture const * const otherMask) const
-{
-	Shader const * const theirs [] = {other.blendingOneQuarterShader, other.blendingOneHalfShader, other.blendingThreeQuarterShader};
-	Shader const * const ours [] = {blendingOneQuarterShader, blendingOneHalfShader, blendingThreeQuarterShader};
-
-	for (int i = 0; i < 3; ++i)
-	{
-		Texture const * mask = 0;
-		if (safe_cast<StaticShader const *> (theirs [i])->getTexture (TAG (M,A,I,N), mask) && mask == otherMask)
-		{
-			IGNORE_RETURN (safe_cast<StaticShader const *> (ours [i])->getTexture (TAG (M,A,I,N), mask));
-			return mask;
-		}
-	}
-
-	return otherMask; // none
-}
-
-//-------------------------------------------------------------------
-
-// Makes the counterpart of one more blended material of the other cache. False: every one has one.
-bool ClientProceduralTerrainAppearance::ShaderCache::pairNext (ShaderCache const & other, ShaderPairs & pairs) const
-{
-	for (int i = 0; i < other.nodeList.getNumberOfElements (); ++i)
-	{
-		BlendedShaderCacheNode const & node = other.nodeList [i];
-		if (pairs.find (node.shader) != pairs.end ())
-			continue;
-
-		FileEdition::Scope const editionScope (m_fileEdition);
-
-		ShaderData shaderData;
-		shaderData.numberOfTextures = node.numberOfTextures;
-		for (int j = 0; j < node.numberOfTextures; ++j)
-		{
-			findCounterpart (other, node.inputs [j], node.textures [j], shaderData.inputShaders [j], shaderData.textures [j], shaderData.normals [j]);
-			shaderData.alphas [j] = findMask (other, node.alphas [j]);
-		}
-		pairs [node.shader] = createBlendedShader (shaderData);
-		return true;
-	}
-
-	return false;
 }
 
 //-------------------------------------------------------------------
@@ -607,19 +521,6 @@ void ClientProceduralTerrainAppearance::ShaderCache::destroyShader (const Shader
 		}
 	}
 
-	nodeListLock.leave ();
-}
-
-//-------------------------------------------------------------------
-
-/**
- * The ground threads make and set up a shader entirely under nodeListLock (createBlendedShader). They take the lock of the
- * list of all shaders inside it, and so does this: always in this order.
- */
-void ClientProceduralTerrainAppearance::ShaderCache::updateAllShaders () const
-{
-	nodeListLock.enter ();
-		StaticShader::updateAll ();
 	nodeListLock.leave ();
 }
 

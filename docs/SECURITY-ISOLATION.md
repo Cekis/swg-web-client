@@ -1,12 +1,6 @@
 # Security & Isolation Reference
 
-This reference summarizes every verified security and isolation guarantee enforced by
-`Akilleez-QA/swg-web-client` across the local HTTP gateway, the `/native/` WebAssembly client
-route, the `/udp` WebSocket-to-UDP bridge, archive/config loading, and
-repository push tooling.
-
-The gateway is a **local, loopback-only host** — never an internet-facing web server or an open
-UDP proxy. Every boundary below fails closed.
+This guide describes how the Cekis client limits access to game files, browser routes and UDP traffic. The local gateway binds to loopback. Keep it local. The optional fork publishing tools have separate checks described below.
 
 Companion documents:
 - [NATIVE.md](NATIVE.md) — `/native/` route setup, boot sequence, and archive protocol overview.
@@ -117,9 +111,7 @@ Additional legacy API guards in `server.js` and `lib/destination.js`:
 
 ## 3. Path & Asset Isolation (`OWN` Anti-Shadowing)
 
-No client-supplied filesystem path is ever opened. Everything served under `/native/` comes from
-either built-in repository assets (`public/native/`), the operator's `SWG_NATIVE_APP` directory,
-or the installation currently selected by `GameFiles`.
+The gateway maps `/native/` routes to built-in assets, the operator’s `SWG_NATIVE_APP` directory or the installation selected through `GameFiles`. Requests address startup configs by their snapshot name at `/native/cfg/<name>` and game data by opaque ID at `/native/archive/<id>`. Neither route accepts a filesystem path. The two license and notice routes can fall back to files in the repository root.
 
 ### `OWN` built-in route map (`lib/native-app.js`)
 
@@ -159,7 +151,7 @@ inside `nativeRoute()` and never falls through to legacy routes such as `/api/ta
 
 ## 4. Symlink, `O_NOFOLLOW` & Identity-Stamp TOCTOU Protection
 
-Every file identity check computes a `bigint` stamp after asserting `stat.isFile()`:
+The gateway builds each archive identity stamp from five `bigint` fields after checking that it has a regular file.
 
 ```js
 const identity = stat => {
@@ -170,29 +162,36 @@ const identity = stat => {
 
 | Path / Helper | Module | Protection |
 | --- | --- | --- |
-| `readHead(path, stamp, bytes, offset)` | `lib/native-app.js` | Sync admission for `indices.json`, archive heads, index blocks, and loose files: `lstatSync` == stamp → `openSync(O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK)` → `fstatSync` == stamp → read loop (`got > 0`) → `fstatSync` == stamp **and** `lstatSync` == stamp → `closeSync` in `finally`. |
-| `readAt({ path, stamp }, offset, bytes)` | `lib/native-app.js` | Async reads for cfgs: `lstat` == stamp → `open(O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK)` → `file.stat()` == stamp → read loop (`bytesRead > 0`) → `file.stat()` == stamp **and** `lstat` == stamp → `file.close()` in `finally`. `/native/archive/<id>` chunks use `createArchiveHandlePool({ openFn: open, lstatFn: lstat, verifyPathOnRead: true }).readAt()` from `lib/native-archive-handles.js` with `nlink === 1n`, pre/post identity verification, and catalog-swap/shutdown cleanup. |
+| `readHead()` and `readPinnedSync()` | `lib/native-app.js` | The gateway opens the sidecar, archive heads and index blocks with `O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK` where supported. It checks the open descriptor against the expected stamp before and after reading, rechecks the path afterward and closes the descriptor in `finally`. |
+| `playerSettings()` and `playerArchives()` | `lib/player-archives.js` | Source resolves flat names case-insensitively, follows local links and reads regular files. The reader checks the open inode, then rechecks size and modification time after reading. |
+| `createArchiveHandlePool().readAt()` | `lib/native-archive-handles.js` | For `/native/archive/<id>` the gateway sets `verifyPathOnRead: true` and `allowLinks: followGame`. The pool checks the open handle and path before and after each range read. Historical requires `nlink === 1n`. Source allows hard links. Catalog replacement and shutdown release pooled handles. |
 | `readConfinedFile(baseDir, relPath)` | `lib/native-app.js`, `server.js` | Async static asset loader for `public/` (`/native/`, `OWN`, and legacy static routes) and `node_modules/three/build/`: `realpath(baseDir)` → `resolve()`/`relative()` boundary check → `lstat(..., { bigint: true })` asserting `isFile()` → `realpath(target) === target` inside `base` → `open(O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK)` → pre-/post-read `file.stat({ bigint: true })` 5-tuple identity check → `file.close()` in `finally` (`nativeRoute` returns `404 { error: 'missing' }` on failure). |
 | `app.has(name)` streaming | `lib/native-app.js` | `lstat` regular-file check, `open(O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK)` verifying `identity(handle.stat()) === identity(info)` (else `409 { error: 'changed' }`; `404 { error: 'missing' }` if `lstat`/`open` throws), early exit if `res.destroyed \|\| res.headersSent \|\| res.writableEnded`, `0`-byte short-circuit via `res.end()`, otherwise `handle.createReadStream({ start: 0, end: size - 1, autoClose: true })` cleaned up via `res.once('close', closeStream)` and `pipeline(stream, res, ...)` (destroying both stream and `res` on error or client abort). |
-| `realpathSync.native(path) === path` | `lib/native-app.js` | Enforced on `indices.json`, every pinned archive in `buildCatalog()`, and the selected folder inside `readLaunch()`. |
-| `loadPins()` | `lib/native-app.js` | Requires regular file, `0 < size <= 524288` (512 KiB), and matching `realpathSync.native`. Rejects live/dangling symlinks, directories, empty files, oversized files, and FIFOs without blocking. Missing `indices.json` disables archives (`503 { error: 'noCatalog' }`); invalid or symlinked `indices.json` throws at startup. |
-| Post-read selection check | `lib/native-app.js` | `readLaunch()` re-checks `chosen === await selection()` and canonical folder path; `/native/archive/<id>` re-checks `chosen === current` before emitting `206`. |
+| `addArchiveRow()` | `lib/native-app.js` | The gateway validates each canonical archive path and its size. Historical opens pinned filenames in the selected folder. Source uses the resolved path of each eligible named file. |
+| `loadPins()` | `lib/native-app.js` | `indices.json` must be a regular, singly linked file with a matching canonical path and `0 < size <= 524288` (512 KiB). An invalid sidecar stops startup. Source can start without a sidecar. In Historical, a manifest request without pins returns `503 { error: 'noCatalog' }`. |
+| Post-read selection check | `lib/native-app.js` | `readLaunch()` rechecks the selection, canonical folder and login target. A range read checks that a folder remains selected. Switching folders can leave the earlier ID valid for the same file version. |
 | `directory()` / `coverageCLI()` | `lib/native-coverage.js` | Optional `--native-coverage` diagnostic opens verified records with `O_RDONLY \| O_NOFOLLOW`, checks the 5-tuple `fstatSync` stamp before and after reading directories, validates the CLI watch list with `lstatSync` (`isFile()`, `<= 256 KiB`), and parses manifest/watch-list JSON via `parseUniqueJson()`. |
 
-On any mismatch — in-place same-size overwrite, unlink + symlink swap, truncation, deletion, or
-directory replacement — the read aborts in `finally` (closing the handle), returns `409` with zero
-partial bytes, and leaves sibling archives intact.
+If an archive’s identity changes during a range read, the gateway sends `409` with an empty body and retires the affected handle. Clearing the game folder also stops range reads.
+
+### Classic startup files and browser profiles
+
+The local gateway uses `source`. The pinned stock setup uses `historical`. Each launch has a separate `profileNamespace` for its edition and resolved folder. The prefix is `swg-v1-source-` or `swg-v1-historical-`, followed by the first 12 lowercase hex digits of the SHA-256 hash of the resolved path. [boot.mjs](../public/native/boot.mjs) checks this prefix against the edition before mounting files.
+
+- The browser writes the current snapshot to `/swg/` and passes those inputs to `SWGUSERFS.attach` with `ignoreRootConfigs: true`. Restoring a saved profile or receiving changes from another tab cannot replace root `.cfg` or `.inc` files. Profile imports can include `local_machine_options.iff` and its backup.
+- With IDBFS and symlink support, the browser mounts `/profile-<profileNamespace>` and points `/profile` at it. Where symlinks are unavailable it mounts IDBFS directly at `/profile`.
+- Source starts at `client.cfg` and follows the selected client’s own local `.cfg` and `.inc` includes. [playerSettings()](../lib/player-archives.js) takes up to 32 files of at most 1 MiB each. It normalizes the virtual names to lowercase, rejects paths and `..`, and reserves `historical.cfg`, `display_fit.cfg` and `start_page_sign_in.cfg` for generated settings. The command line is `["--"]`. A selected login target can add `login.cfg` in memory.
+- Choose a trusted installation with the patches supplied locally for your server. Source follows filesystem links in that installation. A link can point outside the selected directory even when a configuration names a flat file. The gateway sends individual game files to the local browser by opaque ID and provides no directory browsing endpoint under `/native/`.
 
 ### Historical config stripping (`lib/native-historical.js`)
 
-In `historical` edition, the settings files that a player added are never served
-directly. `historicalFiles()` synthesizes `historical.cfg` from pinned `stock` mounts plus
-strictly validated display overrides, and strips from stock cfgs:
-- Mount/path keys: `searchPath`, `searchTree`, `searchTOC`, `searchAbsolute`, `searchCache`, `maxSearchPriority`.
-- Sections of added graphics programs (`public/native/stock.mjs`).
-- Filesystem paths: drive letters (`C:`), leading slashes (`/` or `\`), parent segments (`..`).
-- Keys that the original game does not have: `sceneGrade`, `sceneContact`, `shadowMapTier`, `cloudHorizon`, and `[ClientAudio]` `host`/`dll`/`uploadBudget`.
-- Parser escape hatches: dot-directives (except allow-listed stock `.include` lines in `client.cfg`), unquoted chained `&` assignments, and NUL bytes (`\0`).
+Historical inspects the six stock names (`client.cfg`, `login.cfg`, `live.cfg`, `preload.cfg`, `options.cfg` and `user.cfg`) plus `custom.cfg` without following further includes. It serves filtered stock files and, when needed, generates `historical.cfg`. The command line adds `@historical.cfg` only when that generated file exists. The gateway never serves `custom.cfg` directly in Historical.
+
+[historicalFiles()](../lib/native-historical.js) derives mounts from active `stock` pins. Numbered retail TOCs identify their SKU. For other active archives it checks matching declarations in `client.cfg`, `live.cfg` or `custom.cfg`. Missing or conflicting SKU mappings stop the launch.
+
+A valid `custom.cfg` can contribute `screenWidth`, `screenHeight`, `windowed` and `useHardwareMouseCursor` under `[ClientGraphics]`, plus `uiScalingFactor` under `[ClientUserInterface]`. Duplicate or unsupported settings invalidate the display overrides. Any `[SharedFile]` lines must agree with the generated mount list.
+
+[stock.mjs](../public/native/stock.mjs) filters stock configs and Historical profile restores. It removes unsupported sections, mount and search directives, absolute and parent paths, unquoted chained assignments and NUL-containing lines. In `client.cfg` it permits includes of the other five stock files. It retains valid display settings unless the generated file overrides them.
 
 ---
 
@@ -200,23 +199,39 @@ strictly validated display overrides, and strips from stock cfgs:
 
 ### `parsePins(text)` & `buildCatalog()` (`lib/native-app.js`)
 
+With `followGame: true`, the gateway follows the selected client’s `[SharedFile]` mounts and uses any pins for comparison. The local client determines its own server archive names. The gateway accepts flat `.tre` and `.toc` names that satisfy the syntax and size limits below. A mounted table also supplies its member archive names. The last `maxSearchPriority` in textual include order applies (default 20). Source checks the whole TOC and the 36-byte header of each TRE.
+
+For a catalog built directly from pins, Historical uses `stock` rows only and Source accepts `stock` and `source` rows. These are pin classifications. The [optional generator](TOOLS-CLI-REFERENCE.md#toolsgenerate-native-pinsmjs) examines a smaller set of included configuration files than a normal launch.
+
+The following limits apply to the pin list and archive rows. [Loose resources](#loose-game-resources) have their own bounds.
+
 | Field / Limit | Constraint |
 | --- | --- |
 | Array length | `1..512` rows (non-empty array; JSON syntax errors throw). |
 | `name` | Unique lowercase string matching `/^[a-z0-9_][a-z0-9_.-]{0,90}\.(tre\|toc)$/`, no `..`. |
-| `role` | Strictly one of `'stock'`, `'source'`, `'hd'`; only `stock` and `source` rows are used. |
+| `role` | Either `'stock'` or `'source'`. |
 | `priority` | `null` or integer `0..99`. |
 | `bytes` | Integer `36..2147483647` (`INT_MAX`). |
 | `head` | Integer `1..min(bytes, 16777216)` (`MAX_HEAD` = 16 MiB). |
 | `sha256` | Lowercase 64-hex string covering the first `head` bytes. |
 | `indexHash` | Optional (`null` / omitted) or lowercase 64-hex string; requires `head >= 32`, `offset + size <= bytes`, and `size <= 8388608` (`MAX_INDEX` = 8 MiB). |
-| Manifest projection | Exposes only `{ name, id, bytes, priority }` (plus optional `sha256` from validated `fileSha256`) with opaque 32-hex IDs (HMAC-SHA256 of `(swg-archive-id-v1, realPath, size, mtimeNs)` keyed by mode-`0600` `SWG_NATIVE_ID_KEY` / `runtime/native-archive-id.key`, with per-process `randomBytes(16)` fallback; retired catalog LRU cap `RETIRED_MAX = 16384`); extra pin fields and host paths never leak. |
+| `fileSha256` | Optional 64-character lowercase hex whole-file digest. When `head === bytes` it must equal `sha256`. |
+| Manifest projection | Each archive row exposes `{ name, id, bytes, priority }` plus optional `sha256` from validated `fileSha256`. Host paths and other pin fields stay on the gateway. |
+| Opaque IDs | The gateway derives 32 lowercase hex digits from HMAC-SHA256 of `(swg-archive-id-v1, realPath, size, mtimeNs)` using the local key at `SWG_NATIVE_ID_KEY` (default `runtime/native-archive-id.key`, created with mode `0600`). The fallback is per-process `randomBytes(16)`. The retired ID cache holds at most `RETIRED_MAX = 16384` entries. |
+
+### Loose game resources
+
+For a local Source launch, [looseFiles()](../lib/player-archives.js) scans the selected client folder first. It then scans relative `searchPath` folders in descending priority. A search folder must have priority at least as high as every active archive and no higher than `maxSearchPriority`. The first match for a virtual name wins. Loose files take precedence over entries with the same name in archives.
+
+- The fixed loose resource at the virtual root is `defaultLights.iff`, exactly 24 bytes. Other loose resources must have a subfolder and a game extension accepted by `LOOSE_NAME`, such as `.dds`, `.msh` or `.stf`. The virtual paths use lowercase names and forward slashes. Paths containing `..` or 260 or more characters are excluded.
+- Discovery skips `profiles/` and `screenshots/` at each scan root. It limits traversal to 16 levels and 200,000 entries. Each registered file must be a regular file with size 1 to 2,147,483,647 bytes.
+- The manifest lists up to 3,584 loose entries as `playerFiles`, separate from its 512 archive slots. Each carries `{name,id,bytes}`. Read it through the same opaque-ID range route as an archive. The gateway can report additional distinct names in `looseMore`. The pinned Historical setup omits `playerFiles`.
 
 ### Range, header & diagnostic bounds
 
 - **Archive protocol header:** `GET /native/archive/manifest` and `GET /native/archive/<id>` require exact untrimmed `X-SWG-Archive: range-v1` (else empty `403 application/octet-stream`).
 - **Archive `Range`:** `/native/archive/manifest` rejects any `Range` with `416`. `/native/archive/<id>` requires one explicit closed range `bytes=a-b` (`/^bytes=(\d{1,10})-(\d{1,10})$/`) with `a <= b < length` and `b - a < MAX_RANGE` (`524288` B / 512 KiB); otherwise returns `416` with `Content-Range: bytes */<length>`.
-- **Config files (`cfg/`):** `MAX_CFG = 1048576` B (1 MiB) — larger files are excluded from `config.json`, `args`, and return `404`. `parseRange(header, length)` requires `Number.isSafeInteger(length) && length >= 0` (returning `null` → `416` for negative, fractional, `NaN`, or unsafe lengths) and supports `bytes=a-b`, `bytes=a-`, and `bytes=-n` (clamping end to EOF; rejecting multi-ranges, `bytes=-0`, `bytes=-`, reversed, or >15-digit bounds with `416`).
+- The gateway skips input configs larger than `MAX_CFG = 1048576` B (1 MiB). A name absent from the launch snapshot returns `404` on `/native/cfg/<name>`. `parseRange(header, length)` requires `Number.isSafeInteger(length) && length >= 0` (returning `null` → `416` for negative, fractional, `NaN`, or unsafe lengths) and supports `bytes=a-b`, `bytes=a-`, and `bytes=-n` (clamping end to EOF; rejecting multi-ranges, `bytes=-0`, `bytes=-`, reversed, or >15-digit bounds with `416`).
 - **Launch snapshot (`X-SWG-Boot`):** Mismatched or stale `X-SWG-Boot` returns `409` on `/native/cfg/<name>`, and `/native/archive/manifest`.
 - **DNS resolver (`GET /native/resolve`):** accepts a single non-numeric DNS `name` (`<= 253` chars), enforces a `3 s` timeout, returns at most `8` IPv4 answers filtered through `effectiveRelayAllow`, and rate-limits to a `20`-request burst refilled every `500 ms` with at most `2` concurrent lookups (`429 { error: 'busy' }`).
 - **Optional coverage (`lib/native-coverage.js`):** `--native-coverage` accepts `1..512` distinct lowercase virtual keys (no `..`), caps recorded ranges at `65536`, prints aggregate status to `stderr` only on `SIGINT`/`SIGTERM`, and exposes no HTTP endpoint, paths, IDs, or payloads.
@@ -274,8 +289,7 @@ refuses to act as an open proxy.
 
 ## 8. Upstream Push Safety (`origin=no_push`) & Tracked-File Hygiene
 
-The upstream remote (`origin`) is strictly read-only: its push URL must remain locked to the
-literal `no_push`, while all development pushes target `fork` (`Akilleez-QA/swg-web-client`).
+The optional fork publishing tools expect `origin` to have push URL `no_push` and `fork` to target the repository configured in `tools/flywheel-remotes.mjs`. This convention belongs to those tools. A normal Cekis checkout can build, run and test Classic with its existing remotes.
 
 | Tool | Enforcement |
 | --- | --- |

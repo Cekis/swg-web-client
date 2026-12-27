@@ -253,21 +253,21 @@ const FIXTURE_FOOTSTEP_MAP = Object.freeze({
 });
 
 
-const FIXTURE_HD_CONFIG = Object.freeze({
+const SOURCE_CONFIG = Object.freeze({
   ready: true,
   bootId: '0123456789abcdef0123456789abcdef',
   edition: 'source',
-  profileNamespace: 'swg-v1-hd-0123456789ab',
+  profileNamespace: 'swg-v1-source-0123456789ab',
   entry: 'SwgClient.mjs',
   present: 'canvas',
   udp: 'ws://127.0.0.1:0',
   archives: true,
-  cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
+  cfgs: ['client.cfg', 'custom.cfg', 'options.cfg'],
   args: ['--'],
 });
 
 const FIXTURE_DRAW_CONFIG = Object.freeze({
-  ...FIXTURE_HD_CONFIG,
+  ...SOURCE_CONFIG,
   present: 'draw',
 });
 
@@ -352,7 +352,7 @@ function createSharedScratch() {
     shotBytes[i] = (i * 7 + 3) & 0xff;
   }
   const stagingBuffer = new Uint8Array(512);
-  const stockBytes = new TextEncoder().encode('[ClientGame]\nsafe=1\n[NextGen]\nenabled=1\n');
+  const stockBytes = new TextEncoder().encode('[ClientGame]\nsafe=1\n[UnknownGroup]\nenabled=1\n');
   const sampleObjects = [
     {
       id: 1,
@@ -418,15 +418,15 @@ function exerciseAllModulesSync(mods, scratch, iteration, { rejectHaptic = false
   // 2. boot.mjs (pure helpers; never calls boot() or mutates globalThis.__swgBootTelemetry)
   const mockMod = makeMockArchiveModule(scratch.stagingBuffer);
   assert.equal(mods.boot.hasArchiveExports(mockMod), true);
-  const optCanvas = mods.boot.displayOptions(FIXTURE_HD_CONFIG, { id: 'c' }, { id: 'd' });
+  const optCanvas = mods.boot.displayOptions(SOURCE_CONFIG, { id: 'c' }, { id: 'd' });
   const optDraw = mods.boot.displayOptions(FIXTURE_DRAW_CONFIG, { id: 'c' }, { id: 'd' });
   assert.equal(optCanvas.SWG_CANVAS, '#canvas');
   assert.equal(optDraw.SWG_CANVAS, '#canvas');
-  mods.boot.checkLaunch(FIXTURE_HD_CONFIG);
-  assert.equal(mods.boot.sameLaunch(FIXTURE_HD_CONFIG, { ...FIXTURE_HD_CONFIG }), true);
+  mods.boot.checkLaunch(SOURCE_CONFIG);
+  assert.equal(mods.boot.sameLaunch(SOURCE_CONFIG, { ...SOURCE_CONFIG }), true);
   let tick = 10;
   const telemetry = mods.boot.createBootTelemetry(() => (tick += 2.5));
-  telemetry.setConfig(FIXTURE_HD_CONFIG);
+  telemetry.setConfig(SOURCE_CONFIG);
   telemetry.setProfileMode('userfs+idbfs');
   const mounts = mods.boot.bindArchives(mockMod, FIXTURE_CATALOG, (info) => {
     telemetry.setMemory64(info.memory64);
@@ -572,20 +572,21 @@ function exerciseAllModulesSync(mods, scratch, iteration, { rejectHaptic = false
   checksum += 2;
 
   // 11. profile-import.mjs (pure path validation + dry-run planner)
-  const profOk = mods.profileImport.normalizeProfilePath('options.cfg');
+  const profOk = mods.profileImport.normalizeProfilePath('local_machine_options.iff');
   const profBad = mods.profileImport.normalizeProfilePath('../client.cfg');
   assert.equal(profOk.ok, true);
   assert.equal(profBad.ok, false);
   const profPlan = mods.profileImport.planProfileImport([
+    { path: 'local_machine_options.iff', size: 12, lastModified: 1000 },
     { path: 'options.cfg', size: 12, lastModified: 1000 },
     { path: 'client.cfg', size: 12, lastModified: 1000 },
   ]);
-  assert.equal(profPlan.toImport.length, 1);
-  assert.equal(profPlan.rejected.length, 1);
+  assert.deepEqual(profPlan.toImport.map(row => row.relativePath), ['local_machine_options.iff']);
+  assert.equal(profPlan.rejected.length, 2);
   checksum += profPlan.toImport.length;
 
   // 12. stock.mjs (pure config filter + restore mapper)
-  const stockClean = mods.stock.filterStockConfig('options.cfg', '[ClientGame]\nsafe=1\n[NextGen]\nenabled=1\n');
+  const stockClean = mods.stock.filterStockConfig('options.cfg', '[ClientGame]\nsafe=1\n[UnknownGroup]\nenabled=1\n');
   assert.equal(stockClean.includes('safe=1'), true);
   assert.equal(stockClean.includes('enabled=1'), false);
   const stockMapped = mods.stock.mapStockRestore('OPTIONS.CFG', scratch.stockBytes);
@@ -672,7 +673,7 @@ test('in-process cold import and repeated exercise cycles cause zero prototype o
         async flush() {},
       },
     },
-    FIXTURE_HD_CONFIG,
+    SOURCE_CONFIG,
     {},
   );
   assert.equal(profile.mode, 'userfs');
@@ -717,7 +718,7 @@ test('repeated async and rejection-prone cycles emit zero unhandledRejection or 
             },
           },
         },
-        FIXTURE_HD_CONFIG,
+        SOURCE_CONFIG,
         {},
       );
       // Suppress console.warn noise only inside the flush call if desired? Keep global clean.

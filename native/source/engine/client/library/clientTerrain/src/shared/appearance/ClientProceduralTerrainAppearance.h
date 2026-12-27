@@ -10,7 +10,6 @@
 
 //-------------------------------------------------------------------
 
-#include "sharedFile/FileEdition.h"
 #include "clientTerrain/ClientRadialFloraManager.h"
 #include "sharedMath/Transform.h"
 #include "sharedMath/Volume.h"
@@ -257,7 +256,6 @@ private:
 
 	//-- flora and water managers
 	FloraManagerList* const          m_floraManagerList;
-	void                             buildUnderstory ();
 	void                             getGroundCoverTile (float & size, float & border) const;
 
 	ClientDynamicRadialFloraManager* m_dynamicNearFloraManager;
@@ -266,12 +264,6 @@ private:
 	WaterManagerList*                m_waterManagerList;
 	ClientLocalWaterManager*         m_localWaterManager;
 	ShaderCache*                     m_shaderCache;
-	bool                             holdRequestThread ();
-	void                             releaseRequestThread ();
-	void                             exchangeChunks (int left);
-
-	ShaderCache*                     m_nextShaderCache;  // the other edition, while it is loaded
-	std::map<const Shader*, const Shader*> m_nextShaderPairs;
 
 	//-- level of detail
 	LevelOfDetail*                   m_levelOfDetail;
@@ -294,8 +286,6 @@ private:
 	ThreadHandle                     m_requestThread;
 	RequestThreadMode                m_requestThreadMode;
 	bool                             m_quitRequestThread;
-	bool                             m_holdRequestThread;  // no new chunk is begun, while the ground changes its edition
-	bool                             m_exchangeBegun;      // some chunks have the other edition's materials
 	ChunkRequestInfoMap* const            m_pendingChunkRequestInfoMap;
 	ChunkRequestInfoList* const           m_completedChunkRequestInfoList;
 	bool                             m_lockTerrainLevelOfDetail;
@@ -481,14 +471,6 @@ public:
 	void                 setChunkLotShader (int chunkX, int chunkZ, const Shader* lotShader) const;
 	void                 clearLotShaders ();
 
-	// One small piece of work towards showing the ground and its plants in this edition; everything
-	// that is on screen stays as it is until its new materials are complete. False: nothing to do now,
-	// either because all is done or because files are missing.
-	// covered: nothing is drawn meanwhile, so the chunks may change some at a time
-	bool                 changeEditionNext (FileEdition::Type edition, bool covered = false);
-	void                 finishEditionExchange (FileEdition::Type edition); // the rest at once, whatever the ground is doing
-	bool                 hasEdition (FileEdition::Type edition) const;
-	void                 updateAllShaders () const; // StaticShader::updateAll, while no ground thread sets up a shader
 	void                 plantAgain (); // the settings of the plants have changed
 	bool                 isRebuilding () const { return m_lockTerrainLevelOfDetail || !m_invalidateRegionList->empty (); }
 

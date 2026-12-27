@@ -18,7 +18,6 @@
 #include "clientUserInterface/CuiLayerRenderer.h"
 #include "clientUserInterface/CuiManager.h"
 #include "CuiFontSheet.h"
-#include "CuiPictureSizes.h"
 #include "sharedDebug/DebugFlags.h"
 #include "sharedFile/TreeFile.h"
 #include "sharedFoundation/ConfigFile.h"
@@ -86,36 +85,6 @@ namespace
 		return texture;
 	}
 
-	// The original size of a picture we ship larger. While the list is not there (no pack of ours, or not yet) every picture
-	// keeps the size of its texture.
-	void useOriginalSize (const Texture & texture, UISize & size)
-	{
-		static CuiPictureSizes s_pictureSizes;
-		static char const * const s_fileName = "ui/akhd_picture_sizes.txt";
-
-		if (s_pictureSizes.isEmpty () && TreeFile::exists (s_fileName))
-		{
-			AbstractFile * const file = TreeFile::open (s_fileName, AbstractFile::PriorityData, true);
-			if (file)
-			{
-				int const length = file->length ();
-				unsigned char * const data = file->readEntireFileAndClose ();
-				delete file;
-				if (data)
-					IGNORE_RETURN (s_pictureSizes.read (reinterpret_cast<char const *>(data), length));
-				delete [] data;
-			}
-		}
-
-		long width  = size.x;
-		long height = size.y;
-		if (s_pictureSizes.apply (texture.getName (), width, height) > 1)
-		{
-			size.x = width;
-			size.y = height;
-		}
-	}
-
 	inline const StaticShader * loadUIShader (const std::string & shaderName, const std::string & textureName, UISize & size)
 	{
 		std::string fname;
@@ -164,31 +133,6 @@ namespace
 			size.y = texture->getHeight ();			
 			if (sharpSize.x > 0)
 				size = sharpSize;
-			else
-				useOriginalSize (*texture, size);
-			// Loading-page source rectangles and slice widths are in the original
-			// atlas's pixels. Keep the replacement texture at full resolution.
-			if (textureName.compare(0, 16, "texture/loading/") == 0)
-			{
-				int const logicalEdge = ConfigFile::getKeyInt("ClientUserInterface/LoadingAtlas4x", textureName.c_str(), 0);
-				int const physicalWidth = size.x;
-				int const physicalHeight = size.y;
-				if ((logicalEdge == 256 || logicalEdge == 512) &&
-					physicalWidth == logicalEdge * 4 && physicalHeight == logicalEdge * 4)
-				{
-					size.x = logicalEdge;
-					size.y = logicalEdge;
-				}
-
-				if (ConfigFile::getKeyBool("ClientUserInterface", "traceLoadingAtlas", false))
-				{
-					if (FILE * const out = std::fopen("loading-atlas.tsv", "ab"))
-					{
-						std::fprintf(out, "%s\t%d\t%d\t%d\t%d\n", textureName.c_str(), physicalWidth, physicalHeight, static_cast<int>(size.x), static_cast<int>(size.y));
-						std::fclose(out);
-					}
-				}
-			}
 			texture->release();
 		}
 		else

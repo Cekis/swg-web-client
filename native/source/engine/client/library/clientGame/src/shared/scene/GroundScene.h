@@ -16,7 +16,6 @@
 
 //-------------------------------------------------------------------
 
-namespace AkhdMirrorCamera { class View; }
 class CellProperty;
 class ClientObject;
 class ClientPathObject;
@@ -96,7 +95,6 @@ private:
 	Vector2d*               m_lastYawPitchMod;
 
 	//-- cameras
-	AkhdMirrorCamera::View *m_waterMirrorCamera;
 	CockpitCamera *         m_cockpitCamera;
 	ShipTurretCamera *      m_shipTurretCamera;
 	FreeChaseCamera*        m_freeChaseCamera;

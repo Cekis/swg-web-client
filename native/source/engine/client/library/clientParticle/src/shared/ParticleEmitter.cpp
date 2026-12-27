@@ -61,9 +61,6 @@
 #include <vector>
 #include <limits>
 
-// The renderer's second form of the particle programs: 0 off, + 1 mixes two pictures of a sheet, + 2 fades at surfaces.
-extern "C" void SetParticleFormV1(int form) __attribute__((weak));
-
 // ============================================================================
 //
 // ParticleEmitterNamespace
@@ -149,70 +146,6 @@ namespace ParticleEmitterNamespace
 					std::swap(entries[i], entries[j]);
 	}
 	// R5-EFFECTS-10 end
-
-	// R5-EFFECTS-15 begin
-	// [ClientParticle] mixedSoftParticles, default off, HD files only. Position, colour and picture of every corner stay as they are; a
-	// second set of picture coordinates tells the renderer the neighbouring picture of the sheet, its share, and how deep the particle
-	// fades where it cuts through the ground, a wall or water. One draw as before.
-
-	bool getMixedSoftParticles(ParticleEffectAppearance const & particleEffectAppearance)
-	{
-		static bool const & enabled = SwgLive::keep("mixedSoftParticles", ConfigFile::getKeyBool("ClientParticle", "mixedSoftParticles", false));
-
-		if (!enabled || (SetParticleFormV1 == NULL))
-			return false;
-
-		ParticleEffectAppearanceTemplate const * const appearanceTemplate = safe_cast<ParticleEffectAppearanceTemplate const *>(particleEffectAppearance.getAppearanceTemplate());
-
-		return (appearanceTemplate != NULL) && (appearanceTemplate->getFileEdition() == FileEdition::Hd);
-	}
-
-	// Particles that fill much of the view are not mixed: 1 up to 0.23 of the height of the picture (500 pixels of 2160), 0 from 0.32 (700).
-
-	float getSmallness(Camera const * const camera, Vector const & position_w, float const halfSize)
-	{
-		if (camera == NULL)
-			return 1.0f;
-
-		float const seen = halfSize / std::max(0.01f, static_cast<float>(tan(0.5f * camera->getVerticalFieldOfView())) * camera->getPosition_w().magnitudeBetween(position_w));
-
-		return clamp(0.0f, (0.32f - seen) / 0.09f, 1.0f);
-	}
-
-	float getLargest(WaveForm const & waveForm)
-	{
-		float result = 0.0f;
-
-		for (WaveForm::ControlPointList::const_iterator i = waveForm.getIteratorBegin(); i != waveForm.getIteratorEnd(); ++i)
-			result = std::max(result, std::max(static_cast<float>(fabs(i->getValue() - i->getRandomMin())), static_cast<float>(fabs(i->getValue() + i->getRandomMax()))));
-
-		return result;
-	}
-
-	// Particles that hold on to a surface on purpose keep their edge:
-	// - those that lie in the world and do not turn to the camera (rings and marks on the ground, waterfalls);
-	// - those put on the ground when they are made;
-	// - those that stay where they are for good (the glow of a lamp, a flame): less than a quarter of their size of movement in their life.
-
-	bool getHoldsOn(ParticleEmitterDescription const & description, ParticleDescriptionQuad const & quad, bool const forever)
-	{
-		if ((description.m_particleOrientation != ParticleEmitterDescription::PO_faceCamera) && (description.m_particleOrientation != ParticleEmitterDescription::PO_orientWithVelocityBankToCamera))
-			return true;
-
-		if (description.m_particleSnapToTerrainOnCreation || description.m_particleAlignToTerrainNormalOnCreation)
-			return true;
-
-		float const lifeTime = getLargest(description.m_particleLifeTime);
-
-		if (!forever && (lifeTime <= 10.0f))
-			return false;
-
-		float const size = 2.0f * std::max(getLargest(quad.getLength()), quad.isLengthAndWidthLinked() ? 0.0f : getLargest(quad.getWidth()));
-		float const way = getLargest(description.m_particleEmitSpeed) * lifeTime + 4.9f * getLargest(description.m_particleWeight) * lifeTime * lifeTime;
-
-		return way < 0.25f * size;
-	}
-	// R5-EFFECTS-15 end
 }
 
 using namespace ParticleEmitterNamespace;
@@ -291,7 +224,7 @@ friend class ParticleEmitter;
 
 public:
 
-	static VertexBufferFormat LocalShaderPrimitive::getVertexBufferFormat(bool secondForm = false);
+	static VertexBufferFormat LocalShaderPrimitive::getVertexBufferFormat();
 
 public:
 
@@ -307,8 +240,7 @@ public:
 	virtual void                draw() const;
 	virtual float               getRadius() const;
 
-	int                         getSecondForm() const;
-	DynamicVertexBuffer &       getVertexBuffer(int secondForm) const;
+	DynamicVertexBuffer &       getVertexBuffer() const;
 
 	// R5-EFFECTS-09: writes neighbouring emitters into the first one's buffer, in their order. Returns how many (0 = none,
 	// nothing was changed); the first one's draw() then draws them all.
@@ -318,9 +250,6 @@ private:
 
 	ParticleEmitter const &m_particleEmitter;
 	DynamicVertexBuffer    m_vertexBuffer;
-	DynamicVertexBuffer *  m_secondVertexBuffer; // R5-EFFECTS-15: with the second set of picture coordinates, made when first needed
-	mutable int            m_secondForm;         // what the buffer that is set now was written for, 0 is the first form
-	mutable int            m_holdsOn;            // -1 not looked at yet
 	Camera const *         m_camera;
 	Object const *         m_object;
 	Shader const *         m_shader;
@@ -339,17 +268,14 @@ private:
 MEMORY_BLOCK_MANAGER_IMPLEMENTATION_WITH_INSTALL(ParticleEmitter::LocalShaderPrimitive, true, 0, 0, 0);
 
 //-----------------------------------------------------------------------------
-VertexBufferFormat ParticleEmitter::LocalShaderPrimitive::getVertexBufferFormat(bool const secondForm)
+VertexBufferFormat ParticleEmitter::LocalShaderPrimitive::getVertexBufferFormat()
 {
 	VertexBufferFormat format;
 
 	format.setPosition();
 	format.setColor0();
-	format.setNumberOfTextureCoordinateSets(secondForm ? 2 : 1);
+	format.setNumberOfTextureCoordinateSets(1);
 	format.setTextureCoordinateSetDimension(0, 2);
-
-	if (secondForm)
-		format.setTextureCoordinateSetDimension(1, 4);
 
 	return format;
 }
@@ -359,9 +285,6 @@ ParticleEmitter::LocalShaderPrimitive::LocalShaderPrimitive(ParticleEmitter cons
  : ShaderPrimitive()
  , m_particleEmitter(particleEmitter)
  , m_vertexBuffer(getVertexBufferFormat())
- , m_secondVertexBuffer(NULL)
- , m_secondForm(0)
- , m_holdsOn(-1)
  , m_camera(NULL)
  , m_object(NULL)
  , m_shader(NULL)
@@ -387,9 +310,6 @@ ParticleEmitter::LocalShaderPrimitive::~LocalShaderPrimitive()
 		m_shader->release();
 	}
 
-	delete m_secondVertexBuffer;
-
-	m_secondVertexBuffer = NULL;
 	m_camera = NULL;
 	m_object = NULL;
 	m_shader = NULL;
@@ -434,36 +354,10 @@ int ParticleEmitter::LocalShaderPrimitive::getVertexBufferSortKey() const
 }
 
 //-----------------------------------------------------------------------------
-int ParticleEmitter::LocalShaderPrimitive::getSecondForm() const
-{
-	ParticleEffectAppearance const & appearance = m_particleEmitter.getParentParticleEffectAppearance();
-
-	if (!getMixedSoftParticles(appearance))
-		return 0;
-
-	ParticleEmitterDescription const & description = m_particleEmitter.m_particleEmitterDescription;
-	ParticleDescriptionQuad const & quad = *safe_cast<ParticleDescriptionQuad const *>(description.m_particleDescription);
-
-	if (m_holdsOn < 0)
-		m_holdsOn = getHoldsOn(description, quad, safe_cast<ParticleEffectAppearanceTemplate const *>(appearance.getAppearanceTemplate())->isInfiniteLooping()) ? 1 : 0;
-
-	return ((m_holdsOn == 0) ? 2 : 0) | ((quad.getParticleTexture().getCourse() != 0) ? 1 : 0);
-}
-
-//-----------------------------------------------------------------------------
-DynamicVertexBuffer & ParticleEmitter::LocalShaderPrimitive::getVertexBuffer(int const secondForm) const
+DynamicVertexBuffer & ParticleEmitter::LocalShaderPrimitive::getVertexBuffer() const
 {
 	LocalShaderPrimitive & self = *const_cast<LocalShaderPrimitive *>(this);
-
-	m_secondForm = 0; // what the particles then really use is added while they are written
-
-	if (secondForm == 0)
-		return self.m_vertexBuffer;
-
-	if (m_secondVertexBuffer == NULL)
-		self.m_secondVertexBuffer = new DynamicVertexBuffer(getVertexBufferFormat(true));
-
-	return *m_secondVertexBuffer;
+	return self.m_vertexBuffer;
 }
 
 //-----------------------------------------------------------------------------
@@ -481,14 +375,7 @@ void ParticleEmitter::LocalShaderPrimitive::draw() const
 	if (m_particleEmitter.hasAliveParticles())
 	{
 		Graphics::setCullMode(GCM_none);
-			if (m_secondForm != 0)
-				SetParticleFormV1(m_secondForm);
-
 			Graphics::drawTriangleList();
-
-			if (m_secondForm != 0)
-				SetParticleFormV1(0);
-
 		Graphics::setCullMode(GCM_counterClockwise);
 	}
 }
@@ -514,7 +401,6 @@ int ParticleEmitter::LocalShaderPrimitive::prepareRun(ShaderPrimitive const * co
 
 	int const maxParticles = 5000;
 	int particleCount = 0;
-	int secondForm = 0;
 
 	s_run.clear();
 
@@ -533,9 +419,6 @@ int ParticleEmitter::LocalShaderPrimitive::prepareRun(ShaderPrimitive const * co
 		    || (particleCount + emitter.getParticleCount() > maxParticles))
 			break;
 
-		// One draw has one form, with all that any of them asks for. The others write zeros: the same picture as in the first form.
-
-		secondForm |= primitive->getSecondForm();
 		particleCount += emitter.getParticleCount();
 		s_run.push_back(primitive);
 	}
@@ -543,7 +426,7 @@ int ParticleEmitter::LocalShaderPrimitive::prepareRun(ShaderPrimitive const * co
 	if (s_run.size() < 2)
 		return 0;
 
-	DynamicVertexBuffer & vertexBuffer = s_run[0]->getVertexBuffer(secondForm);
+	DynamicVertexBuffer & vertexBuffer = s_run[0]->getVertexBuffer();
 
 	vertexBuffer.lock(particleCount * 6);
 	{
@@ -553,7 +436,7 @@ int ParticleEmitter::LocalShaderPrimitive::prepareRun(ShaderPrimitive const * co
 		{
 			ParticleEmitter const & emitter = s_run[i]->m_particleEmitter;
 
-			emitter.writeParticlesQuad(safe_cast<ParticleDescriptionQuad const *>(emitter.m_particleEmitterDescription.m_particleDescription), vbwIter, s_run[i]->getSecondForm(), secondForm != 0, s_run[0]->m_secondForm);
+			emitter.writeParticlesQuad(safe_cast<ParticleDescriptionQuad const *>(emitter.m_particleEmitterDescription.m_particleDescription), vbwIter);
 		}
 	}
 	vertexBuffer.unlock();
@@ -981,14 +864,13 @@ void ParticleEmitter::drawParticlesQuad(ParticleDescriptionQuad const *particleD
 		return;
 	}
 
-	int const secondForm = m_localShaderPrimitive->getSecondForm();
-	DynamicVertexBuffer & vertexBuffer = m_localShaderPrimitive->getVertexBuffer(secondForm);
+	DynamicVertexBuffer & vertexBuffer = m_localShaderPrimitive->getVertexBuffer();
 
 	vertexBuffer.lock(getParticleCount() * 6);
 	{
 		VertexBufferWriteIterator vbwIter = vertexBuffer.begin();
 
-		writeParticlesQuad(particleDescriptionQuad, vbwIter, secondForm, secondForm != 0, m_localShaderPrimitive->m_secondForm);
+		writeParticlesQuad(particleDescriptionQuad, vbwIter);
 	}
 	vertexBuffer.unlock();
 	
@@ -997,7 +879,7 @@ void ParticleEmitter::drawParticlesQuad(ParticleDescriptionQuad const *particleD
 }
 
 //-----------------------------------------------------------------------------
-void ParticleEmitter::writeParticlesQuad(ParticleDescriptionQuad const *particleDescriptionQuad, VertexBufferWriteIterator &vbwIter, int const secondForm, bool const secondSet, int & usedForm) const
+void ParticleEmitter::writeParticlesQuad(ParticleDescriptionQuad const *particleDescriptionQuad, VertexBufferWriteIterator &vbwIter) const
 {
 	sortParticles();
 
@@ -1018,7 +900,6 @@ void ParticleEmitter::writeParticlesQuad(ParticleDescriptionQuad const *particle
 	// Get the effect scale
 
 	float const effectScale = getParentParticleEffectAppearance().getScale_w();
-	int const course = (secondForm != 0) ? particleDescriptionQuad->getParticleTexture().getCourse() : 0;
 
 	{
 		VectorArgb const &colorModifier = getParentParticleEffectAppearance().getColorModifier();
@@ -1132,56 +1013,17 @@ void ParticleEmitter::writeParticlesQuad(ParticleDescriptionQuad const *particle
 			Vector const c(particlePosition + upVector - sideVector);
 			Vector const d(particlePosition - upVector - sideVector);
 
-			// The way to the neighbouring picture and its share: at most half, for the picture above is always the one that is nearer in time
-
-			float neighbourU = 0.0f;
-			float neighbourV = 0.0f;
-			float neighbourShare = 0.0f;
-			float fade = 0.0f;
-
-			if (course != 0)
-			{
-				int first = 0;
-				int second = 0;
-
-				if (particleDescriptionQuad->getParticleTexture().getNeighbourFrames(course, particleAgePercent, particle->m_age, first, second, neighbourShare))
-				{
-					float u[4];
-					float v[4];
-
-					particleDescriptionQuad->getParticleTexture().getFrameUVs((neighbourShare < 0.5f) ? second : first, u[0], v[0], u[1], v[1], u[2], v[2], u[3], v[3]);
-					neighbourU = u[0] - au;
-					neighbourV = v[0] - av;
-					neighbourShare = std::min(neighbourShare, 1.0f - neighbourShare) * getSmallness(m_localShaderPrimitive->m_camera, particlePosition, std::max(static_cast<float>(fabs(particleLength)), static_cast<float>(fabs(particleWidth))));
-
-					if (neighbourShare > 0.0f)
-						usedForm |= 1;
-				}
-			}
-
-			if ((secondForm & 2) != 0)
-			{
-				usedForm |= 2;
-				fade = std::min(3.0f, 0.5f * std::min(static_cast<float>(fabs(particleLength)), static_cast<float>(fabs(particleWidth))));
-			}
-
 			// Add the vertices to the vertex buffer
 
 			vbwIter.setPosition(a);
 			vbwIter.setColor0(color);
 			vbwIter.setTextureCoordinates(0, au, av);
 
-			if (secondSet)
-				vbwIter.setTextureCoordinates(1, neighbourU, neighbourV, neighbourShare, fade);
-
 			++vbwIter;
 
 			vbwIter.setPosition(c);
 			vbwIter.setColor0(color);
 			vbwIter.setTextureCoordinates(0, cu, cv);
-
-			if (secondSet)
-				vbwIter.setTextureCoordinates(1, neighbourU, neighbourV, neighbourShare, fade);
 
 			++vbwIter;
 
@@ -1189,17 +1031,11 @@ void ParticleEmitter::writeParticlesQuad(ParticleDescriptionQuad const *particle
 			vbwIter.setColor0(color);
 			vbwIter.setTextureCoordinates(0, bu, bv);
 
-			if (secondSet)
-				vbwIter.setTextureCoordinates(1, neighbourU, neighbourV, neighbourShare, fade);
-
 			++vbwIter;
 
 			vbwIter.setPosition(a);
 			vbwIter.setColor0(color);
 			vbwIter.setTextureCoordinates(0, au, av);
-
-			if (secondSet)
-				vbwIter.setTextureCoordinates(1, neighbourU, neighbourV, neighbourShare, fade);
 
 			++vbwIter;
 
@@ -1207,17 +1043,11 @@ void ParticleEmitter::writeParticlesQuad(ParticleDescriptionQuad const *particle
 			vbwIter.setColor0(color);
 			vbwIter.setTextureCoordinates(0, du, dv);
 
-			if (secondSet)
-				vbwIter.setTextureCoordinates(1, neighbourU, neighbourV, neighbourShare, fade);
-
 			++vbwIter;
 
 			vbwIter.setPosition(c);
 			vbwIter.setColor0(color);
 			vbwIter.setTextureCoordinates(0, cu, cv);
-
-			if (secondSet)
-				vbwIter.setTextureCoordinates(1, neighbourU, neighbourV, neighbourShare, fade);
 
 			++vbwIter;
 		}

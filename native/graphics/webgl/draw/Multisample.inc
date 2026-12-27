@@ -4,8 +4,6 @@
 // 1+log2(max samples) and decodes quality q as 1<<q samples, so native renders with min(max,4) samples.
 // Off unless the player turns it on (native: the option is off by default too, and works only in full screen; the page
 // has no such difference, so here it works always).
-// While it is on, native loses its readable depth (Direct3d9_RenderTarget.cpp:147), and with it sun shadows, contact
-// shadows and depth-aware water. WebGL2 can copy a multisampled depth into a plain one, so here they stay.
 // The canvas stays single-sampled: World and HUD draw into m.fbo, present() resolves it to the canvas.
 namespace Web { namespace Primary {
 struct State {

@@ -15,7 +15,6 @@
 #include "clientTerrain/ConfigClientTerrain.h"
 #include "sharedDebug/PerformanceTimer.h"
 #include "sharedFoundation/ConfigFile.h"
-#include "sharedFoundation/ConfigFileEdition.h"
 #include "sharedFoundation/VoidBindSecond.h"
 #include "sharedFoundation/VoidMemberFunction.h"
 #include "sharedObject/Object.h"
@@ -121,8 +120,7 @@ namespace ClientProceduralTerrainAppearanceNamespace
 	int s_keepSelection = 2;
 
 	//-------------------------------------------------------------------
-	// What the ground workers build first. The rings around the player are much larger with the HD settings than
-	// with the original ones, and by distance alone the last tile the original would show comes near the very end.
+	// Prioritize nearby and visible terrain before the outer rings.
 	enum RequestOrder
 	{
 		RO_rest,
@@ -187,22 +185,18 @@ void ClientProceduralTerrainAppearance::LevelOfDetail::install ()
 	if (s_installed)
 		return;
 
-	ConfigFileEdition::read([]
-	{
-		ms_useHeightBias     = !ConfigClientTerrain::getHeightBiasDisabled ();
-		ms_threshold          = ConfigClientTerrain::getThreshold ();
-		ms_heightBiasMax      = ConfigClientTerrain::getHeightBiasMax ();
-		ms_heightBiasFactor   = ConfigClientTerrain::getHeightBiasFactor ();
-		ms_forceHighThreshold = ConfigClientTerrain::getHighLevelOfDetailThreshold ();
+	ms_useHeightBias     = !ConfigClientTerrain::getHeightBiasDisabled ();
+	ms_threshold          = ConfigClientTerrain::getThreshold ();
+	ms_heightBiasMax      = ConfigClientTerrain::getHeightBiasMax ();
+	ms_heightBiasFactor   = ConfigClientTerrain::getHeightBiasFactor ();
+	ms_forceHighThreshold = ConfigClientTerrain::getHighLevelOfDetailThreshold ();
 
-		const char * const section = "ClientProceduralTerrainAppearance_LevelOfDetail";
-		LocalMachineOptionManager::registerOption (ms_useHeightBias,       section, "useHeightBias");
-		LocalMachineOptionManager::registerOption (ms_forceHighThreshold,  section, "forceHighThreshold");
-		LocalMachineOptionManager::registerOption (ms_threshold,           section, "threshold");
-		LocalMachineOptionManager::registerOption (ms_heightBiasFactor,    section, "heightBiasFactor");
-		LocalMachineOptionManager::registerOption (ms_heightBiasMax,       section, "heightBiasMax");
-	
-	});
+	const char * const section = "ClientProceduralTerrainAppearance_LevelOfDetail";
+	LocalMachineOptionManager::registerOption (ms_useHeightBias,       section, "useHeightBias");
+	LocalMachineOptionManager::registerOption (ms_forceHighThreshold,  section, "forceHighThreshold");
+	LocalMachineOptionManager::registerOption (ms_threshold,           section, "threshold");
+	LocalMachineOptionManager::registerOption (ms_heightBiasFactor,    section, "heightBiasFactor");
+	LocalMachineOptionManager::registerOption (ms_heightBiasMax,       section, "heightBiasMax");
 	s_keepSelection      = ConfigFile::getKeyInt ("ClientTerrain", "keepTerrainSelection", 2);
 	SwgLive::at("keepTerrainSelection", s_keepSelection);
 
@@ -385,7 +379,7 @@ float ClientProceduralTerrainAppearance::LevelOfDetail::adjustFarDetail (float l
 	// Keep full-resolution tiles and their immediate neighbours unchanged.
 	// Delay the 8-to-16 and coarser size transitions by at most eight
 	// threshold steps. Keep this monotonic for quadtree neighbour stitching.
-	SWG_KEPT(int, farDetail, clamp (0, ConfigFile::getKeyInt ("ClientTerrain", "farTerrainDetailPercent", 0), 50));
+	static int const farDetail = clamp (0, ConfigFile::getKeyInt ("ClientTerrain", "farTerrainDetailPercent", 0), 50);
 	if (farDetail && lod > 8.f)
 		lod -= std::min (8.f, (lod - 8.f) * (static_cast<float>(farDetail) * 0.01f));
 	return lod;
@@ -997,7 +991,7 @@ bool ClientProceduralTerrainAppearance::LevelOfDetail::selectActualLevelOfDetail
 
 	// Preserve legacy camera coverage by default. The optional radius is a
 	// radial distance in metres, independent of the near detail thresholds.
-	SWG_KEPT(int, farRadius, clamp (0, ConfigFile::getKeyInt ("ClientTerrain", "farTerrainRadius", 0), 8192));
+	static int const farRadius = clamp (0, ConfigFile::getKeyInt ("ClientTerrain", "farTerrainRadius", 0), 8192);
 	float const legacyRadius = 4096.f * ms_sqrt_2;
 	float const requested = camera ? std::min (camera->getFarPlane (), static_cast<float>(farRadius)) : 0.f;
 	m_buildRadiusSquared = sqr (std::max (legacyRadius, requested));
@@ -1252,13 +1246,10 @@ void ClientProceduralTerrainAppearance::openRequestGates ()
 //-----------------------------------------------------------------
 /**
  * Takes the most urgent request, for a helper the most urgent one that it can do. Called with m_requestCriticalSection held.
- * @return false if there is none, or while the ground changes its edition.
+ * @return false if no request is available.
  */
 bool ClientProceduralTerrainAppearance::claimChunkRequest (const bool isHelper, ChunkRequestInfo& requestInfo)
 {
-	if (m_holdRequestThread)
-		return false;
-
 	ChunkRequestInfoMap::iterator iter = m_pendingChunkRequestInfoMap->end ();
 
 	if (isHelper && (m_runTimeRuleEverywhere || !m_runTimeRuleExtentList->empty ()))

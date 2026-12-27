@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { checkLaunch, sameLaunch, attachUserProfile, boot } from '../public/native/boot.mjs';
 import { normalizeTextureBasename, createFootstepResolver } from '../public/native/audio-zones.mjs';
 import { nativeCoverage } from '../lib/native-coverage.js';
-import { buildCatalog, checkLooseProgram, looseProgramSizes } from '../lib/native-app.js';
+import { buildCatalog } from '../lib/native-app.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PINS_TOOL = join(ROOT, 'tools/generate-native-pins.mjs');
@@ -48,23 +47,19 @@ function makeTre5({ magic = 'EERT5000', indexOffset = 64, sizeA = 24, sizeB = 16
   return { buf, bytes, indexOffset, indexSize };
 }
 
-// ---------------------------------------------------------------------------
-// 2. public/native/boot.mjs (Codex 87d72e8..56f2a6c paths, no F5-263 overlap)
-// ---------------------------------------------------------------------------
-
 test('boot.mjs checkLaunch and sameLaunch reject sparse arrays, BigInts, circular values, and edition leaks', () => {
   const rng = mulberry32(0x5f327002);
   const baseSource = {
     ready: true,
     bootId: 'a'.repeat(32),
     edition: 'source',
-    profileNamespace: 'swg-v1-hd-0123456789ab',
+    profileNamespace: 'swg-v1-source-0123456789ab',
     entry: 'SwgClient.mjs',
     present: 'canvas',
     udp: 'ws://127.0.0.1:41121/udp',
     archives: true,
     memory64: true,
-    cfgs: ['client.cfg', 'custom.cfg', 'remaster_gfx.cfg'],
+    cfgs: ['client.cfg', 'options.cfg', 'user.cfg'],
     args: ['--'],
   };
   const baseHist = {
@@ -90,8 +85,8 @@ test('boot.mjs checkLaunch and sameLaunch reject sparse arrays, BigInts, circula
   assert.throws(() => checkLaunch({ ...baseSource, cfgs: ['__proto__'] }), /Invalid native selection/);
   assert.throws(() => checkLaunch({ ...baseSource, cfgs: [...baseSource.cfgs, 'historical.cfg'] }), /Invalid native selection/);
   assert.throws(() => checkLaunch({ ...baseHist, cfgs: ['custom.cfg'] }), /Invalid native selection/);
-  assert.throws(() => checkLaunch({ ...baseHist, cfgs: ['remaster_gfx.cfg'] }), /Invalid native selection/);
-  assert.throws(() => checkLaunch({ ...baseHist, cfgs: ['nextgen.cfg'] }), /Invalid native selection/);
+  assert.throws(() => checkLaunch({ ...baseSource, profileNamespace: baseHist.profileNamespace }), /Invalid native selection/);
+  assert.throws(() => checkLaunch({ ...baseHist, profileNamespace: baseSource.profileNamespace }), /Invalid native selection/);
 
   // sameLaunch() must never throw on BigInt/circular arrays or equate sparse holes to null.
   const circ = [];
@@ -110,7 +105,7 @@ test('boot.mjs checkLaunch and sameLaunch reject sparse arrays, BigInts, circula
   assert.equal(sameLaunch(baseHist, { ...baseHist, memory64: 'true' }), true);
 
   // 200-iteration fuzz sweep over launch configs.
-  const tokens = ['client.cfg', 'historical.cfg', 'custom.cfg', 'nextgen.cfg', '__proto__', '../x', 1, null];
+  const tokens = ['client.cfg', 'historical.cfg', 'options.cfg', 'user.cfg', '__proto__', '../x', 1, null];
   for (let i = 0; i < 200; i++) {
     const pick = () => tokens[Math.floor(rng() * tokens.length)];
     const edition = rng() < 0.5 ? 'source' : 'historical';
@@ -160,7 +155,7 @@ test('boot() survives throwing Module.memory64 getter and preserves confirmed i6
     edition: 'source',
     bootId: 'd'.repeat(32),
     entry: 'f5-327-width.mjs',
-    profileNamespace: 'swg-v1-hd-0123456789ab',
+    profileNamespace: 'swg-v1-source-0123456789ab',
     cfgs: [],
     args: ['--'],
     archives: true,
@@ -182,18 +177,16 @@ test('boot() survives throwing Module.memory64 getter and preserves confirmed i6
 
 test('attachUserProfile switches Historical <-> source cleanly with isolated options', async () => {
   const seen = [];
-  const SWGUSERFS = { async attach(opts) { seen.push({ ...opts, ignoredRootNames: opts.ignoredRootNames?.slice() }); } };
+  const SWGUSERFS = { async attach(opts) { seen.push(opts); } };
   await attachUserProfile({ SWGUSERFS }, { edition: 'historical', profileNamespace: 'swg-v1-historical-0123456789ab' }, {});
-  await attachUserProfile({ SWGUSERFS }, { edition: 'source', profileNamespace: 'swg-v1-hd-0123456789ab' }, {});
-  assert.deepEqual(seen[0].ignoredRootNames, ['historical.cfg', 'custom.cfg', 'remaster_gfx.cfg', 'nextgen.cfg', 'hd_environment.cfg', 'display_fit.cfg', 'start_page_sign_in.cfg']);
+  await attachUserProfile({ SWGUSERFS }, { edition: 'source', profileNamespace: 'swg-v1-source-0123456789ab' }, {});
+  assert.deepEqual(seen.map(options => options.namespace), [
+    'swg-v1-historical-0123456789ab', 'swg-v1-source-0123456789ab',
+  ]);
+  for (const options of seen) assert.equal(options.ignoreRootConfigs, true);
   assert.equal(typeof seen[0].mapRestoredFile, 'function');
-  assert.deepEqual(seen[1].ignoredRootNames, ['historical.cfg', 'hd_environment.cfg', 'display_fit.cfg', 'start_page_sign_in.cfg', 'custom.cfg', 'remaster_gfx.cfg']);
   assert.equal(seen[1].mapRestoredFile, undefined);
 });
-
-// ---------------------------------------------------------------------------
-// 3. public/native/audio-zones.mjs (non-F5-263 edge cases)
-// ---------------------------------------------------------------------------
 
 test('audio-zones.mjs handles null-prototype objects, throwing toString/rng, and string prefix_lookup', () => {
   for (const bad of [Object.create(null), { toString() { throw Error('boom'); } }, Symbol('sym'), 123n]) {
@@ -223,10 +216,6 @@ test('audio-zones.mjs handles null-prototype objects, throwing toString/rng, and
   }
 });
 
-// ---------------------------------------------------------------------------
-// 4. lib/native-coverage.js
-// ---------------------------------------------------------------------------
-
 test('nativeCoverage rejects sparse targets and invalid/inverted/NaN byte ranges', () => {
   assert.throws(() => nativeCoverage(new Array(1)), /Expected 1–512/);
   assert.throws(() => nativeCoverage(['texture/a.dds', ,]), /Expected 1–512/);
@@ -252,56 +241,26 @@ test('nativeCoverage rejects sparse targets and invalid/inverted/NaN byte ranges
   assert.match(ok.report(), /Target 1 loose loose=bounded/);
 });
 
-// ---------------------------------------------------------------------------
-// 5. lib/native-app.js pins + tools/generate-native-pins.mjs
-// ---------------------------------------------------------------------------
-
-test('checkLooseProgram accepts Uint8Array/subarray and rejects detached/null cleanly; buildCatalog rejects header overlap', t => {
-  const name = 'shaders_nextgen/gl07_parity/fullscreen_quad_vs30.cso';
-  const size = looseProgramSizes.get(name);
-  const backing = new Uint8Array(size + 32);
-  const view = new DataView(backing.buffer, 16, size);
-  view.setUint32(0, 0xfffe0300, true);
-  view.setUint32(size - 4, 0xffff, true);
-  const sub = backing.subarray(16, 16 + size);
-  assert.doesNotThrow(() => checkLooseProgram(name, sub));
-
-  const detached = new Uint8Array(size);
-  detached.buffer.transfer();
-  assert.throws(() => checkLooseProgram(name, detached), /unavailable or changed/);
-  assert.throws(() => checkLooseProgram(name, null), /unavailable or changed/);
-
+test('buildCatalog validates the index bounds of a source archive', t => {
   const dir = tempDir(t, 'f5-327-cat-');
-  const overlap = makeTre5({ indexOffset: 16, sizeA: 20, sizeB: 16, totalBytes: 96 });
-  const overlapPath = join(dir, 'overlap_00.tre');
-  writeFileSync(overlapPath, overlap.buf);
-  assert.throws(
-    () => buildCatalog(dir, 'hd', [{
-      name: 'overlap_00.tre',
-      role: 'hd',
-      priority: 60,
-      bytes: overlap.bytes,
-      head: HEAD_BYTES,
-      sha256: sha(overlap.buf.subarray(0, HEAD_BYTES)),
-      indexHash: sha(overlap.buf.subarray(16, 52)),
-    }]),
-    /unavailable or changed/
-  );
-
-  const zeroIdx = makeTre5({ indexOffset: 64, sizeA: 0, sizeB: 0, totalBytes: 96 });
-  writeFileSync(join(dir, 'zero_00.tre'), zeroIdx.buf);
-  assert.throws(
-    () => buildCatalog(dir, 'hd', [{
-      name: 'zero_00.tre',
-      role: 'hd',
-      priority: 60,
-      bytes: zeroIdx.bytes,
-      head: HEAD_BYTES,
-      sha256: sha(zeroIdx.buf.subarray(0, HEAD_BYTES)),
-      indexHash: sha(Buffer.alloc(0)),
-    }]),
-    /unavailable or changed/
-  );
+  const name = 'swgsource_3.0.tre';
+  function catalog({ buf, bytes, indexOffset, indexSize }) {
+    writeFileSync(join(dir, name), buf);
+    return buildCatalog(dir, 'source', [{
+      name, role: 'source', priority: 60, bytes, head: HEAD_BYTES,
+      sha256: sha(buf.subarray(0, HEAD_BYTES)),
+      indexHash: sha(buf.subarray(indexOffset, indexOffset + indexSize)),
+    }]);
+  }
+  assert.deepEqual(catalog(makeTre5()).files.map(row => row.name), [name]);
+  for (const invalid of [
+    { indexOffset: 16, sizeA: 20, sizeB: 16 },
+    { indexOffset: 64, sizeA: 0, sizeB: 0 },
+    { indexOffset: 64, sizeA: 20, sizeB: 16 },
+  ]) {
+    const archive = makeTre5({ ...invalid, totalBytes: 96 });
+    assert.throws(() => catalog(archive), /unavailable or changed/);
+  }
 });
 
 test('generate-native-pins.mjs reports unknown trailing flags clearly and rejects indexOffset < 36', t => {
@@ -314,13 +273,13 @@ test('generate-native-pins.mjs reports unknown trailing flags clearly and reject
   assert.notEqual(pos.status, 0);
   assert.match(pos.stderr, /Unknown pin option: foo/);
 
-  const game = join(dir, 'game'), table = Buffer.from('a.tre\0'), head = Buffer.alloc(36);
+  const game = join(dir, 'game'), table = Buffer.from('data_00.tre\0'), head = Buffer.alloc(36);
   mkdirSync(game);
   head.write(' COT1000', 0, 'latin1'); head.writeUInt32LE(1, 28); head.writeUInt32LE(table.length, 32);
   writeFileSync(join(game, 'sku0_client.toc'), Buffer.concat([head, table]));
-  writeFileSync(join(game, 'a.tre'), makeTre5({ indexOffset: 36, sizeA: 24, sizeB: 16, totalBytes: 96 }).buf);
-  writeFileSync(join(game, 'bad_offset_00.tre'), makeTre5({ indexOffset: 12, sizeA: 24, sizeB: 16, totalBytes: 96 }).buf);
-  writeFileSync(join(game, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=bad_offset_00.tre\n');
+  writeFileSync(join(game, 'data_00.tre'), makeTre5({ indexOffset: 36, sizeA: 24, sizeB: 16, totalBytes: 96 }).buf);
+  writeFileSync(join(game, 'swgsource_3.0.tre'), makeTre5({ indexOffset: 12, sizeA: 24, sizeB: 16, totalBytes: 96 }).buf);
+  writeFileSync(join(game, 'client.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\nsearchTree_00_1=swgsource_3.0.tre\n');
   const res = spawnSync(process.execPath, [PINS_TOOL, '--stock-dir', game, '--out-indices', join(dir, 'out.json')], { encoding: 'utf8' });
   assert.notEqual(res.status, 0);
   assert.match(res.stderr, /TRE index out of bounds/);

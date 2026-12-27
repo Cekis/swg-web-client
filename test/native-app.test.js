@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 const sha = b => createHash('sha256').update(b).digest('hex');
 
 // Synthetic install: a whole-pinned TOC, a TRE whose header and index block are
-// pinned, and an HD-only TRE. Bytes are deterministic so ranges can be checked.
+// pinned, and a server TRE. Bytes are deterministic so ranges can be checked.
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'swg-native-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -29,18 +29,18 @@ function fixture(t) {
   const tre = Buffer.alloc(MAX_RANGE * 2 + 1000);
   for (let i = 0; i < tre.length; i++) tre[i] = (i * 31 + (i >> 8)) & 255;
   tre.writeUInt32LE(4096, 12); tre.writeUInt32LE(100, 20); tre.writeUInt32LE(28, 28);
-  const hd = Buffer.alloc(64, 7);
+  const extra = Buffer.alloc(64, 7);
   writeFileSync(join(game, 'sku0_client.toc'), toc);
-  writeFileSync(join(game, 'data_test_00.tre'), tre);
-  writeFileSync(join(game, 'hd_test.tre'), hd);
+  writeFileSync(join(game, 'data_00.tre'), tre);
+  writeFileSync(join(game, 'swgsource_3.0.tre'), extra);
   writeFileSync(join(game, 'custom.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
   writeFileSync(join(game, 'client.cfg'), '.include "login.cfg"\n');
   writeFileSync(join(game, 'secret.txt'), 'outside the catalog');
   const pins = [
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
-    { name: 'data_test_00.tre', role: 'stock', priority: null, bytes: tre.length, head: 36, sha256: sha(tre.subarray(0, 36)),
+    { name: 'data_00.tre', role: 'stock', priority: null, bytes: tre.length, head: 36, sha256: sha(tre.subarray(0, 36)),
       indexHash: sha(tre.subarray(4096, 4096 + 128)) },
-    { name: 'hd_test.tre', role: 'hd', priority: 60, bytes: hd.length, head: 36, sha256: sha(hd.subarray(0, 36)) },
+    { name: 'swgsource_3.0.tre', role: 'source', priority: 60, bytes: extra.length, head: 36, sha256: sha(extra.subarray(0, 36)) },
   ];
   writeFileSync(join(app, 'indices.json'), JSON.stringify(pins));
   return { root, app, game, tre, toc };
@@ -235,8 +235,8 @@ test('config names the allowed cfgs, the launcher arguments and the same-origin 
 
 test('the historical edition serves no added settings files', async t => {
   const f = fixture(t);
-  writeFileSync(join(f.game, 'remaster_gfx.cfg'), '[ClientGraphics]\n');
-  writeFileSync(join(f.game, 'nextgen.cfg'), '[NextGen]\n');
+  writeFileSync(join(f.game, 'unlisted.cfg'), '[ClientGraphics]\n');
+  writeFileSync(join(f.game, 'ignored.cfg'), '[Unused]\n');
   const { get } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
   const histCfg = await (await get('/native/config.json')).json();
   assert.deepEqual(histCfg.cfgs, ['client.cfg', 'historical.cfg']);
@@ -247,8 +247,8 @@ test('the historical edition serves no added settings files', async t => {
   assert.equal(generated.status, 200);
   assert.equal(await generated.text(), '[SharedFile]\nmaxSearchPriority=0\nsearchTOC_00_0=sku0_client.toc\n');
   assert.equal((await get('/native/cfg/custom.cfg')).status, 404);
-  assert.equal((await get('/native/cfg/remaster_gfx.cfg')).status, 404);
-  assert.equal((await get('/native/cfg/nextgen.cfg')).status, 404);
+  assert.equal((await get('/native/cfg/unlisted.cfg')).status, 404);
+  assert.equal((await get('/native/cfg/ignored.cfg')).status, 404);
 });
 
 test('cfgs come from the selected game folder with Range support', async t => {
@@ -285,7 +285,7 @@ test('archive manifest and byte ranges match a synthetic archive', async t => {
   assert.equal(manifest.version, 1);
   assert.equal(manifest.edition, 'historical');
   assert.deepEqual(manifest.files.map(x => [x.name, x.bytes, x.priority]),
-    [['sku0_client.toc', f.toc.length, 0], ['data_test_00.tre', f.tre.length, null]]);
+    [['sku0_client.toc', f.toc.length, 0], ['data_00.tre', f.tre.length, null]]);
   assert.ok(manifest.files.every(x => /^[0-9a-f]{32}$/.test(x.id)));
   assert.doesNotMatch(JSON.stringify(manifest), new RegExp(f.root.replace(/[/\\]/g, '.')));
   const id = manifest.files[1].id;
@@ -303,16 +303,20 @@ test('archive manifest and byte ranges match a synthetic archive', async t => {
     assert.equal(r.headers.get('content-range'), 'bytes */' + f.tre.length);
   }
   assert.equal((await archive('0'.repeat(32), { Range: 'bytes=0-1' })).status, 404);
-  assert.equal((await archive('data_test_00.tre', { Range: 'bytes=0-1' })).status, 404);
+  assert.equal((await archive('data_00.tre', { Range: 'bytes=0-1' })).status, 404);
   const bare = await fetch(new URL('/native/archive/' + id, m.url), { headers: { Range: 'bytes=0-1' } });
   assert.equal(bare.status, 403);
 });
 
-test('the client registers the long names of separate files beside the original mount records', () => {
+test('the client registers a 24-byte root file and long names of separate game assets beside archives', () => {
   const id = n => n.toString(16).padStart(32, '0');
-  const files = [{ name: 'sku0_client.toc', id: id(1), bytes: 64, priority: 0 }, { name: 'data_test_00.tre', id: id(2), bytes: 64, priority: null }];
-  const own = ['datatables/data/sample.iff', 'object/' + 's'.repeat(112) + '.iff', 'string/en/table.stf', 'ui/ui_hud_space.inc', 'ui/ui_root.ui']
-    .map((name, index) => ({ name, id: id(index + 3), bytes: 128 + index }));
+  const files = [{ name: 'sku0_client.toc', id: id(1), bytes: 64, priority: 0 }, { name: 'data_00.tre', id: id(2), bytes: 64, priority: null }];
+  const own = [
+    { name: 'defaultLights.iff', id: id(3), bytes: 24 },
+    ...['datatables/data/sample.iff', 'object/' + 's'.repeat(112) + '.iff', 'string/en/table.stf',
+      'ui/ui_hud_space.inc', 'ui/ui_root.ui', 'texture/any.dds']
+      .map((name, index) => ({ name, id: id(index + 4), bytes: 128 + index })),
+  ];
   const catalog = { version: 1, edition: 'source', files, playerFiles: own }, added = [];
   const heap = new Uint8Array(1024);
   const ascii = offset => String.fromCharCode(...heap.subarray(offset, heap.indexOf(0, offset)));
@@ -320,8 +324,15 @@ test('the client registers the long names of separate files beside the original 
     _swg_archive_add: (p, i, bytes) => { added.push({ name: ascii(p), id: ascii(i), bytes }); return 1; },
     _swg_archive_count: () => 0, _swg_archive_seal: () => added.length };
   assert.throws(() => bindArchives(m, { ...catalog, edition: 'historical' }), /invalid game file list/);
-  assert.throws(() => bindArchives(m, { ...catalog, playerFiles: [{ ...own[0], id: files[0].id }] }));
-  assert.throws(() => bindArchives(m, { ...catalog, playerFiles: [own[0], own[0]] }));
+  assert.throws(() => bindArchives(m, { ...catalog, playerFiles: [{ ...own[0], id: files[0].id }] }), /invalid loose resource identity/);
+  assert.throws(() => bindArchives(m, { ...catalog, playerFiles: [own[0], own[0]] }), /invalid loose resource identity/);
+  assert.throws(() => bindArchives(m, { ...catalog, playerFiles: [] }), /invalid game file list/);
+  for (const row of [
+    { ...own[0], bytes: 23 }, { ...own[0], bytes: 25 }, { ...own[0], name: 'other.iff' },
+    { ...own[1], name: 'ui/../ui_root.ui' }, { ...own[1], name: 'object/' + 's'.repeat(249) + '.iff' },
+  ]) {
+    assert.throws(() => bindArchives(m, { ...catalog, playerFiles: [row] }), /invalid game file$/);
+  }
   assert.equal(added.length, 0);
   assert.deepEqual(bindArchives(m, catalog), [{ name: 'sku0_client.toc', priority: 0 }]);
   assert.deepEqual(added.slice(files.length), own);
@@ -331,7 +342,7 @@ test('the catalog follows the folder and refuses a changed install', async t => 
   const f = fixture(t);
   const { archive, state } = await start(t, { native: { appDir: f.app }, folder: f.game, edition: 'historical' });
   const first = await (await archive('manifest')).json();
-  assert.deepEqual(first.files.map(x => x.name), ['sku0_client.toc', 'data_test_00.tre']);
+  assert.deepEqual(first.files.map(x => x.name), ['sku0_client.toc', 'data_00.tre']);
   state.folder = join(f.root, 'second');
   cpSync(f.game, state.folder, { recursive: true });
   const historical = await (await archive('manifest')).json();
@@ -339,11 +350,11 @@ test('the catalog follows the folder and refuses a changed install', async t => 
   // R2-FILES-08: a running client keeps reading its unchanged files after another tab switches.
   assert.equal((await archive(first.files[1].id, { Range: 'bytes=0-1' })).status, 206);
   const id = historical.files[1].id;
-  writeFileSync(join(state.folder, 'data_test_00.tre'), Buffer.alloc(f.tre.length));
+  writeFileSync(join(state.folder, 'data_00.tre'), Buffer.alloc(f.tre.length));
   assert.equal((await archive(id, { Range: 'bytes=0-1' })).status, 409);
   state.folder = join(f.root, 'missing');
   // Names only (never a path): the page tells the player which files are missing.
-  assert.deepEqual(await (await archive('manifest')).json(), { error: 'archives', missing: ['data_test_00.tre', 'sku0_client.toc'] });
+  assert.deepEqual(await (await archive('manifest')).json(), { error: 'archives', missing: ['data_00.tre', 'sku0_client.toc'] });
   state.ready = false;
   const r = await archive('manifest');
   assert.equal(r.status, 409);
@@ -432,10 +443,10 @@ test('boot binds a sealed catalog exactly once before main', () => {
   assert.equal(hasArchiveExports({}), false);
   const catalog = { version: 1, edition: 'historical', files: [
     { name: 'sku0_client.toc', id: 'a'.repeat(32), bytes: 100, priority: 0 },
-    { name: 'hd_test.tre', id: 'b'.repeat(32), bytes: 64, priority: 60 },
-    { name: 'data_test_00.tre', id: 'c'.repeat(32), bytes: 64, priority: null }] };
-  assert.deepEqual(bindArchives(m, catalog), [{ name: 'sku0_client.toc', priority: 0 }, { name: 'hd_test.tre', priority: 60 }]);
-  assert.deepEqual(added.map(x => x[0]), ['sku0_client.toc', 'hd_test.tre', 'data_test_00.tre']);
+    { name: 'swgsource_3.0.tre', id: 'b'.repeat(32), bytes: 64, priority: 60 },
+    { name: 'data_00.tre', id: 'c'.repeat(32), bytes: 64, priority: null }] };
+  assert.deepEqual(bindArchives(m, catalog), [{ name: 'sku0_client.toc', priority: 0 }, { name: 'swgsource_3.0.tre', priority: 60 }]);
+  assert.deepEqual(added.map(x => x[0]), ['sku0_client.toc', 'swgsource_3.0.tre', 'data_00.tre']);
   assert.equal(added[1][1], 'b'.repeat(32));
   assert.throws(() => bindArchives(m, catalog), /catalog/);
   const fresh = { ...m, _swg_archive_count: () => 0 };
@@ -463,13 +474,13 @@ test('bindArchives supports Memory64 BigInt pointers', () => {
     version: 1, edition: 'historical',
     files: [
       { name: 'sku0_client.toc', id: 'a'.repeat(32), bytes: 100, priority: 0 },
-      { name: 'data_test_00.tre', id: 'b'.repeat(32), bytes: 64, priority: null },
+      { name: 'data_00.tre', id: 'b'.repeat(32), bytes: 64, priority: null },
     ],
   };
   assert.deepEqual(bindArchives(m, catalog), [{ name: 'sku0_client.toc', priority: 0 }]);
   assert.deepEqual(added, [
     ['sku0_client.toc', 'a'.repeat(32), 100],
-    ['data_test_00.tre', 'b'.repeat(32), 64],
+    ['data_00.tre', 'b'.repeat(32), 64],
   ]);
   assert.equal(freed, 65536n);
 });
@@ -499,8 +510,8 @@ test('attachUserProfile mounts SWGUSERFS at /swg and per-edition IDBFS /profile 
   let flushed = 0;
   const calls = [];
   const IDBFS = { kind: 'idbfs' };
-  const inputs = { 'client.cfg': new Uint8Array([1, 2]), 'nextgen.cfg': new Uint8Array([3, 4]) };
-  const ns = 'swg-v1-hd-abcdef012345';
+  const inputs = { 'client.cfg': new Uint8Array([1, 2]), 'ignored.cfg': new Uint8Array([3, 4]) };
+  const ns = 'swg-v1-source-abcdef012345';
   const Module = {
     IDBFS,
     SWGUSERFS: {
@@ -516,8 +527,8 @@ test('attachUserProfile mounts SWGUSERFS at /swg and per-edition IDBFS /profile 
   };
   const profile = await attachUserProfile(Module, { profileNamespace: ns }, inputs);
   assert.equal(profile.mode, 'userfs+idbfs');
-  assert.deepEqual(attached, { mountpoint: '/swg', namespace: ns, inputs });
-  assert.equal('nextgen.cfg' in attached.inputs, true);
+  assert.deepEqual(attached, { mountpoint: '/swg', namespace: ns, inputs, ignoreRootConfigs: true });
+  assert.equal('ignored.cfg' in attached.inputs, true);
   assert.deepEqual(calls, [
     ['mkdir', '/profile-' + ns],
     ['mount', IDBFS, {}, '/profile-' + ns],
@@ -530,7 +541,7 @@ test('attachUserProfile mounts SWGUSERFS at /swg and per-edition IDBFS /profile 
 
   const userfsOnly = await attachUserProfile(
     { SWGUSERFS: { attach: async () => {} } },
-    { profileNamespace: 'swg-v1-hd-000000000000' },
+    { profileNamespace: 'swg-v1-source-000000000000' },
     inputs
   );
   assert.equal(userfsOnly.mode, 'userfs');

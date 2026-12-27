@@ -13,7 +13,6 @@
 #include "clientGame/CellObject.h"
 #include "clientGame/ConfigClientGame.h"
 #include "clientGame/ContainerInterface.h"
-#include "clientGame/EditionSwap.h"
 #include "clientGame/Game.h"
 #include "clientGraphics/RenderWorld.h"
 #include "clientGraphics/ShaderPrimitiveSetTemplate.h"
@@ -616,9 +615,6 @@ void WorldSnapshot::prepare (char const * const sceneName, double const millisec
 			return;
 
 		// what comes before the first file of a world and before its meshes otherwise
-#ifdef __EMSCRIPTEN__
-		EditionSwap::enterWorld ();
-#endif
 		ShaderPrimitiveSetTemplate::setAllowUpwardIndicesCreation (true);
 		ms_prepared = true;
 		ms_prepareMs = ms_longestPrepareMs = 0.0;
@@ -650,12 +646,7 @@ void WorldSnapshot::forgetPrepared (bool const leavesWorld)
 	ms_sceneName.clear ();
 	ms_numberOfObjectTemplates = 0;
 	ms_preloadObjectTemplate = 0;
-#ifdef __EMSCRIPTEN__
-	if (leavesWorld)
-		EditionSwap::leaveWorld ();
-#else
 	UNREF (leavesWorld);
-#endif
 }
 
 //-------------------------------------------------------------------

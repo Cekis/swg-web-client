@@ -10,7 +10,6 @@ extern "C" double emscripten_get_now(void);
 extern "C" __attribute__((weak)) void swg_job_mark(char const*kind,char const*name,void*store,int begin);
 namespace Ahead {
 bool on=false,starting=false,inputs=false;
-unsigned startedMode=0; // the material mode the last start was accepted with
 // For the page's recorder. Totals since the page was loaded; missed counts with link ahead off as well.
 struct Block{
  unsigned magic,version;
@@ -28,14 +27,14 @@ struct Timer{
 // Everything a translated pair depends on. The two programs are compared byte for byte.
 struct Key{
  const void*v;size_t nv;const void*p;size_t np;
- unsigned cubes,volumes,mode;const void*material,*terrain;int cloud;unsigned options[10];bool room;int form;bool untested;
+ unsigned cubes,volumes;bool cloud,untested;
  bool same(Key const&o)const{
-  return nv==o.nv&&np==o.np&&cubes==o.cubes&&volumes==o.volumes&&mode==o.mode&&material==o.material&&terrain==o.terrain&&
-   cloud==o.cloud&&room==o.room&&form==o.form&&untested==o.untested&&!memcmp(options,o.options,sizeof options)&&!memcmp(p,o.p,np)&&!memcmp(v,o.v,nv);
+  return nv==o.nv&&np==o.np&&cubes==o.cubes&&volumes==o.volumes&&
+   cloud==o.cloud&&untested==o.untested&&!memcmp(p,o.p,np)&&!memcmp(v,o.v,nv);
  }
 };
 struct Entry{
- Key key;std::string v,p;unsigned role,samplers;
+ Key key;std::string v,p;unsigned samplers;
  GLuint vsh,psh,id;Program*program;bool failed;
  std::string vText,pText; // the translated text until the program is made, only with swg_program_keep_sources
 };
@@ -49,8 +48,8 @@ static GLuint begin(GLenum stage,SwgGLSL const&text){
  if(h){glShaderSource(h,1,&code,&n);glCompileShader(h);}
  return h;
 }
-static Entry*start(Key const&k,SwgGLSL const&vs,SwgGLSL const&ps,unsigned role){
- Entry*const kept=new Entry{k,std::string((char const*)k.v,k.nv),std::string((char const*)k.p,k.np),role,0,0,0,0,nullptr,false,{},{}};
+static Entry*start(Key const&k,SwgGLSL const&vs,SwgGLSL const&ps){
+ Entry*const kept=new Entry{k,std::string((char const*)k.v,k.nv),std::string((char const*)k.p,k.np),0,0,0,0,nullptr,false,{},{}};
  Entry&e=*kept;e.key.v=e.v.data();e.key.p=e.p.data();
  for(int i=0;i<16;i++)if(ps.samplers[i])e.samplers|=1u<<i;
  e.vsh=begin(GL_VERTEX_SHADER,vs);e.psh=begin(GL_FRAGMENT_SHADER,ps);e.id=glCreateProgram();
@@ -66,7 +65,7 @@ static bool finish(Entry&e){
  --waiting;
  GLint ok=0;glGetProgramiv(e.id,GL_LINK_STATUS,&ok);
  glDetachShader(e.id,e.vsh);glDetachShader(e.id,e.psh);glDeleteShader(e.vsh);glDeleteShader(e.psh);
- if(ok)e.program=makeProgram(e.id,e.key.mode,e.role,e.samplers);else glDeleteProgram(e.id);
+ if(ok)e.program=makeProgram(e.id,e.samplers);else glDeleteProgram(e.id);
  if(e.program)e.program->refs=1;else e.failed=true;
  if(e.program&&!e.vText.empty()){e.program->vText=strndup(e.vText.data(),e.vText.size());e.program->pText=strndup(e.pText.data(),e.pText.size());}
  std::string().swap(e.vText);std::string().swap(e.pText);

@@ -101,7 +101,6 @@ public:
 	virtual bool          isOpaqueSolid() const;
 	virtual bool          isCollidable() const;
 	virtual bool          castsShadows() const;
-	virtual bool          changeEdition(FileEdition::Type edition) const;
 	virtual bool          containsPrecalculatedVertexLighting() const;
 	
 	const ShaderEffect   &getShaderEffect() const;
@@ -138,7 +137,6 @@ private:
 	void load_texture_0000(Iff & iff);
 	void load_texture_0001(Iff & iff);
 	void load_texture_0002(Iff & iff);
-	void loadMaterialMap();
 
 private:
 

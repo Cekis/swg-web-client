@@ -53,7 +53,7 @@
 #include "dev/AudioBootstrap.h"
 namespace ClientMilesDevelopment { void removeAudioCache(); }
 #elif defined(SWG_MINIAUDIO)
-// Native HD's exit order (CLIENT_MILES_DEV_FACADE in SetupClientAudio): Audio::remove, SoundTemplateList::remove, then
+// Native audio exit order (CLIENT_MILES_DEV_FACADE in SetupClientAudio): Audio::remove, SoundTemplateList::remove, then
 // this. The sample cache is released last, after the templates, exactly as native does.
 namespace ClientMilesDevelopment { void removeAudioCache(); }
 #endif

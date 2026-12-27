@@ -75,7 +75,7 @@ function fixture(t) {
   writeFileSync(join(game, 'sku0_client.toc'), toc);
   writeFileSync(join(game, 'client.cfg'), '.include "login.cfg"\n');
   writeFileSync(join(game, 'custom.cfg'), '[SharedFile]\nsearchTOC_00_0=sku0_client.toc\n');
-  writeFileSync(join(game, 'remaster_gfx.cfg'), '[ClientGraphics]\n');
+  writeFileSync(join(game, 'unlisted.cfg'), '[ClientGraphics]\n');
   writeFileSync(join(app, 'indices.json'), JSON.stringify([
     { name: 'sku0_client.toc', role: 'stock', priority: 0, bytes: toc.length, head: toc.length, sha256: sha(toc) },
   ]));

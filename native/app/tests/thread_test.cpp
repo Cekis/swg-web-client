@@ -3,7 +3,7 @@
 //  1. Win32 handle rules: a thread handle is waited on, then closed once; a second
 //     CloseHandle fails with ERROR_INVALID_HANDLE; waits on finished threads succeed
 //     immediately; GetExitCodeThread reports the exit code.
-//  2. sharedThread Thread (nextgen win32 Thread.cpp): start/wait/done, handle released
+//  2. sharedThread Thread (win32 Thread.cpp): start/wait/done, handle released
 //     once when the last reference goes (the thread's own kill() deref + the owner's).
 //  3. FileStreamerThread started and stopped twice through the native install/remove
 //     order (SetupSharedFoundation + SetupSharedFile, ExitChain on remove).

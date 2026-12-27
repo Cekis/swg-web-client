@@ -160,11 +160,6 @@ public:
 
 	static bool                          present();
 	static bool                          present(HWND window, int width, int height);
-	static void                          snapshotRemasterOptions(bool restore);
-	static void                          commitRemasterOptions();
-	static bool                          hasRemasterOption(int index);
-	static int                           getRemasterOption(int index, bool defaults);
-	static void                          setRemasterOption(int index, int value);
 	static bool                          drawSceneGrade(Texture const *source);
 	static bool                          submitDirectionalShadow(float const *depth, float const *viewRows, unsigned count, unsigned triangles);
 	static void                          setRenderTarget(Texture *texture, CubeFace cubeFace, int mipmapLevel);

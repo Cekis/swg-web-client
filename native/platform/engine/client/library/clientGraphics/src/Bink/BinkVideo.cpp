@@ -118,7 +118,7 @@ bool BinkVideoNamespace::install(void *hMilesDigitalDriver)
 	}
 
 #else
-	// R2-AV-03: as native x64 HD (PipeBinkVideo.cpp), no movies without an audio driver.
+	// R2-AV-03: as in PipeBinkVideo.cpp, no movies without an audio driver.
 	if (!hMilesDigitalDriver)
 	{
 		WARNING(true, ("Bink development adapter requires one active Miles driver.\n"));

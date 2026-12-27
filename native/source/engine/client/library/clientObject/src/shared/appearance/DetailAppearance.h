@@ -145,7 +145,6 @@ private:
 	int   _chooseDetailLevelByDistance() const;
 	int   _getFittingDetailLevel() const;
 	int   _chooseWhileFinestIsMissing() const;
-	int   _chooseDetailLevelByError(Vector const &eye_w, float nearer, float pixelsPerMetre) const;
 
 	void  _alterFadeIn(float deltaTime);
 	void  _alterCrossFade(float deltaTime);
