@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="assets/atlas.webp" width="100%" alt="A brass model of orbiting planets overlooks a river valley and a distant city.">
+<img src="assets/theed.webp" width="100%" alt="Two stone figures flank the broad steps to a domed hall in Theed.">
 </div>
 
 # Contents

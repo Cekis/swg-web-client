@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="assets/limits.webp" width="100%" alt="A survey telescope points across a chasm toward three lights on the rim.">
+<img src="assets/dantooine.webp" width="100%" alt="A line of defensive walls runs between the towers of a Dantooine outpost.">
 </div>
 
 [Field guide](README.md)  /  Getting started

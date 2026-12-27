@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="assets/first-flight.webp" width="100%" alt="A traveler steps off the landing ramp toward a city on the plains.">
+<img src="assets/starport-lounge.webp" width="100%" alt="Orange seats and a ticket terminal in the passenger lounge at Bestine.">
 </div>
 
 [Field guide](README.md)  /  Getting started

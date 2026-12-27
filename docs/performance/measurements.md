@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="../assets/timing.webp" width="100%" alt="Stars trace arcs above a domed observatory in the desert.">
+<img src="../assets/bestine.webp" width="100%" alt="The rooftops of Bestine, with a sunlit arch and the hills beyond.">
 </div>
 
 [Inside the port](README.md)  /  **08** of 08

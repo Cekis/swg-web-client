@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="docs/assets/field-guide-compact.svg">
   <img src="docs/assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="docs/assets/spaceport.webp" width="100%" alt="A desert spaceport under twin suns, its leftmost cliffs traced in cyan wireframe.">
+<img src="docs/assets/mos-eisley.webp" width="100%" alt="Twin suns rise above the domes of Mos Eisley. Blue mesh lines give way to sunlit sandstone.">
 </div>
 
 # SWG Web Client

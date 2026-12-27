@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="../assets/comparison.webp" width="100%" alt="Two towers face each other across a canyon, one partly drawn in wireframe.">
+<img src="../assets/coronet.webp" width="100%" alt="A boulevard in Coronet leads past a planter to a white rotunda among the towers.">
 </div>
 
 [Inside the port](README.md)  /  Desktop comparison
