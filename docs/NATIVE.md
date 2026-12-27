@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="assets/local-files.webp" width="100%" alt="Archive cartridges lie on a brass table inside a vaulted library.">
+<img src="assets/cargo.webp" width="100%" alt="A terminal faces a stack of cargo containers in Bestine’s starport.">
 </div>
 
 [Field guide](README.md)  /  Getting started

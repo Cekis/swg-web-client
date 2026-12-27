@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="assets/architecture.webp" width="100%" alt="Bridges connect a suspended observatory to a cliffside city.">
+<img src="assets/palace.webp" width="100%" alt="Stone statues line the approach to Theed Palace on Naboo.">
 </div>
 
 [Field guide](README.md)  /  Reference

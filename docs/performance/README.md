@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="../assets/starport.webp" width="100%" alt="A passage drawn in fine blue lines opens onto a crowded, sunlit starport.">
+<img src="../assets/starport-door.webp" width="100%" alt="A sign marks the entrance to the Mos Eisley starport on Tatooine.">
 </div>
 
 [Field guide](../README.md)  /  Eight chapters

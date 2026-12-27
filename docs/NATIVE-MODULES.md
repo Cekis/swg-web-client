@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="assets/modules.webp" width="100%" alt="Individual lenses and brass mounts float in line above a workbench.">
+<img src="assets/droid-factory.webp" width="100%" alt="Blue mesh lines trace the vents and pipes of the Mustafar droid factory.">
 </div>
 
 [Field guide](README.md)  /  Reference

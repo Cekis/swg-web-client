@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="assets/gateway.webp" width="100%" alt="A ring-shaped hatch opens onto a planet at sunrise.">
+<img src="assets/station.webp" width="100%" alt="A Rebel space station framed against Naboo, with the mesh visible along its left edge.">
 </div>
 
 [Field guide](README.md)  /  Reference

@@ -3,7 +3,7 @@
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
-<img src="../assets/materials.webp" width="100%" alt="An industrial fan turns from a wireframe mesh into painted steel.">
+<img src="../assets/kashyyyk.webp" width="100%" alt="The ribs of an elder’s hut on Kashyyyk emerge from blue mesh under a steep thatched roof.">
 </div>
 
 [Inside the port](README.md)  /  **05** of 08
