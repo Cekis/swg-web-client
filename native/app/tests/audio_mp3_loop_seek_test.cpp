@@ -40,7 +40,14 @@ static int runFile(const char *path)
     double t0 = nowMs();
     check(AIL_set_named_sample_file(s, "loop.mp3", data.data(), bytes, 0) == 1, "MP3 loads", bytes);
     double const loadMs = nowMs() - t0;
-    printf("load %.1f ms, %u bytes, %llu frames at %u Hz\n", loadMs, bytes, (unsigned long long)s->length, s->sampleRate);
+#ifdef GAMEAUDIO_SOURCE
+    GameSource *F = s->source;               // AV-05: the decoder side of a voice
+#define FILL(at) F->fill(at, s->loopBegin)
+#else
+    GameVoice *F = s;
+#define FILL(at) s->fill(at)
+#endif
+    printf("load %.1f ms, %u bytes, %llu frames at %u Hz\n", loadMs, bytes, (unsigned long long)F->length, F->sampleRate);
 
     // Loop from 90% of the file to its end, forever; start 0.25 s before the loop end.
     int const loopByte = int(bytes * 0.9);
@@ -48,7 +55,7 @@ static int runFile(const char *path)
     AIL_set_sample_loop_block(s, loopByte, 0);
     ma_uint64 const loopBegin = s->loopBegin, loopEnd = s->loopEnd;
     AIL_start_sample(s);
-    AIL_set_sample_ms_position(s, int((loopEnd - s->sampleRate / 4) * 1000 / s->sampleRate));
+    AIL_set_sample_ms_position(s, int((loopEnd - F->sampleRate / 4) * 1000 / F->sampleRate));
     float out[128 * 2];
     GameAudio::mix(out, 128);   // the initial (forward) seek; not the wrap
     double worst = 0; int quanta = 0; bool wrapped = false; double previous = s->cursor;
@@ -74,29 +81,29 @@ static int runFile(const char *path)
     std::vector<float> want(blockSize * 2);
     ma_uint64 r = 0; ma_decoder_read_pcm_frames(&ref, want.data(), blockSize, &r);
     ma_decoder_uninit(&ref);
-    s->count = 0; s->blockBegin = 0;   // force a real seek
-    s->fill(5000);                     // decoder somewhere else first
-    s->count = 0; s->blockBegin = 0;
-    bool const filled = s->fill(loopBegin);
+    F->count = 0; F->blockBegin = 0;   // force a real seek
+    FILL(5000);                     // decoder somewhere else first
+    F->count = 0; F->blockBegin = 0;
+    bool const filled = FILL(loopBegin);
     double diff = 0;
-    for (unsigned i = 0; filled && i < r * 2 && i < s->count * 2; ++i) diff = fmax(diff, fabs(double(s->buffer[i]) - want[i]));
-    check(filled && r == blockSize && s->count == blockSize, "fill at the loop start returns a whole block", double(s->count));
+    for (unsigned i = 0; filled && i < r * 2 && i < F->count * 2; ++i) diff = fmax(diff, fabs(double(F->buffer[i]) - want[i]));
+    check(filled && r == blockSize && F->count == blockSize, "fill at the loop start returns a whole block", double(F->count));
     check(filled && diff <= 1e-6, "seek PCM at the loop start equals the continuous decode", diff);
     // Every seek (backward, forward, near the start, near the end) equals the continuous decode.
     {
         ma_decoder all;
         ma_decoder_init_memory(data.data(), bytes, &cfg, &all);
-        std::vector<float> pcm(size_t(s->length) * 2 + 2);
-        ma_uint64 got = 0; ma_decoder_read_pcm_frames(&all, pcm.data(), s->length, &got);
+        std::vector<float> pcm(size_t(F->length) * 2 + 2);
+        ma_uint64 got = 0; ma_decoder_read_pcm_frames(&all, pcm.data(), F->length, &got);
         ma_decoder_uninit(&all);
-        ma_uint64 const at[] = {loopBegin, 7, 1500, 4000, 50000, s->length / 2, 1234567, s->length - 700, 3000, s->length - 1};
-        double worstDiff = 0; bool all_ok = got == s->length;
+        ma_uint64 const at[] = {loopBegin, 7, 1500, 4000, 50000, F->length / 2, 1234567, F->length - 700, 3000, F->length - 1};
+        double worstDiff = 0; bool all_ok = got == F->length;
         for (ma_uint64 a : at)
         {
-            s->count = 0; s->blockBegin = ~ma_uint64(0) / 2;
-            if (!s->fill(a)) { all_ok = false; continue; }
-            for (ma_uint64 i = 0; i < s->count && a + i < got; ++i)
-                for (int c = 0; c < 2; ++c) worstDiff = fmax(worstDiff, fabs(double(s->buffer[i*2 + c]) - pcm[(a + i)*2 + c]));
+            F->count = 0; F->blockBegin = ~ma_uint64(0) / 2;
+            if (!FILL(a)) { all_ok = false; continue; }
+            for (ma_uint64 i = 0; i < F->count && a + i < got; ++i)
+                for (int c = 0; c < 2; ++c) worstDiff = fmax(worstDiff, fabs(double(F->buffer[i*2 + c]) - pcm[(a + i)*2 + c]));
         }
         check(all_ok && worstDiff == 0, "10 seeks (back, forward, start, end) bit-identical to the continuous decode", worstDiff);
     }

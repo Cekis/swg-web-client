@@ -43,6 +43,8 @@
 #endif
 // AV-06/AV-07: service() keeps the sound clock running while an open device is not rendering (GameMixer::keeper).
 #define GAMEAUDIO_KEEPER 1
+// AV-05: a voice's decoder lives in GameSource, and mix() decodes without the mixer lock.
+#define GAMEAUDIO_SOURCE 1
 #include "GameAudioMilesPan.h"
 #include "GameAudioMilesSpeakers.h"
 
@@ -515,16 +517,18 @@ namespace
 #endif
 }
 
-struct GameVoice
+// AV-05: one loaded sound: its encoded bytes and decoder. load() runs on the game thread before the mixer can see it;
+// after that only the mixing thread decodes from it, without the mixer lock. bytes, length, sampleRate and
+// sourceChannels never change after load.
+struct GameSource
 {
-    GameVoice *next = nullptr;
-    GameEndCallback callback = nullptr;
     ma_decoder decoder{};
     void *encoded = nullptr;
     bool encodedIsArray = false;   // from new byte[] (adopted file image), otherwise from malloc
     unsigned bytes = 0, sampleRate = 0;
-    ma_uint64 length = 0, loopBegin = 0, loopEnd = 0, blockBegin = 0;
+    ma_uint64 length = 0, blockBegin = 0;
     ma_uint64 count = 0;
+    int sourceChannels = 1;
     // R2-AV-01: fill() decodes one frame ahead, so buffer[count] is the real next frame (not a copy of the last):
     // interpolation crosses a block edge as Miles does on one continuous sample. ahead: the decoder is at
     // blockBegin + count + 1 (that frame is in buffer[count]); otherwise it is at blockBegin + count.
@@ -533,18 +537,6 @@ struct GameVoice
     // R2-AV-01: the first frame of the loop block, for interpolating across the loop wrap (loopHeadAt: its frame).
     float loopHead[2] = {};
     ma_uint64 loopHeadAt = ~ma_uint64(0);
-    double cursor = 0;
-    std::atomic<double> shown{0};   // cursor as of the last finished bus block, for the game thread without the lock
-    int rate = 0, repeats = 1, remaining = 1, sourceChannels = 1;
-    float left = 1, right = 1, dry = 1, obstruction = 0, occlusion = 0;
-    // Miles sample defaults (AIL_sample_3D_distances / reverb levels on a fresh handle).
-    float wet = 0, exclusion = 0, lowPass = 1, minDistance = 1, maxDistance = 200;
-    bool autoWet = true;
-    Point pos{}, velocity{};
-    std::atomic<bool> playing{false};   // written under the lock
-    bool pending = false, spatial = false;
-    bool armed = false;   // game thread only: started inside beginStarts()/endStarts(), plays from endStarts()
-    Biquad filter; BiquadState filterState[2]; float filterCut = 2; int filterRate = 0; bool filtering = false;
     // AV-01: MP3 voices keep a frame index (end byte and end raw PCM frame of every MP3 frame, from one
     // header-only walk at load), so a loop wrap or position change decodes a few frames before the target
     // instead of the whole file from frame 0 under the mixer lock. (dr_mp3's own seek table is not used: with a
@@ -554,10 +546,6 @@ struct GameVoice
     ma_uint64 *mp3Index = nullptr;    // [2*i] end byte of MP3 frame i, [2*i+1] its end raw PCM frame
     ma_uint32 mp3Frames = 0;
 
-    // Miles: occlusion is implemented with the sample low-pass (cutoff_param = 1.01 - occlusion), so the
-    // two are exclusive; >= 1 means no filter.
-    float cutoff() const { return occlusion > 0 ? 1.01f - clampGain(occlusion) : lowPass; }
-
     void clear()
     {
         if (encoded)
@@ -565,7 +553,7 @@ struct GameVoice
             ma_decoder_uninit(&decoder);
             freeEncoded();
         }
-        length = count = blockBegin = loopBegin = loopEnd = 0;
+        length = count = blockBegin = 0;
         ahead = false;
         loopHeadAt = ~ma_uint64(0);
         mp3 = nullptr;
@@ -573,12 +561,10 @@ struct GameVoice
         free(mp3Index);
         mp3Index = nullptr;
         mp3Frames = 0;
-        cursor = 0;
-        shown.store(0, std::memory_order_release);
-        rate = bytes = sampleRate = 0;
+        bytes = sampleRate = 0;
     }
 
-    ~GameVoice() { clear(); }
+    ~GameSource() { clear(); }
 
     void freeEncoded()
     {
@@ -642,8 +628,7 @@ struct GameVoice
         }
         bytes = size;
         sourceChannels = int(decoder.converter.channelsIn);
-        rate = sampleRate = decoder.outputSampleRate;
-        loopEnd = length;
+        sampleRate = decoder.outputSampleRate;
         return true;
     }
 
@@ -741,7 +726,7 @@ struct GameVoice
         return true;
     }
 
-    bool fill(ma_uint64 frame)
+    bool fill(ma_uint64 frame, ma_uint64 loopBegin)
     {
         if (frame >= blockBegin && frame < blockBegin + count)
             return true;
@@ -788,6 +773,32 @@ struct GameVoice
         }
         return true;
     }
+};
+
+// What the mixer needs of a voice for one mix() call. The game's calls change a GameVoice's own copy under the mixer
+// lock; mix() copies it to the voice's render side, renders without the lock, and writes the position back.
+struct GameVoiceSettings
+{
+    GameSource *source = nullptr;
+    ma_uint64 loopBegin = 0, loopEnd = 0;
+    double cursor = 0;
+    int rate = 0, remaining = 1;
+    float left = 1, right = 1, dry = 1, obstruction = 0, occlusion = 0;
+    // Miles sample defaults (AIL_sample_3D_distances / reverb levels on a fresh handle).
+    float wet = 0, exclusion = 0, lowPass = 1, minDistance = 1, maxDistance = 200;
+    bool autoWet = true;
+    Point pos{}, velocity{};
+    bool spatial = false;
+};
+
+struct GameVoiceRender : GameVoiceSettings
+{
+    bool playing = false;
+    Biquad filter; BiquadState filterState[2]; float filterCut = 2; int filterRate = 0; bool filtering = false;
+
+    // Miles: occlusion is implemented with the sample low-pass (cutoff_param = 1.01 - occlusion), so the
+    // two are exclusive; >= 1 means no filter.
+    float cutoff() const { return occlusion > 0 ? 1.01f - clampGain(occlusion) : lowPass; }
 
     void render(float *out, float *send, unsigned frames, const Scene &scene, const Layout &layout)
     {
@@ -874,7 +885,7 @@ struct GameVoice
                 int const id = layout.ids[k], side = speakerSide(id);
                 fromRight[k] = side == sideRight;
                 float g;
-                if (!spatial && sourceChannels != 1)
+                if (!spatial && source->sourceChannels != 1)
                     g = id == speakerFL ? l : id == speakerFR ? r : 0;
                 else
                 {
@@ -916,21 +927,20 @@ struct GameVoice
                 cursor = double(loopBegin) + fmod(cursor - loopEnd, double(loopEnd - loopBegin));
             }
             ma_uint64 index = static_cast<ma_uint64>(cursor);
-            if (index >= length || !fill(index))
+            if (index >= source->length || !source->fill(index, loopBegin))
             {
-                cursor = double(length);
-                pending = callback != nullptr;
-                playing.store(false, std::memory_order_release);
+                cursor = double(source->length);
+                playing = false;
                 break;
             }
             float frac = static_cast<float>(cursor - index);
-            const float *p = buffer + (index - blockBegin)*2;
+            const float *p = source->buffer + (index - source->blockBegin)*2;
             float a0 = p[0], b0 = p[1], a1 = p[2], b1 = p[3];
             // R2-AV-01: on the last frame of a loop that wraps again, the next point is the loop's first frame.
             if (index + 1 == loopEnd && remaining != 1 && loopEnd > loopBegin && frac != 0)
             {
-                if (loopHeadAt != loopBegin) fill(loopBegin);   // first wrap after the loop was set past its head
-                if (loopHeadAt == loopBegin) { a1 = loopHead[0]; b1 = loopHead[1]; }
+                if (source->loopHeadAt != loopBegin) source->fill(loopBegin, loopBegin);   // first wrap after the loop was set past its head
+                if (source->loopHeadAt == loopBegin) { a1 = source->loopHead[0]; b1 = source->loopHead[1]; }
             }
             float a = a0 + frac * (a1 - a0), b = b0 + frac * (b1 - b0);
             if (filtering)
@@ -956,7 +966,40 @@ struct GameVoice
             if (sendGain != 0) send[i] += sendGain * 0.5f * (a + b);
             cursor += step;
         }
-        shown.store(cursor, std::memory_order_release);
+    }
+};
+
+struct GameVoice : GameVoiceSettings
+{
+    GameVoice *next = nullptr;                             // allocated voices, or the retired list
+    GameVoice *nextLive = nullptr;                         // voices of the mix() in progress
+    GameEndCallback callback = nullptr;
+    int repeats = 1;
+    std::atomic<bool> playing{false};                      // written under the lock
+    std::atomic<double> shown{0};                          // cursor after the last mix(), for the game thread without the lock
+    bool armed = false;                                    // game thread only: started inside beginStarts()/endStarts(), plays from endStarts()
+    bool pending = false;
+    bool fresh = false;                                    // started since the last mix(): clear the filter history
+    // Changed by the game while mix() rendered: the game's value wins over the write-back.
+    bool movedCursor = false, movedRun = false, movedRepeats = false;
+    GameVoiceRender live;                                  // mixing thread only
+    ~GameVoice() { delete source; }
+
+    void moveTo(double to)
+    {
+        cursor = to;
+        shown.store(to, std::memory_order_release);
+        movedCursor = true;
+    }
+    // A sound just loaded, not yet known to the mixer or put in under its lock.
+    void take(GameSource *loaded)
+    {
+        source = loaded;
+        moveTo(0);
+        movedRun = true;
+        rate = source ? int(source->sampleRate) : 0;
+        loopBegin = 0;
+        loopEnd = source ? source->length : 0;
     }
 };
 
@@ -1042,8 +1085,15 @@ namespace { GameMovieStream *movies = nullptr; }
 struct GameMixer
 {
     ma_device device{};
-    Mutex mutex{};
+    // mutex: everything the game's calls change; held briefly. renderMutex: one mix() at a time (the device thread, or
+    // the keeper on the game thread); taken before mutex, never while holding it.
+    Mutex mutex{}, renderMutex{};
     GameVoice *head = nullptr;
+    // Released voices (and voices wrapping a replaced sound) a running mix() may still read. service() and the sample
+    // calls free them on the game thread once no mix() is running.
+    GameVoice *retired = nullptr;
+    GameVoice *live = nullptr;                             // voices of the mix() in progress
+    bool rendering = false;
     Scene scene;
     Reverb reverb;
     OutputResampler resampler;
@@ -1061,6 +1111,8 @@ struct GameMixer
     int room = ENVIRONMENT_GENERIC;
     float reverbTime = rooms[0].time, reverbPredelay = rooms[0].predelay, reverbDamping = rooms[0].damping;
     float masterDry = 1, masterWet = 1, roomTrim = 1;   // Miles: master wet is 1 until a room type is set
+    // The mix() in progress renders with this copy.
+    struct Room { Scene scene; float time, predelay, damping, dry, wet, trim; } now{};
     bool online = false;
     int cpu = 0, delay = 0;
     std::atomic<int> latency{0};
@@ -1078,8 +1130,8 @@ struct GameMixer
     unsigned rendersSeen = 0;            // game thread only
     bool keeperRan = false;              // game thread only: the keeper has rendered since the device last did
     Ticks keeperFrom = 0;                // ticks already accounted for (device open time, last seen render or keeper)
-    GameMixer() { mutexInit(mutex); }
-    ~GameMixer() { mutexDestroy(mutex); }
+    GameMixer() { mutexInit(mutex); mutexInit(renderMutex); }
+    ~GameMixer() { mutexDestroy(renderMutex); mutexDestroy(mutex); }
 };
 
 namespace
@@ -1089,6 +1141,20 @@ namespace
         Guard() { GameAudio::lock(); }
         ~Guard() { GameAudio::unlock(); }
     };
+
+    // Hand a voice to the retired list (under the lock), and free that list when no mix() can still read it.
+    void retire(GameVoice *s) { s->next = mixer->retired; mixer->retired = s; }
+    void freeRetired()
+    {
+        GameVoice *s = nullptr;
+        {
+            Guard guard;
+            if (!mixer || mixer->rendering) return;
+            s = mixer->retired;
+            mixer->retired = nullptr;
+        }
+        while (s) { GameVoice *n = s->next; delete s; s = n; }
+    }
 
     // The device's data callback: mix plus the latency/cpu statistics.
     void render(float *out, unsigned frames)
@@ -1625,6 +1691,7 @@ namespace GameAudio
             ma_device_uninit(&mixer->device);
         while (mixer->head)
             AIL_release_sample_handle(mixer->head);
+        freeRetired();
         delete mixer;
         mixer = nullptr;
     }
@@ -1656,27 +1723,31 @@ namespace GameAudio
         float encode[GameMixer::busBlock*3];
         float *mix = layout.physical != logical ? encode : out;
         memset(mix, 0, n*logical*sizeof(float));
-        bool const reverb = g.masterWet > 0;
+        GameMixer::Room const &now = g.now;
+        bool const reverb = now.wet > 0;
         if (reverb)
         {
-            g.reverb.configure(g.reverbTime, g.reverbPredelay, g.reverbDamping);
+            g.reverb.configure(now.time, now.predelay, now.damping);
             memset(send, 0, n*sizeof(float));
         }
-        for (GameVoice *s = g.head; s; s = s->next)
-            if (s->playing)
-                s->render(mix, reverb ? send : nullptr, n, g.scene, layout);
+        for (GameVoice *s = g.live; s; s = s->nextLive)
+            if (s->live.playing)
+                s->live.render(mix, reverb ? send : nullptr, n, now.scene, layout);
 #if defined(__EMSCRIPTEN__) || defined(SWG_MOVIE_AUDIO_HOOKS)
-        for (GameMovieStream *m = movies; m; m = m->next)
-            m->renderBus(mix, n, layout);
+        {
+            Guard guard;   // the game appends to these queues; reading them is a short copy, no decoding
+            for (GameMovieStream *m = movies; m; m = m->next)
+                m->renderBus(mix, n, layout);
+        }
 #endif
-        if (g.masterDry != 1)
-            for (unsigned i = 0; i < n*logical; ++i) mix[i] *= g.masterDry;
+        if (now.dry != 1)
+            for (unsigned i = 0; i < n*logical; ++i) mix[i] *= now.dry;
         if (reverb)
         {
             // Every speaker gets the reverb (Miles: speaker reverb levels 1/1), scaled per configuration. Miles'
             // two reverb outputs differ by 1.5 dB (left louder, measured in every configuration): speakers at even
             // logical indices (FL, FC, BL, ...) take +0.76 dB, odd ones (FR, LFE, BR, ...) -0.76 dB.
-            float const wetGain = Reverb::outputGain * g.masterWet * g.roomTrim * g.wetScale;
+            float const wetGain = Reverb::outputGain * now.wet * now.trim * g.wetScale;
             float const even = 1.0914f, odd = 0.9162f;
             for (unsigned i = 0; i < n; ++i)
             {
@@ -1750,13 +1821,59 @@ namespace GameAudio
         }
     }
 
-    void mix(float *out, unsigned frames)
+    // AV-05: copy what the game set, then decode and render without the lock.
+    static void beginMix()
     {
         Guard guard;
+        GameMixer &g = *mixer;
+        g.now = {g.scene, g.reverbTime, g.reverbPredelay, g.reverbDamping, g.masterDry, g.masterWet, g.roomTrim};
+        GameVoice **link = &g.live;
+        for (GameVoice *s = g.head; s; s = s->next)
+        {
+            if (!s->playing) continue;
+            static_cast<GameVoiceSettings &>(s->live) = *s;
+            s->live.playing = true;
+            if (s->fresh) s->live.filterState[0] = s->live.filterState[1] = BiquadState();
+            s->fresh = s->movedCursor = s->movedRun = s->movedRepeats = false;
+            *link = s;
+            link = &s->nextLive;
+        }
+        *link = nullptr;
+        g.rendering = true;
+    }
+    static void endMix()
+    {
+        Guard guard;
+        for (GameVoice *s = mixer->live; s; s = s->nextLive)
+        {
+            if (!s->movedCursor)
+            {
+                s->cursor = s->live.cursor;
+                s->shown.store(s->cursor, std::memory_order_release);
+            }
+            if (!s->movedRepeats) s->remaining = s->live.remaining;
+            if (!s->live.playing && !s->movedRun && !s->movedCursor)
+            {
+                s->pending = s->callback != nullptr;
+                s->playing.store(false, std::memory_order_release);
+            }
+        }
+        mixer->live = nullptr;
+        mixer->rendering = false;
+    }
+
+    void mix(float *out, unsigned frames)
+    {
         int const outputs = mixer ? mixer->outputs : 2;
         memset(out, 0, frames*outputs*sizeof(float));
         if (!mixer) return;
         GameMixer &g = *mixer;
+        struct Turn
+        {
+            Mutex &m;
+            Turn(Mutex &m) : m(m) { mutexLock(m); beginMix(); }
+            ~Turn() { endMix(); mutexUnlock(m); }
+        } turn(g.renderMutex);
         int const physical = g.layout->physical;
         // Physical channels in chunks (movies are on the bus, AV-10), then routed to the device and clamped.
         constexpr unsigned chunk = 256;
@@ -1830,6 +1947,7 @@ namespace GameAudio
     void service()
     {
         keepAlive(ticksNow());
+        freeRetired();
         // Completion may delete this voice or another one. Re-scan after each callback.
         while (mixer)
         {
@@ -1890,7 +2008,7 @@ void GameAudio::endStarts()
     Guard guard;
     if (!mixer) return;
     for (GameVoice *s = mixer->head; s; s = s->next)
-        if (s->armed) { s->armed = false; s->playing = true; }
+        if (s->armed) { s->armed = false; s->movedRun = true; s->playing = true; }
 }
 
 HSAMPLE AIL_allocate_sample_handle(HDIGDRIVER driver)
@@ -1907,7 +2025,9 @@ HSAMPLE AIL_allocate_sample_handle(HDIGDRIVER driver)
 HSTREAM GameAudio::prepareStream(unsigned char *data, unsigned bytes)
 {
     GameVoice *s = new GameVoice;
-    if (s->adopt(data, bytes)) return s;
+    GameSource *source = new GameSource;
+    if (source->adopt(data, bytes)) { s->take(source); return s; }
+    delete source;
     delete s;
     return nullptr;
 }
@@ -1932,26 +2052,42 @@ void AIL_release_sample_handle(HSAMPLE s)
         while (*link && *link != s) link = &(*link)->next;
         if (!*link) return;
         *link = s->next;
+        s->playing = s->pending = false;
+        s->movedRun = true;
+        retire(s);
     }
-    delete s;
+    freeRetired();
 }
 
 int AIL_set_named_sample_file(HSAMPLE s, const char *, const void *data, unsigned bytes, int)
 {
     if (!s) return 0;
     AIL_stop_sample(s);
-    return s->load(data, bytes);
+    // Decode headers and index outside the lock, then swap the sound in; the old one goes once no mix() reads it.
+    GameSource *source = new GameSource;
+    if (!source->load(data, bytes)) { delete source; source = nullptr; }
+    GameVoice *old = new GameVoice;
+    {
+        Guard guard;
+        old->source = s->source;
+        s->take(source);
+        if (mixer) { retire(old); old = nullptr; }
+    }
+    delete old;
+    freeRetired();
+    return source != nullptr;
 }
 
 void AIL_start_sample(HSAMPLE s)
 {
     Guard guard;
-    if (!s || !s->encoded) return;
+    if (!s || !s->source) return;
     s->cursor = 0;
     s->shown.store(0, std::memory_order_release);
-    s->filterState[0] = s->filterState[1] = BiquadState();
+    s->fresh = true;
     s->remaining = s->repeats;
     s->pending = false;
+    s->movedCursor = s->movedRun = s->movedRepeats = true;
     if (collectStarts && !s->playing) s->armed = true;
     else s->playing = true;
 }
@@ -1962,6 +2098,7 @@ void AIL_stop_sample(HSAMPLE s)
     if (!s) return;
     s->pending = s->armed = false;
     s->playing = false;
+    s->movedRun = true;
 }
 
 int AIL_sample_status(HSAMPLE s)
@@ -2006,16 +2143,18 @@ void AIL_set_sample_playback_rate(HSAMPLE s, int rate)
 void AIL_set_sample_loop_count(HSAMPLE s, int count)
 {
     Guard guard;
-    if (s) s->repeats = s->remaining = count;
+    if (s) { s->repeats = s->remaining = count; s->movedRepeats = true; }
 }
 
 void AIL_set_sample_loop_block(HSAMPLE s, int begin, int end)
 {
     Guard guard;
-    if (!s || begin < 0 || !s->bytes) return;
+    if (!s || begin < 0 || !s->source) return;
+    ma_uint64 const length = s->source->length;
+    unsigned const bytes = s->source->bytes;
     // Music table offsets are encoded bytes. Proportional for variable-rate files.
-    ma_uint64 a = s->length * begin / s->bytes;
-    ma_uint64 b = end <= 0 || unsigned(end) >= s->bytes ? s->length : s->length * end / s->bytes;
+    ma_uint64 a = length * begin / bytes;
+    ma_uint64 b = end <= 0 || unsigned(end) >= bytes ? length : length * end / bytes;
     if (a < b) { s->loopBegin = a; s->loopEnd = b; }
 }
 
@@ -2024,7 +2163,7 @@ void AIL_set_stream_loop_block(HSTREAM s, int begin, int end)
     Guard guard;
     // AV-02, measured on Mss32.dll 7.2a: a stream whose loop end lies past the end of the file starts again from the
     // file's first frame, not from the loop start. All 18 looped tracks in music.iff are such files.
-    if (s && s->bytes && end > 0 && unsigned(end) > s->bytes) begin = end = 0;
+    if (s && s->source && end > 0 && unsigned(end) > s->source->bytes) begin = end = 0;
     AIL_set_sample_loop_block(s, begin, end);
 }
 
@@ -2032,28 +2171,29 @@ void AIL_sample_ms_position(HSAMPLE s, int *total, int *current)
 {
     ReadGuard guard;
     *total = *current = 0;
-    if (!s || !s->sampleRate) return;
-    *total = int(s->length * 1000 / s->sampleRate);
+    if (!s || !s->source) return;
+    GameSource const &f = *s->source;
+    *total = int(f.length * 1000 / f.sampleRate);
     double const at = s->shown.load(std::memory_order_acquire);
-    *current = at >= s->length ? *total : int(at * 1000 / s->sampleRate);
+    *current = at >= f.length ? *total : int(at * 1000 / f.sampleRate);
 }
 
 void AIL_set_sample_ms_position(HSAMPLE s, int ms)
 {
     Guard guard;
-    if (s && ms >= 0) s->shown.store(s->cursor = double(ms) * s->sampleRate / 1000, std::memory_order_release);
+    if (s && s->source && ms >= 0) s->moveTo(double(ms) * s->source->sampleRate / 1000);
 }
 
 int AIL_sample_position(HSAMPLE s)
 {
     Guard guard;
-    return s && s->length ? int(s->cursor * s->bytes / s->length) : 0;
+    return s && s->source ? int(s->cursor * s->source->bytes / s->source->length) : 0;
 }
 
 void AIL_set_sample_position(HSAMPLE s, int offset)
 {
     Guard guard;
-    if (s && offset >= 0 && s->bytes) s->shown.store(s->cursor = double(offset) * s->length / s->bytes, std::memory_order_release);
+    if (s && s->source && offset >= 0) s->moveTo(double(offset) * s->source->length / s->source->bytes);
 }
 
 void AIL_set_sample_3D_position(HSAMPLE s, float x, float y, float z)

@@ -1,6 +1,6 @@
 """Stream every music/sample/sound .wav/.mp3 listed in the game's sku*_client.toc to stdout in
-Heron's audiotest framing (<u32 size><bytes>..., then 0). Same selection as Heron's audiotest.py
-entries(); read-only on the game folder. Usage: feed_archive_audio.py <game> | <test command>"""
+Heron's audiotest framing (<u32 size><bytes>..., then 0). Heron's audiotest.py entries()
+plus player_music/ (the band pieces) and voice/; read-only on the game folder. Usage: feed_archive_audio.py <game> | <test command>"""
 import struct, sys, zlib
 from pathlib import Path
 
@@ -18,7 +18,7 @@ def entries(game):
             raise ValueError("TOC count mismatch")
         for name, row in zip(names.split(b"\0"), struct.iter_unpack("<BBH5I", table)):
             compression, _, tree, _, _, offset, size, packed = row
-            if size and name.startswith((b"music/", b"sample/", b"sound/")) and name.endswith((b".wav", b".mp3")):
+            if size and name.startswith((b"music/", b"player_music/", b"sample/", b"sound/", b"voice/")) and name.endswith((b".wav", b".mp3")):
                 path = (game / trees[tree].decode("ascii")).resolve()
                 if path.parent != game or size > 32*1024*1024:
                     raise ValueError(name)
