@@ -9,6 +9,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, statSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { smallGame, smallTre } from './fixtures/small-game.mjs';
 import { gateway } from '../server.js';
 import { archiveIdMinter, loadArchiveIdSecret } from '../lib/native-app.js';
 
@@ -38,10 +41,10 @@ function fixture(t) {
   return { root, app, game, tre, extra };
 }
 
-async function start(t, f, { secret, edition = 'historical', port = 0 } = {}) {
+async function start(t, f, { secret, edition = 'historical', port = 0, followGame = false } = {}) {
   const state = { ready: true, folder: f.game, edition };
   const game = { requireAssets: async () => ({ edition: state.edition }), status: async () => state };
-  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir: f.app, archiveIdSecret: secret } });
+  const server = gateway({ host: '127.0.0.1', port: 41002 }, game, { native: { appDir: f.app, archiveIdSecret: secret, followGame } });
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
   let closed = false;
@@ -83,6 +86,59 @@ test('R2-FILES-08 ids survive a gateway restart on the same port while files are
   const r = await b.archive(id, range);
   assert.equal(r.status, 206);
   assert.deepEqual(Buffer.from(await r.arrayBuffer()), f.tre.subarray(0, 16));
+});
+
+test('a running source client resumes unchanged ranges without indices.json or a new manifest', async t => {
+  const f = fixture(t), secret = randomBytes(32);
+  rmSync(join(f.app, 'indices.json'));
+  smallGame(f.game);
+  const a = await start(t, f, { secret, followGame: true });
+  const { files } = await (await a.archive('manifest')).json();
+  const id = files.find(row => row.name === 'data_00.tre').id;
+  await a.close();
+  const b = await start(t, f, { secret, port: a.port, followGame: true });
+  for (const r of await Promise.all([b.archive(id, range), b.archive(id, range)])) {
+    assert.equal(r.status, 206);
+    assert.deepEqual(await r.arrayBuffer(), smallTre().subarray(0, 16));
+  }
+  await b.close();
+  writeFileSync(join(f.game, 'data_00.tre'), Buffer.concat([smallTre(2), Buffer.alloc(1)]));
+  const c = await start(t, f, { secret, port: a.port, followGame: true });
+  assert.equal((await c.archive(id, range)).status, 404, 'a new file version cannot resume an old id');
+});
+
+test('a changed manifest retains only handles whose paths and file versions still match', async t => {
+  const f = fixture(t), path = join(f.game, 'data_00.tre');
+  rmSync(join(f.app, 'indices.json'));
+  smallGame(f.game);
+  const server = await start(t, f, { secret: randomBytes(32), followGame: true });
+  const manifest = async () => (await server.archive('manifest')).json();
+  const old = (await manifest()).files.find(row => row.name === 'data_00.tre').id;
+  const realOpen = fsp.open;
+  let opens = 0;
+  fsp.open = (file, ...rest) => {
+    if (file === path) opens++;
+    return realOpen(file, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal((await server.archive(old, range)).status, 206);
+    assert.equal(opens, 1);
+    writeFileSync(join(f.game, 'client.cfg'), '[SharedFile]\nsearchTOC_00_1=sku0_client.toc\n');
+    const changed = await manifest();
+    assert.equal(changed.files.find(row => row.name === 'sku0_client.toc').priority, 1);
+    assert.equal((await server.archive(old, range)).status, 206);
+    assert.equal(opens, 1, 'a priority change keeps the open archive');
+    writeFileSync(path, Buffer.concat([smallTre(3), Buffer.alloc(1)]));
+    const next = (await manifest()).files.find(row => row.name === 'data_00.tre').id;
+    assert.notEqual(next, old);
+    assert.equal((await server.archive(old, range)).status, 409);
+    assert.equal((await server.archive(next, range)).status, 206);
+    assert.ok(opens > 1, 'the replacement requires a fresh handle');
+  } finally {
+    fsp.open = realOpen;
+    syncBuiltinESMExports();
+  }
 });
 
 test('R2-FILES-08 a running client keeps its files after another tab switches to another folder and back', async t => {

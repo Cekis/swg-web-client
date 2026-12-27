@@ -309,7 +309,8 @@ function displayFiles(result) {
   $('folder-path').textContent = folder || '';
   $('folder-path').hidden = !folder;
   $('folder-path').title = filesReady
-    ? folder + ' · ' + (Number.isFinite(count) ? count.toLocaleString() : '0') + ' assets in ' + (Number.isFinite(archives) ? archives : 0) + ' archives'
+    ? folder + ' · ' + (Number.isFinite(count) ? count.toLocaleString() + ' assets in ' : '') +
+      (Number.isFinite(archives) ? archives : 0) + (archives === 1 ? ' archive' : ' archives')
     : folder || '';
   const error = fileIssue(result);
   $('folder-error').textContent = error;

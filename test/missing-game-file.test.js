@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import fs, { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -165,6 +166,31 @@ function browserFiles() {
     word(names.length), word(names.length), word(1), word(9), 'demo.tre\0', ...records, names) };
 }
 
+test('a native selection reads the winning configuration once and only checks again on request', async t => {
+  const { root, dir } = folder(t, whole());
+  const files = new GameFiles({ file: join(root, 'folders.json'), client: dir, native: true });
+  t.after(() => files.close());
+  const original = fs.openSync;
+  let reads = 0;
+  fs.openSync = (path, ...args) => {
+    if (path === join(dir, 'client.cfg')) reads++;
+    return original(path, ...args);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal((await files.status()).ready, true);
+    assert.equal((await files.status()).folder, dir);
+    assert.equal(reads, 1);
+    assert.equal((await files.status(true)).ready, true);
+    assert.equal(reads, 2);
+    assert.equal((await files.choose(undefined, root)).folder, dir);
+    assert.equal(reads, 4, 'one current-folder check and one child probe');
+  } finally {
+    fs.openSync = original;
+    syncBuiltinESMExports();
+  }
+});
+
 test('the browser client keeps working in a folder where only the native client would stop', async t => {
   const guard = setTimeout(() => {}, 20000);   // the model reader does not keep the process alive
   t.after(() => clearTimeout(guard));
@@ -175,12 +201,32 @@ test('the browser client keeps working in a folder where only the native client 
     t.after(() => files.close());
     states[native] = await files.choose(undefined, dir);
     assert.equal(states[native].ready, true);
-    const assets = await files.requireAssets();
+    if (native) assert.equal(files.assets, undefined, 'native selection leaves the browser reader idle');
+    const [assets, other] = await Promise.all([files.requireAssets(), files.requireAssets()]);
+    assert.equal(assets, other, 'concurrent requests share a verified reader');
+    assert.equal(assets.verifyInstallation().count, 6);
     assert.ok((await assets.resource(assets.register('texture/demo.dds'))).bytes.length > 0, 'it still reads the archives');
     assert.deepEqual(await files.status(true), states[native], 'and the next check changes nothing');
   }
   assert.deepEqual(states.false, { ready: true, folder: dir, count: 6, archives: 1 }, 'alone it hears nothing about the native client');
-  assert.deepEqual(states.true, { ...states.false, missing: 'gone.tre' });
+  assert.deepEqual(states.true, { ready: true, folder: dir, archives: 3, missing: 'gone.tre' });
+});
+
+test('switching native folders discards an in-flight browser reader and preserves the new selection', async t => {
+  const { root, dir } = folder(t, { ...browserFiles(), 'client.cfg': cfg('searchTOC_00_0=sku0_client.toc') });
+  const next = folder(t, { 'only.tre': tre([START_TABLE]), 'client.cfg': cfg('searchTree_00_1=only.tre') }).dir;
+  const files = new GameFiles({ file: join(root, 'folders.json'), client: dir, native: true });
+  t.after(() => files.close());
+  assert.equal((await files.status()).ready, true);
+  assert.equal(files.assets, undefined);
+  const previous = assert.rejects(files.requireAssets(), { code: 'gameFiles' });
+  const selected = await files.choose(undefined, next);
+  await previous;
+  assert.equal(selected.folder, next);
+  assert.equal(files.assets, undefined);
+  await assert.rejects(files.requireAssets(), { code: 'gameFiles' });
+  assert.equal((await files.status()).ready, true, 'a failed browser verification leaves the native folder usable');
+  assert.equal((await files.status()).folder, next);
 });
 
 function page(preset) {
