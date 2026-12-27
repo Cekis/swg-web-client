@@ -19,10 +19,13 @@ Use Node.js 24+, Emscripten 7.0.5 and Python 3.10+ with libclang on a case-sensi
 npm ci --ignore-scripts
 npm run build:classic -- --check
 npm run build:classic
-npm run classic
 ```
 
-The start page needs the npm dependencies. `--check` verifies the environment without downloading native libraries or compiling.
+After `Built native-app.` appears, start the gateway. If the build stops early, [check the first error](../native/README.md#if-the-build-stops) before starting it.
+
+```sh
+npm run classic
+```
 
 </details>
 

@@ -2,7 +2,7 @@
 
 [Toolchain](#toolchain) · [First build](#first-build) · [Run](#run-and-check) · [Rebuilds](#rebuilds) · [Troubleshooting](#if-the-build-stops)
 
-Build the C++ client and WebGL renderer on **Linux or WSL2**. The output is threaded WebAssembly with Memory64. You need game files only to play.
+On **Linux or WSL2**, build the C++ client and start the local gateway. You can check both before you choose an SWG installation. Already have `SwgClient.mjs` and `SwgClient.wasm`? [Start the gateway](#run-and-check).
 
 ## Toolchain
 
@@ -47,61 +47,95 @@ Check for Node 24 or newer, Emscripten 7.0.5 and an `llvm-nm` path under the SDK
 
 ## First build
 
+Use the same Bash window you used to [activate the SDK](#set-up-each-new-shell). Keep the source folder separate from the SWG installation you play with.
+
 ### 1. Open the checkout
 
-Open the folder containing `server.js` and `package.json`. If you need a checkout, clone the repository.
+If you already cloned the repository, go to the folder containing `server.js` and skip to [Check the setup](#2-check-the-setup). Otherwise, download the source.
 
 ```bash
 git clone https://github.com/Cekis/swg-web-client.git "$HOME/swg-web-client"
 cd "$HOME/swg-web-client"
 ```
 
-Run the remaining commands from the repository root.
+Run the remaining commands here. The `native/` subfolder has its own `package.json`, but the build commands belong to the repository root.
 
 ### 2. Check the setup
 
-Install the gateway dependencies. Keep the separate `--` so npm passes `--check` to the build script.
+Install the packages for the start page, then check the compiler, source files and output paths. The extra `--` passes `--check` through npm to the build script.
 
 ```bash
 npm ci --ignore-scripts
 npm run build:classic -- --check
 ```
 
-By default, expect `Classic build tools ready. Using 8 jobs.` The check covers tools, selected sources and output paths without downloading native libraries or compiling. [Resolve any errors](#if-the-build-stops) before continuing.
+With the default settings, look for `Classic build tools ready. Using 8 jobs.`
+
+If you see [a setup error](#setup-and-source-files), fix it and repeat the check. This step leaves the C++ files uncompiled.
 
 ### 3. Compile the client
+
+The first build downloads four libraries. To use fewer compiler processes, set `JOBS` on the command line, for example `JOBS=4 npm run build:classic`.
 
 ```bash
 npm run build:classic
 ```
 
-The first build downloads four native dependencies. Set `JOBS` to limit parallel compilation, for example `JOBS=4 npm run build:classic`.
+**Wait for `Built native-app.`** The earlier `PUBLISHED` message means the libraries are ready. The graphics build and final link still have to finish.
 
-**Wait for two SHA-256 checksums and `Built native-app.`** The earlier `PUBLISHED` line covers only the libraries. Keep both output files together.
+The last two checksums identify the files you’ll use together.
 
-- `native-app/SwgClient.mjs` loads the client.
-- `native-app/SwgClient.wasm` contains the compiled program.
+- `native-app/SwgClient.mjs` starts the runtime and loads the game.
+- `native-app/SwgClient.wasm` contains the compiled client and renderer.
+
+If the command stops before printing both checksums, [find the first failure](#if-the-build-stops). An earlier build may still be in `native-app/`.
 
 ## Run and check
 
-Start the gateway and leave the terminal open.
+Start the gateway in the repository root. Keep this terminal open.
 
 ```bash
 npm run classic
 ```
 
-If the build is outside `native-app/`, use `node server.js --native-app "/path/to/app"` instead.
+In Chrome or Edge, open the link beside **SWG Web Client**, usually `http://127.0.0.1:8787/`. [Choose your game folder](../docs/PLAYING.md#game-files) and [sign in](../docs/PLAYING.md#server-and-sign-in). The second link, **Native client**, opens `/native/` with the current selection.
 
-The terminal prints two links. Open **SWG Web Client** in Chrome or Edge, usually at `http://127.0.0.1:8787/`. [Choose your game folder](../docs/PLAYING.md#game-files) and [sign in](../docs/PLAYING.md#server-and-sign-in). The **Native client** link skips setup and uses the current selection.
+<details>
+<summary><strong>Check the gateway without game files</strong></summary>
 
-Run `npm test` for repository checks. The build itself [tests the Memory64 XML parser](third_party/check-libxml2-wasm64.sh). Both checks work without game files or a running gateway.
+Open a second terminal, [activate the SDK](#set-up-each-new-shell) and return to the repository root. Use the port printed beside **SWG Web Client**.
+
+```bash
+npm run native:diag -- --port 8787
+```
+
+`result: ok` means the gateway answered both [diagnostic requests](../docs/TOOLS-CLI-REFERENCE.md#diagnose-a-running-gateway). Expect `ready=false` until you select an installation. This check can’t tell you whether the game renders or your account can sign in.
+
+Run `npm test` for repository checks. The build also [tests the Memory64 XML parser](third_party/check-libxml2-wasm64.sh). Both work without game files.
+
+</details>
+
+<details>
+<summary><strong>Use a build outside this checkout</strong></summary>
+
+Pass the directory containing the two output files directly to the gateway.
+
+```bash
+node server.js --native-app "/path/to/app"
+```
+
+Use this command in place of `npm run classic`, which already sets `--native-app`.
+
+</details>
 
 ## Rebuilds
 
 | What changed | What to run |
 | --- | --- |
-| Game folder, server or settings | Reuse the build. Run `npm run classic` if the gateway has stopped. |
-| C++, headers, renderer or linked JavaScript | Run `npm run build:classic`. It reuses verified downloads and rebuilds the client libraries. |
+| Game folder or server | [Choose the installation and server](../docs/PLAYING.md#game-files) on the start page. Reuse the compiled files. |
+| [Browser startup code](../public/native/boot.mjs) | Log out, then reload the page. |
+| [Gateway](../server.js) or [route registration](../lib/native-app.js) | Stop the gateway with `Ctrl+C` and restart it with `npm run classic`. |
+| C++, headers, renderer or [JavaScript linked into the client](platform/wasm/winsock/library_swg_winsock.js) | Stop the gateway. Run `npm run build:classic`, wait for `Built native-app.` and restart the gateway. |
 
 To test [shader translation](graphics/webgl/README.md) separately, run `bash native/graphics/webgl/tests/classic_vertex_test.sh` with a host C++14 compiler. Installing `glslangValidator` adds GLSL checks.
 
