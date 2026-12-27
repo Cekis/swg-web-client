@@ -321,6 +321,10 @@ public:
 	static void                   releaseSampleId(Sound2 const &sound);
 	static bool                   queueSample(Sound2 &sound, bool const soundIsAlreadyPlaying);
 
+	// A short sound whose file is still being read (see ShortSounds.h)
+	static bool                   isShortSoundPending(CrcString const *path);
+	static void                   readShortSoundNow(CrcString const &path);
+
 	static void                   setDebugEnabled(bool const enabled);
 	static bool                   isDebugEnabled();
 
@@ -376,6 +380,7 @@ private:
 	static SoundId        playSound(Iff &iff, Vector const * const position, CellProperty const * const parentCell);
 	static SoundId        playSound(char const *path, Vector const * const position, CellProperty const * const parentCell);
 	static void startSample(Sound2 & sound);
+	static void takeShortSounds();
 
 	// Disabled
 

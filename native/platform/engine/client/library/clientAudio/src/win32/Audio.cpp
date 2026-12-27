@@ -12,6 +12,7 @@
 #include "clientAudio/AudioSampleInformation.h"
 #include "clientAudio/ConfigClientAudio.h"
 #include "LongSounds.h"
+#include "ShortSounds.h"
 #include "clientAudio/Sample2d.h"
 #include "clientAudio/Sample3d.h"
 #include "clientAudio/SampleStream.h"
@@ -212,6 +213,7 @@ namespace AudioNamespace
 
 	CrcString const *  cacheSound(TemporaryCrcString const &path, SampleCache::iterator &iterSampleCache, bool const needToCacheSample);
 	void               cacheSample(TemporaryCrcString const &path, AbstractFile *file, SampleCache::iterator &iterSampleCache);
+	void               cacheSample(CrcString const &path, byte *fileImage, int const fileSize, SampleCache::iterator &iterSampleCache);
 	void               clearMusicOffsets();
 	bool               rejectSound(SoundTemplate const &soundTemplate, Vector const &position);
 	void               decreaseReferenceCount(CrcString const &path);
@@ -1357,6 +1359,7 @@ bool Audio::install()
 #ifdef SWG_MINIAUDIO
 	GameAudio::setQuickCalls(ConfigClientAudio::getQuickMixerCalls());
 	LongSounds::install(ConfigClientAudio::getReadLongSoundsAhead());
+	ShortSounds::install(ConfigClientAudio::getShortSoundsLateMilliseconds() > 0);
 
 	s_maxDigitalMixerChannels = 64;
 	// The speaker setting picks the configuration as it does for Miles (getProviderSpec); GameAudio opens
@@ -1617,6 +1620,7 @@ void Audio::remove()
 
 #ifdef SWG_MINIAUDIO
 		LongSounds::remove();
+		ShortSounds::remove();
 		GameAudio::shutdown();
 		s_bufferedSoundSample = s_bufferedMusicSample = NULL;
 		s_listener.m_object = NULL;
@@ -1703,9 +1707,15 @@ void AudioNamespace::cacheSample(TemporaryCrcString const &path, AbstractFile *f
 	{
 		// Load and allocate the sample from disk
 
-		int fileSize = file->length();
-		byte *fileImage = file->readEntireFileAndClose();
+		int const fileSize = file->length();
+		cacheSample(path, file->readEntireFileAndClose(), fileSize, iterSampleCache);
+	}
+}
 
+//-----------------------------------------------------------------------------
+void AudioNamespace::cacheSample(CrcString const &path, byte *fileImage, int const fileSize, SampleCache::iterator &iterSampleCache)
+{
+	{
 		if (fileImage != NULL)
 		{
 			// Get the lenth of the sample
@@ -1738,14 +1748,24 @@ CrcString const *AudioNamespace::cacheSound(TemporaryCrcString const &path, Samp
 	if (s_installed && !path.isEmpty())
 	{
 		bool const cached = isCached(path, iterSampleCache);
+#ifdef SWG_MINIAUDIO
+		// The sample of a short sound can come later. Those of the interface are never late.
+
+		bool const comesLater = needToCacheSample &&
+			(!cached || (iterSampleCache->second.m_sampleRawData == NULL)) &&
+			(strncmp(path.getString(), "sample/ui_", 10) != 0) &&
+			ShortSounds::request(path.getString());
+#else
+		bool const comesLater = false;
+#endif
 
 		if (!cached ||
-			(needToCacheSample &&
+			(needToCacheSample && !comesLater &&
 			(iterSampleCache->second.m_sampleRawData == NULL)))
 		{
 			// A sound that isn't kept in memory only has to exist: opening a packed file reads and unpacks all of it
 
-			bool const onlyCount = !needToCacheSample && ConfigClientAudio::getCountSoundsWithoutReading();
+			bool const onlyCount = comesLater || (!needToCacheSample && ConfigClientAudio::getCountSoundsWithoutReading());
 			AbstractFile *file = onlyCount ? NULL : TreeFile::open(path.getString(), AbstractFile::PriorityData, true);
 
 			if ((file != NULL) || (onlyCount && TreeFile::exists(path.getString())))
@@ -1771,7 +1791,7 @@ CrcString const *AudioNamespace::cacheSound(TemporaryCrcString const &path, Samp
 
 					DEBUG_FATAL((resultPair.second == false), ("Error putting the sample in the sound cache: %s", path.getString()));
 
-					if (needToCacheSample)
+					if (needToCacheSample && !comesLater)
 					{
 						cacheSample(path, file, iterSampleCache);
 					}
@@ -2183,6 +2203,7 @@ void Audio::alter(float const deltaTime, Object const *listener)
 
 #ifdef SWG_MINIAUDIO
 	LongSounds::alter(deltaTime);
+	takeShortSounds();
 #endif
 
 	// The listener is placed and no object moves until the end of this function
@@ -3153,6 +3174,7 @@ void Audio::startSample(Sound2 &sound)
 				sound.setSampleId(sampleId);
 
 				addPlayingSound(sound);
+				sound.startedLate();
 
 //#ifdef _DEBUG
 //				float leftLevel;
@@ -3279,6 +3301,7 @@ void Audio::startSample(Sound2 &sound)
 				sound.setSampleId(sampleId);
 
 				addPlayingSound(sound);
+				sound.startedLate();
 			}
 			else
 			{
@@ -4976,6 +4999,65 @@ bool Audio::isReadingAhead(CrcString const *path)
 }
 
 //-----------------------------------------------------------------------------
+bool Audio::isShortSoundPending(CrcString const *path)
+{
+#ifdef SWG_MINIAUDIO
+	if (!s_installed || (path == NULL) || !ShortSounds::isPending(path->getString(), true))
+	{
+		return false;
+	}
+
+	SampleCache::const_iterator const iterSampleCache = s_sampleCache.find(path);
+
+	return (iterSampleCache != s_sampleCache.end()) && (iterSampleCache->second.m_sampleRawData == NULL);
+#else
+	UNREF(path);
+	return false;
+#endif
+}
+
+//-----------------------------------------------------------------------------
+void Audio::readShortSoundNow(CrcString const &path)
+{
+	SampleCache::iterator iterSampleCache = s_sampleCache.find(&path);
+
+	if ((iterSampleCache != s_sampleCache.end()) && (iterSampleCache->second.m_sampleRawData == NULL))
+	{
+		AbstractFile *file = TreeFile::open(path.getString(), AbstractFile::PriorityData, true);
+
+		cacheSample(TemporaryCrcString(path.getString(), true), file, iterSampleCache);
+		delete file;
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Puts the files that have come into the cache, unless nobody has the sound any more or it was read in the meantime.
+
+void Audio::takeShortSounds()
+{
+#ifdef SWG_MINIAUDIO
+	std::string path;
+	byte *data = NULL;
+	int bytes = 0;
+
+	while (ShortSounds::take(path, data, bytes))
+	{
+		TemporaryCrcString const crcPath(path.c_str(), true);
+		SampleCache::iterator iterSampleCache = s_sampleCache.find(&crcPath);
+
+		if ((data != NULL) && (iterSampleCache != s_sampleCache.end()) && (iterSampleCache->second.m_sampleRawData == NULL))
+		{
+			cacheSample(crcPath, data, bytes, iterSampleCache);
+		}
+		else
+		{
+			delete [] data;
+		}
+	}
+#endif
+}
+
+//-----------------------------------------------------------------------------
 unsigned Audio::getPositionPass()
 {
 	return s_positionPass;
@@ -5914,5 +5996,6 @@ void Audio::stopAudioCapture()
 // ============================================================================
 
 #ifdef SWG_MINIAUDIO
+#include "ShortSounds.inl"
 #include "LongSounds.inl"   // part of this unit, so the list of built files stays as it is
 #endif

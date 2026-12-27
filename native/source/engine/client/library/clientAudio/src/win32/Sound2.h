@@ -61,6 +61,7 @@ public:
 	virtual bool                     is3d() const = 0;
 
 	virtual void                     setCurrentTime(int const milliSeconds) = 0;
+	virtual void                     startedLate() {}   // its sample has just been started
 	virtual void                     setPlayBackRate(int const playBackRate) = 0;
 
 	virtual int                      getCurrentTime() const = 0;

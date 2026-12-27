@@ -20,6 +20,7 @@ namespace ConfigClientAudioNamespace
 	float s_occlusion = 0.95f;
 	bool s_countSoundsWithoutReading = true;
 	int s_idleSoundsMegabytes = 32;
+	int s_shortSoundsLateMs = 0;            // 0 = off; meant: 150
 	bool s_backgroundMusicWaitsForFile = false;
 	bool s_readLongSoundsAhead = true;
 	bool s_soundPositionOncePerFrame = true;
@@ -54,6 +55,7 @@ void ConfigClientAudio::install()
 
 	s_backgroundMusicWaitsForFile = ConfigFile::getKeyBool("ClientAudio", "backgroundMusicWaitsForFile", s_backgroundMusicWaitsForFile);
 
+	s_shortSoundsLateMs = clamp(0, ConfigFile::getKeyInt("ClientAudio", "shortSoundsLateMs", s_shortSoundsLateMs), 1000);
 	s_idleSoundsMegabytes = clamp(0, ConfigFile::getKeyInt("ClientAudio", "idleSoundsMegabytes", s_idleSoundsMegabytes), 256);
 
 	s_countSoundsWithoutReading = ConfigFile::getKeyBool("ClientAudio", "countSoundsWithoutReading", s_countSoundsWithoutReading);
@@ -94,6 +96,12 @@ bool ConfigClientAudio::getCountSoundsWithoutReading()
 int ConfigClientAudio::getIdleSoundsMegabytes()
 {
 	return s_idleSoundsMegabytes;
+}
+
+//-----------------------------------------------------------------------------
+int ConfigClientAudio::getShortSoundsLateMilliseconds()
+{
+	return s_shortSoundsLateMs;
 }
 
 //-----------------------------------------------------------------------------

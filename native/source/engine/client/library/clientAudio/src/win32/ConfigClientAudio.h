@@ -23,6 +23,7 @@ public:
 	static float getOcclusion();
 	static bool getCountSoundsWithoutReading();
 	static int getIdleSoundsMegabytes();
+	static int getShortSoundsLateMilliseconds();
 	static bool getBackgroundMusicWaitsForFile();
 	static bool getReadLongSoundsAhead();
 	static bool getSoundPositionOncePerFrame();

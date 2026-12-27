@@ -43,6 +43,7 @@ public:
 	virtual bool            is3d() const;
 
 	virtual void            setCurrentTime(int const milliSeconds);
+	virtual void            startedLate();
 	virtual int             getCurrentTime() const;
 	virtual int             getTotalTime() const;
 
@@ -81,6 +82,7 @@ protected:
 private:
 
 	void  startSample();
+	bool  isLate(float const deltaTime);
 	void  setPlayBackRate();
 	void  setupNextSample();
 	void  readAhead();
@@ -115,6 +117,7 @@ private:
 	int                 m_initialPlayBackRate;
 	bool                m_sampleStarted;
 	bool                m_readAhead;   // the next sample was asked for early
+	float               m_late;        // seconds its short sample is late, 0: it is not
 	float               m_waitForFile; // seconds background music may still wait for its file
 
 

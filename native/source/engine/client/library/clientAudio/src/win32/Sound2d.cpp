@@ -6,6 +6,7 @@
 // ============================================================================
 
 #include "clientAudio/FirstClientAudio.h"
+#include "ShortSounds.h"
 #include "clientAudio/Sound2d.h"
 
 #include "clientAudio/Audio.h"
@@ -117,6 +118,7 @@ Sound2d::Sound2d(Sound2dTemplate const *sound2dTemplate, SoundId const &soundId)
  , m_initialPlayBackRate(-1)
  , m_sampleStarted(false)
  , m_readAhead(false)
+ , m_late(0.0f)
  , m_waitForFile(0.0f)
  , m_indexPool(0)
  , m_indexPoolDepth(0)
@@ -385,7 +387,7 @@ void Sound2d::alter(float const deltaTime)
 				{
 					m_waitForFile -= deltaTime;
 				}
-				else
+				else if (m_stoppedOutOfRange || !isLate(deltaTime))
 				{
 					startSample();
 				}
@@ -859,6 +861,7 @@ void Sound2d::reset()
 
 		m_readAhead = false;
 		m_waitForFile = 0.0f;
+		m_late = 0.0f;
 
 		if (m_currentStartDelay > 0.0f)
 		{
@@ -966,6 +969,85 @@ float Sound2d::getStartDelay() const
 	return m_startDelay;
 }
 
+// A short sample that is still being read. A loop waits for it and joins in where it would be by now; a sound that is
+// played once is dropped when it would be too late; the interface does not wait.
+//-----------------------------------------------------------------------------
+bool Sound2d::isLate(float const deltaTime)
+{
+#ifdef SWG_MINIAUDIO
+	if (ConfigClientAudio::getShortSoundsLateMilliseconds() <= 0)
+	{
+		return false;
+	}
+
+	bool const pending = Audio::isShortSoundPending(getSamplePath());
+
+	if (!pending && (m_late <= 0.0f))
+	{
+		return false;
+	}
+
+	if (pending && (getTemplate()->getSoundCategory() == Audio::SC_userInterface))
+	{
+		Audio::readShortSoundNow(*getSamplePath());
+		ShortSounds::count(ShortSounds::C_interface);
+		return false;
+	}
+
+	// The time before this frame, in which it was due, does not count
+
+	m_late += (m_late > 0.0f) ? deltaTime : 0.0001f;
+
+	bool const loops = isInfiniteLooping() || (m_loopCount > 1);
+
+	if (!loops && (m_late * 1000.0f > static_cast<float>(ConfigClientAudio::getShortSoundsLateMilliseconds())))
+	{
+		// As a sound that found no free voice
+
+		ShortSounds::count(ShortSounds::C_dropped);
+		m_late = 0.0f;
+		endOfSample();
+		return true;
+	}
+
+	return pending;
+#else
+	UNREF(deltaTime);
+	return false;
+#endif
+}
+
+//-----------------------------------------------------------------------------
+void Sound2d::startedLate()
+{
+#ifdef SWG_MINIAUDIO
+	if (m_late <= 0.0f)
+	{
+		return;
+	}
+
+	int const milliseconds = static_cast<int>(m_late * 1000.0f);
+	m_late = 0.0f;
+	ShortSounds::count(ShortSounds::C_longest, milliseconds);
+
+	if (isInfiniteLooping() || (m_loopCount > 1))
+	{
+		int const totalTime = getTotalTime();
+
+		if (totalTime > 0 && (milliseconds % totalTime) > 0)
+		{
+			setCurrentTime(milliseconds % totalTime);
+		}
+
+		ShortSounds::count(ShortSounds::C_joined);
+	}
+	else
+	{
+		ShortSounds::count(ShortSounds::C_late);
+	}
+#endif
+}
+
 // Returns whether the sample was successfully started
 //-----------------------------------------------------------------------------
 void Sound2d::startSample()
@@ -973,6 +1055,16 @@ void Sound2d::startSample()
 	if (m_stoppedOutOfRange)
 	{
 		reset();
+
+		if (isLate(0.0f))
+		{
+			// From the next time on it waits like a new sound, without a delay as here
+
+			m_stoppedOutOfRange = false;
+			m_manualFadeOutStarted = false;
+			m_currentStartDelay = 0.0f;
+			return;
+		}
 	}
 
 	DEBUG_FATAL(m_sampleId.isValid(), ("The sample id should not be valid"));
