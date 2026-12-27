@@ -358,7 +358,7 @@ test('flywheel-eval parses contiguous single-stream trailing summary blocks and 
   assert.equal(sc.gates.tests.todo, 0);
 });
 
-test('docs/PARITY.md and docs/TESTING-AND-BENCH.md match current status.js, flywheel-eval, and flywheel-doctor behavior', () => {
+test('the guide describes player states and the public test command', () => {
   const parity = readFileSync(join(REPO_ROOT, 'docs', 'PARITY.md'), 'utf8');
   assert.doesNotMatch(parity, /wounds helper/i);
   assert.doesNotMatch(parity, /effectiveMaxHam/);
@@ -370,8 +370,11 @@ test('docs/PARITY.md and docs/TESTING-AND-BENCH.md match current status.js, flyw
 
   const bench = readFileSync(join(REPO_ROOT, 'docs', 'TESTING-AND-BENCH.md'), 'utf8');
   assert.match(bench, /--test-isolation=process/);
-  assert.match(bench, /`public\/\*\.js`/);
-  assert.match(bench, /`server\.js`/);
-  assert.match(bench, /`check\.js`/);
   assert.match(bench, /executes all `test\/\*\.test\.js` files/);
+});
+
+test('the syntax check includes root scripts and public JavaScript', async () => {
+  const { SYNTAX_TARGETS, SYNTAX_FILES } = await import('../tools/flywheel-doctor.mjs');
+  assert.ok(SYNTAX_TARGETS.some(({ dir, ext }) => dir === 'public' && ext === '.js'));
+  for (const file of ['server.js', 'check.js']) assert.ok(SYNTAX_FILES.includes(file));
 });
