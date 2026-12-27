@@ -1,8 +1,11 @@
 // Run with c++ -std=c++14 camera_transition_test.cpp -o camera_transition_test && ./camera_transition_test
 #include "../../source/engine/client/library/clientGame/src/shared/camera/CameraTransition.h"
+#include "../../source/engine/shared/library/sharedFoundation/src/shared/FrameRule.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 
 namespace
 {
@@ -17,10 +20,39 @@ namespace
 		}
 		++checks;
 	}
+
+	// Fixed target, no collision. Six 60 Hz updates span the same 100 ms as twelve at 120 Hz.
+	void checkZoomTiming()
+	{
+		float const speed = 0.2f;
+		for (int const frames : {6, 9, 12, 24})
+		{
+			float position = 0.f;
+			float desktop = 0.f;
+			for (int i = 0; i < frames; ++i)
+			{
+				FrameRule::advance(0.1f / frames);
+				position += (1.f - position) * FrameRule::blend(speed);
+				desktop += (1.f - desktop) * speed;
+			}
+			check(std::fabs(position - 0.737856f) < 1e-6f, "same 100 ms of zoom at each update rate");
+			check(frames == 6 ? position == desktop : position < desktop, "reference at 60 Hz, split above it");
+			std::printf("%d Hz zoom after 100 ms: fixed %.2f%%, adjusted %.2f%%\n",
+				frames * 10, 100.f * desktop, 100.f * position);
+		}
+
+		FrameRule::advance(1.f / 30.f);
+		check(FrameRule::blend(speed) == speed, "slow frames still take one step");
+		FrameRule::setEnabled(false);
+		FrameRule::advance(1.f / 120.f);
+		check(FrameRule::blend(speed) == speed, "disabled adjustment keeps the original step");
+		FrameRule::setEnabled(true);
+	}
 }
 
 int main()
 {
+	checkZoomTiming();
 	using CameraTransition::resolveYaw;
 	using CameraTransition::ZoomLimit;
 

@@ -76,7 +76,7 @@ A [scrolling widget](../../native/source/engine/client/library/clientUserInterfa
 
 **Zoom speed** in [Options → Controls](../../native/source/game/client/library/swgClientUserInterface/src/shared/page/SwgCuiOptControls.cpp#L103-L107) sets the fraction of the remaining distance covered in one normal step. [FrameRule](../../native/source/engine/shared/library/sharedFoundation/src/shared/FrameRule.h#L39-L62) splits that step for frames shorter than 1/66 second when frame rules are enabled.
 
-At a setting of 0.2, a 60 Hz frame leaves 80% of the gap. Each 120 Hz frame leaves `√0.8`, so two leave the same 80%. Longer frames keep one ordinary step. This calculation describes the [interpolation](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L606-L627) before collision.
+At a setting of 0.2, a 60 Hz frame leaves 80% of the gap. Each 120 Hz frame leaves `√0.8`, so two leave the same 80%. Longer frames keep one ordinary step. This calculation describes the [interpolation](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L606-L627) before collision. [Compare 100 ms of zoom at four update rates](desktop-and-web.md#keep-the-same-zoom-at-240-hz).
 
 <picture>
   <source media="(max-width: 650px)" srcset="../assets/zoom-compact.svg">
@@ -110,7 +110,7 @@ c++ -std=c++14 native/app/tests/camera_transition_test.cpp -o "$out/camera"
 bash native/app/tests/cui_input_test.sh
 ```
 
-Expect `Camera transition checks passed 15` from the [yaw and collision fixture](../../native/app/tests/camera_transition_test.cpp) and three `PASS` lines from the [UI fixture](../../native/app/tests/cui_input_test.sh). The latter compiles the input handlers with a simulated page and command queue.
+Expect `Camera transition checks passed 25` from the [zoom, yaw and collision test](../../native/app/tests/camera_transition_test.cpp) and three `PASS` lines from the [UI fixture](../../native/app/tests/cui_input_test.sh). The latter compiles the input handlers with a simulated page and command queue.
 
 After a [Classic source build](../../native/README.md), run the [Memory64 input suite](../../native/app/tests/input_lane_test.sh) with `EMSDK` set to the activated SDK directory. It uses Node and a simulated browser event source.
 

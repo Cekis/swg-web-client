@@ -46,7 +46,7 @@ Log out in the game before stopping the gateway with <kbd>Ctrl</kbd> + <kbd>C</k
 
 ## How a frame reaches the browser
 
-Turn the camera toward a city. The C++ client decides which buildings appear, the gateway reads the requested parts of your archives, and the renderer translates the game’s draw calls to WebGL 2.
+Turn toward a city. C++ chooses which buildings appear, the gateway reads missing data from local archives and WebGL 2 draws the scene. Even the camera timing matters. [See why 240 updates per second can change a zoom](docs/performance/desktop-and-web.md#keep-the-same-zoom-at-240-hz).
 
 [**Follow a frame through the port →**](docs/performance/README.md) · [Native vs. web](docs/performance/desktop-and-web.md) · [How to measure it](docs/performance/measurements.md)
 
