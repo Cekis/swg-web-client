@@ -1,8 +1,10 @@
+<div align="center">
 <a href="../README.md"><picture>
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="../assets/camera.webp" width="100%" alt="A forest canopy reflects in the glass of a long copper camera lens.">
+</div>
 
 [Inside the port](README.md)  /  **02** of 08
 

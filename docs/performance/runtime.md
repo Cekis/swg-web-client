@@ -1,8 +1,10 @@
+<div align="center">
 <a href="../README.md"><picture>
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="../assets/runtime.webp" width="100%" alt="Light falls between two turbine rotors inside an engine hall.">
+</div>
 
 [Inside the port](README.md)  /  **01** of 08
 

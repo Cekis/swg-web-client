@@ -1,14 +1,21 @@
+<div align="center">
 <a href="README.md"><picture>
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="assets/limits.webp" width="100%" alt="A survey telescope points across a chasm toward three lights on the rim.">
+</div>
 
 [Field guide](README.md)  /  Getting started
 
 # What Classic supports
 
 **Classic runs the original C++ client in your browser.** Bring a complete SWG installation patched for your server and an account you have permission to use.
+
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/classic-requirements-compact.svg">
+  <img src="assets/classic-requirements.svg" alt="The player supplies an SWG installation patched for the server. The C++ build produces SwgClient.mjs and SwgClient.wasm for the browser. Sign in to a compatible game server with an authorized account.">
+</picture>
 
 [Play](#what-you-can-try) · [Known limits](#where-to-expect-limits) · [Test coverage](#what-automated-tests-cover) · [Desktop comparison](#compare-with-desktop) · [JavaScript client](#why-older-feature-lists-differ)
 

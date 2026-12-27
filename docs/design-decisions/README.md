@@ -1,8 +1,10 @@
+<div align="center">
 <a href="../README.md"><picture>
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="../assets/decisions.webp" width="100%" alt="A lamp illuminates a maker’s model of a city with a domed building.">
+</div>
 
 [Field guide](../README.md)  /  Reference
 
@@ -17,6 +19,11 @@ Why does an old texture survive a patch, or a cooldown vanish right after a clic
 ### Which copy of a texture wins?
 
 Suppose two mounted archives contain `texture/sample.dds`. The [game’s file reader](../../native/source/engine/shared/library/sharedFile/src/shared/TreeFile.cpp#L469-L499) checks the archive with the higher priority first. A loose copy in the installation’s `texture/` folder takes precedence over both.
+
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/texture-priority-compact.svg">
+  <img src="../assets/texture-priority.svg" alt="A loose copy of texture/sample.dds in the installation wins. Without it, the priority 8 archive beats priority 4. The gateway skips a priority 5 search folder because it ranks below the top archive.">
+</picture>
 
 If the top archive has priority 8, the [gateway skips a `searchPath` at priority 5](../../lib/player-archives.js#L194-L214). Mounting that folder as loose files would let it override the patch. Check [loose resources](../SECURITY-ISOLATION.md#loose-game-resources) before changing the archive order.
 
@@ -37,6 +44,11 @@ If you select a public login server, the gateway [rejects private addresses in i
 ### Why does movement include a room ID?
 
 Two characters can occupy the same local coordinates in different rooms. [Movement messages](../../native/source/engine/client/library/clientGame/src/shared/controller/ClientController.cpp#L362-L395) carry a parent ID when the position is relative to another object.
+
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/room-position-compact.svg">
+  <img src="../assets/room-position.svg" alt="In metres along X and Z, the same local point (2, 1) becomes (12, 21) in room 41 and (32, 21) in room 42. Both rooms face the same way. The receiver skips the update if it cannot find the room.">
+</picture>
 
 The [receiving controller](../../native/source/engine/client/library/clientGame/src/shared/controller/ClientController.cpp#L501-L529) skips a position update if it cannot find the destination room. If a character jumps at a doorway, compare the parent ID and position before and after the crossing.
 

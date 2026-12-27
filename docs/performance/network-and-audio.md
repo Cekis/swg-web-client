@@ -1,8 +1,10 @@
+<div align="center">
 <a href="../README.md"><picture>
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="../assets/orbital-relay.webp" width="100%" alt="An orbital relay dish faces the bright rim of a planet.">
+</div>
 
 [Inside the port](README.md)  /  **07** of 08
 

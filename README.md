@@ -1,20 +1,26 @@
+<div align="center">
 <a href="docs/README.md"><picture>
   <source media="(max-width: 650px)" srcset="docs/assets/field-guide-compact.svg">
   <img src="docs/assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="docs/assets/spaceport.webp" width="100%" alt="A desert spaceport under twin suns, its leftmost cliffs traced in cyan wireframe.">
+</div>
 
 # SWG Web Client
 
-**Play Star Wars Galaxies in your browser.** Classic runs the C++ game in 64-bit WebAssembly and draws the scene with WebGL 2.
+**Play Star Wars Galaxies in your browser.** Classic compiles the C++ game to 64-bit WebAssembly and draws it with WebGL 2. Your patched SWG folder supplies the world, the characters and the sound.
 
-[**Build Classic**](#build-classic)  ·  [Play](docs/PLAYING.md)  ·  [Set up 4K](docs/PLAYING.md#set-up-4k)  ·  [Field guide](docs/README.md)
-
-Bring a complete SWG installation patched for your server. When the start page opens, select that folder. A local gateway reads the archives and connects to the server. You can build and test the source before you have game files.
+<p align="center">
+  <a href="#build-classic"><strong>Build Classic</strong></a>  ·
+  <a href="docs/PLAYING.md">Play</a>  ·
+  <a href="docs/PLAYING.md#set-up-4k">Set up 4K</a>  ·
+  <a href="docs/NATIVE.md#troubleshooting">Troubleshooting</a>  ·
+  <a href="docs/README.md"><strong>Field guide →</strong></a>
+</p>
 
 ## Build Classic
 
-Use **Linux or WSL2** with a case-sensitive filesystem. Keep spaces out of the checkout and SDK paths.
+Use **Linux or WSL2** with a case-sensitive filesystem. Keep spaces out of the checkout and SDK paths. You can build and test before you have game files.
 
 1. [Set up the toolchain](native/README.md#toolchain) with Emscripten 7.0.5, Node.js 24+, Python 3.10+ and libclang.
 2. Activate the SDK in your shell, then clone, build and start Classic.
@@ -33,6 +39,8 @@ The build creates `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm`. Th
 > **Already built it?** Run `npm run classic` from the checkout. Switching servers or game folders takes effect on the next launch. [When to rebuild](native/README.md#rebuilds)
 
 ## Connect to a server
+
+Use a complete SWG installation patched for the server you want to join. The local gateway reads files from that folder and relays the game connection.
 
 1. Open the printed address, usually `http://127.0.0.1:8787/`, in a recent Chrome or Edge with shared Memory64 support.
 2. Select **Choose client folder**. Open the folder containing `client.cfg` and your server’s game archives. Select **Use folder** and wait for **Game files ready**.

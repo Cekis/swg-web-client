@@ -1,8 +1,10 @@
+<div align="center">
 <a href="README.md"><picture>
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="assets/local-files.webp" width="100%" alt="Archive cartridges lie on a brass table inside a vaulted library.">
+</div>
 
 [Field guide](README.md)  /  Getting started
 
@@ -10,17 +12,22 @@
 
 <a name="native-client-route-native"></a>
 
-**Already built Classic?** Run `npm run classic` from the repository root. In Chrome or Edge, open the printed address, usually `http://127.0.0.1:8787/`. Choose your SWG installation and sign in. The game opens at `/native/`.
-
-The C++ client runs as 64-bit WebAssembly with shared Memory64 and WebGL 2. Your installation supplies the data and patches. Playing requires no separate data pack or `indices.json`.
+**Game files ready** means the folder passed its first check. If a patch is missing, [trace the archives](#how-classic-finds-game-files). If the picture freezes during play, [check the frame counters](#diagnose-a-screen-that-stops-updating).
 
 [First build](#turning-it-on) · [Game files](#choose-the-client-for-your-server) · [Sign in](#connect-to-a-server) · [Troubleshooting](#troubleshooting) · [Import settings](#profile-layout-and-launch-arguments) · [Diagnostics](#checks)
 
 ## Turning it on
 
-Follow [Build Classic](../README.md#build-classic) to [set up the toolchain](../native/README.md#toolchain). Use Node.js 24+, Emscripten 7.0.5 and Python 3.10+ with libclang on a case-sensitive Linux filesystem. On Windows, use WSL2.
+Classic runs the C++ client as 64-bit WebAssembly with shared Memory64 and WebGL 2. Your SWG installation supplies the data and patches. You can play without a separate data pack or `indices.json`.
 
-Run from the repository root.
+**Already built Classic?** Run `npm run classic` from the repository root. In Chrome or Edge, open the printed address, usually `http://127.0.0.1:8787/`. Choose your installation and sign in to open `/native/`.
+
+**First build?** Start with the [toolchain](../native/README.md#toolchain), then [build Classic](../README.md#build-classic).
+
+<details>
+<summary><strong>Build and launch from a fresh checkout</strong></summary>
+
+Use Node.js 24+, Emscripten 7.0.5 and Python 3.10+ with libclang on a case-sensitive Linux filesystem. On Windows, use WSL2. Run these commands from the repository root.
 
 ```sh
 npm ci --ignore-scripts
@@ -30,6 +37,8 @@ npm run classic
 ```
 
 The start page needs the npm dependencies. `--check` validates the build environment without downloading or compiling.
+
+</details>
 
 Keep `native-app/SwgClient.mjs` and `native-app/SwgClient.wasm` together. For a pair built elsewhere, run `node server.js --native-app "/path/to/build"`.
 
@@ -43,27 +52,31 @@ Keep separate folders for different patch sets. The gateway normally remembers y
 
 ### How Classic finds game files
 
-**Only referenced archives load.** Keep your server’s filenames and priorities. The gateway follows local `.cfg` and `.inc` files from `client.cfg`, which might include this patch list.
+**Only referenced archives load.** Keep your server’s filenames and priorities. Follow the local `.cfg` and `.inc` files from `client.cfg`. In this example, the first clue is the name of a patch list.
 
 ```ini
 .include "patches.inc"
 ```
 
-Inside `patches.inc`, a `searchTree` entry mounts one TRE archive.
+Open `patches.inc`. This `searchTree` entry mounts one TRE archive at priority **8**.
 
 ```ini
 [SharedFile]
 searchTree_00_8=server_patch.tre
 ```
 
-A `searchTOC` entry mounts a table of contents and the TREs it names. The last `maxSearchPriority` in include order applies, with a default of 20.
+The last `maxSearchPriority` in include order sets the limit. A limit of **7** skips this patch. The default of **20** lets it through.
 
-**Game files ready** confirms the folder check. The gateway checks archive headers when the game requests the file list.
+A `searchTOC` entry mounts a table of contents and the TREs it names. The gateway checks archive headers when the game requests the file list, after the folder check.
 
-The game can skip missing optional mounts. A missing TRE required by a TOC can block startup. So can a missing TOC if nothing else supplies `datatables/manifest/skufree.iff`.
+| What you see | What to check |
+| --- | --- |
+| A named archive is missing | The game can skip optional mounts. A TRE listed inside a mounted TOC is required. |
+| A TOC is missing | Startup can stop if nothing else supplies `datatables/manifest/skufree.iff`. |
+| An old texture survives a patch | Look for a loose copy in `texture/`. The first matching loose file overrides the archives. |
 
 <details>
-<summary><strong>Check file limits and loose resource priority</strong></summary>
+<summary><strong>Check file limits and search folder priority</strong></summary>
 
 | Input | Limit |
 | --- | --- |
@@ -73,7 +86,7 @@ The game can skip missing optional mounts. A missing TRE required by a TOC can b
 | TOC size | 36 bytes to 16 MiB |
 | [Loose game resources](SECURITY-ISOLATION.md#loose-game-resources) | 3,584 supported files |
 
-The first matching loose file overrides archive content. The gateway searches resource folders such as `texture/` first, then relative `searchPath` folders in descending priority.
+The gateway searches resource folders such as `texture/` first, then relative `searchPath` folders in descending priority.
 
 A search folder’s priority must be at least the highest active archive priority and at most `maxSearchPriority`. Discovery skips top-level `profiles/` and `screenshots/`.
 
@@ -163,17 +176,31 @@ The gateway listens on `127.0.0.1` and checks the host and origin. By default th
 
 ### Diagnose a screen that stops updating
 
-Run `globalThis.__swgScreenSnapshot?.()` twice in the page console during play. Compare samples with the same `id`. Counters appear after the display bridge attaches.
+**Quick check.** During play, run `globalThis.__swgScreenSnapshot?.()` twice in the page console. Wait a few seconds between calls and compare samples with the same `id`. Counters appear after the display bridge attaches.
 
-A rising `shown` count means frames reached the bridge. A rising `failed` count indicates presentation errors.
+- If `shown` rises, frames reached the bridge. The counter alone can’t tell you what appeared on screen.
+- If `failed` rises, the bridge encountered presentation errors.
 
-For a repeatable check, keep playing at one resolution.
+**Record a pause.** After loading, run this in the page console and keep playing at one resolution. It samples every five seconds for about 20 seconds. The checker needs at least 15 seconds from one active display.
 
-1. Record `[Date.now(), globalThis.__swgScreenSnapshot?.()]` every five seconds for at least 15 seconds.
-2. Save the pairs as a JSON array in `samples.json`.
-3. Run `node tools/check-native-presentation.mjs < samples.json`.
+```js
+{
+  const samples = []
+  for (const delay of [0, 5000, 5000, 5000, 5000]) {
+    await new Promise(resolve => setTimeout(resolve, delay))
+    samples.push([Date.now(), globalThis.__swgScreenSnapshot?.()])
+  }
+  console.log(JSON.stringify(samples))
+}
+```
 
-A flat `shown` count for ten seconds fails the check. Frame counts alone cannot establish what appeared on screen.
+Save just the printed JSON array in `samples.json`. From the repository root, run the [frame delivery check](TOOLS-CLI-REFERENCE.md#check-frame-delivery).
+
+```sh
+node tools/check-native-presentation.mjs < samples.json
+```
+
+Read `reason` in the result. A flat `shown` count for ten seconds fails the check as `stalled`, even if frames start arriving again. If you see `resized` or `restarted`, take a fresh recording.
 
 ## Create the archive list
 

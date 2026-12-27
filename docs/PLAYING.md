@@ -1,8 +1,10 @@
+<div align="center">
 <a href="README.md"><picture>
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="assets/first-flight.webp" width="100%" alt="A traveler steps off the landing ramp toward a city on the plains.">
+</div>
 
 [Field guide](README.md)  /  Getting started
 
@@ -45,9 +47,13 @@ Classic follows `client.cfg`, its local `.cfg` and `.inc` includes, and the `.tr
 
 ## Server and sign-in
 
-**Use the server in your game files.** Start a fresh gateway and leave **Server address** and **Login port** blank. Clear any prefilled values. Classic reads the settings included by `client.cfg`, usually `login.cfg`.
+Check **Server address** and **Login port** before entering your account details. The port in the browser’s address bar belongs to the gateway.
 
-**Enter a server manually.** Fill in the hostname or IPv4 address and the server’s UDP login port. The port in your browser’s address bar belongs to the gateway. Select **Use server for play** to confirm now or let **Sign in** do it.
+- **Use your game files.** On a fresh gateway, clear both fields. Classic reads the settings included by `client.cfg`, usually `login.cfg`.
+- **Choose a server.** Enter its hostname or IPv4 address and UDP login port. Select **Use server for play** to apply it now or let **Sign in** do it.
+
+> [!IMPORTANT]
+> **Clearing the fields keeps the previous server active.** If you already chose a server, [restart the gateway](#switch-servers) to use the one in your game files.
 
 | Sign-in method | **Account name** | **Password** |
 | --- | --- | --- |
@@ -59,10 +65,10 @@ Select **Sign in**. Classic opens at `/native/`. Finish signing in if prompted, 
 
 ### Switch servers
 
-Log out and return to the start page. Check the game folder, enter the new address and port, then sign in again.
+Log out and return to the start page. Check the path under **Game files ready**. If the next server uses different patches, choose **Change folder** first.
 
-> [!IMPORTANT]
-> **Clearing the fields keeps the previous server active.** To restore your installation’s settings, stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> and run `npm run classic` again. Reopen the start page and clear both server fields before signing in. Your `login.cfg` stays unchanged.
+- **To switch by address**, enter the new address and login port, then sign in.
+- **To return to your installation’s settings**, stop the gateway with <kbd>Ctrl</kbd> + <kbd>C</kbd> and run `npm run classic` again. Reopen the start page, clear both server fields and sign in. Your `login.cfg` stays unchanged.
 
 ## Controls and settings
 
@@ -106,22 +112,24 @@ Relaunch Classic. A scale of `2.0` gives menus roughly the same relative size as
 
 ## Saved profiles
 
-Classic saves options and character layouts separately for each installation in your browser. If they disappear, check the browser profile, gateway address and port, and game folder.
+**Missing a toolbar after switching folders?** Classic keeps separate options and character layouts for each installation. Before importing a backup, check the browser profile, gateway address and port, and game folder.
 
 ### Back up or import settings
 
-Log out. On the same gateway, open `/native/#files` in a new tab, for example `http://127.0.0.1:8787/native/#files`.
+Log out and leave the gateway running. Open `/native/#files` in a new tab on the same gateway, for example `http://127.0.0.1:8787/native/#files`. Look for **Profile & user files**.
 
-**To back up a file**, select it in **Profile & user files** and choose **Download**. Do this before clearing browser site data.
+**To back up a file**, select it and choose **Download** before clearing browser site data.
 
-**To import a profile**, choose **Import profile folder**. Select the folder that matches what you want to bring over.
+**To restore settings**, choose **Import profile folder**.
 
-- For character settings, select `profiles`.
-- For machine options too, select the parent folder containing `profiles/` and `local_machine_options.iff` or its `.bak` backup.
+| What to bring over | Folder to select |
+| --- | --- |
+| Character settings | `profiles` |
+| Machine options too | The folder containing both `profiles/` and `local_machine_options.iff` or its `.bak` backup |
 
-Review the counts, choose **Import selected folder** and wait for the result. The importer keeps newer browser copies. Startup settings still come from the selected installation.
+Check the **Ready to import** count. If it’s above zero, choose **Import selected folder** and wait for the **Imported** count. Classic keeps newer browser copies.
 
-Choose **Continue to game** when you’re done.
+Choose **Continue to game** when you’re done. Startup settings still come from the selected installation.
 
 ## Troubleshooting
 

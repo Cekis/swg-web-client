@@ -1,8 +1,10 @@
+<div align="center">
 <a href="../docs/README.md"><picture>
   <source media="(max-width: 650px)" srcset="../docs/assets/field-guide-compact.svg">
   <img src="../docs/assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="../docs/assets/build.webp" width="100%" alt="A ship takes shape in an orbital dry dock above a sunlit planet.">
+</div>
 
 [Field guide](../docs/README.md)  /  Getting started
 
@@ -53,21 +55,29 @@ Expect Node 24 or newer and Emscripten 7.0.5. The Python check succeeds silently
 
 ## First build
 
-Run npm commands from the **repository root**, alongside `server.js`. If you already cloned the source, skip the first line and `cd` into your checkout.
+**Already have a checkout?** Open its root directory, alongside `server.js`, and skip this first block.
 
 ```bash
 git clone https://github.com/Cekis/swg-web-client.git "$HOME/swg-web-client"
 cd "$HOME/swg-web-client"
+```
+
+**Check the setup before compiling.** Install the gateway dependencies, then check your tools, source files and output paths.
+
+```bash
 npm ci --ignore-scripts
 npm run build:classic -- --check
+```
+
+Look for `Classic build tools ready. Using 8 jobs.` The number changes if you set `JOBS`. If the check stops, [fix the first error](#if-the-build-stops) before continuing.
+
+**Build the client.** The first build downloads the native dependencies. For four jobs, use `JOBS=4 npm run build:classic` in place of the command below.
+
+```bash
 npm run build:classic
 ```
 
-`--check` verifies tools, sources and output paths without compiling. The default message is `Classic build tools ready. Using 8 jobs.`
-
-The first build downloads dependencies. For fewer jobs, replace the last command with `JOBS=4 npm run build:classic`.
-
-The build prints both SHA-256 checksums. **Keep the files together.**
+When the build finishes, look for two SHA-256 checksums. **Keep the files together.**
 
 - `native-app/SwgClient.mjs` loads the client.
 - `native-app/SwgClient.wasm` contains the compiled program.

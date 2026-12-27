@@ -1,8 +1,10 @@
+<div align="center">
 <a href="README.md"><picture>
   <source media="(max-width: 650px)" srcset="assets/field-guide-compact.svg">
   <img src="assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="assets/tools.webp" width="100%" alt="A hand tool with a sapphire lens rests beside a brass work lamp.">
+</div>
 
 [Field guide](README.md)  /  Reference
 

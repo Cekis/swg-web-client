@@ -1,8 +1,10 @@
+<div align="center">
 <a href="../README.md"><picture>
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="../assets/materials.webp" width="100%" alt="An industrial fan turns from a wireframe mesh into painted steel.">
+</div>
 
 [Inside the port](README.md)  /  **05** of 08
 
@@ -49,12 +51,17 @@ the generic instanced draw. Repeated meshes have a dedicated path.
 
 [Device setup](../../native/graphics/webgl/draw/State.inc#L253-L313) requires at least 16 fragment texture units and 13 vertex
 attributes. It requests depth and stencil and preserves the drawing
-buffer for later reads, including screenshots. Wireframe mode and user
-clip planes are unavailable.
+buffer for later reads, including screenshots. User clip planes are unavailable.
 
 [Classic build](../../native/build-classic.sh) · [Renderer and shader translator](../../native/graphics/webgl/build.sh) · [WebGL 2 and canvas transfer](../../native/app/build-app.sh)
 
 </details>
+
+### Inspect triangle edges
+
+Switch to wireframe to see the triangles behind a textured surface. A square panel shows a diagonal because the [quad path](../../native/graphics/webgl/draw/Buffers.inc#L517-L523) splits it into two triangles.
+
+WebGL 2 has no polygon line mode. Classic [sends each triangle’s three edges](../../native/graphics/webgl/draw/Wireframe.inc#L1-L56) as lines and keeps depth testing active. Lines have no front or back face, so edges on the far side can appear through a gap. Pretransformed text and interface elements stay filled.
 
 ### Reject invisible work
 
@@ -269,7 +276,7 @@ offset and byte count when the browser accepts the whole view. Otherwise
 they create a smaller view. Reuse saves JavaScript allocations while
 the data still travels to the GPU.
 
-The [indexed draw path](../../native/graphics/webgl/draw/Buffers.inc#L451-L510) caches the index range until the next upload.
+The [indexed draw path](../../native/graphics/webgl/draw/Buffers.inc#L456-L516) caches the index range until the next upload.
 When the range is inconclusive, it scans the requested subset. A negative
 base or a real vertex index of `0xffff` requires rebuilding that draw with
 32-bit indices because WebGL reserves `0xffff` for primitive restart in a

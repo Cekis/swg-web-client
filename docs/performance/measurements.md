@@ -1,8 +1,10 @@
+<div align="center">
 <a href="../README.md"><picture>
   <source media="(max-width: 650px)" srcset="../assets/field-guide-compact.svg">
   <img src="../assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="../assets/timing.webp" width="100%" alt="Stars trace arcs above a domed observatory in the desert.">
+</div>
 
 [Inside the port](README.md)  /  **08** of 08
 
@@ -21,11 +23,25 @@ At 60 Hz, a frame every **16.67 ms** fills each refresh. A **33.33 ms** gap span
 
 Each dot measures the time between two calls to present a frame in the engine. The lines at 16.67 and 33.33 ms give a 60 Hz reference. The monitor’s actual scanout and input latency require different measurements.
 
+### How long did the slowest frames take?
+
+All three samples had a median of **16.7 ms**. Holding <kbd>W</kbd>, the longest interval reached **51 ms**, just over three refresh intervals at 60 Hz. The routes differed, so the input alone cannot explain the difference.
+
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/frame-percentiles-compact.svg">
+  <img src="../assets/frame-percentiles.svg" alt="All three windows had a 16.7 ms median. The p95, p99 and maximum intervals in ms were 18.7, 21.7 and 27 idle, 18.8, 25 and 30.4 holding D, and 23.1, 27.8 and 51 holding W. The routes differed.">
+</picture>
+
+<details>
+<summary><strong>Read the three samples as a table</strong></summary>
+
 | Input | Frames | Mean FPS | Median | p95 | p99 | Over 33.4 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Idle · 25 s | 1,493 | 59.7 | 16.7 ms | 18.7 ms | 21.7 ms | 0 |
 | Hold <kbd>D</kbd> · 8 s | 477 | 59.6 | 16.7 ms | 18.8 ms | 25.0 ms | 0 |
 | Hold <kbd>W</kbd> · 8 s | 470 | 58.8 | 16.7 ms | 23.1 ms | 27.8 ms | 2 |
+
+</details>
 
 <details>
 <summary><strong>Test conditions and limits</strong></summary>

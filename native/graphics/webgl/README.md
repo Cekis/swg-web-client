@@ -1,8 +1,10 @@
+<div align="center">
 <a href="../../../docs/README.md"><picture>
   <source media="(max-width: 650px)" srcset="../../../docs/assets/field-guide-compact.svg">
   <img src="../../../docs/assets/field-guide.svg" width="100%" alt="SWG Source · Classic Field Guide">
 </picture></a><br>
 <img src="../../../docs/assets/shader.webp" width="100%" alt="A glass prism splits a beam of light on a workshop bench.">
+</div>
 
 [Field guide](../../../docs/README.md)  /  Reference
 
