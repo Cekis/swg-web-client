@@ -7,6 +7,21 @@
   }
   const $=s=>document.querySelector(s)
   const $$=s=>Array.from(document.querySelectorAll(s))
+  // Read the current field value on back navigation as well as on keyboard and pointer changes.
+  for (const example of $$('.tiles')) {
+    const controls = example.querySelector('fieldset')
+    const show = () => {
+      const overlap = controls.querySelector('input:checked')?.value === 'overlap'
+      example.dataset.layout = overlap ? 'overlap' : 'touch'
+      example.querySelector('[data-position]').textContent = overlap ? 'x = 15' : 'x = 16'
+      example.querySelector('[data-total]').textContent = overlap ? '3 batches' : '2 batches'
+      example.querySelector('[data-order]').textContent = overlap ? 'Draw A, then B, then A on top.' : 'Draw both A icons, then B.'
+    }
+    controls.hidden = false
+    controls.addEventListener('change', show)
+    window.addEventListener('pageshow', show)
+    show()
+  }
   const root=document.documentElement
   const scrollInto=n=>n?.scrollIntoView({block:'nearest',inline:'nearest'})
   const input=$('#query')
@@ -187,4 +202,3 @@
   window.addEventListener('afterprint',()=>{while(print.length)print.pop().open=false})
   update()
 })()
-
