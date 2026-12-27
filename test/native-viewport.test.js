@@ -45,7 +45,7 @@ test('status leaves layout before focus and startup, returns on exit and abort',
       profileNamespace: 'swg-v1-historical-123456789abc' };
     const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(config));
     const label = {};
-    const startup = { hidden: true, querySelector: selector => selector === '[role="status"]' ? label : null };
+    const startup = { hidden: true, removeAttribute(key) { if (key === 'hidden') this.hidden = false; }, querySelector: selector => selector === '[role="status"]' ? label : null };
     const client = await boot({ getElementById: id => ({ canvas, draw, status, startup })[id] });
     const { options } = client;
     fetch.mock.restore();

@@ -41,13 +41,13 @@ body { display: flex; flex-direction: column; }
 #startup .wordmark { font-size: clamp(1.1rem, 4vw, 1.45rem); font-weight: 650; text-transform: uppercase; letter-spacing: .14em; }
 #startup .wordmark span { font-weight: 350; }
 #startup .track { width: 70%; height: 2px; margin: 1.3rem auto 1rem; background: #243243; border-radius: 2px; overflow: hidden; }
-#startup .track::after {
-  content: ""; display: block; width: 34%; height: 100%; margin-inline: auto;
+#startup .track span {
+  display: block; width: 34%; height: 100%; margin-inline: auto;
   background: linear-gradient(90deg, transparent, #f6ce87, transparent);
 }
 #startup [role="status"] { color: #c1cedb; font-size: clamp(.9rem, 1vw, 1.05rem); line-height: 1.5; }
 @media (prefers-reduced-motion: no-preference) {
-  #startup .track::after { animation: passing 1.45s ease-in-out infinite; }
+  #startup .track span { animation: passing 1.45s ease-in-out infinite; }
   @keyframes passing { from { transform: translateX(-200%); } to { transform: translateX(200%); } }
   #files button { transition: background-color 100ms, border-color 100ms; }
 }

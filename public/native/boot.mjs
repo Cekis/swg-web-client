@@ -661,7 +661,7 @@ function startupIndicator(doc, current) {
     clearTimeout(timer);
     if (current()) cue.hidden = true;
   };
-  cue.hidden = false;
+  cue.removeAttribute('hidden');
   return {
     phase(text) {
       if (current()) label.textContent = text;
@@ -1963,8 +1963,8 @@ export async function boot(doc = document) {
       unwatchCrash();
       stopHaptics();
       save();
-      startup?.finish();
       say('The native client exited (' + safeText(code) + ').');
+      startup?.finish();
       const off = perfPage?.graphicsOff?.();
       if (off) say(GRAPHICS_OFF, 'error');
       if (isCurrent()) { clientEnded = true; offerWayOn(doc, status, !off); }

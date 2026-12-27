@@ -733,6 +733,14 @@ for (const accepted of [true, false]) {
         await settle();
         assert.deepEqual(opened.splice(0), ['/native/']);
         assert.equal(selects.length, 0);
+        // The first navigation is still in flight. A double submit must not open a second game.
+        get('credentials').onsubmit({ preventDefault() {} });
+        await settle();
+        assert.deepEqual(opened, []);
+        assert.ok(get('submit').disabled);
+        // Leaving the launcher clears the lock before the next visit.
+        win.dispatchEvent('pagehide');
+        assert.ok(!get('submit').disabled);
       }
       get('login-host').value = '203.0.113.5';
       get('login-port').value = '44453';
