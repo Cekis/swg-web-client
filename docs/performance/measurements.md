@@ -6,7 +6,10 @@ A camera turn can feel rough at 60 FPS. The average hides the order of the frame
 
 ## A real session at 4K
 
-![In eight seconds on Tatooine, 470 engine frames had a median interval of 16.7 ms. Two intervals exceeded 33.4 ms.](../assets/frame-intervals.svg)
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/frame-intervals-compact.svg">
+  <img src="../assets/frame-intervals.svg" alt="In eight seconds on Tatooine, 470 engine frames had a median interval of 16.7 ms. Two intervals exceeded 33.4 ms.">
+</picture>
 
 **Two of 470 frames took more than 33.4 ms.** During this eight-second walk, the median interval was 16.7 ms. About one in twenty took longer than 23.1 ms.
 

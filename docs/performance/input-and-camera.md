@@ -78,7 +78,10 @@ A [scrolling widget](../../native/source/engine/client/library/clientUserInterfa
 
 At a setting of 0.2, a 60 Hz frame leaves 80% of the gap. Each 120 Hz frame leaves `√0.8`, so two leave the same 80%. Longer frames keep one ordinary step. This calculation describes the [interpolation](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L606-L627) before collision.
 
-![At 16.67 ms the camera has 80% of the zoom gap left at both 60 and 120 Hz. Two unadjusted steps would leave only 64%.](../assets/zoom.svg)
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/zoom-compact.svg">
+  <img src="../assets/zoom.svg" alt="At 16.67 ms the camera has 80% of the zoom gap left at both 60 and 120 Hz. Two unadjusted steps would leave only 64%.">
+</picture>
 
 [Quick turn and glide](../../native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L142-L154) default off in `[ClientGame/FreeChaseCamera]`. When enabled, `quickTurn` eases increasing turn speed in the same direction and `quickGlide` eases the camera offset. [CameraEase](../../native/source/engine/client/library/clientGame/src/shared/camera/CameraEase.h#L17-L26) uses `1 − exp(−rate × seconds)` with rates of 12 and 8 respectively. It caps the interval at 0.1 seconds to limit the jump after a stall.
 

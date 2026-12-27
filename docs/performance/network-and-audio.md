@@ -6,6 +6,10 @@ Classic keeps the game’s UDP protocol and sound priorities in C++. The browser
 
 [Trace a packet](#trace-a-packet) · [Check loading delays](#check-loading-delays) · [Trace a sound](#trace-a-sound) · [Check silent playback](#check-silent-playback) · [Run the checks](#run-the-checks)
 
+![Illustration of an orbital relay dish catching sunrise over a blue planet](../assets/orbital-relay.webp)
+
+*The dish illustrates a relay. In Classic, the relay runs on your computer. The server still receives a game datagram.*
+
 ## Trace a packet
 
 On Windows the [UDP library](../../native/source/external/3rd/library/udplibrary/UdpLibrary.cpp) uses nonblocking sockets. It calls `sendto` and `recvfrom` directly. In the browser, [WasmWinsock](../../native/platform/wasm/winsock/WasmWinsock.cpp) implements those calls over shared memory. The local gateway owns the real UDP sockets.
@@ -24,7 +28,10 @@ The [network worker](../../native/platform/wasm/winsock/library_swg_winsock.js) 
 
 The [client defaults](../../native/source/engine/shared/library/sharedNetwork/src/shared/ConfigSharedNetwork.cpp) set `maxRawPacketSize` and `fragmentSize` to 496 bytes. A connection can negotiate a smaller packet. This example counts one 496-byte UDP payload carried in one unfragmented [WebSocket frame](../../lib/udp-relay.js).
 
-![A 496-byte UDP payload becomes a 502-byte message. One WebSocket frame takes 510 bytes outbound or 506 inbound. The send ring uses 528 bytes in memory.](../assets/relay.svg)
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/relay-compact.svg">
+  <img src="../assets/relay.svg" alt="A 496-byte UDP payload becomes a 502-byte message. One WebSocket frame takes 510 bytes outbound or 506 inbound. The send ring uses 528 bytes in memory.">
+</picture>
 
 **Only 496 bytes reach the server as game data.** The extra bytes get the packet to the local gateway.
 

@@ -8,7 +8,10 @@
 
 ## Take your toolbar back to 1080p
 
-![A saved-layout test moves the toolbar to the right at 1280 × 900. At 1920 × 1080 the toolbar returns to the lower left and the pet bar to the lower right.](../assets/bar-layouts.svg)
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/bar-layouts-compact.svg">
+  <img src="../assets/bar-layouts.svg" alt="A saved-layout test moves the toolbar to the right at 1280 × 900. At 1920 × 1080 the toolbar returns to the lower left and the pet bar to the lower right.">
+</picture>
 
 1. Start at **1920 × 1080**. Put your toolbar on the left and your pet bar on the right. Log out so the game saves.
 2. Start at **1280 × 900**. Move the bars, change a shortcut and log out.
@@ -45,7 +48,10 @@ The [layout test](../../test/display-fit-layouts.test.js#L99-L106) alternates th
 
 ## Run the same C++ on two targets
 
-![One batch of 512 requests went from 110.39 to 35.12 microseconds on Linux x86-64 and from 537.14 to 36.79 in Memory64 under Node.js.](../assets/queue-targets.svg)
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/queue-targets-compact.svg">
+  <img src="../assets/queue-targets.svg" alt="One batch of 512 requests went from 110.39 to 35.12 microseconds on Linux x86-64 and from 537.14 to 36.79 in Memory64 under Node.js.">
+</picture>
 
 **At 512 requests the current queue took 35.12 µs on native x86-64 and 36.79 µs in Memory64.** The larger change came from replacing repeated linear scans. Even so, at 64 requests the native run took slightly longer with the new code.
 

@@ -6,13 +6,16 @@
 
 ![Concept illustration of a wireframe passage opening onto a sunlit starport market](../assets/starport.webp)
 
-*The market is an illustration. The work it suggests is real. Turning the camera can reveal dozens of objects in a single frame.*
+*Starport concept art. A single turn through this arch brings the stalls, visitors and buildings into view.*
 
 ## Follow the work
 
-What has to happen before you see the market? The top row follows a frame. The lower path shows the extra trip for data missing from memory.
+What has to happen before you see the market? Follow steps 1–4. When a block is missing from memory, the worker also needs a round trip to the game folder.
 
-![Pointer events reach the C++ worker. WebGL draws into the canvas. Only a cache miss makes a round trip to the local gateway.](../assets/frame-path.svg)
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/frame-path-compact.svg">
+  <img src="../assets/frame-path.svg" alt="Pointer events reach the C++ worker. WebGL draws into the canvas. Only a cache miss makes a round trip to the local gateway.">
+</picture>
 
 | Topic | What the port does |
 | --- | --- |
@@ -34,7 +37,10 @@ Imagine the camera closes 20% of the remaining gap in one step at 60 Hz. Doing t
 
 A short list can be cheap to scan for four requests. The same strategy becomes expensive when thousands arrive together. The queue test compares the work of ordering the requests while checking that the same models win.
 
-![The current queue takes a little longer at four requests and falls from 23.48 to 0.39 ms at 4,096 requests](../assets/detail-queue.svg)
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/detail-queue-compact.svg">
+  <img src="../assets/detail-queue.svg" alt="The current queue takes a little longer at four requests and falls from 23.48 to 0.39 ms at 4,096 requests">
+</picture>
 
 In the [Memory64 queue replay](world-streaming.md#measure-a-queue-burst), four requests took **0.046 → 0.065 µs**, a small regression. At 4,096 requests the same operation took **23.48 → 0.39 ms**. That measures a deliberately large burst of queue operations in isolation. It cannot predict a player’s FPS.
 

@@ -265,7 +265,10 @@ The [startup code](../../public/native/boot.mjs#L203-L210) keeps `#canvas`
 for page input and transfers `#draw` to the game worker. Both delivery paths
 require the isolated page, `OffscreenCanvas` and shared memory.
 
-![Direct presentation avoids CPU pixel readback. Copying a full 4K RGBA8 frame reads 31.64 MiB before the page flips and paints the rows.](../assets/presentation.svg)
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/presentation-compact.svg">
+  <img src="../assets/presentation.svg" alt="Direct presentation avoids CPU pixel readback. Copying a full 4K RGBA8 frame reads 31.64 MiB before the page flips and paints the rows.">
+</picture>
 
 **Direct delivery** is the default request. When the game worker can suspend
 and the page can show `#draw`, [the display bridge](../../native/graphics/webgl/draw/PresentBridge.inc#L38-L104)
