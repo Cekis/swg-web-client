@@ -123,6 +123,11 @@ node tools/native-bench.mjs --iterations 200 --warmup 10 --archive-bytes 524288 
 
 After your change, repeat the second command with `after.json`. Keep the machine, Node version and settings fixed. Choose fresh filenames because redirection replaces existing files.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/request-ranks-compact.svg">
+  <img src="assets/request-ranks.svg" alt="Sort timed requests from fastest to slowest for each endpoint. With 40 requests, p50, p95 and p99 select ranks 20, 38 and 40. With 200, they select ranks 100, 190 and 198.">
+</picture>
+
 - For **latency**, read `endpoints.archiveRange.latencyMs.p50` for a typical request and `p95` or `p99` for slower requests. All three use milliseconds.
 - For **throughput**, compare `throughputMBps` in decimal MB/s for the same range size. The default 524,288 bytes equals 512 KiB.
 - Repeat the run to check **variation**. With the default 40 requests, nearest-rank p99 is the slowest request. Save the raw JSON, including `environment` and `config`, with the revision.

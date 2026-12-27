@@ -10,6 +10,11 @@
 
 Start with [`boot.mjs`](../public/native/boot.mjs#L1693). It loads the compiled game and connects it to browser storage, input and diagnostics. For installation and sign-in, see [running Classic](NATIVE.md).
 
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/module-imports-compact.svg">
+  <img src="assets/module-imports.svg" alt="Of 13 built-in modules, boot, perf and haptics are on the normal startup path. Screenshots, two profile tools and the archive cache load under specific conditions. Six other modules stay outside Classic page startup.">
+</picture>
+
 ## Find a module
 
 | What are you checking? | Where to look |

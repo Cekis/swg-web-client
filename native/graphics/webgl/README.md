@@ -26,6 +26,11 @@ synthetic assembly and HLSL, reads an include once and checks that a
 repeat translation produces identical output. If installed,
 `glslangValidator` also checks both generated GLSL shaders.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="../../../docs/assets/shader-cache-compact.svg">
+  <img src="../../../docs/assets/shader-cache.svg" alt="The host test translates the same assembly twice, reading its include once. The first 15 bytes of assembly.vert and cached.vert both spell #version 300 es. The test compares the complete files byte for byte.">
+</picture>
+
 <details>
 <summary>What to check when a draw disappears</summary>
 

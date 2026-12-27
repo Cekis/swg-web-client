@@ -18,13 +18,10 @@ The game, the network and the audio mixer each run on a different schedule. A pa
 
 On Windows the C++ client sends a datagram straight to a UDP socket. In the browser the same call puts the datagram in shared memory and wakes a network worker. The worker sends it over a WebSocket to the local gateway, which owns the UDP socket.
 
-```mermaid
-flowchart TD
-    Game["C++ game and UDP manager"] <--> Rings["Shared send and receive queues"]
-    Rings <--> Worker["Network worker"]
-    Worker <-->|"WebSocket over loopback"| Relay["Local gateway"]
-    Relay <-->|"UDP"| Server["Game server"]
-```
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/packet-route-compact.svg">
+  <img src="../assets/packet-route.svg" alt="The C++ UDP manager and a network worker exchange packets through one shared send ring and a receive ring per socket. WebSockets run over loopback to the local gateway. UDP connects the gateway to the game server. Replies follow the reverse route.">
+</picture>
 
 A reply travels back to a queue for that socket. **The game decides when to act on it.** A packet can be waiting there even if the server answered promptly.
 
@@ -115,13 +112,10 @@ The game thread chooses which sounds get to play. The browser’s audio thread c
 
 Classic keeps the original **22,050 Hz** mix rate for voices and reverb. Once it combines those sounds, it converts the mixed channels to **48,000 Hz** for Web Audio.
 
-```mermaid
-flowchart TD
-    Game["Game thread reads files and chooses voices"] --> Mix["AudioWorklet mixes voices and reverb at 22,050 Hz"]
-    Movie["Movie audio queue"] --> Mix
-    Mix --> Rate["Resample the mixed channels to 48,000 Hz"]
-    Rate --> Device["Web Audio output"]
-```
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/audio-mix-compact.svg">
+  <img src="../assets/audio-mix.svg" alt="The game thread reads files and picks voices. An AudioWorklet mixes voices, reverb and queued movie audio at 22,050 Hz. The mixer resamples the combined channels to 48,000 Hz for Web Audio. The same millisecond contains more output samples.">
+</picture>
 
 <details>
 <summary><strong>From the original sound driver to the browser’s audio thread</strong></summary>

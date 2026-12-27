@@ -185,6 +185,11 @@ The checker accepts up to 1 MiB and 10,000 samples, with a 15-second input timeo
 
 **`advancing` means the display counter progressed.** Check `reason` for short windows, gaps over 7.5 seconds, display errors or a counter flat for ten seconds. The checker measures frame delivery. Assess image quality in the client.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/screen-samples-compact.svg">
+  <img src="assets/screen-samples.svg" alt="Two illustrative display counters sampled every five seconds. The sequence 120, 220, 320, 420 passes as advancing. The sequence 120, 120, 120, 420 stalls for ten seconds despite the same 300-frame gain.">
+</picture>
+
 ### Check browser layout
 
 Set `CHROMIUM` to the absolute path of a Chromium executable. This optional check uses a temporary profile and synthetic gateway. It needs no game installation.

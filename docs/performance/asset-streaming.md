@@ -84,6 +84,11 @@ Adding the three times would leave out several parts of a real launch. The clien
 
 **Admission** checks the files on that list. The local gateway opens each archive once per catalog build. The browser registers the approved files with the game. The archives stay in your folder.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/archive-prefix-compact.svg">
+  <img src="../assets/archive-prefix.svg" alt="In the generated 64-archive folder, selection reads 804 of 1,628,409 TOC bytes. The 36-byte header is followed by 64 names of 12 bytes each. Selection opens no TRE files. Admission later checks all 64.">
+</picture>
+
 <details>
 <summary><strong>From folder checks to a sealed catalog</strong></summary>
 
@@ -102,16 +107,10 @@ A shop sign comes into view. To find its texture, the game looks up a virtual fi
 
 If the texture’s bytes are already in memory, the cache supplies them. Otherwise a browser worker asks the gateway for the missing range.
 
-```mermaid
-flowchart TD
-    A[Game or loader requests bytes] --> B{Already in memory?}
-    B -->|Yes| C[Copy bytes to caller]
-    B -->|No| D[Group missing blocks into ranges]
-    D --> E[Browser worker requests a range]
-    E --> F[Gateway checks the file and reads at the offset]
-    F --> G[Worker validates the response and fills Wasm memory]
-    G --> C
-```
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/archive-range-compact.svg">
+  <img src="../assets/archive-range.svg" alt="A game or loader read copies cached bytes straight to the caller. On a miss, adjacent blocks form ranges. A browser worker requests a range, the gateway checks the file and reads at the offset, then the worker validates the reply and fills Wasm memory before the copy.">
+</picture>
 
 ### Overlap reads without changing the caller
 

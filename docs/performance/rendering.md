@@ -31,11 +31,10 @@ Both builds use the same C++ graphics interface. On Windows the client
 loads a renderer DLL and asks it for `GetApi`. In WebAssembly the client
 calls the linked function directly.
 
-```mermaid
-flowchart LR
-    A["C++ graphics interface<br/>119 slots"] -->|Windows| B["Direct3D 9<br/>renderer DLL"]
-    A -->|Browser| C["WebGL 2<br/>game worker"]
-```
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/renderer-interface-compact.svg">
+  <img src="../assets/renderer-interface.svg" alt="Both clients use the same 119-slot C++ graphics interface. Windows loads GetApi from a Direct3D 9 renderer DLL. The WebAssembly build calls its linked GetApi for WebGL 2 on the game worker.">
+</picture>
 
 The browser implementation maps material passes, buffer bindings and
 indexed triangles to WebGL 2. Your installation and saved graphics
@@ -66,6 +65,11 @@ bounds against it.
 With occlusion enabled, a **160 × 90 depth grid** can rule out an object
 behind solid geometry before WebGL receives a draw call. Uncertain edges
 stay open. Space scenes disable this check.
+
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/occlusion-grid-compact.svg">
+  <img src="../assets/occlusion-grid.svg" alt="The 160 × 90 depth grid can reject a crate hidden behind a wall. If even one cell of its projected bounds may be open, the crate passes the occlusion test.">
+</picture>
 
 <details>
 <summary>How the depth grid handles a narrow gap</summary>
@@ -249,6 +253,11 @@ The desktop renderer appends vertices to shared storage and discards it
 on wrap. Classic normally gives each dynamic vertex buffer its own WebGL
 storage. For small buffers, the renderer can reuse a WebGL name and
 replace the contents.
+
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/vertex-storage-compact.svg">
+  <img src="../assets/vertex-storage.svg" alt="Direct3D 9 appends dynamic vertices to shared storage and discards it on wrap. WebGL 2 normally gives each dynamic vertex buffer its own storage. Up to 256 names can be reused for buffers of 64 KiB or less.">
+</picture>
 
 <details>
 <summary>Buffer reuse, upload views and 16-bit indices</summary>

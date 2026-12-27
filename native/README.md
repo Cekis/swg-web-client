@@ -84,6 +84,11 @@ Open the printed address and follow [Playing and settings](../docs/PLAYING.md). 
 
 Run `npm test` for repository checks. The build separately [tests the Memory64 XML parser](third_party/check-libxml2-wasm64.sh). Both work without game data.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="../docs/assets/build-pair-compact.svg">
+  <img src="../docs/assets/build-pair.svg" alt="Keep SwgClient.mjs and SwgClient.wasm together. Reuse the pair when switching folders, servers or settings. Rebuild both after editing C++, headers, the renderer or linked JavaScript.">
+</picture>
+
 ## Rebuilds
 
 - **To play again**, run `npm run classic`. You can change folders, servers or settings without rebuilding.

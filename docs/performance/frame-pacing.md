@@ -20,6 +20,11 @@ At 60 FPS the game has about 16.67 ms from one frame to the next. Reach the limi
 
 Raising the cap changes the game’s deadline. A 60 Hz display still refreshes every 16.67 ms, even with a 240 FPS cap.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/frame-budget-compact.svg">
+  <img src="../assets/frame-budget.svg" alt="With 5 ms already spent, including presentation, the 60 FPS cap leaves about 11.67 ms. A 120 FPS cap leaves 3.33 ms. At 240 FPS the 4.17 ms deadline has already passed and there is no additional wait.">
+</picture>
+
 <details>
 <summary><strong>Compare three caps after 5 ms of work</strong></summary>
 
@@ -39,18 +44,10 @@ The [client defaults](../../native/patches/game/client/application/SwgClient/src
 
 Classic handles window messages and samples the clock. The game uses the elapsed time to update the world, processes any network messages due this frame and draws the picture. Presentation comes before the final check of the deadline.
 
-```mermaid
-flowchart TD
-    A[Pump messages and sample the clock] --> B[Update the game and draw]
-    B --> C{Presentation path}
-    C -->|Direct| D[Yield for refresh and check the GPU fence]
-    C -->|Copy| E[Send pixels if the page is ready]
-    D --> F[Finish the frame and check the deadline]
-    E --> F
-    F -->|Early| G[Wait for the remaining budget]
-    G --> A
-    F -->|Late or uncapped| A
-```
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/frame-loop-compact.svg">
+  <img src="../assets/frame-loop.svg" alt="The game handles messages, samples the clock, updates and draws. Direct presentation yields for refresh and checks a GPU fence. Copy mode sends pixels only if the page is ready. Both paths finish the frame. The limiter waits only for spare time before the next loop.">
+</picture>
 
 ### Clock time and simulation time
 

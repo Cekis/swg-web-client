@@ -16,21 +16,10 @@ Turn the camera and the original C++ game draws a new view in your browser with 
 
 The browser page handles input and startup. A worker runs the game loop. The gateway connects both to the files and sockets on your computer.
 
-```mermaid
-flowchart TD
-    Page["Browser page · input and profiles"]
-    Game["Game worker · Memory64 and WebGL 2"]
-    Gateway["Local gateway · server.js"]
-    Files["Program and game files"]
-    Relay["WebSocket to UDP relay"]
-    Server["Login and game servers"]
-    Page <-->|"Events and display"| Game
-    Page <-->|"HTTP"| Gateway
-    Game <-->|"Ranges and WebSocket"| Gateway
-    Gateway -->|"Read"| Files
-    Gateway --> Relay
-    Relay <-->|"UDP"| Server
-```
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/classic-runtime-compact.svg">
+  <img src="assets/classic-runtime.svg" alt="The page and game worker exchange events and display updates. The page uses HTTP and the worker uses byte ranges and WebSocket with the local gateway. The gateway reads program and game files and connects its relay to login and game servers over UDP.">
+</picture>
 
 <details>
 <summary><strong>Find the source for each component</strong></summary>
@@ -54,16 +43,10 @@ The build never opens your game folder. You need that folder to play. Choosing a
 <details>
 <summary><strong>From C++ source to the two release files</strong></summary>
 
-```mermaid
-flowchart TD
-    Source["C++ source, platform code and patches"]
-    Tree["Source snapshot and compiler flags"]
-    Libs["Game libraries and graphics archives"]
-    Pair["SwgClient.mjs and SwgClient.wasm"]
-    Source --> Tree --> Libs
-    Libs -->|"Link and validate"| Pair
-    Pair -->|"npm run classic"| App["Gateway at /native/"]
-```
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/classic-build-compact.svg">
+  <img src="assets/classic-build.svg" alt="npm run build:classic uses the C++ tree, frozen platform code, patches and compiler flags to build libraries and archives, then links and checks SwgClient.mjs and SwgClient.wasm. Run npm run classic to serve both at /native/.">
+</picture>
 
 </details>
 

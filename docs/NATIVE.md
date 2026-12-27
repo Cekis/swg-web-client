@@ -107,6 +107,11 @@ Resizing the browser scales the picture. To change the rendered resolution, edit
 
 Classic stores settings and character layouts in IndexedDB. Each resolved installation path gets a profile named `swg-v1-source-` plus 12 hexadecimal digits.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/profile-paths-compact.svg">
+  <img src="assets/profile-paths.svg" alt="Two game folders in one browser profile at the same gateway address select different IndexedDB profiles. Each name ends with the first 12 hexadecimal digits of the resolved path’s SHA-256 hash.">
+</picture>
+
 **Missing settings?** Check the installation path, gateway port and browser profile.
 
 1. Select your game folder and open `/native/#files` at the printed address.

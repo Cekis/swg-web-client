@@ -86,6 +86,11 @@ If busy scenes feel slow, try lowering view distance in **Graphics** first.
 
 Resizing the browser scales the picture. To render at **3840 × 2160**, close the game and back up your display settings.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/render-size-compact.svg">
+  <img src="assets/render-size.svg" alt="The same landscape appears at 3840 × 2160 and in a browser area of 1920 × 1080 CSS pixels. The window scales the image to half the width and height while the game still renders at 4K.">
+</picture>
+
 Open a file that `client.cfg` already includes, such as `user.cfg`. Set these values in the matching sections.
 
 ```ini

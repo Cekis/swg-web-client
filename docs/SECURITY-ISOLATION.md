@@ -80,6 +80,11 @@ The saved folder takes priority over `SWG_CLIENT`. If the gateway cannot save a 
 
 The gateway holds one pending sign-in in memory. The game can collect it once within five minutes. The URL carries only the `#sign-in` marker. Account details pass through the browser and the game’s virtual settings file. Keep browser site data and diagnostic exports private.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/local-and-server-compact.svg">
+  <img src="assets/local-and-server.svg" alt="The folder path and layouts stay local. The gateway holds one sign-in in memory for up to five minutes. The game can collect it once. Check the login and game servers that receive sign-in and game traffic over UDP.">
+</picture>
+
 **For a support report, start with the route name, HTTP status and short error code.** Network traces can contain request bodies, folder listings and configuration contents. Review logs and screenshots before sharing. Remove account names, local paths, server addresses, page tokens, IDs and chat text.
 
 ### Keep or move browser settings

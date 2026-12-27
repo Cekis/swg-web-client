@@ -72,6 +72,11 @@ With an account name, the start page sends `username` and `password` to `POST /a
 
 `GET /native` redirects to `/native/` with `308`. The [boot module](../public/native/boot.mjs) uses one `bootId` to keep these requests together.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/gateway-snapshot-compact.svg">
+  <img src="assets/gateway-snapshot.svg" alt="Poll status.json to check readiness without changing a launch. A ready config.json request without X-SWG-Boot can commit a launch. Send the bootId in that header to probe instead. If the ID is missing or changed, reload even on HTTP 200.">
+</picture>
+
 1. **Start the launch** with `GET /native/config.json` and no `X-SWG-Boot` header. Before folder selection the response is `{"ready":false,"edition":null,"profileNamespace":null}`.
 2. **Load the manifest and settings** with the returned `bootId` in `X-SWG-Boot`. Load the entry script and its WebAssembly companion.
 3. **Confirm the selection** by repeating `GET /native/config.json` with `X-SWG-Boot` before launching. This probe never commits a new launch. Even a `200` can omit `bootId`. If it is missing or changed, discard the partial launch and reload.

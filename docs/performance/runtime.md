@@ -20,24 +20,10 @@ Before the game can draw its first frame, the page restores your profile and reg
 
 Two canvases share the same rectangle on the page. **`#canvas` takes input. The worker draws on `#draw`.** A click goes to the same surface whether the browser shows the image directly or the page paints a copy.
 
-```mermaid
-flowchart TD
-    Page["Browser main thread · DOM, focus, input and startup"]
-    Game["Game pthread · C++ loop and WebGL 2"]
-    Heap["Shared Wasm memory · queues and buffers"]
-    IO["Archive reader and loader workers"]
-    Net["Network worker"]
-    Canvas["OffscreenCanvas · #draw"]
-    Page -->|callMain starts the game| Game
-    Page -->|Queue input| Heap
-    Game <-->|Read events and exchange work| Heap
-    Heap <--> IO
-    Heap <--> Net
-    Game -->|Draw| Canvas
-    Canvas -->|Direct presentation after yield| Screen["Browser display"]
-    Game -->|Fallback pixel readback| Page
-    Page -->|Paint fallback image| Screen
-```
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/worker-map-compact.svg">
+  <img src="../assets/worker-map.svg" alt="The browser page starts the game pthread with callMain and queues input in shared Wasm memory. The game reads events and exchanges work with archive and network workers through memory. WebGL draws to #draw, which the browser shows after a yield. For the fallback, the game reads back pixels and the page paints the copy.">
+</picture>
 
 A long wait for a model can hold up the game while the page keeps taking input. [Archive reads](asset-streaming.md) and [network traffic](network-and-audio.md) can progress independently. The game picks up the results when it runs again.
 

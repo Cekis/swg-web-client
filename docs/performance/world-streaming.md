@@ -110,6 +110,11 @@ During play, Classic aims to spend **1 ms per frame** adding finished terrain. I
 
 Turn back toward the shops. Each model can have several levels of detail (LOD). While the right one loads, Classic looks for a version it can draw now. If none is ready, it can return no model for that object.
 
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/model-choice-compact.svg">
+  <img src="../assets/model-choice.svg" alt="Two example meshes represent the same shape. The game can draw the loaded 64-triangle mesh while the requested 256-triangle mesh loads. If no detail level is ready, the game can skip that object.">
+</picture>
+
 A nearby shop takes priority over a distant tower. During play, the game thread checks its **4 ms** allowance after each request, so it always handles at least one. During scene loading it skips that time check.
 
 ### Why the queue changes at 64
@@ -117,6 +122,11 @@ A nearby shop takes priority over a distant tower. During play, the game thread 
 The earlier browser queue scanned a list for duplicates. To serve the nearest request, it scanned again, removed that entry and shifted the rest. With 512 distinct requests, finding each successive nearest item took 511 comparisons, then 510, down to one. That’s **130,816 distance comparisons** just to decide the order.
 
 Classic keeps the simple scan for small batches. When a request arrives with 64 pending, the queue automatically builds an index to find duplicates and a heap to pick the nearest item.
+
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/model-priority-compact.svg">
+  <img src="../assets/model-priority.svg" alt="Three queued requests in order of squared distance from the camera. With these example distances, model B at 10 m comes first, C at 20 m second and A at 40 m third. Equal distances preserve first-request order.">
+</picture>
 
 <details>
 <summary><strong>Which requests qualify, tie or get cancelled</strong></summary>

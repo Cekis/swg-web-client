@@ -16,21 +16,10 @@ The desktop client reads physical controls through DirectInput and text through 
 
 The game processes window messages before it polls devices. A queue holds the letters until DirectInput can merge them with clicks and keystrokes in their original order.
 
-```mermaid
-flowchart TD
-    E["Browser events on the main thread"] --> D["DirectInput bridge"]
-    E --> W["Win32 bridge"]
-    D --> R["Per-device buffers"]
-    W --> T["Typed characters"]
-    W --> P["Virtual cursor"]
-    R --> M["Game thread merges events by sequence"]
-    T --> M
-    M --> U["UI input"]
-    P --> U
-    U -->|Handled| C["Widget or menu"]
-    U -->|Passed on| G["Ground scene"]
-    G --> A["Chase camera"]
-```
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/input-order-compact.svg">
+  <img src="../assets/input-order.svg" alt="The game thread merges DirectInput clicks and Win32 text in sequence. Chat gains focus before the letter e arrives. Unhandled input continues to the ground scene and chase camera.">
+</picture>
 
 - **Key position.** The browser reports `KeyW`. DirectInput sees scan code `0x11`. Your keymap decides what that position does.
 - **Typed text.** Win32 follows the keyboard layout. On a French keyboard, the circumflex dead key followed by `e` produces `ê`.
@@ -50,6 +39,11 @@ Browser events enter [per-device buffers in shared memory](../../native/platform
 ## Match the pointer to the display
 
 A 3,840-pixel game view spans 1,920 CSS pixels. At 100% page zoom, **12 units of horizontal motion become 24 counts**. At sensitivity 1, that gives `180° × 24 / 3840 = 1.125°` of yaw before inertia or UI capture.
+
+<picture>
+  <source media="(max-width: 650px)" srcset="../assets/pointer-scale-compact.svg">
+  <img src="../assets/pointer-scale.svg" alt="At 100% page zoom, 12 movement units become 24 game counts across a 3840-pixel view shown at 1920 CSS pixels. At sensitivity 1 that gives 1.125° of yaw before inertia or UI capture.">
+</picture>
 
 ```text
 counts per movement unit = client width / canvas CSS width / page zoom
