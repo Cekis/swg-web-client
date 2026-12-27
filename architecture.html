@@ -30,9 +30,9 @@
       <div class="rule">Chapter 03 &nbsp;·&nbsp; 02 / 07 <span></span>11 min read</div>
       <h1 id="classic-64-bit-architecture">Classic 64-bit architecture</h1>
       
-      <details class="short-toc"><summary>On this page <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#high-level-topology">High-level topology</a></li><li><a href="#build-boundary">Build boundary</a></li><li><a href="#browser-client-gateway">Browser client gateway</a></li><li><a href="#security-isolation-contract">Security isolation contract</a></li><li><a href="#browser-safe-native-modules-publicnativemjs">Browser-safe native modules (public/native/*.mjs)</a></li><li><a href="#native-source-overlay-and-mirror-parity-native">Native source, overlay, and mirror parity (native/)</a></li><li><a href="#flywheel-and-cli-commands">Flywheel and CLI commands</a></li><li><a href="#contributor-checklist">Contributor checklist</a></li></ol></details>
+      <details class="short-toc"><summary>On this page <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#high-level-topology">High-level topology</a></li><li><a href="#build-boundary">Build boundary</a></li><li><a href="#browser-client-gateway">Browser client gateway</a></li><li><a href="#security-isolation-contract">Security isolation contract</a></li><li><a href="#browser-safe-native-modules-publicnativemjs">Browser-safe native modules (public/native/*.mjs)</a></li><li><a href="#native-source-overlay-and-mirror-parity-native">Native source, overlay, and mirror parity (native/)</a></li><li><a href="#build-and-diagnostic-commands">Build and diagnostic commands</a></li><li><a href="#contributor-checklist">Contributor checklist</a></li></ol></details>
       <div class="cover"><img src="assets/palace.webp" alt="Stone statues line the approach to Theed Palace on Naboo." width="2016" height="672" fetchpriority="high"></div></div><div class="prose"><p>Turn the camera and the original C++ game draws a new view in your browser with WebGL 2. If it needs a texture, a local Node.js gateway reads the requested bytes from your game folder. When the game sends a packet, the same gateway relays it over UDP.</p>
-<p><a href="#build-boundary">Build boundary</a> · <a href="#route-map">Routes</a> · <a href="#settings-files-and-profile-isolation">Profiles</a> · <a href="#security-isolation-contract">Isolation</a> · <a href="#flywheel-and-cli-commands">Commands</a></p>
+<p><a href="#build-boundary">Build boundary</a> · <a href="#route-map">Routes</a> · <a href="#settings-files-and-profile-isolation">Profiles</a> · <a href="#security-isolation-contract">Isolation</a> · <a href="#build-and-diagnostic-commands">Commands</a></p>
 <h2 id="high-level-topology">High-level topology</h2>
 <p>The browser page handles input and startup. A worker runs the game loop. The gateway connects both to the files and sockets on your computer.</p>
 <picture>
@@ -53,27 +53,27 @@
 <tr>
 <td>Browser page</td>
 <td>Module startup, input, browser storage and diagnostics</td>
-<td><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/public/native/boot.mjs">boot.mjs</a></td>
+<td><a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/public/native/boot.mjs">boot.mjs</a></td>
 </tr>
 <tr>
 <td>Game worker</td>
 <td>C++ game loop, rendering, asset requests and game protocol</td>
-<td><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientGame/src/shared/core/Game.cpp">Game.cpp</a></td>
+<td><a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/native/source/engine/client/library/clientGame/src/shared/core/Game.cpp">Game.cpp</a></td>
 </tr>
 <tr>
 <td>HTTP gateway</td>
 <td>Launch state, module routes and bounded reads</td>
-<td><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/lib/native-app.js">native-app.js</a></td>
+<td><a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/lib/native-app.js">native-app.js</a></td>
 </tr>
 <tr>
 <td>Client folder</td>
 <td>Settings, archive mounts and eligible loose resources</td>
-<td><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/lib/player-archives.js">player-archives.js</a></td>
+<td><a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/lib/player-archives.js">player-archives.js</a></td>
 </tr>
 <tr>
 <td>Network relay</td>
 <td>Destination policy and UDP sockets</td>
-<td><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/lib/udp-relay.js">udp-relay.js</a></td>
+<td><a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/lib/udp-relay.js">udp-relay.js</a></td>
 </tr>
 </tbody>
 </table></div>
@@ -91,15 +91,15 @@
 <p><strong>Memory64</strong> gives the compiled game a 64-bit address space. The gateway checks the Wasm file before startup. The browser then checks whether it can run the program.</p>
 <details>
 <summary><strong>How Classic detects 64-bit memory and handles pointers</strong></summary>
-<p>The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/lib/native-width.js">width detector</a> inspects up to 128 KiB of the default Wasm file. It looks for a shared 64-bit <code>env.memory</code> import with a maximum. The gateway caches the result by file identity.</p>
+<p>The <a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/lib/native-width.js">width detector</a> inspects up to 128 KiB of the default Wasm file. It looks for a shared 64-bit <code>env.memory</code> import with a maximum. The gateway caches the result by file identity.</p>
 <p>A <code>memory64: true</code> hint triggers a browser capability check before instantiation. Boot also checks the running module and preserves the allocator’s pointer type when calling archive functions.</p>
 </details>
 <h2 id="browser-client-gateway">Browser client gateway</h2>
 <p>Run <code>npm run classic</code> to start the gateway with <code>--native-app native-app</code>. If <code>/native/</code> returns <code>404</code>, check how you started the server. It needs either <code>--native-app &lt;dir&gt;</code> or <code>SWG_NATIVE_APP</code> to serve Classic.</p>
-<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/server.js">server.js</a> connects the HTTP routes through <code>createNativeApp()</code> and the UDP relay through <code>attachUdpRelay()</code>.</p>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/server.js">server.js</a> connects the HTTP routes through <code>createNativeApp()</code> and the UDP relay through <code>attachUdpRelay()</code>.</p>
 <details>
 <summary><strong>Which canvas receives input and which one shows the game</strong></summary>
-<p>By default, <code>SWG_NATIVE_PRESENT=draw</code> transfers <code>#draw</code> to the game worker and omits <code>mainScriptUrlOrBlob</code>. In <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/PresentBridge.inc">direct presentation</a>, the browser shows that canvas above <code>#canvas</code>, which receives input.</p>
+<p>By default, <code>SWG_NATIVE_PRESENT=draw</code> transfers <code>#draw</code> to the game worker and omits <code>mainScriptUrlOrBlob</code>. In <a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/native/graphics/webgl/draw/PresentBridge.inc">direct presentation</a>, the browser shows that canvas above <code>#canvas</code>, which receives input.</p>
 <p>Browsers without JavaScript Promise Integration (JSPI) use the copy path. It paints pixels onto <code>#canvas</code>. For the boot harness, <code>SWG_NATIVE_PRESENT=canvas</code> passes <code>#canvas</code> and <code>mainScriptUrlOrBlob</code> to Emscripten. Both modes use <code>:root</code> for fullscreen.</p>
 </details>
 <h3 id="route-map">Route map</h3>
@@ -198,7 +198,7 @@
 <summary><strong>Launch fields, configuration policies and sign-in</strong></summary>
 <p>A fresh, ready <code>/native/config.json</code> response includes <code>edition</code>, <code>entry</code>, <code>present</code>, <code>cfgs</code>, <code>args</code>, <code>profileNamespace</code>, <code>udp</code>, <code>archives</code> and <code>bootId</code>. Optional fields include <code>memory64</code>, <code>udpAllow</code>, <code>selectedServer</code> and <code>historicalNotUsed</code>. Both settings policies run the same Classic program.</p>
 <p><strong>Selected client (<code>source</code>).</strong> The local gateway sets <code>followGame: true</code>. It starts at <code>client.cfg</code> and follows flat, case-insensitive <code>.cfg</code> and <code>.inc</code> includes, up to 32 files of 1 MiB each. The last <code>maxSearchPriority</code> in include order wins. Its default is 20. Active <code>[SharedFile]</code> entries can name server-specific TRE and TOC files.</p>
-<p><strong>Embedded stock configuration (<code>historical</code>).</strong> The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/lib/native-historical.js">settings filter</a> reads <code>client.cfg</code>, <code>login.cfg</code>, <code>live.cfg</code>, <code>preload.cfg</code>, <code>options.cfg</code> and <code>user.cfg</code>. Validated display values from <code>custom.cfg</code> can contribute to a generated <code>historical.cfg</code>. This path needs archive pins and returns <code>503</code> when <code>indices.json</code> is absent and no pins were supplied.</p>
+<p><strong>Embedded stock configuration (<code>historical</code>).</strong> The <a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/lib/native-historical.js">settings filter</a> reads <code>client.cfg</code>, <code>login.cfg</code>, <code>live.cfg</code>, <code>preload.cfg</code>, <code>options.cfg</code> and <code>user.cfg</code>. Validated display values from <code>custom.cfg</code> can contribute to a generated <code>historical.cfg</code>. This path needs archive pins and returns <code>503</code> when <code>indices.json</code> is absent and no pins were supplied.</p>
 <p><strong>Launch identity.</strong> A change to the profile namespace, arguments, Wasm identity, selected target or settings hashes gives the launch a new ID.</p>
 <p><strong>Sign-in.</strong> Arguments start with <code>--</code> and include <code>@historical.cfg</code> only when generated. Boot adds <code>@start_page_sign_in.cfg</code> for a one-time sign-in and excludes that file from profile saves.</p>
 </details>
@@ -255,7 +255,7 @@
 <details>
 <summary><strong>Request origin, archive identity and relay limits</strong></summary>
 <p><strong>Origin.</strong> The native handler checks both socket addresses for <code>127.0.0.1</code> and requires <code>Host: 127.0.0.1:&lt;port&gt;</code>. A supplied <code>Origin</code> must match <code>http://127.0.0.1:&lt;port&gt;</code>. It rejects cross-site fetches apart from navigation exceptions for the host page.</p>
-<p><strong>Files.</strong> Both archive routes require <code>X-SWG-Archive: range-v1</code>. The gateway <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/lib/native-app.js#L390-L396">derives opaque IDs</a> from file identity using a local key. It falls back to random IDs. It checks regular-file identity before and after reads. A changed file returns <code>409</code>. Retired IDs can still refer to an unchanged file version.</p>
+<p><strong>Files.</strong> Both archive routes require <code>X-SWG-Archive: range-v1</code>. The gateway <a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/lib/native-app.js#L390-L396">derives opaque IDs</a> from file identity using a local key. It falls back to random IDs. It checks regular-file identity before and after reads. A changed file returns <code>409</code>. Retired IDs can still refer to an unchanged file version.</p>
 <p><strong>Relay.</strong> The default policy permits loopback and RFC 1918 IPv4 destinations plus configured <code>SWG_UDP_ALLOW</code> entries. Selecting a login server restricts traffic to that target and eligible learned or approved game addresses. The relay checks each datagram and limits its payload to 65,507 bytes. The client must mask WebSocket frames.</p>
 </details>
 <details>
@@ -264,8 +264,8 @@
 <p>In pinned catalogs, <code>sha256</code> covers the specified prefix and optional <code>fileSha256</code> covers the whole file. Only a validated whole-file digest becomes <code>files[].sha256</code>. Browser archive caching also needs compatible native exports and browser storage.</p>
 </details>
 <h2 id="browser-safe-native-modules-publicnativemjs">Browser-safe native modules (<code>public/native/*.mjs</code>)</h2>
-<p>All <strong>13</strong> <code>.mjs</code> modules have dedicated routes in <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/lib/native-app.js">the gateway</a>. The map also reserves <code>native.css</code> (14 <code>OWN</code> entries total). Registration makes a module available. Boot decides when to load it.</p>
-<p>For example, <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/public/native/boot.mjs#L1743">boot preloads the performance module</a> so crash summaries remain available after a gateway outage. The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/public/native/boot.mjs#L1103-L1104">files panel</a> waits until you open it to import the two profile helpers.</p>
+<p>All <strong>13</strong> <code>.mjs</code> modules have dedicated routes in <a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/lib/native-app.js">the gateway</a>. The map also reserves <code>native.css</code> (14 <code>OWN</code> entries total). Registration makes a module available. Boot decides when to load it.</p>
+<p>For example, <a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/public/native/boot.mjs#L1743">boot preloads the performance module</a> so crash summaries remain available after a gateway outage. The <a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/public/native/boot.mjs#L1103-L1104">files panel</a> waits until you open it to import the two profile helpers.</p>
 <details>
 <summary><strong>Module paths, routes, byte counts and exports</strong></summary>
 <p>The <a href="modules.html">module reference</a> lists exports and tests. Passive diagnostics are available through <code>globalThis.__swgBootTelemetry</code> and <code>globalThis.__swgScreenSnapshot</code>. Only frame recording needs <code>?perf=1</code>.</p>
@@ -415,13 +415,13 @@
 <details>
 <summary><strong>Follow a source change through the build</strong></summary>
 <ol>
-<li><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/freeze64.sh">freeze64.sh</a> snapshots platform files, patches, headers and flags. Base sources stay linked to the checkout.</li>
-<li><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/build-all.sh">build-all.sh</a> verifies library inputs and 64-bit format checks. <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/build-graphics-set.sh">build-graphics-set.sh</a> uses the same tree.</li>
-<li><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/app/build-app.sh">build-app.sh</a> links the program. <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/build-classic.sh">build-classic.sh</a> validates the pair before installing it.</li>
+<li><a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/native/freeze64.sh">freeze64.sh</a> snapshots platform files, patches, headers and flags. Base sources stay linked to the checkout.</li>
+<li><a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/native/build-all.sh">build-all.sh</a> verifies library inputs and 64-bit format checks. <a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/native/build-graphics-set.sh">build-graphics-set.sh</a> uses the same tree.</li>
+<li><a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/native/app/build-app.sh">build-app.sh</a> links the program. <a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/native/build-classic.sh">build-classic.sh</a> validates the pair before installing it.</li>
 </ol>
 </details>
 <h3 id="mirror-normalization-and-parity-contract">Mirror normalization and parity contract</h3>
-<p>Keep both copies of a mirrored file in sync. The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/test/native-audio-mirror-parity.test.js">mirror tests</a> cover 21 audio and movie files. All 21 currently match byte for byte.</p>
+<p>Keep both copies of a mirrored file in sync. The <a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/test/native-audio-mirror-parity.test.js">mirror tests</a> cover 21 audio and movie files. All 21 currently match byte for byte.</p>
 <details>
 <summary><strong>Map replacement files to platform files</strong></summary>
 <ul>
@@ -471,17 +471,16 @@
 </tbody>
 </table></div>
 </details>
-<h2 id="flywheel-and-cli-commands">Flywheel and CLI commands</h2>
-<p>Use Node.js 24 or newer. The <a href="tools.html">CLI reference</a> covers all 19 scripts in <code>tools/</code>.</p>
+<h2 id="build-and-diagnostic-commands">Build and diagnostic commands</h2>
+<p>Build with <code>npm run build:classic</code> and start the gateway with <code>npm run classic</code>. To track down a slow launch, <a href="tools.html">choose a check</a> that measures the part you can reproduce.</p>
 <ul>
-<li><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/tools/bench-classic-start.mjs"><code>node tools/bench-classic-start.mjs</code></a> measures folder selection, rechecks and archive admission with generated files.</li>
+<li><a href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/tools/bench-classic-start.mjs"><code>node tools/bench-classic-start.mjs</code></a> measures folder selection, rechecks and archive admission with generated files.</li>
 <li><code>npm run native:bench</code> measures synthetic HTTP requests and archive reads.</li>
 <li><code>--native-coverage &lt;watch.json&gt;</code> tracks reads for selected archive keys on a matching pinned manifest. The <a href="game-files.html#check-archive-transfers-locally">coverage report</a> summarizes transfers at shutdown.</li>
 </ul>
 <h3 id="packagejson-scripts"><code>package.json</code> scripts</h3>
 <details>
-<summary><strong>All npm commands and the scripts they run</strong></summary>
-<p>The maintainer command <code>npm run flywheel:ship</code> can commit and publish staged changes.</p>
+<summary><strong>Build, run and inspect Classic with npm</strong></summary>
 <div class="scrolltable"><table>
 <thead>
 <tr>
@@ -515,30 +514,6 @@
 <td><code>node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-concurrency=6 test/*.test.js</code></td>
 <td>Synthetic tests</td>
 <td>Run repository tests.</td>
-</tr>
-<tr>
-<td><code>npm run flywheel</code></td>
-<td><code>node tools/flywheel-eval.mjs</code></td>
-<td>Writes scorecard</td>
-<td>Run evaluation checks and write reports.</td>
-</tr>
-<tr>
-<td><code>npm run flywheel:ship</code></td>
-<td><code>node tools/flywheel-ship.mjs</code></td>
-<td>Publish helper</td>
-<td>Commit staged changes and publish after checks.</td>
-</tr>
-<tr>
-<td><code>npm run flywheel:doctor</code></td>
-<td><code>node tools/flywheel-doctor.mjs</code></td>
-<td>Read-only</td>
-<td>Check the local environment.</td>
-</tr>
-<tr>
-<td><code>npm run flywheel:summary</code></td>
-<td><code>node tools/flywheel-summary.mjs</code></td>
-<td>Read-only</td>
-<td>Summarize past runs.</td>
 </tr>
 <tr>
 <td><code>npm run pins</code></td>
@@ -585,9 +560,9 @@
 <li>Register new browser modules in <code>OWN</code> and update route tests and both module tables. Run <code>npm run native:modules</code>.</li>
 <li>Change both copies of mirrored sources together and run <code>node --test test/native-audio-mirror-parity.test.js</code>.</li>
 <li>Run <code>npm test</code>. After native changes rebuild with <code>npm run build:classic</code> and check generated callback signatures with <code>npm run native:modules -- --glue native-app/SwgClient.mjs</code>. Use the <a href="tests.html">testing guide</a> for runtime checks.</li>
-</ol></div></article><nav class="see" aria-label="Related articles"><span class="overline">Related</span><a href="runtime.html">Runtime <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav><nav class="ends" aria-label="Read in order"><a href="decisions.html"><span>Previous</span><strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>Design decisions</strong></a><a href="modules.html"><span>Next</span><strong>Browser modules<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></strong></a></nav><div class="small-source"><a class="eyebrow source" href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/docs/ARCHITECTURE-64BIT.md"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Source</a></div></main>
-      <aside class="side summary"><nav aria-label="On this page"><div class="overline">On this page</div><ol><li><a href="#high-level-topology">High-level topology</a></li><li><a href="#build-boundary">Build boundary</a></li><li><a href="#browser-client-gateway">Browser client gateway</a></li><li><a href="#security-isolation-contract">Security isolation contract</a></li><li><a href="#browser-safe-native-modules-publicnativemjs">Browser-safe native modules (public/native/*.mjs)</a></li><li><a href="#native-source-overlay-and-mirror-parity-native">Native source, overlay, and mirror parity (native/)</a></li><li><a href="#flywheel-and-cli-commands">Flywheel and CLI commands</a></li><li><a href="#contributor-checklist">Contributor checklist</a></li></ol><a class="src-link" href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/docs/ARCHITECTURE-64BIT.md"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Read the source</a></nav></aside></div><footer class="end"><a href="index.html"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a>
-  <div><a href="https://github.com/Cekis/swg-web-client/tree/e78bf2415042b8195a337f8bbb2a03ee92445f1f">Source e78bf241</a> <a href="assets/newsreader-OFL.txt">Newsreader</a> <a href="assets/ibmplexsans-OFL.txt">IBM Plex</a></div></footer><dialog id="nav" aria-label="Contents"><header><strong>Contents</strong><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><nav aria-label="Chapters" class="chapters"><details class="group"><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html">Build Classic</a></li><li><a href="play.html">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group"><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html">Inside the port</a></li><li><a href="comparison.html">Desktop and web</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group" open><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html" aria-current="page">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></dialog>
+</ol></div></article><nav class="see" aria-label="Related articles"><span class="overline">Related</span><a href="runtime.html">Runtime <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav><nav class="ends" aria-label="Read in order"><a href="decisions.html"><span>Previous</span><strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>Design decisions</strong></a><a href="modules.html"><span>Next</span><strong>Browser modules<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></strong></a></nav><div class="small-source"><a class="eyebrow source" href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/docs/ARCHITECTURE-64BIT.md"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Source</a></div></main>
+      <aside class="side summary"><nav aria-label="On this page"><div class="overline">On this page</div><ol><li><a href="#high-level-topology">High-level topology</a></li><li><a href="#build-boundary">Build boundary</a></li><li><a href="#browser-client-gateway">Browser client gateway</a></li><li><a href="#security-isolation-contract">Security isolation contract</a></li><li><a href="#browser-safe-native-modules-publicnativemjs">Browser-safe native modules (public/native/*.mjs)</a></li><li><a href="#native-source-overlay-and-mirror-parity-native">Native source, overlay, and mirror parity (native/)</a></li><li><a href="#build-and-diagnostic-commands">Build and diagnostic commands</a></li><li><a href="#contributor-checklist">Contributor checklist</a></li></ol><a class="src-link" href="https://github.com/Cekis/swg-web-client/blob/fff87152a6e4a548df5201ef5f835c6043012a04/docs/ARCHITECTURE-64BIT.md"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Read the source</a></nav></aside></div><footer class="end"><a href="index.html"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a>
+  <div><a href="https://github.com/Cekis/swg-web-client/tree/fff87152a6e4a548df5201ef5f835c6043012a04">Source fff87152</a> <a href="assets/newsreader-OFL.txt">Newsreader</a> <a href="assets/ibmplexsans-OFL.txt">IBM Plex</a></div></footer><dialog id="nav" aria-label="Contents"><header><strong>Contents</strong><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><nav aria-label="Chapters" class="chapters"><details class="group"><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html">Build Classic</a></li><li><a href="play.html">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group"><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html">Inside the port</a></li><li><a href="comparison.html">Desktop and web</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group" open><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html" aria-current="page">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></dialog>
   <dialog id="find" aria-label="Find a page"><header><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.9"/><path d="m15.5 15.5 5.4 5.4"/></svg><input type="search" id="query" aria-label="Search this guide" placeholder="Find a setting, a command or a chapter" autocomplete="off" autofocus><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><div id="matches" role="status"></div><div id="results"></div></dialog>
   <dialog id="zoom" aria-label="Enlarged illustration"><button class="glyph" aria-label="Close" data-dismiss><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button><div id="detail"></div></dialog>
 </body>
