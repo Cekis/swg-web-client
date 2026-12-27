@@ -524,6 +524,7 @@ struct GameSource
 {
     ma_decoder decoder{};
     void *encoded = nullptr;
+    std::atomic<int> *holders = nullptr;   // of an adopted file image: the last source that has it frees it
     bool encodedIsArray = false;   // from new byte[] (adopted file image), otherwise from malloc
     unsigned bytes = 0, sampleRate = 0;
     ma_uint64 length = 0, blockBegin = 0;
@@ -568,8 +569,13 @@ struct GameSource
 
     void freeEncoded()
     {
-        if (encodedIsArray) delete[] static_cast<unsigned char *>(encoded);
-        else free(encoded);
+        if (!holders || holders->fetch_sub(1) == 1)
+        {
+            if (encodedIsArray) delete[] static_cast<unsigned char *>(encoded);
+            else free(encoded);
+            delete holders;
+        }
+        holders = nullptr;
         encoded = nullptr;
         encodedIsArray = false;
     }
@@ -590,7 +596,28 @@ struct GameSource
         encoded = data;
         encodedIsArray = true;
         if (!data || !size) { freeEncoded(); return false; }
+        holders = new std::atomic<int>(1);
         return decode(size);
+    }
+
+    // The file image of another source, which nobody writes to, with a decoder and position of its own.
+    bool share(GameSource const &other)
+    {
+        clear();
+        if (!other.holders) return false;
+        if (other.mp3Frames)
+        {
+            size_t const size = sizeof(ma_uint64) * 2 * other.mp3Frames;
+            mp3Index = static_cast<ma_uint64 *>(malloc(size));
+            if (!mp3Index) return false;
+            memcpy(mp3Index, other.mp3Index, size);
+            mp3Frames = other.mp3Frames;
+        }
+        encoded = other.encoded;
+        encodedIsArray = true;
+        holders = other.holders;
+        ++*holders;
+        return decode(other.bytes);
     }
 
     bool decode(unsigned size)
@@ -605,7 +632,7 @@ struct GameSource
         {
             mp3 = static_cast<ma_mp3 *>(decoder.pBackend);
             mp3Delay = mp3->dr.delayInPCMFrames;
-            indexMp3();
+            if (!mp3Frames) indexMp3();
         }
         // MP3: the index walk gives the length dr_mp3 would compute (its own walk is skipped, so AV-01 adds no
         // second pass over the file at load).
@@ -2046,6 +2073,14 @@ void GameAudio::discardStream(HSTREAM s) { delete s; }
 HSTREAM GameAudio::copyStream(HSTREAM s)
 {
     if (!s || !s->source || !s->source->encoded) return nullptr;
+    if (s->source->holders)
+    {
+        GameSource *source = new GameSource;
+        if (!source->share(*s->source)) { delete source; return nullptr; }
+        HSTREAM shared = new GameVoice;
+        shared->take(source);
+        return shared;
+    }
     unsigned char *data = new unsigned char[s->source->bytes];
     memcpy(data, s->source->encoded, s->source->bytes);
     return prepareStream(data, s->source->bytes);
