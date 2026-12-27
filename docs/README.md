@@ -21,7 +21,7 @@ Check the required patch set before [switching servers](PLAYING.md#server-select
 | The login screen won’t connect | [Server address, port and account](PLAYING.md#troubleshooting) |
 | Sign-in succeeded but the world won’t load | [Galaxy address and connection limits](design-decisions/README.md#login-and-galaxy-connections) |
 | The display stopped updating | [Frame counters and display errors](NATIVE.md#frozen-display) |
-| A window is off screen | [Window positions](PLAYING.md#a-window-is-off-screen) |
+| A window is off screen | [Window positions](PLAYING.md#off-screen-windows) |
 
 ## Engine performance
 

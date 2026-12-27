@@ -92,7 +92,7 @@ Enter the public server’s address and UDP login port even if `login.cfg` lists
 | Start page action | What it does |
 | --- | --- |
 | **Use server for play** | Selects the destination and shows its IP and port. |
-| [**Check connection**](PLAYING.md#the-server-doesnt-respond) | Tests the login service without sending account details. |
+| [**Check connection**](PLAYING.md#no-server-response) | Tests the login service without sending account details. |
 | **Sign in** | Applies the server details in the form and opens the game. |
 
 You can go straight to **Sign in**. Enter your credentials or leave both account fields blank to use the game’s login screen. The gateway passes your credentials to the game once, within five minutes.
@@ -118,9 +118,9 @@ Read the last message before you reload. **Start page** lets you change the game
 | **The game selection changed** | Finish changing the folder or server in other tabs, then reload. |
 | A game file is missing or unreadable | Check the [patch list](#file-search-order) and repair the named file with the launcher. |
 | **The game is still loading** | Keep the tab open. If the message changes to **The game did not finish starting**, select **Reload the page**. |
-| **Server online** but the world won’t load | Check whether the galaxy is available. Look in the game tab for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
+| **Server online** but the world won’t load | Check whether the galaxy is available. Look in the game tab for a [blocked game address](PLAYING.md#blocked-game-server-address). |
 | The picture freezes during play | [Check whether the frame counters advance](#frozen-display). |
-| The browser lost the graphics card | [Restart instructions](PLAYING.md#the-browser-lost-the-graphics-card). |
+| The browser lost the graphics card | [Restart instructions](PLAYING.md#webgl-context-loss). |
 
 Margins preserve the game’s aspect ratio as you resize the browser. To change rendering resolution, [edit the display settings](PLAYING.md#4k-resolution) and relaunch.
 

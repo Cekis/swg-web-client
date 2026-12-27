@@ -30,7 +30,7 @@ When you finish, log out, close the tab and press <kbd>Ctrl</kbd> + <kbd>C</kbd>
 On the ordinary gateway, servers using the same installation share preferences within one gateway origin and browser profile. Switching folders can change which character layouts you see.
 
 <details>
-<summary><strong>Which settings the Web Client reads and restores</strong></summary>
+<summary><strong>Configuration and profile settings</strong></summary>
 
 The [settings reader](../lib/player-archives.js) follows `.cfg` and `.inc` includes from `client.cfg`, up to 32 files of 1 MiB each. It lowercases names and skips subdirectories and consecutive dots. The Web Client reserves `historical.cfg`, `display_fit.cfg` and `start_page_sign_in.cfg` for generated settings.
 
@@ -101,7 +101,7 @@ Keep network traces private. They can contain request bodies, paths and settings
 Log out, leave the gateway running and open `/native/#files` on the same origin. [Download a backup](PLAYING.md#profile-backup-and-import) before restoring settings. [Profile import](../public/native/profile-import.mjs) accepts supported files under `profiles/` plus `local_machine_options.iff` and its `.bak` backup at the root. Check the skipped and rejected counts.
 
 <details>
-<summary><strong>Where the browser stores game writes and registry data</strong></summary>
+<summary><strong>Game saves and registry storage</strong></summary>
 
 `SWGUSERFS` saves game writes in IndexedDB. When supported, `IDBFS` stores registry data under `/profile-<profileNamespace>` and `/profile` points there. The browser keeps these saves separate by profile and gateway origin.
 
@@ -206,7 +206,7 @@ Keep unrelated scripts outside the build directory. At startup, the gateway reco
 The [archive protocol](NATIVE-HTTP-API.md#archive-protocol-nativearchive) requires an opaque ID and an explicit range of up to 512 KiB. The reader checks file identity before and after disk reads.
 
 <details>
-<summary><strong>What an optional archive list adds</strong></summary>
+<summary><strong>Optional archive checks</strong></summary>
 
 `indices.json` stays on the gateway. A malformed file prevents startup. `npm run web` uses the list for diagnostics. Manifest projection for a pinned catalog includes optional `sha256` from validated `fileSha256`. Matching a prefix alone cannot verify an entire archive.
 

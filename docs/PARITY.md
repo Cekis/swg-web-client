@@ -28,7 +28,7 @@ The [player guide](PLAYING.md) covers sign-in, controls and [3840 × 2160 displa
 | --- | --- | --- |
 | **Game files ready** | The initial folder check passed. | [Look up the launch message](NATIVE.md#troubleshooting). |
 | **Server online** | The login service answered **Check connection**. | [Sign in](PLAYING.md#server-and-sign-in) to request your characters. |
-| Character selection | The login service returned your roster. | Check galaxy status and look for a [blocked game address](PLAYING.md#the-gateway-blocked-a-game-server-address). |
+| Character selection | The login service returned your roster. | Check galaxy status and look for a [blocked game address](PLAYING.md#blocked-game-server-address). |
 
 The galaxy can have a different address from the login service. If the gateway can’t reach that address, you may see your characters but be unable to enter the world.
 

@@ -33,7 +33,7 @@ Select **Use folder**. Check the path under **Game files ready**. A failed switc
 The gateway normally saves the path in `game-folders.json`. Use **Change folder** to switch without rebuilding.
 
 <details>
-<summary><strong>Which files does the game read?</strong></summary>
+<summary><strong>Configuration files and archives</strong></summary>
 
 The game starts with `client.cfg`, follows its local `.cfg` and `.inc` includes and opens the `.tre` and `.toc` archives they name. Keep your server’s filenames. Changing the address won’t install patches.
 
@@ -53,7 +53,7 @@ Ask the server operator for the address and UDP login port. The port in your bro
 2. Select **Sign in** to apply the server details and open the game at `/native/`. Complete any login prompt there.
 3. Choose your character. With an empty roster, the game may open character creation. If you expected to see a character, check the account and server before creating another.
 
-If you can see your characters but the world won’t load, [check the galaxy connection](#the-server-doesnt-respond).
+If you can see your characters but the world won’t load, [check the galaxy connection](#no-server-response).
 
 ### Server selection
 
@@ -106,7 +106,7 @@ uiScalingFactor=2.0
 
 Save and relaunch. If nothing changes, check for overrides in later files.
 
-At **3840 × 2160**, `2.0` keeps menus roughly the same relative size as `1.0` at 1920 × 1080. Changing resolution can move [windows off screen](#a-window-is-off-screen). To revert, restore your backup and relaunch.
+At **3840 × 2160**, `2.0` keeps menus roughly the same relative size as `1.0` at 1920 × 1080. Changing resolution can move [windows off screen](#off-screen-windows). To revert, restore your backup and relaunch.
 
 ## Saved profiles
 
@@ -133,7 +133,7 @@ Select **Continue to game**. Startup settings still come from the installation y
 
 ## Troubleshooting
 
-### Game files are missing or sign-in is disabled
+### Missing game files or disabled sign-in
 
 | Start page message | Next step |
 | --- | --- |
@@ -141,13 +141,13 @@ Select **Continue to game**. Startup settings still come from the installation y
 | **Game files missing** | Repair the listed files with the launcher, close it and select **Check again**. |
 | **Game files ready** | If launch stops, [look up the message](NATIVE.md#troubleshooting). |
 
-### The server doesn’t respond
+### No server response
 
 Enter the server address and UDP login port. **Use server for play** selects the destination and shows its IP and port. To test the login service, select **Check server** or **No response** at the top, then **Check connection**. This sends no account details.
 
 If there’s no reply, confirm the address and port with the operator. **Server online** means the login service answered. If you reached character selection, check whether the galaxy is loading, locked or full. If the game reports a blocked address, keep the game open.
 
-### The gateway blocked a game server address
+### Blocked game server address
 
 1. Open the **SWG Web Client** start page in a second tab on the same gateway.
 2. Confirm the **Blocked game server address** with the server operator. If it matches, select **Allow game server**.
@@ -155,23 +155,23 @@ If there’s no reply, confirm the address and port with the operator. **Server 
 
 If the approval button is missing, [check the connection limits](SECURITY-ISOLATION.md#allowed-server-addresses) with the operator.
 
-### The game asks you to sign in again
+### Repeated sign-in prompts
 
 The Web Client can retrieve your sign-in details from the gateway once, within five minutes. After a reload or a failed attempt, sign in on the game screen. Use that screen directly if your name or password contains a double quote or a non-ASCII character.
 
-### A window is off screen
+### Off-screen windows
 
 Restore your previous resolution and relaunch. If a window is still missing, [back up the character’s layout](#profile-backup-and-import) before trying a reset.
 
 **`/ui hudReset` clears the saved layout immediately.** Enter the command in chat, then disconnect and reconnect to restore default window positions and sizes.
 
-### The browser reports a Memory64 or isolation error
+### Memory64 and isolation errors
 
 Open the exact **SWG Web Client** address printed by the gateway in an up-to-date version of Chrome or Edge.
 
-### The browser lost the graphics card
+### WebGL context loss
 
-If the game says it’s waiting, give it a few seconds to recover. After a disconnect, your character may stay in the world for a few minutes.
+If you see **The browser lost the graphics card**, wait a few seconds for the game to recover. After a disconnect, your character may stay in the world for a few minutes.
 
 | What appears | What to do |
 | --- | --- |

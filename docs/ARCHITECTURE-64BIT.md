@@ -178,7 +178,7 @@ In a pinned catalog, `sha256` covers a prefix. The gateway validates the format 
 
 </details>
 
-## Browser-safe native modules (`public/native/*.mjs`)
+## Browser modules (`public/native/*.mjs`)
 
 All **18** `.mjs` modules, two stylesheets and the shared host page have reserved routes in [the gateway](../lib/native-app.js) (21 `OWN` entries). The ordinary gateway serves 13 modules and `native.css`. The [shared graphics host](#shared-graphics-mode) adds five modules, its page and its stylesheet.
 
@@ -225,7 +225,7 @@ The [C++ WebGL renderer](../native/graphics/webgl/README.md) draws the game. The
 
 </details>
 
-## Native source, overlay, and mirror parity (`native/`)
+## Native source and overrides (`native/`)
 
 Before editing native code, check whether a platform implementation or patch replaces the base source.
 

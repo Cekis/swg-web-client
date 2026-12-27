@@ -26,7 +26,7 @@ Status also includes `edition`, `entry`, `present`, `cfgs`, `args`, `profileName
 <details>
 <summary>Build directory</summary>
 
-`npm run web` serves `SwgClient.mjs` and `SwgClient.wasm` from `native-app/`. Change the [build directory](#load-the-compiled-client-nativeapp-file) with `node server.js --native-app <dir>`. Without the flag, `node server.js` reads `SWG_NATIVE_APP`. In [shared graphics mode](ARCHITECTURE-64BIT.md#shared-graphics-mode), the server defaults to `native-app-multi/` if neither is set. Choose the game installation on the start page.
+`npm run web` serves `SwgClient.mjs` and `SwgClient.wasm` from `native-app/`. Change the [build directory](#compiled-client-files-nativeapp-file) with `node server.js --native-app <dir>`. Without the flag, `node server.js` reads `SWG_NATIVE_APP`. In [shared graphics mode](ARCHITECTURE-64BIT.md#shared-graphics-mode), the server defaults to `native-app-multi/` if neither is set. Choose the game installation on the start page.
 
 </details>
 
@@ -265,7 +265,7 @@ Open `/native/?perf=1` for [frame recording](NATIVE-MODULES.md#frame-diagnostics
 
 `--native-coverage <watch.json>` enables local coverage reporting without adding routes. See [local data handling](SECURITY-ISOLATION.md#local-data).
 
-## Load the compiled client (`/native/<app-file>`)
+## Compiled client files (`/native/<app-file>`)
 
 | Request | Status | Response |
 | --- | --- | --- |
@@ -275,7 +275,7 @@ Open `/native/?perf=1` for [frame recording](NATIVE-MODULES.md#frame-diagnostics
 
 A matching `If-None-Match` returns `304`. The exact `?v=<tag>` on the entry script allows five minutes of private caching. Other compiled files require revalidation.
 
-## Built-in Assets (`OWN` Allow-List)
+## Built-in assets (`OWN`)
 
 [Built-in assets](../public/native/) take precedence over files in the build directory. See [module exports](NATIVE-MODULES.md).
 
@@ -284,7 +284,7 @@ Only the dedicated gateway (`npm run web:multi` or `SWG_NATIVE_SHARED_GPU=1`) se
 Open `/native/multi.html` without a query or fragment. The host loads `/native/?sharedGpu=1` in a same-origin frame. A host query such as `?v=1` returns `404`. A child URL with extra parameters can return the game page with framing blocked. See the [framing policy](SECURITY-ISOLATION.md#isolation-headers).
 
 <details>
-<summary>Look up a built-in URL, source file or content type</summary>
+<summary>URLs, source files and content types</summary>
 
 | Route | Source | `Content-Type` | Gateway |
 | --- | --- | --- | --- |
@@ -319,7 +319,7 @@ The notice routes `/native/THIRD-PARTY-NOTICES.txt` and `/native/COPYING.LGPLv2.
 `npm run web` follows the installation’s settings. It can report differences against a private [optional `indices.json` file](TOOLS-CLI-REFERENCE.md#archive-list-generation) of 1–524,288 bytes. A malformed file prevents startup.
 
 <details>
-<summary>Check a reference entry and its hashes</summary>
+<summary>Archive entries and hashes</summary>
 
 Each pin specifies a name, size in bytes, priority, `stock` or `source` role, `head` length up to 16 MiB and `sha256` of that prefix. It can include `indexHash` for an index up to 8 MiB and optional `fileSha256` 64 lowercase hex digits long.
 

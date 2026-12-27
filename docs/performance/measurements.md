@@ -2,7 +2,7 @@
 
 The Web Client averaged **58.8 FPS** during an eight-second walk on Tatooine at 4K. The median frame interval was 16.7 ms, close to the 60 Hz target. The longest gap lasted **51 ms**, more than three refresh periods.
 
-[4K recording](#4k-recording-on-tatooine) · [Timing counters](#frame-timing-counters) · [Session recording](#record-a-session)
+[4K recording](#4k-recording-on-tatooine) · [Timing counters](#frame-timing-counters) · [Session recording](#session-recording)
 
 ## 4K recording on Tatooine
 
@@ -63,7 +63,7 @@ In the synthetic [recorder test](../../test/perf-parts.test.js#L34-L46), the gam
 
 </details>
 
-## Record a session
+## Session recording
 
 1. [Start the Web Client](../../native/README.md#launch-verification) and [choose the patched folder](../PLAYING.md#game-files). If you need a server override, select **Use server for play** first.
 2. Open [`/native/?perf=1`](../../public/native/boot.mjs#L1513-L1537) at the same gateway address and sign in through the game. Once the world loads, open **Frame stats** on the right and look for **game frames**. The **page frames** label means the recorder is measuring browser callbacks. Close the panel before timing.

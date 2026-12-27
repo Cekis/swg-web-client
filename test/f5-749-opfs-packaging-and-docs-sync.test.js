@@ -136,7 +136,7 @@ test('F5-749: module count, OWN table order, opfs-import exports, and fileSha256
 
   // docs/NATIVE-HTTP-API.md
   const httpDoc = readUtf8('docs/NATIVE-HTTP-API.md');
-  const httpRoutes = extractOwnTableRoutes(httpDoc, '## Built-in Assets (`OWN` Allow-List)');
+  const httpRoutes = extractOwnTableRoutes(httpDoc, '## Built-in assets (`OWN`)');
   assert.deepEqual(httpRoutes, expectedOwnRoutes, 'NATIVE-HTTP-API.md OWN table must match lib/native-app.js in sorted order');
   assert.match(httpDoc, /optional `sha256`.*`fileSha256`/);
   assert.match(httpDoc, /optional `fileSha256` 64 lowercase hex/);

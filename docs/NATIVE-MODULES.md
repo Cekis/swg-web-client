@@ -21,7 +21,7 @@ If startup stalls, trace the requests in the browser’s Network panel. For inst
 | You added or changed a module | [Checks to run](#module-tests) |
 
 <details>
-<summary>Match a source file to its gateway URL</summary>
+<summary>Source files and gateway URLs</summary>
 
 [The game page](../public/native/index.html) at `/native/` requests `/native/native-boot.mjs` and `/native/native.css`. The [gateway route map](../lib/native-app.js#L52-L74) reserves 21 routes, including seven for the shared graphics host. Files with the same names in the build directory cannot override them.
 
@@ -58,7 +58,7 @@ On the ordinary gateway, open the Network panel and reload `/native/`. Starting 
 5. **Hand off to C++.** The page confirms the selection again before calling `callMain()`. If the game opens but cannot reach a galaxy, [trace the relay](NATIVE-HTTP-API.md#websocket-udp-relay-udp).
 
 <details>
-<summary>Check a rejected catalog or a mismatched file count</summary>
+<summary>Catalog errors and file counts</summary>
 
 If you see `cannot seal archive catalog`, count all entries in `files` and any in `playerFiles` in the [HTTP API](NATIVE-HTTP-API.md) manifest. The sealed count must equal that total. A successful launch reports it as `archiveCount`.
 
@@ -145,7 +145,7 @@ On loopback, the [recorder](../public/native/perf.mjs) posts batches to `/native
 Open **Frame stats** and choose **Download records** to save up to 3,600 recent one-second samples. On other hosts a separate buffer holds up to 20,000 records, including events. See the [performance guide](performance/README.md) for comparison methods.
 
 <details>
-<summary>Interpret the frame statistics and engine data</summary>
+<summary>Frame statistics and engine counters</summary>
 
 The recorder normally samples once a second. For each interval, `frameStats` reports the median, 99th percentile and longest frame in milliseconds. A single pause can raise the maximum while leaving the median steady. The counters `over33` and `over100` count frames strictly above 33.4 ms and 100 ms respectively.
 
@@ -182,7 +182,7 @@ Open `/native/#files` to pause startup and review a profile folder before import
 If a layout is missing after import, compare the timestamps. The default `skip-newer` policy keeps the browser copy unless both timestamps are known and the incoming file is newer.
 
 <details>
-<summary>Check which files and folder sizes the importer accepts</summary>
+<summary>Profile file types and size limits</summary>
 
 Under `profiles/`, the importer accepts layouts (`.uis`), chat windows (`.cht`) and other [supported files](../public/native/profile-import.mjs#L19-L52). It also accepts selected mail formats. At the root it accepts only `local_machine_options.iff` and `local_machine_options.iff.bak`.
 
@@ -403,7 +403,7 @@ The registry keeps 23 passes and 36 uniform buffer entries. Slots 0–19 are ded
 
 ## Shared graphics host
 
-On the dedicated gateway (`npm run web:multi` or `SWG_NATIVE_SHARED_GPU=1`), choose the game folder and server, then **Open multiple clients**. The host opens at `/native/multi.html`. A `404` on the [seven host assets](NATIVE-HTTP-API.md#built-in-assets-own-allow-list) is expected on the ordinary gateway. For a graphics mode mismatch, check the [build and gateway pairing](ARCHITECTURE-64BIT.md#shared-graphics-mode).
+On the dedicated gateway (`npm run web:multi` or `SWG_NATIVE_SHARED_GPU=1`), choose the game folder and server, then **Open multiple clients**. The host opens at `/native/multi.html`. A `404` on the [seven host assets](NATIVE-HTTP-API.md#built-in-assets-own) is expected on the ordinary gateway. For a graphics mode mismatch, check the [build and gateway pairing](ARCHITECTURE-64BIT.md#shared-graphics-mode).
 
 **Sign in inside each client.** The clients use the same game folder and server. Each keeps its own temporary settings and registry in memory. Closing, reloading or restarting a client discards its changes. Use the ordinary client for persistent profiles.
 
@@ -499,7 +499,7 @@ node --test test/native-docs-routes-sync.test.js test/native-own-assets.test.js
 
 The [module check](../tools/native-modules-check.mjs) audits routes, imports and exports. The [asset tests](../test/native-own-assets.test.js) compare response bytes, content types and isolation headers. If a module imports locally but fails through the gateway, check its route and content type first.
 
-When adding a module, update the gateway route map, the table and module section on this page, the [API route list](NATIVE-HTTP-API.md#built-in-assets-own-allow-list) and the [architecture inventory](ARCHITECTURE-64BIT.md).
+When adding a module, update the gateway route map, the table and module section on this page, the [API route list](NATIVE-HTTP-API.md#built-in-assets-own) and the [architecture inventory](ARCHITECTURE-64BIT.md).
 
 ---
 
