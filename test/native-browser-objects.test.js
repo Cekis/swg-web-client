@@ -72,15 +72,24 @@ test('frame wait: one timer a second, and it still ends a wait without a refresh
 
 test('quiet frame wait: both waits end in a task of their own and make no message channel and no timer', async () => {
   let made = 0;
-  const box = vm.createContext({ console, WebAssembly, Promise, Atomics, performance, setTimeout: () => { ++made; }, clearTimeout() {}, MessageChannel: class { constructor() { ++made; } } });
+  // Check the requested duration and the actual wake reason. Comparing two clocks
+  // here also measures the runtime's timer granularity and scheduling jitter.
+  const waits = [];
+  const atomics = Object.create(Atomics);
+  atomics.waitAsync = (...args) => {
+    const result = Atomics.waitAsync(...args);
+    assert.equal(result.async, true);
+    waits.push(args[3]);
+    return result;
+  };
+  const box = vm.createContext({ console, WebAssembly, Promise, Atomics: atomics, performance, setTimeout: () => { ++made; }, clearTimeout() {}, MessageChannel: class { constructor() { ++made; } } });
   vm.runInContext(libraries, box);
   vm.runInContext('L.swg_frame_js_quiet(1)', box);
   const frame = vm.runInContext('SWGFRAME', box);
   assert.equal(frame.quiet, true);
-  for (let i = 0; i < 50; ++i) await frame.trip();
-  const from = performance.now();
-  await frame.still(5);
-  assert.ok(performance.now() - from >= 4);
+  for (let i = 0; i < 50; ++i) assert.equal(await frame.trip(), 'ok');
+  assert.equal(await frame.still(5), 'timed-out');
+  assert.deepEqual(waits, [...Array(50).fill(undefined), 5]);
   assert.equal(made, 0);
   vm.runInContext('L.swg_frame_js_quiet(0)', box);
   assert.equal(frame.quiet, false);
