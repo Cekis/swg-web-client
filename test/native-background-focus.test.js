@@ -11,10 +11,16 @@ const frameSource = source('platform/wasm/frame/library_swg_frame.js')
   .replace(/\{\{\{ runtimeKeepalive\w+\(\) \}\}\}/g, '');
 const turn = () => new Promise(resolve => setImmediate(resolve));
 
-function page({ focused = true, hidden = false, defer = false, windowEvents = true, asyncWait = true } = {}) {
+function page({ focused = true, hidden = false, defer = false, windowEvents = true, asyncWait = true,
+                shared = false, covered = false } = {}) {
   let now = 0, handle = 0, word, cancelled = 0;
   const frames = new Map(), naps = [], signals = [], timers = [];
   const document = new EventTarget(), window = new EventTarget();
+  let observer;
+  window.frameElement = {
+    inert: covered,
+    getAttribute: name => name === 'aria-hidden' ? String(covered) : null
+  };
   document.visibilityState = hidden ? 'hidden' : 'visible';
   if (windowEvents) document.hasFocus = () => focused;
   const api = {
@@ -25,6 +31,10 @@ function page({ focused = true, hidden = false, defer = false, windowEvents = tr
       document.dispatchEvent(new Event('visibilitychange'));
     },
     parked(yes) { window.dispatchEvent(new Event(yes ? 'pagehide' : 'pageshow')); },
+    cover(yes) {
+      window.frameElement.inert = covered = yes;
+      observer?.();
+    },
     refresh() {
       assert.equal(frames.size, 1);
       const [id, callback] = frames.entries().next().value;
@@ -60,6 +70,12 @@ function page({ focused = true, hidden = false, defer = false, windowEvents = tr
   };
   const context = vm.createContext({
     document, window: windowEvents ? window : undefined,
+    Module: shared ? { SWG_SHARED_GPU: {} } : {},
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(element) { assert.equal(element, window.frameElement); observer = this.callback; }
+      disconnect() { observer = undefined; }
+    },
     Atomics: atomics, WebAssembly, ENVIRONMENT_IS_PTHREAD: true,
     HEAP32: new Int32Array(new SharedArrayBuffer(4096)), L: {}, _malloc: () => 1024,
     _swg_frame_js_can_wait: () => 1, err: message => assert.fail(message),
@@ -179,6 +195,49 @@ test('a document without focus APIs retains tab visibility behavior', () => {
   p.visible(true);
   assert.equal(p.paused(), false);
   assert.deepEqual(p.signals, [1, 0]);
+});
+
+test('inactive shared panels stay asleep even when the host page stays visible or focus arrives late', () => {
+  const a = page({ shared: true }), b = page({ shared: true, covered: true });
+  assert.equal(a.paused(), false);
+  assert.equal(b.paused(), true);
+  b.focus();
+  assert.equal(b.paused(), true);
+  a.cover(true);
+  b.cover(false);
+  a.focus();
+  assert.equal(a.paused(), true);
+  assert.equal(b.paused(), false);
+  b.blur();
+  b.cover(true);
+  b.cover(false);
+  assert.equal(b.paused(), true);
+  b.focus();
+  assert.equal(b.paused(), false);
+  b.parked(true);
+  b.cover(true);
+  b.parked(false);
+  assert.equal(b.paused(), true);
+  b.cover(false);
+  assert.equal(b.paused(), false);
+  const normal = page({ covered: true });
+  assert.equal(normal.paused(), false);
+});
+
+test('a blur and return within one turn do not impersonate a failed display', { timeout: 3000 }, async () => {
+  const p = page();
+  const first = p.frame.wait();
+  p.blur();
+  p.focus();
+  await turn();
+  assert.ok(p.frame.got);
+  assert.equal(p.frame.watching, true);
+  p.refresh();
+  assert.equal(await first, 1);
+  const second = p.frame.wait();
+  p.blur();
+  assert.equal(await second, 1);
+  assert.equal(p.frame.stats.timeouts, 0);
 });
 
 test('repeated switches leave one watchdog and no extra refreshes', async () => {

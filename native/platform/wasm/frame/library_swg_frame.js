@@ -86,9 +86,20 @@ addToLibrary({
     watch() {
       if (typeof Atomics.waitAsync != 'function') return;   // the timer below covers it
       var w = Atomics.waitAsync(HEAP32, SWGFRAME.word / 4, 0);
-      var gone = () => { SWGFRAME.watching = false; if (SWGFRAME.hidden()) SWGFRAME.away = true; SWGFRAME.wake(); };
+      var gone = () => {
+        SWGFRAME.watching = false;
+        // A tab can regain focus before a queued notification reaches the worker. Keep waiting
+        // for a real refresh in that case. Waking early can falsely fail the first display probe.
+        if (!SWGFRAME.hidden()) {
+          if (SWGFRAME.got) SWGFRAME.watch();
+          return;
+        }
+        SWGFRAME.away = true;
+        SWGFRAME.wake();
+      };
       SWGFRAME.watching = w.async;
-      if (w.async) w.value.then(gone); else SWGFRAME.away = true;
+      if (w.async) w.value.then(gone);
+      else { SWGFRAME.away = true; SWGFRAME.wake(); }
     },
     start() {
       SWGFRAME.word = Number(_malloc({{{ to64('4') }}}));
@@ -161,9 +172,14 @@ addToLibrary({
   swg_frame_js_visibility: (word) => {
     var i = Number(word) / 4;
     var blurred = false, parked = false;
+    // A same-origin shared session inherits its parent's visibility even while another game
+    // covers it. Only the dedicated host's embedded client uses the panel selection signals.
+    var panel = typeof Module !== 'undefined' && Module['SWG_SHARED_GPU'] &&
+      typeof window !== 'undefined' && window.frameElement;
     var tell = () => {
       // Registration may follow the first worker wait. Wake only on a real transition.
-      var pause = parked || blurred || document.visibilityState === 'hidden' ? 1 : 0;
+      var covered = panel && (panel.inert || panel.getAttribute('aria-hidden') === 'true');
+      var pause = parked || covered || blurred || document.visibilityState === 'hidden' ? 1 : 0;
       if (Atomics.exchange(HEAP32, i, pause) !== pause) Atomics.notify(HEAP32, i);
     };
     var sample = () => {
@@ -172,10 +188,15 @@ addToLibrary({
     };
     document.addEventListener('visibilitychange', sample);
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      var observer = panel && typeof MutationObserver === 'function' && new MutationObserver(sample);
+      var observe = () => {
+        if (observer) observer.observe(panel, { attributes: true, attributeFilter: ['inert', 'aria-hidden'] });
+      };
+      observe();
       window.addEventListener('blur', () => { blurred = true; tell(); });
-      window.addEventListener('focus', () => { blurred = false; tell(); });
-      window.addEventListener('pagehide', () => { parked = true; tell(); });
-      window.addEventListener('pageshow', () => { parked = false; sample(); });
+      window.addEventListener('focus', () => { blurred = false; if (panel) sample(); else tell(); });
+      window.addEventListener('pagehide', () => { parked = true; if (observer) observer.disconnect(); tell(); });
+      window.addEventListener('pageshow', () => { parked = false; observe(); sample(); });
     }
     sample();
   },

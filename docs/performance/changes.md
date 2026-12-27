@@ -112,7 +112,7 @@ The game uses the same 119-slot graphics interface on both platforms. Windows lo
 
 When the view matrix matches the camera position, Classic can subtract the camera offset in double precision to reduce jitter far from the world origin. Separate numbering for each WebGL object type keeps frequently created fences from expanding unrelated tables.
 
-Direct presentation requires a worker that can suspend. By default, it allows one unfinished frame. A hidden tab normally draws at most once a second, except for required loading frames.
+Direct presentation requires a worker that can suspend. By default, it allows one unfinished frame. Hidden tabs and unfocused windows normally [skip scene draws](frame-pacing.md#hidden-tabs). Startup and required loading frames still draw.
 
 With `?perf=1`, the engine keeps 1,024 frame intervals. Where available, the slow-frame buffer holds 64 entries. Each page read can collect up to 63 new entries and counts any others as missed.
 

@@ -147,7 +147,7 @@ The [renderer](../../native/graphics/webgl/draw/State.inc#L302-L310) reads these
 | --- | ---: | --- |
 | `directPresent` | `1` | `0` prefers pixel readback |
 | `directUnfinishedFrames` | `1` | `0` waits for the latest fence, reducing overlap between CPU and GPU work |
-| `quietFrameWait` | `0` | `1` uses [asynchronous atomic waits](../../native/platform/wasm/frame/library_swg_frame.js#L202-L235) where available to reduce timer and message traffic |
+| `quietFrameWait` | `0` | `1` uses [asynchronous atomic waits](../../native/platform/wasm/frame/library_swg_frame.js#L223-L256) where available to reduce timer and message traffic |
 | `hiddenPause` | `1` | `0` keeps requesting draws while hidden or unfocused, subject to browser throttling |
 
 </details>
@@ -161,9 +161,9 @@ The [game loop](../../native/source/engine/client/library/clientGame/src/shared/
 <details>
 <summary><strong>Visibility changes and background waits</strong></summary>
 
-The [page handler](../../native/platform/wasm/frame/library_swg_frame.js#L158-L186) registers asynchronously. It signals a shared word on transitions into or out of the background. A visible page returning from the back-forward cache must also have focus to resume ordinary draws.
+The [page handler](../../native/platform/wasm/frame/library_swg_frame.js#L169-L211) registers asynchronously. It signals a shared word on transitions into or out of the background. An embedded MULTI client also observes its own panel’s selection. If the user switches back before a delayed blur notification reaches the worker, the worker keeps waiting for a genuine refresh. A visible page returning from the back-forward cache must also have focus to resume ordinary draws.
 
-During a [background wait](../../native/platform/wasm/frame/library_swg_frame.js#L98-L139), the worker drops its refresh subscription and keeps an interruptible update clock capped at about 60 Hz. Returning to the game wakes that wait. The next foreground wait requests a fresh refresh. The one-second watchdog still covers a stalled display.
+During a [background wait](../../native/platform/wasm/frame/library_swg_frame.js#L109-L150), the worker drops its refresh subscription and keeps an interruptible update clock capped at about 60 Hz. Returning to the game wakes that wait. The next foreground wait requests a fresh refresh. The one-second watchdog still covers a stalled display.
 
 [Pending uploads](../../native/graphics/webgl/draw/HiddenPause.inc) still reach the GPU. Direct mode checks fences. Copy mode synchronizes by reading one pixel. The game requests [page and network work](../../native/platform/wasm/frame/FrameYield.cpp#L33-L46) about every 250 ms. A build without the frame bridge or a failed direct suspension falls back to normal drawing.
 
