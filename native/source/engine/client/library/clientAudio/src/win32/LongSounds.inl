@@ -57,6 +57,8 @@ namespace LongSoundsNamespace
 	bool                       s_enabled = false;
 	bool                       s_stop = false;
 	int                        s_bytes = 0;      // of the entries in s_entries
+	int                        s_reads = 0;
+	int                        s_givenBack = 0;
 	EntryList                  s_entries;        // oldest first
 	EntryList                  s_queue;          // for the thread
 	Mutex *                    s_mutex = NULL;
@@ -126,6 +128,7 @@ void LongSoundsNamespace::threadRoutine()
 
 		if (file != NULL)
 		{
+			++s_reads;
 			int const bytes = file->length();
 			byte *data = file->readEntireFileAndClose();
 			delete file;
@@ -413,6 +416,63 @@ HSTREAM LongSounds::take(char const * const path, bool const keep)
 
 	s_mutex->leave();
 	return result;
+}
+
+// ----------------------------------------------------------------------------
+
+bool LongSounds::has(char const * const path)
+{
+	if (s_mutex == NULL)
+		return false;
+
+	s_mutex->enter();
+	bool const result = (find(path) != s_entries.end());
+	s_mutex->leave();
+	return result;
+}
+
+// ----------------------------------------------------------------------------
+
+void LongSounds::giveBack(char const * const path, int const bytes, HSTREAM const stream)
+{
+	start();
+	s_mutex->enter();
+
+	if (find(path) == s_entries.end())
+	{
+		HSTREAM const copy = GameAudio::copyStream(stream);
+
+		if (copy != NULL)
+		{
+			if (add(path, bytes, false))
+			{
+				// It is here already, the thread has nothing to do
+
+				Entry * const entry = s_entries.back();
+				s_queue.remove(entry);
+				entry->stream = copy;
+				entry->state = ES_ready;
+				++s_givenBack;
+			}
+			else
+			{
+				GameAudio::discardStream(copy);
+			}
+		}
+	}
+
+	s_mutex->leave();
+}
+
+// ----------------------------------------------------------------------------
+// Bytes held, files held, files read, files given back.
+
+extern "C" EMSCRIPTEN_KEEPALIVE void swg_long_sounds_stats(double *out)
+{
+	out[0] = s_bytes;
+	out[1] = static_cast<double>(s_entries.size());
+	out[2] = s_reads;
+	out[3] = s_givenBack;
 }
 
 // ----------------------------------------------------------------------------

@@ -336,6 +336,10 @@ public:
 	};
 	static FileState              askForFile(Sound2 const &sound);
 	static FileState              getFileState(CrcString const &path, bool is2d, bool ask);
+	// Whether this loop would play now. If a nearer one of its kind in its direction or more important sounds keep it
+	// from that, its file is not asked for. The rules of queueSample() and of the end of alter().
+	static bool                   mayGetVoice(Sound2 const &sound);
+	static void                   keepFileOfLoop(Sound2 const &sound);   // it is about to lose its voice
 	static bool                   isBandWaiting();   // see Sound2::holdsUpBand()
 
 	static void                   setDebugEnabled(bool const enabled);

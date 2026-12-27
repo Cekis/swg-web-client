@@ -232,6 +232,7 @@ namespace AudioNamespace
 	bool queueSample(SoundBucketList & soundBucketList, Sound2 & sound, float const distanceSquared, bool const soundIsAlreadyPlaying);
 	void insertionSort(QueuedSamplesToStartList & list, Sound2 & sound);
 	int getMaxNumberOfSamples();
+	int getDirection(Sound2 const & sound);
 	int getProviderSpec(std::string const & provider);
 	std::string const getSpeakerSpec();
 	bool isNonBufferedMusic(Audio::SoundCategory const soundCategory);
@@ -875,6 +876,24 @@ float AudioNamespace::getSoundCategoryVolume(Audio::SoundCategory const soundCat
 	}
 
 	return result;
+}
+
+//-----------------------------------------------------------------------------
+// Front, right, back or left of the listener, divided as in Audio::queueSample()
+
+int AudioNamespace::getDirection(Sound2 const & sound)
+{
+	Vector const position_l(s_listenerObject->rotateTranslate_w2o(sound.getPosition_w()));
+	float const absolutePositionX_l = fabsf(position_l.x);
+	float const absolutePositionZ_l = fabsf(position_l.z);
+	bool const ahead = position_l.z > 0.0f;
+
+	if (absolutePositionX_l <= absolutePositionZ_l)
+	{
+		return ahead ? 0 : 2;
+	}
+
+	return (position_l.x > 0.0f) ? 1 : 3;
 }
 
 //-----------------------------------------------------------------------------
@@ -5115,6 +5134,73 @@ bool Audio::isBandWaiting()
 }
 
 //-----------------------------------------------------------------------------
+bool Audio::mayGetVoice(Sound2 const &sound)
+{
+	if (!ConfigClientAudio::getSoundsWaitForFiles() ||
+		!sound.isInfiniteLooping() ||
+		(sound.getTemplate()->getSoundCategory() == SC_playerMusic))
+	{
+		return true;
+	}
+
+	int const priority = sound.getTemplate()->getPriority();
+	float const distanceSquared = sound.getDistanceSquaredFromListener();
+	bool const consolidated = (sound.getTemplate()->getAttenuationMethod() != AM_none) && (s_listenerObject != NULL) && (distanceSquared > s_centerConsolidateDistanceSquared);
+	int const direction = consolidated ? getDirection(sound) : 0;
+	bool const full = static_cast<int>(s_prioritizedPlayingSounds.size()) >= getMaxNumberOfSamples();
+	bool takesVoice = !full;
+
+	for (PrioritizedPlayingSounds::const_iterator it = s_prioritizedPlayingSounds.begin(); it != s_prioritizedPlayingSounds.end(); ++it)
+	{
+		Sound2 const * const other = *it;
+
+		if (other == &sound)
+		{
+			return true;
+		}
+
+		float const otherDistanceSquared = other->getDistanceSquaredFromListener();
+
+		if (consolidated &&
+			(other->getTemplate() == sound.getTemplate()) &&
+			(otherDistanceSquared <= distanceSquared) &&
+			(otherDistanceSquared > s_centerConsolidateDistanceSquared) &&
+			(getDirection(*other) == direction))
+		{
+			return false;
+		}
+
+		int const otherPriority = other->getTemplate()->getPriority();
+
+		if ((otherPriority > priority) || ((otherPriority == priority) && (otherDistanceSquared > distanceSquared)))
+		{
+			takesVoice = true;
+		}
+	}
+
+	return takesVoice;
+}
+
+//-----------------------------------------------------------------------------
+void Audio::keepFileOfLoop(Sound2 const &sound)
+{
+#ifdef SWG_MINIAUDIO
+	SampleIdToSampleStreamMap::iterator iterSampleIdToSampleStreamMap;
+
+	if (ConfigClientAudio::getSoundsWaitForFiles() &&
+		s_installed &&
+		sound.isInfiniteLooping() &&
+		isSampleStream(sound.getSampleId(), iterSampleIdToSampleStreamMap))
+	{
+		char const * const path = iterSampleIdToSampleStreamMap->second.getPath()->getString();
+		LongSounds::giveBack(path, getSampleSize(path), iterSampleIdToSampleStreamMap->second.m_stream);
+	}
+#else
+	UNREF(sound);
+#endif
+}
+
+//-----------------------------------------------------------------------------
 Audio::FileState Audio::askForFile(Sound2 const &sound)
 {
 	return (sound.getSamplePath() != NULL) ? getFileState(*sound.getSamplePath(), sound.is2d(), true) : FS_ready;
@@ -5140,6 +5226,20 @@ Audio::FileState Audio::getFileState(CrcString const &path, bool const is2d, boo
 
 		if (size > getMaxCached2dSampleSize())
 		{
+			if (ask && !LongSounds::has(path.getString()))
+			{
+				// If one of its kind plays now, the file is in memory
+
+				for (SampleIdToSampleStreamMap::iterator it = s_sampleIdToSampleStreamMap.begin(); it != s_sampleIdToSampleStreamMap.end(); ++it)
+				{
+					if (*it->second.getPath() == path)
+					{
+						LongSounds::giveBack(path.getString(), size, it->second.m_stream);
+						break;
+					}
+				}
+			}
+
 			LongSounds::State const state = ask ? LongSounds::ask(path.getString(), size) : LongSounds::look(path.getString());
 			return (state == LongSounds::S_ready) ? FS_ready : ((state == LongSounds::S_failed) ? FS_failed : FS_pending);
 		}

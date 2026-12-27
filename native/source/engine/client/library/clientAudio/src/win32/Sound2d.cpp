@@ -479,7 +479,8 @@ void Sound2d::alter(float const deltaTime)
 
 			if ((!m_stoppedOutOfRange || (getTemplate()->getSampleCount() == 1)) &&
 				(m_sampleIndex >= 0) &&
-				(getDistanceSquaredFromListener() <= sqr(getDistanceAtVolumeCutOff() + readAheadDistance)))
+				(getDistanceSquaredFromListener() <= sqr(getDistanceAtVolumeCutOff() + readAheadDistance)) &&
+				Audio::mayGetVoice(*this))
 			{
 				readAhead();
 			}
@@ -786,6 +787,11 @@ void Sound2d::stop(float const fadeOutTime, bool const stoppingOfOutOfRange)
 	if (fadeOutTime <= 0.0f &&
 		Audio::isSampleValid(m_sampleId))
 	{
+		if (stoppingOfOutOfRange)
+		{
+			Audio::keepFileOfLoop(*this);
+		}
+
 		// Kill the sound immediately
 
 		Audio::releaseSampleId(*this);
@@ -865,7 +871,10 @@ void Sound2d::reset()
 
 		if (m_currentStartDelay > 0.0f)
 		{
-			readAhead();
+			if (Audio::mayGetVoice(*this))
+			{
+				readAhead();
+			}
 		}
 		else if (!ConfigClientAudio::getSoundsWaitForFiles() &&
 				 ConfigClientAudio::getBackgroundMusicWaitsForFile() &&
@@ -1029,6 +1038,14 @@ bool Sound2d::waitsForFile(float const deltaTime)
 	float const interfaceSeconds = 0.5f;   // it answers the player or tells him something
 	float const speechSeconds = 10.0f;     // the other sounds are turned down until it is over
 
+	if (!Audio::mayGetVoice(*this))
+	{
+		// It goes on as a sound without a voice does, but its file is not read for that
+
+		m_late = 0.0f;
+		return false;
+	}
+
 	Audio::FileState state = Audio::askForFile(*this);
 
 	if ((state == Audio::FS_ready) && Audio::isBandWaiting() && (getTemplate()->getSoundCategory() == Audio::SC_playerMusic))
@@ -1118,7 +1135,8 @@ void Sound2d::askEarly()
 	if (ConfigClientAudio::getSoundsWaitForFiles() &&
 		is2d() &&
 		(getTemplate()->getSampleCount() == 1) &&
-		(!isInfiniteLooping() || (getDistanceSquaredFromListener() <= sqr(getDistanceAtVolumeCutOff()))))
+		(!isInfiniteLooping() || (getDistanceSquaredFromListener() <= sqr(getDistanceAtVolumeCutOff()))) &&
+		Audio::mayGetVoice(*this))
 	{
 		Audio::readAhead(getTemplate()->getSampleList()[0]);
 	}

@@ -43,6 +43,10 @@ public:
 	// keep: a copy, and the file stays for the next one.
 	static HSTREAM take(char const *path, bool keep = false);
 
+	// A loop lost its voice and may get one again: a copy of its file waits here like one that was asked for early.
+	static void    giveBack(char const *path, int bytes, HSTREAM stream);
+	static bool    has(char const *path);       // read, being read or in the queue
+
 	// Drops what nobody took.
 	static void    alter(float deltaTime);
 
