@@ -38,6 +38,43 @@ test('sync markers: an hour of pictures keeps the table small, and living names 
   assert.equal(r.counter, 1);     // names of textures, buffers and programs are not touched
 });
 
+test('a visible page registering after the first wait leaves it for the refresh, and visibility changes still wake it', async () => {
+  let now = 0, refresh, tell;
+  const wakeups = [], atomics = Object.create(Atomics);
+  atomics.notify = (heap, i) => {
+    wakeups.push(Atomics.load(heap, i));
+    return Atomics.notify(heap, i);
+  };
+  const document = { visibilityState: 'visible', addEventListener(name, f) { assert.equal(name, 'visibilitychange'); tell = f; } };
+  const box = vm.createContext({
+    console, WebAssembly, Promise, Atomics: atomics, document, performance: { now: () => now },
+    setTimeout: () => 1, requestAnimationFrame: f => { refresh = f; },
+    MessageChannel: class { constructor() { const p = this.port1 = {}; this.port2 = { postMessage: () => queueMicrotask(() => p.onmessage()) }; } },
+  });
+  vm.runInContext(libraries, box);
+  const frame = box.SWGFRAME;
+  const first = frame.wait();
+  assert.ok(frame.watching);
+  box.L.swg_frame_js_visibility(frame.word);  // the asynchronous page call runs after the worker started watching
+  await settle();
+  assert.deepEqual(wakeups, []);
+  assert.ok(frame.got);
+  refresh();
+  assert.equal(await first, 1);
+
+  const second = frame.wait();
+  now += 20;
+  document.visibilityState = 'hidden';
+  tell();
+  assert.deepEqual(wakeups, [1]);
+  assert.equal(await second, 1);
+  assert.ok(frame.away);
+  document.visibilityState = 'visible';
+  tell();
+  assert.deepEqual(wakeups, [1, 0]);
+  assert.equal(frame.hidden(), false);
+});
+
 test('frame wait: one timer a second, and it still ends a wait without a refresh after 1000 ms', async () => {
   let now = 0, timers = [], id = 0, made = 0;
   const box = vm.createContext({

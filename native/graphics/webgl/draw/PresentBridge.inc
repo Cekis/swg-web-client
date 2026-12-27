@@ -56,21 +56,30 @@ static bool attach(bool wanted) {
         var asked = globalThis.location ? new URLSearchParams(globalThis.location.search).get('present') : null;
         var direct = $1 !== 0 && (asked === 'direct' || (asked !== 'copy' && $2 !== 0));
         var watcher = null; var timer = 0; var counter = null; var view = null;
+        var left; var top; var width; var height;
         function place() {
-            // Same rectangle as #canvas, in the frame of their shared parent (the page's #stage).
-            var st = draw.style;
-            var set = function(k, v) { st.setProperty(k, v, 'important'); };
-            set('display','block'); set('position','absolute'); set('pointer-events','none'); set('margin','0');
-            set('left',canvas.offsetLeft+'px'); set('top',canvas.offsetTop+'px');
-            set('width',canvas.offsetWidth+'px'); set('height',canvas.offsetHeight+'px');
-            draw.hidden = false;
+            // Read the entire input rectangle before changing the display canvas.
+            var x=canvas.offsetLeft; var y=canvas.offsetTop;
+            var w=canvas.offsetWidth; var h=canvas.offsetHeight;
+            var st=draw.style;
+            if (x!==left) st.setProperty('left',x+'px','important');
+            if (y!==top) st.setProperty('top',y+'px','important');
+            if (w!==width) st.setProperty('width',w+'px','important');
+            if (h!==height) st.setProperty('height',h+'px','important');
+            left=x; top=y; width=w; height=h;
         }
         function showDirect() {
             if (!draw || !draw.isConnected || draw.parentNode !== canvas.parentNode) return false;
             place();
+            var set = function(k, v) { draw.style.setProperty(k, v, 'important'); };
+            set('display','block'); set('position','absolute'); set('pointer-events','none'); set('margin','0');
+            draw.hidden = false;
             var got = getComputedStyle(draw);
             if (got.display === 'none' || got.visibility === 'hidden') { hideDirect(); return false; }
-            watcher = new ResizeObserver(place); watcher.observe(canvas);
+            // Letterboxing can move the input rectangle without resizing it.
+            watcher = new ResizeObserver(function() { if (watcher) place(); });
+            watcher.observe(canvas);
+            watcher.observe(canvas.parentNode);
             timer = setInterval(function() { if (counter) stats.shown = Atomics.load(counter,0); }, 250);
             return true;
         }

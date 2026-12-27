@@ -13,7 +13,7 @@
 //     frame may then end late, and the next one is due that much earlier, so
 //     the average rate stays right as far as the clock allows.
 //
-// Times are milliseconds.  Ops: double now(); void nap(double); void spin(double); void raise();
+// Times are milliseconds.  Ops: double now(); void nap(double); void spin(double); void raise(); void lower();
 //
 // ======================================================================
 
@@ -33,6 +33,20 @@ public:
 		for (int i = 0; i < cs_startWaits; ++i)
 			nap(1.0);
 		check();
+	}
+
+	// Debt belongs to the previous limit. Keep timing samples across rate changes
+	// but release the page timer when the limiter is switched off.
+	void changeLimit(bool const enabled)
+	{
+		m_debt = 0.0;
+		if (!enabled)
+		{
+			if (m_raised)
+				m_ops.lower();
+			m_raised = false;
+			m_count = 0;
+		}
 	}
 
 	// start: when this frame began.

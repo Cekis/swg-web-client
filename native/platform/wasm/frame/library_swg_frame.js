@@ -146,7 +146,11 @@ addToLibrary({
   swg_frame_js_visibility__sig: 'vp',
   swg_frame_js_visibility: (word) => {
     var i = Number(word) / 4;
-    var tell = () => { Atomics.store(HEAP32, i, document.visibilityState === 'hidden' ? 1 : 0); Atomics.notify(HEAP32, i); };
+    var tell = () => {
+      // Registration can run after the worker has started waiting for its first refresh.
+      var hidden = document.visibilityState === 'hidden' ? 1 : 0;
+      if (Atomics.exchange(HEAP32, i, hidden) !== hidden) Atomics.notify(HEAP32, i);
+    };
     document.addEventListener('visibilitychange', tell);
     tell();
   },

@@ -109,9 +109,16 @@ namespace ClockNamespace
 		{
 			MAIN_THREAD_ASYNC_EM_ASM({
 				var at = Number($0) / 4;
-				setInterval(function() { Atomics.notify(HEAP32, at); }, 1);
+				Module['swgFrameTimer'] = setInterval(function() { Atomics.notify(HEAP32, at); }, 1);
 				console.log('SWG frame limit: short waits are coarse here, page timer on');
 			}, &s_word);
+		}
+		void lower() const
+		{
+			MAIN_THREAD_ASYNC_EM_ASM({
+				clearInterval(Module['swgFrameTimer']);
+				Module['swgFrameTimer'] = 0;
+			});
 		}
 	};
 	int BrowserWait::s_word = 0;
@@ -186,7 +193,9 @@ void Clock::install(bool newUseSleep, bool useRecalibrationThread)
 	if (ms_useSleep && ConfigFile::getKeyBool("SharedFoundation", "frameWait", true))
 	{
 		static FrameWait<BrowserWait> s_frameWait((BrowserWait()));
-		s_frameWait.begin();
+		// A limit set later learns from its actual waits in hold().
+		if (ms_frameRateLimit > 0.f)
+			s_frameWait.begin();
 		ms_frameWait = &s_frameWait;
 
 		// The counter's frequency is fixed here. The thread would take its own late wake-up for a faster counter:
@@ -219,6 +228,10 @@ void Clock::install(bool newUseSleep, bool useRecalibrationThread)
 
 void Clock::remove(void)
 {
+#ifdef __EMSCRIPTEN__
+	noFrameRateLimit();
+	ms_frameWait = 0;
+#endif
 #if PRODUCTION == 0
 	DebugFlags::unregisterFlag(ms_debugReportFlag);
 	DebugFlags::unregisterFlag(ms_debugReportLogFlag);
@@ -407,6 +420,10 @@ real Clock::frameTime(void)
 
 void Clock::noFrameRateLimit(void)
 {
+#ifdef __EMSCRIPTEN__
+	if (ms_frameWait)
+		ms_frameWait->changeLimit(false);
+#endif
 	ms_frameRateLimit = 0.f;
 }
 
@@ -424,6 +441,16 @@ void Clock::noFrameRateLimit(void)
 
 void Clock::setFrameRateLimit(real newFrameRateLimit)
 {
+#ifdef __EMSCRIPTEN__
+	// The in-game command passes zero here to remove the limit.
+	if (newFrameRateLimit == 0.f)
+	{
+		noFrameRateLimit();
+		return;
+	}
+	if (ms_frameWait && newFrameRateLimit != ms_frameRateLimit)
+		ms_frameWait->changeLimit(true);
+#endif
 	DEBUG_FATAL(newFrameRateLimit < 1.0f, ("Clock::setFrameRateLimit can not be under 1, %f", newFrameRateLimit));
 	ms_frameRateLimit = newFrameRateLimit;
 }

@@ -12,6 +12,7 @@ struct State {
  GLint lutAt=-1,imageAt=-1;
  int w=0,h=0;
  bool broken=false;
+ bool restoreReady=false;
 };
 static State s;
 // Exact native arithmetic (float, accumulated step). NaN (negative base) clamps to 0 as on x86.
@@ -92,6 +93,7 @@ static bool prepare(int w,int h){
   s.dirty=false;
  }
  if(!s.copy||s.w!=w||s.h!=h){
+  s.restoreReady=false;
   if(s.copy)glDeleteTextures(1,&s.copy);
   if(s.fbo){glDeleteFramebuffers(1,&s.fbo);s.fbo=0;}
   glGenTextures(1,&s.copy);
@@ -157,7 +159,10 @@ static void restore(){
  }else glBindFramebuffer(GL_READ_FRAMEBUFFER,s.fbo);
  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
  glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);
- if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE)
+ // This private FBO keeps its immutable texture until resize or context reset.
+ // Cache only a successful check. A failed check must be retried on the next frame.
+ if(!s.restoreReady)s.restoreReady=s.fbo&&glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+ if(s.restoreReady)
   glBlitFramebuffer(0,0,s.w,s.h,0,0,s.w,s.h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
  toggle(GL_SCISSOR_TEST,scissor);glColorMask(mask[0],mask[1],mask[2],mask[3]);
  glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(read));glBindFramebuffer(GL_DRAW_FRAMEBUFFER,GLuint(draw));

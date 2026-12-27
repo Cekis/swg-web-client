@@ -21,13 +21,20 @@ template<class Ops> struct FrameGate {
  // Before the next picture is begun. True when no picture is unfinished.
  bool settle(){
   Mark const until=allowed>0?older:last;   // pictures finish in order
-  if(until&&!Ops::done(until)){
+  bool ready=!until||Ops::done(until);
+  if(!ready){
    ++waited;
    double const end=Ops::now()+double(LimitMs);
-   while(Ops::nap()&&!Ops::done(until))if(Ops::now()>=end){++givenUp;break;}
+   while(Ops::nap()){
+    if(Ops::done(until)){ready=true;break;}
+    if(Ops::now()>=end){++givenUp;break;}
+   }
   }
   Ops::drop(older);older=Mark();
-  return !last||Ops::done(last);
+  // A signalled fence never needs polling again, even as next frame's older marker.
+  bool const idle=!last||(until==last&&ready)||Ops::done(last);
+  if(idle){Ops::drop(last);last=Mark();}
+  return idle;
  }
  void clear(){Ops::drop(older);Ops::drop(last);older=last=Mark();}
  void forget(){older=last=Mark();}   // the context is gone, and its markers with it
