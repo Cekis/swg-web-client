@@ -292,6 +292,7 @@ public:
 	static int                    getSample3dCount();
 	static AudioSampleInformation getSampleInformation(std::string const &path);
 	static int                    getSampleSize(char const *path);
+	static int                    getSampleMemory(CrcString const &path);   // bytes held in the sample cache
 	static int                    getSampleStreamCount();
 	static int                    getSampleCount();
 	static std::string            getSampleType(void *fileImage, int fileSize);

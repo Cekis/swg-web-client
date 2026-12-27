@@ -8,6 +8,8 @@
 #include "clientAudio/FirstClientAudio.h"
 #include "clientAudio/SoundTemplateList.h"
 
+#include "clientAudio/Audio.h"
+#include "clientAudio/ConfigClientAudio.h"
 #include "clientAudio/SoundTemplate.h"
 #include "clientAudio/Sound2dTemplate.h"
 #include "clientAudio/Sound3dTemplate.h"
@@ -19,6 +21,7 @@
 #include "sharedFile/TreeFile.h"
 
 #include <cstdio>
+#include <list>
 #include <map>
 #include <set>
 #include <string>
@@ -59,6 +62,16 @@ namespace SoundTemplateListNamespace
 	BindImpl            s_bindImpl;
 	AnonymousContainer *s_anonymousList;
 	PreloadedTemplates  s_preloadedTemplates;
+
+	// Named templates nobody holds any more, longest idle first. They stay, with their samples, within a memory
+	// budget, so a sound that nothing but its own playing holds isn't read again at every play.
+
+	typedef std::list<std::pair<SoundTemplate *, int> > IdleTemplates;
+	IdleTemplates       s_idleTemplates;
+	int                 s_idleBytes = 0;
+	int const           s_idleTemplateBytes = 1024;   // a template without samples in memory still counts
+
+	void                removeIdle(SoundTemplate const *soundTemplate);
 
 #ifdef _DEBUG
 	bool                s_debugReportFlag;
@@ -103,6 +116,7 @@ void SoundTemplateList::remove(void)
 	Sound2dTemplate::remove();
 	Sound3dTemplate::remove();
 	releasePreloadedAssets();
+	trimIdle(0);
 
 	{
 		//-- report if we leaked anonymous Sound templates
@@ -374,9 +388,44 @@ const SoundTemplate *SoundTemplateList::fetch(const char *fileName, CreateFromFi
 const SoundTemplate *SoundTemplateList::fetch(const SoundTemplate *soundTemplate)
 {
 	if (soundTemplate)
+	{
+		if ((soundTemplate->m_referenceCount == 0) && !s_idleTemplates.empty())
+			removeIdle(soundTemplate);
+
 		++soundTemplate->m_referenceCount;
+	}
 
 	return soundTemplate;
+}
+
+// ----------------------------------------------------------------------
+
+void SoundTemplateListNamespace::removeIdle(SoundTemplate const * const soundTemplate)
+{
+	for (IdleTemplates::iterator it = s_idleTemplates.begin(); it != s_idleTemplates.end(); ++it)
+	{
+		if (it->first == soundTemplate)
+		{
+			s_idleBytes -= it->second;
+			s_idleTemplates.erase(it);
+			return;
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+
+void SoundTemplateList::trimIdle(int const bytes)
+{
+	while (!s_idleTemplates.empty() && (s_idleBytes > bytes))
+	{
+		SoundTemplate * const soundTemplate = s_idleTemplates.front().first;
+		s_idleBytes -= s_idleTemplates.front().second;
+		s_idleTemplates.pop_front();
+
+		removeSoundTemplate(soundTemplate);
+		delete soundTemplate;
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -480,6 +529,27 @@ void SoundTemplateList::release(const SoundTemplate *soundTemplate)
 	if (soundTemplate && --soundTemplate->m_referenceCount <= 0)
 	{
 		DEBUG_FATAL(soundTemplate->m_referenceCount < 0, ("referenceCount is negative"));
+
+		int const idleLimit = ConfigClientAudio::getIdleSoundsMegabytes() * 1024 * 1024;
+
+		if ((idleLimit > 0) && s_installed && (*soundTemplate->getName() != '\0') &&
+			(s_namedList.m_map->find(&(soundTemplate->getCrcName())) != s_namedList.m_map->end()))
+		{
+			int bytes = s_idleTemplateBytes;
+
+			SoundTemplate::StringList const &samples = soundTemplate->getSampleList();
+
+			for (SoundTemplate::StringList::const_iterator it = samples.begin(); it != samples.end(); ++it)
+			{
+				if (*it != NULL)
+					bytes += Audio::getSampleMemory(**it);
+			}
+
+			s_idleTemplates.push_back(std::make_pair(const_cast<SoundTemplate *>(soundTemplate), bytes));
+			s_idleBytes += bytes;
+			trimIdle(idleLimit);
+			return;
+		}
 
 		// remove from list
 		removeSoundTemplate(const_cast<SoundTemplate *>(soundTemplate));

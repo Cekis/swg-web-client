@@ -2897,6 +2897,14 @@ std::string Audio::getSampleType(void *fileImage, int fileSize)
 }
 
 //-----------------------------------------------------------------------------
+int Audio::getSampleMemory(CrcString const &path)
+{
+	SampleCache::const_iterator const iterSampleCache = s_sampleCache.find(&path);
+
+	return ((iterSampleCache != s_sampleCache.end()) && (iterSampleCache->second.m_sampleRawData != NULL)) ? static_cast<int>(iterSampleCache->second.m_fileSize) : 0;
+}
+
+//-----------------------------------------------------------------------------
 int Audio::getSampleSize(char const *path)
 {
 	int const result = TreeFile::getFileSize(path);

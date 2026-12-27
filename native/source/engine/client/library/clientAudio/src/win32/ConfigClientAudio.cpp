@@ -18,6 +18,7 @@ namespace ConfigClientAudioNamespace
 	int   s_maxCached2dSampleSize = 128 * 1024;
 	float s_obstruction = 0.6f;
 	float s_occlusion = 0.95f;
+	int s_idleSoundsMegabytes = 32;
 	bool s_backgroundMusicWaitsForFile = false;
 	bool s_readLongSoundsAhead = true;
 	bool s_soundPositionOncePerFrame = true;
@@ -52,6 +53,8 @@ void ConfigClientAudio::install()
 
 	s_backgroundMusicWaitsForFile = ConfigFile::getKeyBool("ClientAudio", "backgroundMusicWaitsForFile", s_backgroundMusicWaitsForFile);
 
+	s_idleSoundsMegabytes = clamp(0, ConfigFile::getKeyInt("ClientAudio", "idleSoundsMegabytes", s_idleSoundsMegabytes), 256);
+
 	ExitChain::add(ConfigClientAudio::remove, "ConfigClientAudio::remove", 0, false);
 }
 
@@ -76,6 +79,12 @@ float ConfigClientAudio::getObstruction()
 float ConfigClientAudio::getOcclusion()
 {
 	return s_occlusion;
+}
+
+//-----------------------------------------------------------------------------
+int ConfigClientAudio::getIdleSoundsMegabytes()
+{
+	return s_idleSoundsMegabytes;
 }
 
 //-----------------------------------------------------------------------------

@@ -53,6 +53,7 @@ private:
 	static void                 addAnonymousSoundTemplate(SoundTemplate *soundTemplate);
 	static void                 addNamedSoundTemplate(SoundTemplate *soundTemplate);
 	static void                 removeSoundTemplate(SoundTemplate *soundTemplate);
+	static void                 trimIdle(int bytes);
 
 private:
 	// disabled

@@ -21,6 +21,7 @@ public:
 	static int   getMaxCached2dSampleSize();
 	static float getObstruction();
 	static float getOcclusion();
+	static int getIdleSoundsMegabytes();
 	static bool getBackgroundMusicWaitsForFile();
 	static bool getReadLongSoundsAhead();
 	static bool getSoundPositionOncePerFrame();
