@@ -2,11 +2,9 @@
 
 [Performance guide](README.md) · [Documentation](../README.md)
 
-Walking into a town can bring new buildings into the world. Turning around can request more detailed models for buildings already there. Both actions can delay a frame, even when workers read the files.
+Entering a town creates nearby buildings. Turning the camera can request higher detail for buildings already in memory. Both operations can delay a frame, even with background file reads.
 
 ![Illustration of terrain triangles following an open valley from a wireframe hillside to a forest and tower](../assets/landscape.webp)
-
-*Terrain and buildings have different jobs. The ground needs a continuous surface. The tower needs a model at a useful level of detail.*
 
 | When the pause happens | Start here |
 | --- | --- |

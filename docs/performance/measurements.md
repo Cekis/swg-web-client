@@ -2,7 +2,7 @@
 
 [Inside the port](README.md) · [Frame pacing](frame-pacing.md) · [Testing guide](../TESTING-AND-BENCH.md)
 
-A camera turn can feel rough at 60 FPS. The average hides the order of the frames. At 60 Hz, a frame every **16.67 ms** fills each refresh. A **33.33 ms** gap spans two refresh intervals.
+At 60 Hz, a frame every **16.67 ms** fills each refresh. A **33.33 ms** gap spans two refresh intervals, even if the average stays close to 60 FPS.
 
 ## A real session at 4K
 

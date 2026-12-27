@@ -2,9 +2,7 @@
 
 [Performance guide](README.md) · [Native vs. web](desktop-and-web.md) · [Documentation](../README.md)
 
-The most revealing line in the port is [`while (!isOver())`](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1082-L1095). That loop can run for hours. Put it on the browser’s main thread and the page would stop handling input. Move it to a worker and a second problem appears. **When does the worker return to its own event loop so the browser can show the frame?**
-
-Classic gives the C++ game a worker, then lets it yield at presentation. The two decisions solve different problems.
+The [C++ game loop](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1082-L1095) runs on a worker so the browser’s main thread stays free to handle input. At presentation the worker yields, giving the browser a chance to display the frame.
 
 [Follow startup](#follow-startup) · [Trace a wait](#trace-a-wait) · [Check pointer widths](#check-pointer-widths) · [Run the checks](#run-the-checks)
 

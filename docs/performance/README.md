@@ -2,15 +2,11 @@
 
 [Project home](../../README.md) · [Documentation](../README.md) · [Native vs. web](desktop-and-web.md) · [Measure a session](measurements.md)
 
-**Turn around in a crowded starport.** The mouse moves a few millimetres. The camera swings past a wall. A group of buildings enters view. Some models are already in memory. Others are still in an archive on your drive. At 60 FPS the client has about **16.67 ms** until the next frame.
+**A frame at 60 FPS has a 16.67 ms budget.** Turn toward a crowded starport and the client must draw what’s ready while requesting missing models from disk.
 
 ![Concept illustration of a wireframe passage opening onto a sunlit starport market](../assets/starport.webp)
 
-*Starport concept art. A single turn through this arch brings the stalls, visitors and buildings into view.*
-
-## Follow the work
-
-What has to happen before you see the market? Follow steps 1–4. When a block is missing from memory, the worker also needs a round trip to the game folder.
+## From input to display
 
 <picture>
   <source media="(max-width: 650px)" srcset="../assets/frame-path-compact.svg">
@@ -31,11 +27,9 @@ What has to happen before you see the market? Follow steps 1–4. When a block i
 
 ### Keep the camera’s feel at a higher refresh rate
 
-Imagine the camera closes 20% of the remaining gap in one step at 60 Hz. Doing that twice at 120 Hz would close 36%. Classic can split the step so that two shorter frames cover the same 20%. [Follow the interpolation and collision checks](input-and-camera.md#ease-the-chase-camera).
+At 120 Hz, two full 20% zoom steps close 36% of the gap. Classic splits the step to preserve the 60 Hz response. [Follow the interpolation and collision checks](input-and-camera.md#ease-the-chase-camera).
 
 ### Change the queue when a crowd enters view
-
-A short list can be cheap to scan for four requests. The same strategy becomes expensive when thousands arrive together. The queue test compares the work of ordering the requests while checking that the same models win.
 
 <picture>
   <source media="(max-width: 650px)" srcset="../assets/detail-queue-compact.svg">

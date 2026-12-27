@@ -8,8 +8,6 @@ Classic keeps the game’s UDP protocol and sound priorities in C++. The browser
 
 ![Illustration of an orbital relay dish catching sunrise over a blue planet](../assets/orbital-relay.webp)
 
-*The dish illustrates a relay. In Classic, the relay runs on your computer. The server still receives a game datagram.*
-
 ## Trace a packet
 
 On Windows the [UDP library](../../native/source/external/3rd/library/udplibrary/UdpLibrary.cpp) uses nonblocking sockets. It calls `sendto` and `recvfrom` directly. In the browser, [WasmWinsock](../../native/platform/wasm/winsock/WasmWinsock.cpp) implements those calls over shared memory. The local gateway owns the real UDP sockets.
