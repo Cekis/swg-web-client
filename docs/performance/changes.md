@@ -161,7 +161,7 @@ The trigger axis is left pressure minus right pressure. If no controller is pres
 | Sound behind walls | Obstruction lowers volume. Occlusion cuts high frequencies. At a sample rate of 44.1 kHz and an occlusion value of 0.95, the cutoff is about 1,323 Hz. |
 | Audio stalls | After a 200 ms stall the mixer can advance silently by up to one second per call. A short effect can finish before you hear it. |
 | Long file reads | During a file read, the Web Client can service UDP once 250 ms have elapsed since the last regular network update. Repeat calls are at least 50 ms apart. The game handles messages later. |
-| Lost connection | After an abnormal WebSocket disconnect, the relay can hold the UDP port for two seconds and buffer up to 4 MiB of replies. A normal close sends any pending disconnect immediately. |
+| Lost connection | After an abnormal WebSocket disconnect, the relay can hold the UDP port for two seconds and buffer up to 4 MiB of replies. A normal close sends any pending disconnect immediately. After reconnecting, the client drops game packets it held for more than a second. |
 
 <details>
 <summary>Network limits and source code</summary>

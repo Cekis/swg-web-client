@@ -17,7 +17,7 @@ Replies follow the reverse route. The worker queues each reply for its socket, w
 
 The [UDP library](../../native/source/external/3rd/library/udplibrary/UdpLibrary.cpp) uses `sendto` and `recvfrom` on nonblocking sockets. [WasmWinsock](../../native/platform/wasm/winsock/WasmWinsock.cpp) implements these calls with circular queues, also called rings, in shared memory.
 
-By default, the [network worker](../../native/platform/wasm/winsock/library_swg_winsock.js) manages one WebSocket per game socket and handles open and close requests in order. All sockets share one send ring. Each has its own receive ring.
+By default, the [network worker](../../native/platform/wasm/winsock/library_swg_winsock.js) manages one WebSocket per game socket and handles open and close requests in order. All sockets share one send ring. Each has its own receive ring. When a broken connection reopens, the worker skips held game packets older than one second. It always sends disconnects and relay control messages.
 
 </details>
 

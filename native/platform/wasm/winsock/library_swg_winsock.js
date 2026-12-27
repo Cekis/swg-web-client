@@ -231,9 +231,26 @@ var LibrarySwgWinsock = {
       else s.farewells.set(key, f);
     },
 
+    // NET-11: datagrams held longer than this while a broken link was away are old news (places long left) and
+    // must not reach the server in one burst. UdpLibrary itself sends again what needs an answer.
+    staleMs: 1000,
+
     send: function(s, frame) {
       if (s.open) SWGWS.trySend(s.ws, frame);
-      else { s.pending.push(frame); s.pendingBytes += frame.length; }
+      else { s.pending.push(frame); s.pendingBytes += frame.length; frame.heldAt = Date.now(); }
+    },
+
+    // The held frames that still matter. The first open keeps all of them; so does every relay control frame
+    // (port 0) and a Terminate (0, 5), which UdpLibrary sends once only.
+    fresh: function(s, reopened) {
+      var list = s.pending;
+      if (!reopened) return list;
+      var limit = Date.now() - SWGWS.staleMs;
+      var kept = list.filter(function(f) {
+        return f.heldAt >= limit || (f[4] | f[5]) === 0 || (f.length > 7 && f[6] === 0 && f[7] === 5);
+      });
+      SWGWS.staleDropped = (SWGWS.staleDropped | 0) + list.length - kept.length;
+      return kept;
     },
 
     url: function() {
@@ -327,6 +344,7 @@ var LibrarySwgWinsock = {
       ws.binaryType = 'arraybuffer';
       ws.onopen = function() {
         if (!mine() || s.ws !== ws) return;
+        var held = SWGWS.fresh(s, s.everOpen);
         s.open = true; s.everOpen = true; s.backoff = 100;
         // R2-NET-LIVE: ask the relay for its live verdicts ("SWG-LIVE/1" to 0.0.0.0:0; older relays drop it)
         var live = new Uint8Array(16), lt = 'SWG-LIVE/1';
@@ -336,7 +354,7 @@ var LibrarySwgWinsock = {
         if (hello) SWGWS.trySend(ws, hello);
         // NET-06: a reopen repeats the farewells still held (only after a drop; a first open has none).
         if (s.farewells) s.farewells.forEach(function(f) { SWGWS.trySend(ws, f); });
-        for (var i = 0; i < s.pending.length; i++) SWGWS.trySend(ws, s.pending[i]);
+        for (var i = 0; i < held.length; i++) SWGWS.trySend(ws, held[i]);
         s.pending = []; s.pendingBytes = 0;
         _swg_winsock_web_state(slot, gen, 1);
         if (typeof SWGWS.drain === 'function') {
