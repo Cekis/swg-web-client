@@ -22,6 +22,17 @@
     window.addEventListener('pageshow', show)
     show()
   }
+
+  for (const widget of document.querySelectorAll('.optics')) {
+    const redraw=()=>{
+      const rate=widget.querySelector('input:checked').value
+      for(const panel of widget.querySelectorAll('[data-hz]'))panel.hidden=panel.dataset.hz!==rate
+    }
+    redraw()
+    widget.hidden=false
+    widget.addEventListener('change',redraw)
+    window.addEventListener('pageshow',redraw)
+  }
   const root=document.documentElement
   const scrollInto=n=>n?.scrollIntoView({block:'nearest',inline:'nearest'})
   const input=$('#query')
@@ -110,12 +121,58 @@
       event.preventDefault();openDialog($('#find'))
     }
   })
+
+  const currentHeading = $('.short-toc .now')
+  const compactToc = $('details.short-toc')
+  if (compactToc) {
+    compactToc.addEventListener('click',ev=>{
+      if (!ev.target.closest('a')) return
+      compactToc.open=false
+    })
+    document.addEventListener('keydown', ev=>{
+      if (ev.key==='Escape'&&compactToc.open&&!$('dialog[open]')) {
+        compactToc.open=false
+        compactToc.querySelector('summary').focus()
+      }
+    })
+    document.addEventListener('pointerdown', ev=>{
+      if (compactToc.open&&!compactToc.contains(ev.target)) compactToc.open=false
+    })
+  }
+  const wrapSnippets=()=>{
+    for(const sample of $$('.snippet')) {
+      const code=sample.querySelector('code')
+      const lang=code?.className?.replace('language-','')||''
+      const banner=el('div',{class:'language'})
+      const title=({bash:'Bash',sh:'Shell',console:'Terminal',powershell:'PowerShell',text:'Output',cpp:'C++',js:'JavaScript',javascript:'JavaScript',json:'JSON',ini:'Config',ts:'TypeScript',xml:'XML',html:'HTML',python:'Python',ps1:'PowerShell',glsl:'GLSL'})[lang]||lang||'Example'
+      banner.append(el('span',{},title))
+      if(['bash','sh','powershell'].includes(lang)) {
+        banner.classList.add('term')
+        const original=code.textContent,frag=document.createDocumentFragment()
+        const re=/(^|\n)([a-zA-Z_][a-zA-Z_0-9]*=)?([^\s\n$"']+)|("(?:[^"\\]|\\.)*?"|'[^']*?')|(^|\s)(--?[a-zA-Z][-\w]+)/gm
+        let j=0
+        for (const m of original.matchAll(re)){
+          frag.append(original.slice(j,m.index))
+          if(m[3])frag.append(m[1]+(m[2]||''),el('span',{class:'cmd'},m[3]))
+          else if(m[4])frag.append(el('span',{class:'literal'},m[4]))
+          else frag.append(m[5],el('span',{class:'opt'},m[6]))
+          j=m.index+m[0].length
+        }
+        frag.append(original.slice(j))
+        if(frag.textContent===original)code.replaceChildren(frag)
+      }
+      sample.prepend(banner)
+    }
+  }
+  wrapSnippets()
   for(const group of $$('.snippet')){
     const code=group.querySelector('pre')
     const button=el('button',{class:'copy',type:'button','aria-label':'Copy code',title:'Copy code'})
     const span=el('span',{'aria-live':'polite'})
     button.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M5 16H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1"/></svg>'
-    group.append(button)
+    group.querySelector('.language').append(button)
+    const label=el('span',{class:'copy-word'},'Copy')
+    button.append(label)
     let cooldown
     button.onclick=async()=>{
       clearTimeout(cooldown)
@@ -125,8 +182,8 @@
         const s=window.getSelection();s.removeAllRanges();s.addRange(r)
         span.textContent='Text selected'
       }
-      button.append(span)
-      cooldown=setTimeout(()=>span.remove(),1750)
+      label.hidden=true; button.append(span)
+      cooldown=setTimeout(()=>{span.remove();label.hidden=false},1750)
     }
   }
   for(const img of $$('.cover img,.prose img')){
@@ -168,6 +225,7 @@
     let where=0
     const length=document.documentElement.scrollHeight-window.innerHeight
     const fraction=length>0?Math.min(1,Math.max(0,window.scrollY/length)):0
+    if(compactToc) compactToc.classList.toggle('stuck',window.scrollY>150)
     if(track)track.style.transform='scaleX('+fraction+')'
     for(let n=0;n<outline.length;n++)if(outline[n][1].getBoundingClientRect().top<=window.innerHeight*.24)where=n
     const current=outline[fraction>.993?outline.length-1:where]?.[0]
@@ -175,6 +233,7 @@
       if(was)was.removeAttribute('aria-current')
       if(current){
         current.setAttribute('aria-current','location')
+        if(currentHeading)currentHeading.textContent=current.textContent
         const s=current.closest('.side')
         if(s.clientWidth&&(current.offsetTop-s.scrollTop>s.clientHeight-50||current.offsetTop<s.scrollTop+24))s.scrollTop=current.offsetTop-88
       }

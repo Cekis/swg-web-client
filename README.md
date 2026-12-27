@@ -1,8 +1,8 @@
 <div align="center">
-<img src="assets/mos-eisley.webp" width="100%" alt="Twin suns over Mos Eisley, with a fade from a blue mesh to lit sandstone.">
+<img src="assets/mos-eisley.webp" width="100%" alt="Twin suns over Mos Eisley, with a fade from a gold mesh to lit sandstone.">
 </div>
 
-# SWG Source · Classic Field Guide
+# SWG Web Client Field Guide
 
 **Read the [guide on GitHub](https://github.com/Cekis/swg-web-client/blob/main/docs/README.md)** or **[download the HTML edition](https://github.com/Cekis/swg-web-client/archive/refs/heads/gh-pages.zip)**.
 
