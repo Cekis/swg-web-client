@@ -12,7 +12,7 @@
 
 Use **Node.js 24 or newer**. From the repository root, install dependencies once with `npm ci --ignore-scripts`. See [Testing and benchmarking](TESTING-AND-BENCH.md) for checks after a change.
 
-[Build](#build-or-start-classic) · [Archive lists](#create-an-optional-archive-list) · [Windows](#windows-shortcuts) · [Maintainers](#maintainer-tools) · [All tools](#quick-reference-matrix) · [Exit codes](#exit-code-conventions)
+[Build](#build-or-start-classic) · [Archive lists](#create-an-optional-archive-list) · [Windows](#windows-shortcuts) · [Command index](#quick-reference-matrix) · [Exit codes](#exit-code-conventions)
 
 ## Common contributor workflows
 
@@ -232,34 +232,9 @@ The Windows launchers use `tools/launcher.mjs`. They read `SWG_WEB_PORT` or the 
 - **Stop Web Client.cmd** checks the saved process and port before stopping the gateway.
 - **Set Game Folder.cmd** updates the saved folder while the gateway is stopped.
 
-## Maintainer tools
-
-These commands expect specific Git remotes. Routine builds and tests work without them.
-
-### Check the checkout and read reports
-
-- `npm run flywheel:doctor` checks Node, Git remotes, browser routes, disallowed patterns, tracked files and JavaScript syntax. Use `--json` or `--root <dir>`.
-- `npm run flywheel:summary` reads `.local/flywheel/history.jsonl` and prints the last ten results. Pass `--limit 0` for all entries, `--history <file>` for a different input or `--repo <dir>` for another checkout.
-- `node tools/flywheel-activity.mjs` reads local Git history. Use `--from` and `--to` with commit IDs or `HEAD`. The range excludes the first commit and includes the last. Output is JSON unless you choose `--svg`.
-
-### Run the evaluator
-
-`npm run flywheel` runs tests, probes a temporary gateway and checks remotes. For twelve or more test files, it requests `--test-concurrency=12`. Smaller suites use the file count. Regular `npm test` caps concurrency at six.
-
-Use `--indices <file>` to check archive pins. `--counts <file>` and `--reports <dir>` add local data to the report.
-
-The evaluator writes `.local/flywheel/latest.json` and appends a row to `history.jsonl` beside it. Set `--report <file>` for another output path. Read the failed item under `gates` before rerunning.
-
-### Publish changes
-
-> [!WARNING]
-> **`npm run flywheel:ship` can commit staged files, fetch, rebase and push to the configured fork.** Use it only to publish.
-
-Start with a clean checkout or only staged changes. For staged changes, supply a commit message with `-m` or `--message`. The evaluator runs before the push.
-
 ## Quick-reference matrix
 
-This index covers all 19 scripts in `tools/`. Other code imports the **Library** entries. They have no standalone command.
+Run **Direct** entries with `node` followed by the script path. **Library** entries support the browser checks.
 
 | Script | npm shortcut | Effect |
 | --- | --- | --- |
@@ -273,13 +248,6 @@ This index covers all 19 scripts in `tools/`. Other code imports the **Library**
 | `tools/check-native-presentation.mjs` | Direct | Reads standard input |
 | `tools/check-native-viewport.mjs` | Direct | Runs temporary Chromium |
 | `tools/launcher.mjs` | Windows shortcuts | Manages local process and folder |
-| `tools/flywheel-doctor.mjs` | `npm run flywheel:doctor` | Reads checkout |
-| `tools/flywheel-eval.mjs` | `npm run flywheel` | Writes reports |
-| `tools/flywheel-summary.mjs` | `npm run flywheel:summary` | Reads reports |
-| `tools/flywheel-activity.mjs` | Direct | Reads Git history |
-| `tools/flywheel-ship.mjs` | `npm run flywheel:ship` | Publishes changes |
-| `tools/activity-graphic.mjs` | Library | Formats activity |
-| `tools/flywheel-remotes.mjs` | Library | Checks remotes |
 | `tools/native-browser.mjs` | Library | Controls test browser |
 | `tools/native-environment-fixture.mjs` | Library | Creates test module |
 
@@ -290,7 +258,7 @@ The five `native:` commands support `--help` and return `0` for success, `1` for
 - The presentation checker returns `1` for an unsuccessful measurement and `2` for invalid input.
 - The Windows launcher returns `2` for an unknown command or unsupported platform.
 - The pin generator returns `1` for invalid input or a failed write.
-- A benchmark or evaluator interrupted by SIGINT or SIGTERM can exit with `130` or `143`.
+- A benchmark interrupted by SIGINT or SIGTERM can exit with `130` or `143`.
 
 ---
 

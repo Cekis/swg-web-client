@@ -161,21 +161,6 @@ The default range is 524,288 bytes (512 KiB). Save the raw JSON, including `envi
 
 For slow startup, [time folder selection](TOOLS-CLI-REFERENCE.md#compare-client-folder-checks). For visual hitches, [repeat the same walk](#confirm-a-playable-session) or [check recorded display counters](TOOLS-CLI-REFERENCE.md#check-frame-delivery).
 
-## Optional maintainer checks
-
-The `flywheel` tools expect specific Git remotes. Keep your usual remotes for routine builds and tests.
-
-<details>
-<summary><strong>Check the environment, run the evaluator and read its history</strong></summary>
-
-- `npm run flywheel:doctor` checks Node, remotes, browser assets, tracked files and syntax. Syntax checks include `tools/*.mjs`, `lib/*.js`, `public/native/*.mjs`, `public/*.js`, `server.js` and `check.js`.
-- `npm run flywheel` uses `--test-concurrency=12` when the suite has at least twelve files, probes a temporary gateway and checks the configured remotes. It writes a report and a history entry.
-- `npm run flywheel:summary` reads the history and prints recent results.
-
-See the [maintainer options](TOOLS-CLI-REFERENCE.md#maintainer-tools) for report paths and publication effects.
-
-</details>
-
 ---
 
 [← Commands](TOOLS-CLI-REFERENCE.md)  ·  [Contents](README.md)  ·  [Web client →](../README.md)

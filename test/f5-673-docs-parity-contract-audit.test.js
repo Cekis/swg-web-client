@@ -230,13 +230,24 @@ test('docs/*.md internal anchors, npm run scripts, and tools matrix stay consist
   assert.deepEqual(brokenAnchors, []);
   assert.deepEqual(unknownScripts, []);
 
-  // TOOLS-CLI-REFERENCE.md matrix matches actual tools/*.mjs and package.json tool aliases.
+  // Account for every tool, including repository-only helpers deliberately
+  // excluded from the client guide. A new script must be classified here or documented.
+  const publishing = {
+    flywheel: 'flywheel-eval.mjs',
+    'flywheel:doctor': 'flywheel-doctor.mjs',
+    'flywheel:summary': 'flywheel-summary.mjs',
+    'flywheel:ship': 'flywheel-ship.mjs',
+  };
+  const internal = [...Object.values(publishing), 'flywheel-remotes.mjs', 'flywheel-activity.mjs', 'activity-graphic.mjs'];
+  for (const [alias, file] of Object.entries(publishing)) {
+    assert.equal(pkg.scripts[alias], `node tools/${file}`);
+  }
   const toolsRef = readUtf8('docs/TOOLS-CLI-REFERENCE.md');
   const actualTools = readdirSync(join(REPO_ROOT, 'tools')).filter((f) => f.endsWith('.mjs')).sort();
   const matrixTools = [...new Set(
     [...toolsRef.matchAll(/^\| `(tools\/[^`]+)` \|/gm)].map((m) => m[1].slice('tools/'.length)),
   )].sort();
-  assert.deepEqual(matrixTools, actualTools);
+  assert.deepEqual([...matrixTools, ...internal].sort(), actualTools);
 
   const matrixAliases = [...toolsRef.matchAll(/^\| `tools\/[^`]+` \| `npm run ([^`]+)`/gm)]
     .map((m) => m[1].split(' ')[0])
@@ -245,5 +256,5 @@ test('docs/*.md internal anchors, npm run scripts, and tools matrix stay consist
     .filter(([, cmd]) => cmd.includes('tools/'))
     .map(([name]) => name)
     .sort();
-  assert.deepEqual(matrixAliases, pkgToolAliases);
+  assert.deepEqual([...matrixAliases, ...Object.keys(publishing)].sort(), pkgToolAliases);
 });

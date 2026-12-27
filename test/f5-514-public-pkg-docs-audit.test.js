@@ -349,7 +349,7 @@ test('docs/*.md and README.md have zero broken decoded relative links and zero l
   assert.deepEqual(failures, []);
 });
 
-test('docs counts match lib/native-app.js OWN routes, tools/*.mjs, and flywheel-eval.mjs flags', () => {
+test('the guide covers gateway routes and keeps internal publishing tools out of client instructions', () => {
   const nativeApp = readUtf8('lib/native-app.js');
   const ownBlock = /const\s+OWN\s*=\s*new\s+Map\(\s*\[([\s\S]*?)\]\s*\)\s*;/.exec(nativeApp);
   assert.ok(ownBlock);
@@ -360,18 +360,21 @@ test('docs counts match lib/native-app.js OWN routes, tools/*.mjs, and flywheel-
     assert.ok(secDoc.includes(`\`${r}\``), `SECURITY-ISOLATION.md missing OWN route ${r}`);
   }
 
-  const tools = readdirSync(join(repoRoot, 'tools')).filter((f) => f.endsWith('.mjs')).sort();
   const cliRef = readUtf8('docs/TOOLS-CLI-REFERENCE.md');
-  assert.ok(cliRef.includes(`all ${tools.length} scripts`), `TOOLS-CLI-REFERENCE.md tool count mismatch (expected ${tools.length})`);
-  for (const t of tools) {
-    assert.ok(cliRef.includes(`\`tools/${t}\``), `TOOLS-CLI-REFERENCE.md missing tools/${t}`);
+  const pkg = JSON.parse(readUtf8('package.json'));
+  const concurrency = pkg.scripts.test.match(/--test-concurrency=\d+/)?.[0];
+  assert.ok(concurrency);
+  for (const name of ['README.md', 'native/README.md', 'native/HELD.md', 'native/graphics/webgl/README.md',
+    ...readdirSync(join(repoRoot, 'docs'), { recursive: true }).filter(f => f.endsWith('.md')).map(f => `docs/${f}`)]) {
+    assert.doesNotMatch(readUtf8(name), /flywheel|activity-graphic\.mjs/i, name);
   }
-  assert.match(cliRef, /--test-concurrency=12/);
+  assert.ok(cliRef.includes('npm run native:diag'));
+  assert.match(readUtf8('tools/flywheel-eval.mjs'), /const TEST_CONCURRENCY = 12;/);
 
   const archDoc = readUtf8('docs/ARCHITECTURE-64BIT.md');
   assert.doesNotMatch(archDoc, /Run all `304`/);
 
   const tbDoc = readUtf8('docs/TESTING-AND-BENCH.md');
-  assert.match(tbDoc, /--test-concurrency=12/);
+  assert.ok(tbDoc.includes(concurrency));
   assert.doesNotMatch(tbDoc, /\b312\b|\ball 304\b/);
 });

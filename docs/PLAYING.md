@@ -37,7 +37,7 @@ Select **Choose client folder**. Find the folder containing `client.cfg` and the
 | Where the gateway runs | **Folder path** example |
 | --- | --- |
 | Windows | Browse from **This PC** or paste `C:\Games\SWG` |
-| WSL2 | `/mnt/c/Games/SWG` if the C drive mounts at `/mnt/c` |
+| WSL2 | In your Linux terminal, run `wslpath -u 'C:\Games\SWG'` and paste the result |
 | Linux or macOS | An absolute path such as `/Games/SWG` |
 
 Press <kbd>Enter</kbd> to browse. Select **Use folder** to check the archives. Verify the path under **Game files ready**. A failed change can leave the previous folder active.

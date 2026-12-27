@@ -12,7 +12,7 @@
 
 Turn the camera and the original C++ game draws a new view in your browser with WebGL 2. If it needs a texture, a local Node.js gateway reads the requested bytes from your game folder. When the game sends a packet, the same gateway relays it over UDP.
 
-[Build boundary](#build-boundary) · [Routes](#route-map) · [Profiles](#settings-files-and-profile-isolation) · [Isolation](#security-isolation-contract) · [Commands](#flywheel-and-cli-commands)
+[Build boundary](#build-boundary) · [Routes](#route-map) · [Profiles](#settings-files-and-profile-isolation) · [Isolation](#security-isolation-contract) · [Commands](#build-and-diagnostic-commands)
 
 ## High-level topology
 
@@ -267,9 +267,9 @@ Keep both copies of a mirrored file in sync. The [mirror tests](../test/native-a
 
 </details>
 
-## Flywheel and CLI commands
+## Build and diagnostic commands
 
-Use Node.js 24 or newer. The [CLI reference](TOOLS-CLI-REFERENCE.md) covers all 19 scripts in `tools/`.
+Build with `npm run build:classic` and start the gateway with `npm run classic`. To track down a slow launch, [choose a check](TOOLS-CLI-REFERENCE.md) that measures the part you can reproduce.
 
 - [`node tools/bench-classic-start.mjs`](../tools/bench-classic-start.mjs) measures folder selection, rechecks and archive admission with generated files.
 - `npm run native:bench` measures synthetic HTTP requests and archive reads.
@@ -278,9 +278,7 @@ Use Node.js 24 or newer. The [CLI reference](TOOLS-CLI-REFERENCE.md) covers all 
 ### `package.json` scripts
 
 <details>
-<summary><strong>All npm commands and the scripts they run</strong></summary>
-
-The maintainer command `npm run flywheel:ship` can commit and publish staged changes.
+<summary><strong>Build, run and inspect Classic with npm</strong></summary>
 
 | Command | Script | Mode | Purpose |
 | --- | --- | --- | --- |
@@ -288,10 +286,6 @@ The maintainer command `npm run flywheel:ship` can commit and publish staged cha
 | `npm run classic` | `node server.js --native-app native-app` | Server | Serve Classic on loopback. |
 | `npm start` | `node server.js` | Server | Start the gateway. |
 | `npm test` | `node --test --import ./test/real-tmpdir.mjs --test-isolation=process --test-concurrency=6 test/*.test.js` | Synthetic tests | Run repository tests. |
-| `npm run flywheel` | `node tools/flywheel-eval.mjs` | Writes scorecard | Run evaluation checks and write reports. |
-| `npm run flywheel:ship` | `node tools/flywheel-ship.mjs` | Publish helper | Commit staged changes and publish after checks. |
-| `npm run flywheel:doctor` | `node tools/flywheel-doctor.mjs` | Read-only | Check the local environment. |
-| `npm run flywheel:summary` | `node tools/flywheel-summary.mjs` | Read-only | Summarize past runs. |
 | `npm run pins` | `node tools/generate-native-pins.mjs` | Writes sidecars | Generate or validate archive pins. |
 | `npm run native:diag` | `node tools/native-diag.mjs` | Read-only loopback | Read status and UDP counters. |
 | `npm run native:bench` | `node tools/native-bench.mjs` | Synthetic loopback | Measure local HTTP and archive reads. |
