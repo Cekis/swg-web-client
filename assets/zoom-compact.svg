@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 378" width="400" height="378" role="img" aria-labelledby="title description">
+<title id="title">Camera zoom over one sixtieth of a second</title>
+<desc id="description">At 20% zoom speed, one 60 Hz frame leaves 80% of the original distance to the target. Two adjusted 120 Hz frames leave 89.44% and then 80%. Applying a full 20% twice would leave 80% and then 64%. The points show calculated frame samples before collision.</desc>
+<defs>
+ <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#101e30"/><stop offset="1" stop-color="#081019"/></linearGradient>
+ <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".72" fill="#3d6176" opacity=".48"/></pattern>
+</defs>
+<rect width="100%" height="100%" rx="14" fill="url(#sky)"/>
+<rect width="100%" height="100%" rx="14" fill="url(#dots)"/>
+<g font-family="system-ui,-apple-system,Segoe UI,sans-serif">
+<rect x="19" y="20" width="4.00" height="13" rx="2" fill="#ffd18c" stroke="none"/>
+<text x="32" y="32" text-anchor="start" fill="#ffd18c" font-size="15" font-weight="680" letter-spacing="1.7">CHASE CAMERA</text>
+<text x="19" y="68" text-anchor="start" fill="#f5f8fa" font-size="22" font-weight="680" letter-spacing="0">The zoom gap after 16.67 ms</text>
+<path d="M74 266H365" fill="none" stroke="#344859" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+<text x="62" y="271" text-anchor="end" fill="#b3c8d7" font-size="15" font-weight="480" letter-spacing="0">60%</text>
+<path d="M74 226H365" fill="none" stroke="#344859" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+<text x="62" y="231" text-anchor="end" fill="#b3c8d7" font-size="15" font-weight="480" letter-spacing="0">70%</text>
+<path d="M74 186H365" fill="none" stroke="#344859" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+<text x="62" y="191" text-anchor="end" fill="#b3c8d7" font-size="15" font-weight="480" letter-spacing="0">80%</text>
+<path d="M74 146H365" fill="none" stroke="#344859" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+<text x="62" y="151" text-anchor="end" fill="#b3c8d7" font-size="15" font-weight="480" letter-spacing="0">90%</text>
+<path d="M74 106H365" fill="none" stroke="#344859" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+<text x="62" y="111" text-anchor="end" fill="#b3c8d7" font-size="15" font-weight="480" letter-spacing="0">100%</text>
+<text x="74" y="291" text-anchor="middle" fill="#b3c8d7" font-size="15" font-weight="470" letter-spacing="0">0 ms</text>
+<text x="219" y="291" text-anchor="middle" fill="#b3c8d7" font-size="15" font-weight="470" letter-spacing="0">8.33 ms</text>
+<text x="364" y="291" text-anchor="middle" fill="#b3c8d7" font-size="15" font-weight="470" letter-spacing="0">16.67 ms</text>
+<path d="M74 106L219 186L364 250" fill="none" stroke="#ffd18c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 6"/>
+<path d="M74 106L219 148.23L364 186" fill="none" stroke="#78e1df" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M219 181l5 5 -5 5 -5 -5z" fill="none" stroke="#ffd18c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M364 245l5 5 -5 5 -5 -5z" fill="none" stroke="#ffd18c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="74" cy="106" r="6" fill="#78e1df"/>
+<circle cx="219" cy="148.23" r="6" fill="#78e1df"/>
+<circle cx="364" cy="186" r="6" fill="#78e1df"/>
+<text x="285" y="143" text-anchor="start" fill="#78e1df" font-size="18" font-weight="670" letter-spacing="0">80%</text>
+<text x="280" y="255" text-anchor="start" fill="#ffd18c" font-size="18" font-weight="670" letter-spacing="0">64%</text>
+<text x="19" y="328" text-anchor="start" fill="#78e1df" font-size="17" font-weight="590" letter-spacing="0">━   60 Hz or adjusted 120 Hz</text>
+<text x="19" y="355" text-anchor="start" fill="#ffd18c" font-size="17" font-weight="590" letter-spacing="0">┄    120 Hz with two full steps</text>
+</g>
+</svg>

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 509" width="400" height="509" role="img" aria-labelledby="title description">
+<title id="title">Ordering model requests</title>
+<desc id="description">Median queue time in microseconds for the original linear list and Classic. Within each row, the longer bar is the slower method. Timing details live in the world streaming guide.</desc>
+<defs>
+ <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#101e30"/><stop offset="1" stop-color="#081019"/></linearGradient>
+ <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".72" fill="#3d6176" opacity=".48"/></pattern>
+</defs>
+<rect width="100%" height="100%" rx="14" fill="url(#sky)"/>
+<rect width="100%" height="100%" rx="14" fill="url(#dots)"/>
+<g font-family="system-ui,-apple-system,Segoe UI,sans-serif">
+<rect x="19" y="20" width="4.00" height="13" rx="2" fill="#ffd18c" stroke="none"/>
+<text x="32" y="32" text-anchor="start" fill="#ffd18c" font-size="15" font-weight="680" letter-spacing="1.7">MEMORY64   /   QUEUE</text>
+<text x="19" y="68" text-anchor="start" fill="#f5f8fa" font-size="22" font-weight="680" letter-spacing="0">Ordering one batch</text>
+<text x="19" y="96" text-anchor="start" fill="#b3c8d7" font-size="17" font-weight="450" letter-spacing="0">Compare bars within each pair.</text>
+<text x="19" y="119" text-anchor="start" fill="#b3c8d7" font-size="17" font-weight="450" letter-spacing="0">Each row has its own time scale.</text>
+<path d="M19 135H381" fill="none" stroke="#344859" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+<text x="19" y="155" text-anchor="start" fill="#f5f8fa" font-size="16" font-weight="660" letter-spacing="0">4 requests</text>
+<text x="19" y="180" text-anchor="start" fill="#ffd18c" font-size="16" font-weight="550" letter-spacing="0">List</text>
+<rect x="92" y="168" width="108.98" height="12" rx="2" fill="#ffd18c" stroke="none"/>
+<text x="381" y="180" text-anchor="end" fill="#ffd18c" font-size="17" font-weight="640" letter-spacing="0">0.046 µs</text>
+<text x="19" y="205" text-anchor="start" fill="#78e1df" font-size="16" font-weight="550" letter-spacing="0">Current</text>
+<rect x="92" y="193" width="154.00" height="12" rx="2" fill="#78e1df" stroke="none"/>
+<text x="381" y="205" text-anchor="end" fill="#78e1df" font-size="17" font-weight="640" letter-spacing="0">0.065 µs</text>
+<path d="M19 224H381" fill="none" stroke="#344859" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+<text x="19" y="244" text-anchor="start" fill="#f5f8fa" font-size="16" font-weight="660" letter-spacing="0">128 requests</text>
+<text x="19" y="269" text-anchor="start" fill="#ffd18c" font-size="16" font-weight="550" letter-spacing="0">List</text>
+<rect x="92" y="257" width="154.00" height="12" rx="2" fill="#ffd18c" stroke="none"/>
+<text x="381" y="269" text-anchor="end" fill="#ffd18c" font-size="17" font-weight="640" letter-spacing="0">23.73 µs</text>
+<text x="19" y="294" text-anchor="start" fill="#78e1df" font-size="16" font-weight="550" letter-spacing="0">Current</text>
+<rect x="92" y="282" width="47.05" height="12" rx="2" fill="#78e1df" stroke="none"/>
+<text x="381" y="294" text-anchor="end" fill="#78e1df" font-size="17" font-weight="640" letter-spacing="0">7.25 µs</text>
+<path d="M19 313H381" fill="none" stroke="#344859" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+<text x="19" y="333" text-anchor="start" fill="#f5f8fa" font-size="16" font-weight="660" letter-spacing="0">512 requests</text>
+<text x="19" y="358" text-anchor="start" fill="#ffd18c" font-size="16" font-weight="550" letter-spacing="0">List</text>
+<rect x="92" y="346" width="154.00" height="12" rx="2" fill="#ffd18c" stroke="none"/>
+<text x="381" y="358" text-anchor="end" fill="#ffd18c" font-size="17" font-weight="640" letter-spacing="0">372.03 µs</text>
+<text x="19" y="383" text-anchor="start" fill="#78e1df" font-size="16" font-weight="550" letter-spacing="0">Current</text>
+<rect x="92" y="371" width="14.50" height="12" rx="2" fill="#78e1df" stroke="none"/>
+<text x="381" y="383" text-anchor="end" fill="#78e1df" font-size="17" font-weight="640" letter-spacing="0">35.03 µs</text>
+<path d="M19 402H381" fill="none" stroke="#344859" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+<text x="19" y="422" text-anchor="start" fill="#f5f8fa" font-size="16" font-weight="660" letter-spacing="0">4,096 requests</text>
+<text x="19" y="447" text-anchor="start" fill="#ffd18c" font-size="16" font-weight="550" letter-spacing="0">List</text>
+<rect x="92" y="435" width="154.00" height="12" rx="2" fill="#ffd18c" stroke="none"/>
+<text x="381" y="447" text-anchor="end" fill="#ffd18c" font-size="17" font-weight="640" letter-spacing="0">23,475.83 µs</text>
+<text x="19" y="472" text-anchor="start" fill="#78e1df" font-size="16" font-weight="550" letter-spacing="0">Current</text>
+<rect x="92" y="460" width="2.57" height="12" rx="2" fill="#78e1df" stroke="none"/>
+<text x="381" y="472" text-anchor="end" fill="#78e1df" font-size="17" font-weight="640" letter-spacing="0">392.33 µs</text>
+</g>
+</svg>

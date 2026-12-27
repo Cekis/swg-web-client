@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; img-src 'self' file: data:; font-src 'self' file:; script-src 'self' file:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Native and web, side by side · Classic Field Guide</title>
+<meta name="description" content="Compare a zoom at 240 Hz, a toolbar restored at 1080p and the same C++ model queue running on two targets.">
+<link rel="icon" href="assets/mark.svg">
+<script src="assets/theme.js"></script>
+<link rel="stylesheet" href="assets/reader.css">
+<script src="assets/index.js" defer></script>
+<script src="assets/reader.js" defer></script>
+</head>
+<body class="article classic">
+<a class="skip" href="#main">Skip to content</a>
+  <header id="toolbar">
+    <div class="bar">
+      <button class="glyph mobile-menu" title="Open contents" aria-label="Open contents" aria-haspopup="dialog" data-dlg="nav"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h12"/></svg></button>
+      <a class="wordmark" href="index.html" aria-label="SWG Source · Classic Field Guide home"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> <span><b>SWG</b> SOURCE</span></a>
+      <nav aria-label="Main" class="primary"><a href="build.html">Build</a><a href="play.html">Play</a><a href="inside.html">Inside the port</a><a href="architecture.html">Reference</a></nav>
+      <div class="actions"><button class="find" aria-label="Search this guide" title="Search this guide (/)" aria-haspopup="dialog" data-dlg="find"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.9"/><path d="m15.5 15.5 5.4 5.4"/></svg> <span>Search</span><kbd>/</kbd></button>
+      <button class="glyph theme" aria-label="Switch theme" title="Switch theme"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.3"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14A8.8 8.8 0 0 1 10 3.6 8.7 8.7 0 1 0 20.4 14Z"/></svg></button>
+      <a href="contents.html" class="all" title="All chapters" aria-label="Contents · All chapters"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-3-2-7-2-10-1v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/></svg><span>Contents</span></a></div>
+    </div>
+    <div class="progress"></div>
+  </header><div class="paper"><aside class="side directory"><div class="mini"><a href="index.html" class="smallhome"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a></div><nav class="chapters" aria-label="Chapters"><details class="group"><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html">Build Classic</a></li><li><a href="play.html">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group" open><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html">Inside the port</a></li><li><a href="comparison.html" aria-current="page">Desktop and web</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group"><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></aside>
+      <main id="main"><article><div class="heading"><nav class="crumb" aria-label="Breadcrumb"><a href="index.html">Classic Field Guide</a><span>/</span><a href="index.html#contents">Inside the port</a></nav>
+      <div class="rule">Chapter 02 &nbsp;·&nbsp; 02 / 10 <span></span>4 min read</div>
+      <h1 id="native-and-web-side-by-side">Native and web, side by side</h1>
+      
+      <details class="short-toc"><summary>On this page <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#keep-the-same-zoom-at-240-hz">Keep the same zoom at 240 Hz</a></li><li><a href="#take-your-toolbar-back-to-1080p">Take your toolbar back to 1080p</a></li><li><a href="#before-the-first-frame">Before the first frame</a></li><li><a href="#turn-into-a-busy-street">Turn into a busy street</a></li><li><a href="#run-the-same-c-on-two-targets">Run the same C++ on two targets</a></li></ol></details>
+      <div class="cover"><img src="assets/coronet.webp" alt="A boulevard in Coronet leads past a planter to a white rotunda among the towers." width="2016" height="672" fetchpriority="high"></div></div><div class="prose"><p><strong>Classic keeps the familiar 60 Hz zoom at higher frame rates.</strong> It also remembers toolbar positions for different display sizes and checks for missing archives before starting the engine.</p>
+<p><a href="#keep-the-same-zoom-at-240-hz">Camera timing</a> · <a href="#take-your-toolbar-back-to-1080p">Toolbar positions</a> · <a href="#before-the-first-frame">Game files</a> · <a href="#turn-into-a-busy-street">Rendering</a> · <a href="#run-the-same-c-on-two-targets">C++ timings</a></p>
+<h2 id="keep-the-same-zoom-at-240-hz">Keep the same zoom at 240 Hz</h2>
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/zoom-rates-compact.svg">
+  <img src="assets/zoom-rates.svg" alt="After 100 ms the original zoom rule covers 73.79%, 86.58%, 93.13% and 99.53% at 60, 90, 120 and 240 updates per second. Classic covers 73.79% at every tested rate.">
+</picture>
+<p><strong>At 60 updates per second, both rules close 73.79% of the gap in 100 ms.</strong> At 240, the desktop rule closes 99.53% in the same time. A faster machine changes how the camera feels.</p>
+<p>The <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L595-L603">desktop camera</a> applies the <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/core/ConfigClientGame.cpp#L1122">default 20% zoom step</a> on every update. The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientGame/src/shared/camera/FreeChaseCamera.cpp#L619-L629">web camera</a> splits that step across short frames. At 120 Hz, each update closes about 10.56% of what remains. Two updates together close 20%.</p>
+<details>
+<summary><strong>Reproduce the comparison and check its limits</strong></summary>
+<ul>
+<li>The desktop reference is <a href="https://github.com/SWG-Source/client-tools/tree/ea41440e357b7f17531f77ddbf3d87c43703de73">SWG Source client-tools at ea41440</a>. Other client builds can differ.</li>
+<li><a href="input.html#reproduce-the-checks">Run the camera test</a>. It feeds the desktop formula and the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/shared/library/sharedFoundation/src/shared/FrameRule.h#L39-L62">Classic frame rule</a> a stationary target and a constant update interval. The native and Memory64 test binaries printed identical values. The test supplies the update rate. It does not measure either client’s FPS.</li>
+<li><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/shared/library/sharedFoundation/src/shared/Clock.cpp#L165-L169">Frame rules are on by default</a>. The adjustment applies to frames shorter than 1/66 second. Longer frames still take one full step. <a href="input.html#keep-walls-out-of-view">Camera collision</a> can limit the final travel.</li>
+</ul>
+</details>
+<h2 id="take-your-toolbar-back-to-1080p">Take your toolbar back to 1080p</h2>
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/bar-layouts-compact.svg">
+  <img src="assets/bar-layouts.svg" alt="A saved-layout test moves the toolbar to the right at 1280 × 900. At 1920 × 1080 the toolbar returns to the lower left and the pet bar to the lower right.">
+</picture>
+<ol>
+<li>Start at <strong>1920 × 1080</strong>. Put your toolbar on the left and your pet bar on the right. Log out so the game saves.</li>
+<li>Start at <strong>1280 × 900</strong>. Move the bars, change a shortcut and log out.</li>
+<li>Return to <strong>1920 × 1080</strong>. The bars go back to their first positions. <strong>The shortcut stays changed.</strong></li>
+</ol>
+<p>The desktop game <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/game/client/library/swgClientUserInterface/src/shared/page/SwgCuiToolbar.cpp#L3368-L3378">saves four numbers</a>, an X and Y for each bar. At the next start it <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/game/client/library/swgClientUserInterface/src/shared/page/SwgCuiToolbar.cpp#L3468-L3486">applies those coordinates</a>. The port’s <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/game/client/library/swgClientUserInterface/src/shared/page/SwgCuiToolbar.cpp#L3355-L3366">C++ toolbar</a> also keeps the bars within the screen.</p>
+<p>Classic adds a step <strong>before the game starts</strong>. It <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/public/native/boot.mjs#L984-L998">keeps positions by drawing size</a> and <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/public/native/boot.mjs#L922-L939">copies just those four numbers</a> into the latest layout. Sizes within 15% on both axes can share a group. Resizing an open tab does not run the startup step.</p>
+<p>The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/test/display-fit-layouts.test.js#L99-L106">layout test</a> alternates those sizes three times. A <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/test/display-fit-layouts.test.js#L181-L201">separate content check</a> verifies that slots, chat, macros and options survive the trips.</p>
+<h2 id="before-the-first-frame">Before the first frame</h2>
+<div class="scrolltable"><table>
+<thead>
+<tr>
+<th scope="col">Task</th>
+<th scope="col">Desktop C++ path</th>
+<th scope="col">What Classic adds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Find a missing archive</td>
+<td>The <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedFile/src/shared/TreeFile_SearchNode.cpp#L607-L616">file reader</a> can stop when it opens a required member.</td>
+<td>The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/public/client.js#L301-L330">start page</a> names up to five missing requirements and offers <strong>Check again</strong> before starting C++.</td>
+</tr>
+<tr>
+<td>Try a different server</td>
+<td>The <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/game/client/library/swgClientUserInterface/src/shared/page/SwgCuiLoginScreen.cpp#L268-L284">login screen</a> reads configured addresses and ports.</td>
+<td>A <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/lib/native-app.js#L653-L680">gateway selection</a> changes the launch copy. The installed configuration stays intact.</td>
+</tr>
+<tr>
+<td>Try an existing profile</td>
+<td>C++ saves <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L186-L204">character windows</a> and <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/shared/library/sharedUtility/src/shared/LocalMachineOptionManager.cpp#L22-L61">machine options</a> to files.</td>
+<td><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/public/native/boot.mjs#L1119-L1134">Preview the import</a>, then save a separate copy in <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/platform/wasm/userfs/library_swg_userfs.js#L3-L15">browser storage</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>What to watch for.</strong> Passing a folder check cannot prove that every asset loads. A server address does not install patches. Changing folder, browser profile or gateway port can make a different set of saves appear. See <a href="play.html#game-files">game folders</a> and <a href="play.html#saved-profiles">saved profiles</a>.</p>
+<h2 id="turn-into-a-busy-street">Turn into a busy street</h2>
+<p><strong>Windows desktop.</strong> The <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L480-L492">detail selector</a> requests a model and then checks whether it has loaded. <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L329-L341">Creating a missing appearance</a> can start work during drawing. The engine already has a background loader. In <a href="https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientObject/src/shared/appearance/DetailAppearanceTemplate.cpp#L248-L265">one special case</a> it temporarily disables asynchronous loading to fetch the level-zero template.</p>
+<p><strong>Classic.</strong> When a missing level can wait, the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L282-L292">selector</a> records the request and <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L708-L752">looks for a loaded alternative</a>. The game <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L265-L278">takes the nearest requests first</a>. In play it checks the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientObject/src/shared/appearance/DetailAppearance.cpp#L88-L93">4 ms budget</a> <strong>after</strong> each creation. One expensive object can still run over. During scene loading the queue can drain without that limit.</p>
+<div class="scrolltable"><table>
+<thead>
+<tr>
+<th scope="col">Boundary</th>
+<th scope="col">Desktop</th>
+<th scope="col">Browser</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Events</td>
+<td>The game runs its Windows message loop.</td>
+<td>The page keeps receiving input while <a href="runtime.html#follow-startup">a worker runs the game</a>. The worker must still yield to show frames.</td>
+</tr>
+<tr>
+<td>File access</td>
+<td>C++ reaches the installed archives through the operating system.</td>
+<td>A <a href="streaming.html#follow-a-read-from-the-game-to-disk">cached range</a> can satisfy the read in memory. A miss crosses the local gateway.</td>
+</tr>
+<tr>
+<td>Presentation</td>
+<td>The Direct3D 9 device presents the back buffer.</td>
+<td><a href="rendering.html#deliver-the-image">WebGL 2</a> draws into a worker canvas. Direct delivery avoids the copy path’s 31.64 MiB readback per full 4K frame.</td>
+</tr>
+<tr>
+<td>Networking</td>
+<td>The client sends UDP datagrams.</td>
+<td>The <a href="network.html#count-the-bytes">local relay</a> adds a WebSocket trip. The same game payload leaves the gateway over UDP.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="run-the-same-c-on-two-targets">Run the same C++ on two targets</h2>
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/queue-targets-compact.svg">
+  <img src="assets/queue-targets.svg" alt="One batch of 512 requests went from 110.39 to 35.12 microseconds on Linux x86-64 and from 537.14 to 36.79 in Memory64 under Node.js.">
+</picture>
+<p><strong>At 512 requests the current queue took 35.12 µs on native x86-64 and 36.79 µs in Memory64.</strong> The larger change came from replacing repeated linear scans. Even so, at 64 requests the native run took slightly longer with the new code.</p>
+<p>Both algorithms belong to the <strong>browser port</strong>. The original Windows client had no such queue. This replay runs the same C++ inputs as a Linux executable and a WebAssembly module in Node.js. Compiler targets, standard libraries and runtimes differ. Neither executable draws the game.</p>
+<p><a href="world.html#replay-both-compiler-targets">Check all eight batch sizes and reproduce the run →</a></p>
+<blockquote>
+<p>[!NOTE]
+A whole-client FPS comparison needs the same character, scene, camera path, display size, graphics settings and frame limit in both clients. The <a href="measurements.html">4K recordings</a> are browser runs. They establish frame timing in those sessions only.</p>
+</blockquote></div></article><nav class="see" aria-label="Related articles"><span class="overline">Related</span><a href="input.html">Input and camera <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><a href="world.html">World streaming <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav><nav class="ends" aria-label="Read in order"><a href="inside.html"><span>Previous</span><strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>Inside the port</strong></a><a href="runtime.html"><span>Next</span><strong>Runtime<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></strong></a></nav><div class="small-source"><a class="eyebrow source" href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/docs/performance/desktop-and-web.md"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Source</a></div></main>
+      <aside class="side summary"><nav aria-label="On this page"><div class="overline">On this page</div><ol><li><a href="#keep-the-same-zoom-at-240-hz">Keep the same zoom at 240 Hz</a></li><li><a href="#take-your-toolbar-back-to-1080p">Take your toolbar back to 1080p</a></li><li><a href="#before-the-first-frame">Before the first frame</a></li><li><a href="#turn-into-a-busy-street">Turn into a busy street</a></li><li><a href="#run-the-same-c-on-two-targets">Run the same C++ on two targets</a></li></ol><a class="src-link" href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/docs/performance/desktop-and-web.md"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Read the source</a></nav></aside></div><footer class="end"><a href="index.html"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a>
+  <div><a href="https://github.com/Cekis/swg-web-client/tree/e78bf2415042b8195a337f8bbb2a03ee92445f1f">Source e78bf241</a> <a href="assets/newsreader-OFL.txt">Newsreader</a> <a href="assets/ibmplexsans-OFL.txt">IBM Plex</a></div></footer><dialog id="nav" aria-label="Contents"><header><strong>Contents</strong><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><nav aria-label="Chapters" class="chapters"><details class="group"><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html">Build Classic</a></li><li><a href="play.html">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group" open><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html">Inside the port</a></li><li><a href="comparison.html" aria-current="page">Desktop and web</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group"><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></dialog>
+  <dialog id="find" aria-label="Find a page"><header><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.9"/><path d="m15.5 15.5 5.4 5.4"/></svg><input type="search" id="query" aria-label="Search this guide" placeholder="Find a setting, a command or a chapter" autocomplete="off" autofocus><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><div id="matches" role="status"></div><div id="results"></div></dialog>
+  <dialog id="zoom" aria-label="Enlarged illustration"><button class="glyph" aria-label="Close" data-dismiss><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button><div id="detail"></div></dialog>
+</body>
+</html>

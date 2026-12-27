@@ -1,0 +1,190 @@
+(() => {
+  const el=(tag,attrs={},label='')=>{
+    const n=document.createElement(tag)
+    for(const [k,v]of Object.entries(attrs))n.setAttribute(k,v)
+    if(label)n.textContent=label
+    return n
+  }
+  const $=s=>document.querySelector(s)
+  const $$=s=>Array.from(document.querySelectorAll(s))
+  const root=document.documentElement
+  const scrollInto=n=>n?.scrollIntoView({block:'nearest',inline:'nearest'})
+  const input=$('#query')
+  const results=$('#results')
+  const openDialog=target=>{
+    if(!target||target.open)return
+    target.showModal()
+    if(target.id==='find'){
+      input.value=''
+      find('')
+      input.focus()
+    }else if(target.id==='nav'){
+      const link=target.querySelector('[aria-current]')
+      if(link){link.focus();scrollInto(link)}
+    }
+  }
+  for(const trigger of $$('[data-dlg]'))trigger.onclick=()=>openDialog(document.getElementById(trigger.dataset.dlg))
+  for(const close of $$('[data-dismiss]'))close.onclick=()=>close.closest('dialog').close()
+  for(const modal of $$('dialog')){
+    modal.addEventListener('click',event=>{
+      if(event.target!==modal)return
+      const r=modal.getBoundingClientRect()
+      if(event.clientX<r.left||event.clientX>=r.right||event.clientY<r.top||event.clientY>=r.bottom)modal.close()
+    })
+  }
+  const updateTheme=()=>{
+    const hint='Use '+(root.dataset.theme==='dark'?'light':'dark')+' theme'
+    $('.theme').title=hint;$('.theme').setAttribute('aria-label',hint)
+  }
+  updateTheme()
+  $('.theme').onclick=()=>{
+    const theme=root.dataset.theme==='dark'?'light':'dark'
+    root.dataset.theme=theme
+    updateTheme()
+    try{localStorage.setItem('swg-field-theme',theme)}catch{}
+  }
+  const terms=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[—_.-]+/g,' ').replace(/\s+/g,' ').trim()
+  const records=window.guideIndex.map(r=>({...r,subject:terms(r.name+' '+r.label+' '+r.chapter),
+    section:r.headings.map(x=>terms(x.text)),abstract:terms(r.intro),raw:terms(r.terms)}))
+  function find(value){
+    const key=terms(value);const words=key.split(' ').filter(Boolean)
+    const ranked=[]
+    for(const item of records){
+      const {subject,section,abstract,raw}=item
+      if(!key){ranked.push({item,n:0});continue}
+      const all=subject+' '+abstract+' '+raw
+      if(!words.every(w=>all.includes(w)))continue
+      const ix=section.findIndex(s=>s.includes(key))
+      const n=(subject.includes(key)?100:0)+(ix<0?0:60)+(abstract.includes(key)?20:0)+
+        words.reduce((sum,w)=>sum+(subject.includes(w)?15:section.some(s=>s.includes(w))?8:1),0)
+      let target=ix<0?null:item.headings[ix]
+      if(!target&&!subject.includes(key))target=item.headings.find(x=>words.every(w=>terms(x.text).includes(w)))
+      ranked.push({item,n,target})
+    }
+    ranked.sort((a,b)=>b.n-a.n)
+    const count=ranked.length
+    $('#matches').textContent=key?(count?count+' matching '+(count===1?'article':'articles'):'No match. Try a shorter term or a command name.'):'Quick links'
+    results.replaceChildren()
+    for(const {item,target}of ranked.slice(0,key?count:4)){
+      const a=el('a',{href:item.url+(target?'#'+target.id:'')})
+      a.append(el('small',{},item.chapter+(target?' / '+item.label:'')),el('strong',{},target?.text||item.name),el('span',{},item.intro))
+      a.addEventListener('click',()=>$('#find').close())
+      results.append(a)
+    }
+    $('#find').scrollTop=0
+  }
+  input.oninput=()=>find(input.value)
+  window.addEventListener('keydown',event=>{
+    const q=event.key
+    if($('#find').open){
+      if(event.isComposing)return
+      if(q==='Escape'){event.preventDefault();$('#find').close();return}
+      const choices=$$('#results a')
+      const index=choices.indexOf(document.activeElement)
+      if(event.target===input&&q==='Enter'&&choices.length){event.preventDefault();choices[0].click()}
+      if(q==='ArrowUp'||q==='ArrowDown'){
+        event.preventDefault()
+        const next=q==='ArrowUp'?index-1:index+1
+        const hit=next<0?input:choices[Math.min(choices.length-1,next)]
+        hit?.focus()
+      }
+      return
+    }
+    if($('dialog[open]')||event.isComposing||event.altKey||event.target.closest('input,textarea,select,[contenteditable]'))return
+    if((q==='/'&&!event.ctrlKey&&!event.metaKey)||((event.ctrlKey||event.metaKey)&&q.toLowerCase()==='k')){
+      event.preventDefault();openDialog($('#find'))
+    }
+  })
+  for(const group of $$('.snippet')){
+    const code=group.querySelector('pre')
+    const button=el('button',{class:'copy',type:'button','aria-label':'Copy code',title:'Copy code'})
+    const span=el('span',{'aria-live':'polite'})
+    button.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M5 16H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1"/></svg>'
+    group.append(button)
+    let cooldown
+    button.onclick=async()=>{
+      clearTimeout(cooldown)
+      try{await navigator.clipboard.writeText(code.textContent);span.textContent='Copied'}
+      catch{
+        const r=document.createRange();r.selectNodeContents(code)
+        const s=window.getSelection();s.removeAllRanges();s.addRange(r)
+        span.textContent='Text selected'
+      }
+      button.append(span)
+      cooldown=setTimeout(()=>span.remove(),1750)
+    }
+  }
+  for(const img of $$('.cover img,.prose img')){
+    if(img.closest('a'))continue
+    const src=img.getAttribute('src')
+    const pic=img.closest('picture')||img
+    let wrap=pic.closest('.cover')
+    if(!wrap){wrap=el('span',{class:'figure'});pic.before(wrap);wrap.append(pic)}
+    const trigger=el('button',{class:'magnify',title:'Enlarge illustration','aria-label':'Enlarge illustration. '+img.alt})
+    trigger.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M9 20H4v-5m16 0v5h-5"/></svg>'
+    wrap.append(trigger)
+    trigger.onclick=img.onclick=()=>{
+      const big=el('img',{alt:img.alt,src:window.innerWidth<651?img.currentSrc:src})
+      const expand=el('button',{type:'button','aria-label':'Zoom in. '+img.alt})
+      expand.append(big)
+      expand.onclick=()=>{
+        const large=big.classList.toggle('large')
+        expand.setAttribute('aria-label',(large?'Zoom out. ':'Zoom in. ')+img.alt)
+        if(!large)$('#zoom').scrollTo(0,0)
+      }
+      $('#detail').replaceChildren(expand)
+      openDialog($('#zoom'))
+      $('#zoom').scrollTo(0,0)
+    }
+  }
+  function checkTables(){
+    for(const node of $$('.scrolltable,.snippet pre')){
+      if(node.scrollWidth-node.clientWidth>1&&node.clientWidth){
+        node.tabIndex=0;node.setAttribute('role','region')
+        node.setAttribute('aria-label',node.tagName==='PRE'?'Code sample. Scroll horizontally.':'Data table. Scroll horizontally.')
+      }else for(const a of ['tabindex','role','aria-label'])node.removeAttribute(a)
+    }
+  }
+  const outline=$$('.summary li a').map(link=>[link,document.getElementById(decodeURIComponent(link.hash.slice(1)))]).filter(x=>x[1])
+  const track=$('.progress')
+  let pending=false,was=null
+  const update=()=>{
+    pending=false
+    let where=0
+    const length=document.documentElement.scrollHeight-window.innerHeight
+    const fraction=length>0?Math.min(1,Math.max(0,window.scrollY/length)):0
+    if(track)track.style.transform='scaleX('+fraction+')'
+    for(let n=0;n<outline.length;n++)if(outline[n][1].getBoundingClientRect().top<=window.innerHeight*.24)where=n
+    const current=outline[fraction>.993?outline.length-1:where]?.[0]
+    if(current!==was){
+      if(was)was.removeAttribute('aria-current')
+      if(current){
+        current.setAttribute('aria-current','location')
+        const s=current.closest('.side')
+        if(s.clientWidth&&(current.offsetTop-s.scrollTop>s.clientHeight-50||current.offsetTop<s.scrollTop+24))s.scrollTop=current.offsetTop-88
+      }
+      was=current
+    }
+  }
+  const jump=()=>{
+    if(!location.hash)return
+    let id
+    try{id=decodeURIComponent(location.hash.substring(1))}catch{return}
+    const dst=document.getElementById(id)
+    if(!dst)return
+    for(let e=dst.parentElement;e;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true
+    dst.scrollIntoView({block:'start'})
+  }
+  addEventListener('hashchange',jump)
+  addEventListener('resize',()=>{checkTables();update()})
+  for(const d of $$('details'))d.addEventListener('toggle',()=>{checkTables();update()})
+  addEventListener('scroll',()=>{if(!pending){pending=true;requestAnimationFrame(update)}},{passive:true})
+  window.addEventListener('load',async()=>{await document.fonts.ready;checkTables();jump();update()})
+  const last=$('.directory [aria-current]')
+  if(last){const side=last.closest('.side');if(last.offsetTop>side.clientHeight-24)side.scrollTop=last.offsetTop-120}
+  const print=[]
+  window.addEventListener('beforeprint',()=>{for(const d of $$('.prose details:not([open])')){print.push(d);d.open=true}})
+  window.addEventListener('afterprint',()=>{while(print.length)print.pop().open=false})
+  update()
+})()
+

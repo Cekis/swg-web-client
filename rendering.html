@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; img-src 'self' file: data:; font-src 'self' file:; script-src 'self' file:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Rendering Classic with WebGL 2 · Classic Field Guide</title>
+<meta name="description" content="The C++ engine still chooses the draw order while the WebGL renderer translates shaders and reuses graphics state between draws.">
+<link rel="icon" href="assets/mark.svg">
+<script src="assets/theme.js"></script>
+<link rel="stylesheet" href="assets/reader.css">
+<script src="assets/index.js" defer></script>
+<script src="assets/reader.js" defer></script>
+</head>
+<body class="article classic">
+<a class="skip" href="#main">Skip to content</a>
+  <header id="toolbar">
+    <div class="bar">
+      <button class="glyph mobile-menu" title="Open contents" aria-label="Open contents" aria-haspopup="dialog" data-dlg="nav"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h12"/></svg></button>
+      <a class="wordmark" href="index.html" aria-label="SWG Source · Classic Field Guide home"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> <span><b>SWG</b> SOURCE</span></a>
+      <nav aria-label="Main" class="primary"><a href="build.html">Build</a><a href="play.html">Play</a><a href="inside.html">Inside the port</a><a href="architecture.html">Reference</a></nav>
+      <div class="actions"><button class="find" aria-label="Search this guide" title="Search this guide (/)" aria-haspopup="dialog" data-dlg="find"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.9"/><path d="m15.5 15.5 5.4 5.4"/></svg> <span>Search</span><kbd>/</kbd></button>
+      <button class="glyph theme" aria-label="Switch theme" title="Switch theme"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.3"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14A8.8 8.8 0 0 1 10 3.6 8.7 8.7 0 1 0 20.4 14Z"/></svg></button>
+      <a href="contents.html" class="all" title="All chapters" aria-label="Contents · All chapters"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-3-2-7-2-10-1v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/></svg><span>Contents</span></a></div>
+    </div>
+    <div class="progress"></div>
+  </header><div class="paper"><aside class="side directory"><div class="mini"><a href="index.html" class="smallhome"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a></div><nav class="chapters" aria-label="Chapters"><details class="group"><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html">Build Classic</a></li><li><a href="play.html">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group" open><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html">Inside the port</a></li><li><a href="comparison.html">Desktop and web</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html" aria-current="page">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group"><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></aside>
+      <main id="main"><article><div class="heading"><nav class="crumb" aria-label="Breadcrumb"><a href="index.html">Classic Field Guide</a><span>/</span><a href="index.html#contents">Inside the port</a></nav>
+      <div class="rule">Chapter 02 &nbsp;·&nbsp; 07 / 10 <span></span>13 min read</div>
+      <h1 id="rendering-classic-with-webgl-2">Rendering Classic with WebGL 2</h1>
+      
+      <details class="short-toc"><summary>On this page <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#follow-a-frame">Follow a frame</a></li><li><a href="#translate-and-reuse-shaders">Translate and reuse shaders</a></li><li><a href="#move-geometry-and-textures">Move geometry and textures</a></li><li><a href="#present-the-frame">Present the frame</a></li><li><a href="#verify-the-renderer">Verify the renderer</a></li></ol></details>
+      <div class="cover"><img src="assets/kashyyyk.webp" alt="The ribs of an elder’s hut on Kashyyyk emerge from blue mesh under a steep thatched roof." width="2016" height="672" fetchpriority="high"></div></div><div class="prose"><p>Edge past a doorway and the corner of a crate comes into view.
+Classic can skip the crate while the wall hides it. As soon as a
+sliver might be visible, the crate stays on the draw list.</p>
+<p>The C++ game still chooses the objects, materials and draw order.
+Classic’s WebGL 2 renderer replaces the Direct3D 9 device. It prepares
+shaders early, skips redundant calls and lets the browser display the
+finished image without reading it back to the CPU.</p>
+<p>That last step saves <strong>31.64 MiB per 4K frame</strong> on the direct path.
+At 60 FPS, reading every frame back would move <strong>1.85 GiB/s</strong> before
+the page copied a single row.</p>
+<p><a href="#follow-a-frame">Follow a frame</a> · <a href="#translate-and-reuse-shaders">Shader translation</a> ·
+<a href="#move-geometry-and-textures">Uploads</a> · <a href="#present-the-frame">Presentation</a> ·
+<a href="#verify-the-renderer">Verification</a></p>
+<h2 id="follow-a-frame">Follow a frame</h2>
+<p>Both builds use the same C++ graphics interface. On Windows the client
+loads a renderer DLL and asks it for <code>GetApi</code>. In WebAssembly the client
+calls the linked function directly.</p>
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/renderer-interface-compact.svg">
+  <img src="assets/renderer-interface.svg" alt="Both clients use the same 119-slot C++ graphics interface. Windows loads GetApi from a Direct3D 9 renderer DLL. The WebAssembly build calls its linked GetApi for WebGL 2 on the game worker.">
+</picture>
+<p>The browser implementation maps material passes, buffer bindings and
+indexed triangles to WebGL 2. Your installation and saved graphics
+settings can override the source defaults below.</p>
+<details>
+<summary>Device requirements and build files</summary>
+<p>The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientGraphics/src/win32/Graphics.cpp#L248-L291">graphics loader</a> selects the renderer and the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Api.inc">WebGL API</a> checks
+the layout of the 119 slots. Some optional slots stay empty, including
+the generic instanced draw. Repeated meshes have a dedicated path.</p>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/State.inc#L253-L313">Device setup</a> requires at least 16 fragment texture units and 13 vertex
+attributes. It requests depth and stencil and preserves the drawing
+buffer for later reads, including screenshots. User clip planes are unavailable.</p>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/build-classic.sh">Classic build</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/build.sh">Renderer and shader translator</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/app/build-app.sh">WebGL 2 and canvas transfer</a></p>
+</details>
+<h3 id="inspect-triangle-edges">Inspect triangle edges</h3>
+<p>Switch to wireframe to see the triangles behind a textured surface. A square panel shows a diagonal because the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Buffers.inc#L517-L523">quad path</a> splits it into two triangles.</p>
+<p>WebGL 2 has no polygon line mode. Classic <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Wireframe.inc#L1-L56">sends each triangle’s three edges</a> as lines and keeps depth testing active. Lines have no front or back face, so edges on the far side can appear through a gap. Pretransformed text and interface elements stay filled.</p>
+<h3 id="reject-invisible-work">Reject invisible work</h3>
+<p>The game sets culling flags for the camera. At each opening into the
+next room, the renderer narrows the visible region and tests object
+bounds against it.</p>
+<p>With occlusion enabled, a <strong>160 × 90 depth grid</strong> can rule out an object
+behind solid geometry before WebGL receives a draw call. Uncertain edges
+stay open. Space scenes disable this check.</p>
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/occlusion-grid-compact.svg">
+  <img src="assets/occlusion-grid.svg" alt="The 160 × 90 depth grid can reject a crate hidden behind a wall. If even one cell of its projected bounds may be open, the crate passes the occlusion test.">
+</picture>
+<details>
+<summary>How the depth grid handles a narrow gap</summary>
+<p>Several faces of one mesh can cover a grid cell together. The grid takes
+the farthest covering depth, so a nearer corner alone cannot hide an
+object behind the rest of the cell. When coverage is uncertain, Classic
+draws the extra geometry to keep small visible edges intact.</p>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientGraphics/src/shared/RenderWorld.cpp#L907-L922">Camera flags in RenderWorld</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/platform/sdk-replacements/visibility/src/SwgVisibility.cpp#L1073-L1168">Visibility through openings</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/platform/sdk-replacements/visibility/src/DepthTiles.h">Depth grid</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L716">Space scenes</a></p>
+</details>
+<h3 id="combine-draws-without-breaking-order">Combine draws without breaking order</h3>
+<p>Draw two layers of translucent smoke in reverse order and their colors
+can blend differently. Classic groups similar shaders and buffers only
+where a render phase allows it. Other phases preserve depth order or
+submission order.</p>
+<p>Terrain reuses pages of vertices across frames. Neighboring particle
+emitters can share a draw for <strong>up to 5,000 particles</strong>. Combining repeated
+copies of a mesh is optional and starts off.</p>
+<details>
+<summary>Which draws can share a batch</summary>
+<p>The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp">primitive sorter</a> applies the ordering rules for each phase.</p>
+<div class="scrolltable"><table>
+<thead>
+<tr>
+<th scope="col">Geometry</th>
+<th scope="col">Conditions and limits</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Terrain</td>
+<td><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientTerrainStaticBatches.inc">Static batches</a> keep nine vertices per tile by default. A page targets 4,096 tiles. The ceiling of 7,281 tiles keeps 65,529 vertices below the reserved 16-bit index. The renderer can <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Buffers.inc#L114-L146">update only the changed range</a>.</td>
+</tr>
+<tr>
+<td>Particles</td>
+<td><code>[ClientParticle] mergeNeighbours</code> defaults to on. <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L973-L1001">Adjacent emitters</a> must agree on one non-heat pass, shader, lights and fade. The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientParticle/src/shared/ParticleEmitter.cpp#L392-L437">emitter</a> combines quads in order, up to 5,000 particles per run.</td>
+</tr>
+<tr>
+<td>Repeated meshes</td>
+<td>With <code>[ClientGraphics] mergeObjects</code> enabled, the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L855-L890">sorter</a> finds adjacent unfaded copies with the same mesh and pass. <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Instances.inc">Instanced drawing</a> splits the run when lighting changes and packs <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/translator/SwgProgram.h#L24-L30">up to 113 transforms</a> per call.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Classic draws the meshes individually if the shader cannot use that
+transform layout or the indices need rewriting.</p>
+</details>
+<h2 id="translate-and-reuse-shaders">Translate and reuse shaders</h2>
+<p>A material describes how a surface should look. Each pass sets textures,
+lights, blending, depth, stencil and alpha tests. The next step depends
+on which shaders the material supplies.</p>
+<h3 id="programmable-passes">Programmable passes</h3>
+<p>A vertex shader places the geometry. A pixel shader supplies its color.
+Classic translates the two stages into GLSL ES, the language WebGL 2
+accepts, and links them into one program.</p>
+<p>The pass remembers the linked program and the kinds of textures it samples.
+A missing stage, an unsupported instruction or incompatible sampler
+dimensions can leave the affected geometry out of the frame.</p>
+<details>
+<summary>Supported programs and translation checks</summary>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Shaders.inc#L383-L448">Material passes</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Shaders.inc#L155-L185">Blending, depth and stencil</a></p>
+<ul>
+<li><strong>Vertices.</strong> The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/translator/Vertex.cpp">vertex translator</a> recognizes twelve <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/translator/Terrain.inc">terrain programs</a>
+by size and content fingerprint. For other programs it reads <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/translator/VertexSource.inc">assembly or HLSL</a>,
+follows supported includes and resolves constant branches. It caches
+successes and failures by source fingerprint so unsupported programs
+need only one parse.</li>
+<li><strong>Pixels.</strong> The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/translator/Pixel.cpp">pixel translator</a> reads executable instructions for
+supported <code>ps_1_1</code>, <code>ps_1_4</code> and <code>ps_2_0</code> programs. It checks instruction
+lengths, registers and outputs, then emits GLSL ES with the pass’s
+alpha test and fog.</li>
+<li><strong>Linking.</strong> The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/program/SwgProgram.cpp">program linker</a> checks sampler dimensions before
+combining the two stages.</li>
+</ul>
+</details>
+<p>Far from the world origin, small camera movements can make scenery
+jitter. Classic reduces that jitter by subtracting the camera position
+from the object position in double precision.</p>
+<details>
+<summary>Camera precision, depth and face winding</summary>
+<p>The subtraction requires a view matrix consistent with the camera
+position. Otherwise Classic uses the ordinary matrix product.</p>
+<p>The vertex code adjusts pixel centers and converts clip depth with
+<code>z = 2z − w</code>. Rendering into a texture flips the vertical axis. Face
+culling flips which winding counts as front-facing to match.</p>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/State.inc#L83-L115">Camera transforms</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/State.inc#L127-L137">Face culling</a></p>
+</details>
+<h3 id="fixed-function-passes">Fixed-function passes</h3>
+<p>Some materials specify operations on textures without supplying either
+shader. A dedicated GLSL program can reproduce up to four unlit texture
+stages. A programmable pass that fails cannot switch to this route.</p>
+<details>
+<summary>Fixed-function support and limits</summary>
+<p>The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Fixed.inc#L158-L191">fixed-function program</a> implements supported color and alpha
+operations and coordinate scrolling. It rejects unsupported lighting,
+texture transforms and temporary registers.</p>
+</details>
+<h3 id="reduce-first-use-stalls">Reduce first-use stalls</h3>
+<p>The first time a surface appears, the browser may still be compiling its
+shader. Classic starts translating available vertex source on a low-priority
+worker as soon as it encounters the first vertex shader.</p>
+<p>When the browser supports parallel shader compilation, the graphics
+thread starts linking programs as effects are created. After presentation
+it works through <strong>289 candidate pairs</strong>, spending less time on this
+in busy scenes.</p>
+<details>
+<summary>Link budgets, candidate list and cache hits</summary>
+<p>The default <code>[ClientGraphics] shaderLinkAhead=1</code> requires
+<code>KHR_parallel_shader_compile</code>. With that browser extension, the previous
+scene’s draw count sets the target for the next step.</p>
+<div class="scrolltable"><table>
+<thead>
+<tr>
+<th scope="col">Previous draws</th>
+<th class="align-right" scope="col">Time target</th>
+<th class="align-right" scope="col">Pending link threshold</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Under 400</td>
+<td class="align-right">6 ms</td>
+<td class="align-right">24</td>
+</tr>
+<tr>
+<td>400 or more</td>
+<td class="align-right">1 ms</td>
+<td class="align-right">4</td>
+</tr>
+</tbody>
+</table></div>
+<p>Classic checks elapsed time between operations, so one operation can
+exceed the target. The list covers 142 distinct vertex programs and
+254 pixel programs. Classic skips entries absent from the selected
+installation.</p>
+<p>A completed link gets a first draw with a zero-area triangle. Reuse
+requires matching shader bytes, sampler types and translation options.
+An early draw may still wait for a link or compile a missing program
+on demand.</p>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Shaders.inc#L28-L35">Translation worker</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Ahead.inc">Link scheduler</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/AheadPairs.inc">Candidate pairs</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/program/LinkAhead.inc">Completed links</a></p>
+</details>
+<h3 id="skip-repeated-state-changes">Skip repeated state changes</h3>
+<p>Two consecutive draws can share a texture binding.
+The desktop renderer already caches Direct3D state. In the browser each
+skipped WebGL call also saves a trip through JavaScript.</p>
+<details>
+<summary>State, framebuffer, uniform and error checks</summary>
+<ul>
+<li><strong>Bindings.</strong> Like the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/application/Direct3d9/src/win32/Direct3d9_StateCache.cpp">desktop state cache</a>, the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/GlState.h">WebGL state cache</a>
+remembers bindings, viewport, masks and other state. It skips duplicates,
+answers known queries locally and asks WebGL for unknown values.
+Context loss invalidates the cache.</li>
+<li><strong>Targets.</strong> <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/State.inc#L164-L185">Framebuffer attachments</a> normally stay in place until
+the selected cube face, mip level or size changes.</li>
+<li><strong>Programs.</strong> The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/program/SwgProgram.cpp#L32-L54">1,024-slot lookup</a> checks the full program ID on
+a hit. Collisions fall back to the linked list. Uniform uploads skip
+equal registers at both ends and send the remaining span in one call
+per changed array.</li>
+<li><strong>Errors.</strong> <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Common.h#L59-L96">Setup checks</a> stay strict even when <code>[Direct3d9] lazyGlChecks</code>
+skips per-group error queries during rendering. Direct presentation
+favors checks once the GPU has caught up. A detected rendering error
+can turn detailed checks back on.</li>
+</ul>
+</details>
+<h2 id="move-geometry-and-textures">Move geometry and textures</h2>
+<h3 id="vertex-and-index-buffers">Vertex and index buffers</h3>
+<p>A small edit can trigger a large copy. If the GPU is still reading from
+a shared buffer, the browser may have to preserve much more data than
+the game changed.</p>
+<p>The desktop renderer appends vertices to shared storage and discards it
+on wrap. Classic normally gives each dynamic vertex buffer its own WebGL
+storage. For small buffers, the renderer can reuse a WebGL name and
+replace the contents.</p>
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/vertex-storage-compact.svg">
+  <img src="assets/vertex-storage.svg" alt="Direct3D 9 appends dynamic vertices to shared storage and discards it on wrap. WebGL 2 normally gives each dynamic vertex buffer its own storage. Up to 256 names can be reused for buffers of 64 KiB or less.">
+</picture>
+<details>
+<summary>Buffer reuse, upload views and 16-bit indices</summary>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/application/Direct3d9/src/win32/Direct3d9_DynamicVertexBufferData.cpp">Desktop dynamic buffer</a> · <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Buffers.inc">WebGL buffer storage</a></p>
+<p>For uploads, the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/platform/wasm/webgl/library_swg_webgl_views.js">WebAssembly bindings</a> pass the existing heap view,
+offset and byte count when the browser accepts the whole view. Otherwise
+they create a smaller view. Reuse saves JavaScript allocations while
+the data still travels to the GPU.</p>
+<p>The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Buffers.inc#L456-L516">indexed draw path</a> caches the index range until the next upload.
+When the range is inconclusive, it scans the requested subset. A negative
+base or a real vertex index of <code>0xffff</code> requires rebuilding that draw with
+32-bit indices because WebGL reserves <code>0xffff</code> for primitive restart in a
+16-bit draw.</p>
+</details>
+<details>
+<summary>Six buffer and character settings</summary>
+<p>The first four settings belong to <code>[ClientGraphics]</code>.</p>
+<div class="scrolltable"><table>
+<thead>
+<tr>
+<th scope="col">Setting</th>
+<th scope="col">Default and effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reuseStreamBuffers</code></td>
+<td><strong>On.</strong> Keeps up to 256 spare WebGL names for dynamic vertex buffers up to 64 KiB.</td>
+</tr>
+<tr>
+<td><code>characterLayouts</code></td>
+<td><strong>On.</strong> Eligible character parts keep their own vertex array describing how to read each attribute.</td>
+</tr>
+<tr>
+<td><code>streamRing</code></td>
+<td><strong>Off.</strong> Uses <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Stream.inc">shared ring buffers</a>.</td>
+</tr>
+<tr>
+<td><code>joinBufferWrites</code></td>
+<td><strong>Off.</strong> Combines partial writes.</td>
+</tr>
+<tr>
+<td><code>[Direct3d9] keepVertexLayouts</code></td>
+<td><strong>Off.</strong> Enables the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/VertexLayouts.h">general vertex array cache</a>.</td>
+</tr>
+<tr>
+<td><code>[ClientSkeletalAnimation] bendOnCard</code></td>
+<td><strong>Off.</strong> Moves <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Bend.inc">character skinning</a> to the GPU.</td>
+</tr>
+</tbody>
+</table></div>
+</details>
+<h3 id="texture-storage-and-pixel-uploads">Texture storage and pixel uploads</h3>
+<p>A wall seen from across town needs less texture detail than the same
+wall at arm’s length. A <strong>mip level</strong> is a smaller copy of the image for
+sampling at a distance. Classic chooses storage once, then updates a
+region or a mip level as needed.</p>
+<p>On supported hardware, eligible textures can reach the GPU as compressed
+blocks. Others need a conversion before upload.</p>
+<details>
+<summary>Compression, color channels and floating-point formats</summary>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Textures.inc#L64-L106">Texture creation</a> chooses the storage format.</p>
+<div class="scrolltable"><table>
+<thead>
+<tr>
+<th scope="col">Input</th>
+<th scope="col">Upload path</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DXT or BC5 blocks</td>
+<td>Keep compressed blocks for eligible 2D or cube textures with S3TC or RGTC support. Otherwise <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Pixels.inc">decode to RGBA</a>.</td>
+</tr>
+<tr>
+<td>ARGB or XRGB pixels</td>
+<td>With <code>textureUploadReuse</code> on by default, swap red and blue in place and reuse temporary memory for locks and conversions.</td>
+</tr>
+<tr>
+<td>Floating-point pixels</td>
+<td><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/TextureUpload.h">Match the upload type</a> to 8-bit, half-float or full-float storage. If 32-bit floats lack linear filtering, prefer a later 16-bit candidate when available.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Compressed storage requires power-of-two dimensions divisible by four.
+Render targets and volume textures are ineligible.</p>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Shaders.inc#L222-L275">Sampler setup</a> caps anisotropic filtering at the browser’s limit and
+keeps each sampler’s parameters until its settings change.</p>
+<p>When <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/application/Direct3d9/src/win32/Direct3d9_StaticShaderData.cpp#L630-L652">Direct3D binds no texture</a>, <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/NullStage.h">eligible empty stages</a> sample
+opaque black. A <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Shaders.inc#L194-L218">cached one-pixel texture</a> of the declared type lets
+WebGL complete the draw.</p>
+</details>
+<p>A sudden loss of texture detail can be a sign of memory pressure.
+If an allocation fails, Classic can drop larger levels from unused
+textures, retry and restore the detail later.</p>
+<details>
+<summary>Memory recovery and optional deferred loading</summary>
+<p>The graphics API reports a <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Api.inc#L1-L26">fixed 256 MB</a> to the game. Available
+video memory can be higher or lower. <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Room.inc">Memory recovery</a>
+can leave some images looking softer while it frees space.</p>
+<p>The separate <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Demand.inc">deferred loading option</a>, <code>[ClientGraphics] demandDds</code>,
+defaults to off. With it and <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientGraphics/src/shared/TextureSource.cpp">source retention</a> enabled, eligible
+textures start small. The renderer fills a replacement over several
+frames before switching to it.</p>
+</details>
+<h2 id="present-the-frame">Present the frame</h2>
+<p>Once the world and interface are drawn, Classic resolves any extra
+samples, applies the display settings and submits the image. It then
+restores the original backbuffer for the game.</p>
+<h3 id="preserve-display-settings">Preserve display settings</h3>
+<p>A screenshot can look different from the image on the monitor.
+Desktop gamma correction applies to the display. Classic applies a
+<strong>256-entry lookup table</strong> to the whole frame, including the interface,
+then copies the uncorrected image back for later reads and screenshots.</p>
+<p>Set brightness, contrast and gamma to one and Classic skips that work.
+Antialiasing is a separate option. It starts off and can use up to four
+samples per pixel when enabled.</p>
+<details>
+<summary>Sample resolution and gamma restoration</summary>
+<p>The canvas itself uses one sample per pixel. When the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/source/engine/client/library/clientGraphics/src/shared/PostProcessingEffectsManager.cpp#L327-L340">saved antialiasing option</a>
+and the device allow it, the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Multisample.inc">multisample renderer</a> draws the world and
+interface into a separate surface and resolves the samples through an
+RGB8 image before display. Allocation failure returns to a single sample.</p>
+<p>The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Gamma.inc">gamma pass</a> saves the original image before correction. The
+<a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/Gamma.inc#L148-L169">restore step</a> retries failed framebuffer checks and remembers a success
+until a resize or context reset. Every corrected frame still needs its
+own restore.</p>
+<p><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/State.inc#L327-L356">Presentation sequence</a></p>
+</details>
+<h3 id="deliver-the-image">Deliver the image</h3>
+<p>The page keeps one canvas for input and transfers a second to the game
+worker for drawing. Both paths require an isolated page, <code>OffscreenCanvas</code>
+and shared memory.</p>
+<picture>
+  <source media="(max-width: 650px)" srcset="assets/presentation-compact.svg">
+  <img src="assets/presentation.svg" alt="Direct presentation avoids CPU pixel readback. Copying a full 4K RGBA8 frame reads 31.64 MiB before the page flips and paints the rows.">
+</picture>
+<p><strong>Direct delivery</strong> is the default request. The browser composites the
+worker’s canvas in place. The game avoids a full-frame readback and a
+pixel message on every frame.</p>
+<p><strong>Copy delivery</strong> reads RGBA8 pixels into shared memory. The page reverses
+the rows and paints the image with <code>putImageData</code>. The bridge switches
+to copying if the worker cannot suspend or three consecutive waits report
+no refresh.</p>
+<details>
+<summary>Canvas alignment, skipped copies and transfer cost</summary>
+<p>At <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/public/native/boot.mjs#L203-L210">startup</a> the page keeps <code>#canvas</code> for pointer events and transfers
+<code>#draw</code> to the worker. When the worker can suspend and the page can show
+<code>#draw</code>, the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/PresentBridge.inc#L38-L104">display bridge</a> positions it over <code>#canvas</code>.</p>
+<p>A resize can move the letterbox without changing the drawing size.
+The bridge watches both the input canvas and its parent. It reads the
+whole rectangle before writing only the CSS values that changed.</p>
+<p>On the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/PresentBridge.inc#L200-L251">copy path</a>, one shared flag prevents the worker from overwriting
+a pending frame. The worker skips a copy if the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/PresentBridge.inc#L124-L161">page painter</a> still
+needs the previous one. A failed paint causes the next attempt to resend
+the buffer.</p>
+<div class="scrolltable"><table>
+<thead>
+<tr>
+<th scope="col">One full RGBA8 readback</th>
+<th class="align-right" scope="col">Amount</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3840 × 2160 pixels at four bytes each</td>
+<td class="align-right">33,177,600 bytes</td>
+</tr>
+<tr>
+<td>Per frame</td>
+<td class="align-right">31.64 MiB</td>
+</tr>
+<tr>
+<td>At 60 copied frames per second</td>
+<td class="align-right">1.85 GiB/s</td>
+</tr>
+</tbody>
+</table></div>
+<p>These figures count the readback alone. Actual frame rates and transfer
+costs depend on the browser and device.</p>
+</details>
+<h3 id="bound-queued-gpu-work">Bound queued GPU work</h3>
+<p>A GPU fence marks the end of a frame’s commands. Once it signals, the
+GPU has finished that work. By default the CPU can start the next frame
+while the GPU finishes the latest one.</p>
+<p>Setting <code>[Direct3d9] directUnfinishedFrames</code> to <code>0</code> makes the CPU wait for
+the newest fence. That reduces overlap and can lower throughput.</p>
+<details>
+<summary>When the worker waits and retires a fence</summary>
+<p>Direct presentation <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/State.inc#L17-L27">inserts a fence</a> before flushing WebGL commands.
+After the browser has a chance to show the frame, <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/draw/FrameGate.h">FrameGate</a> checks
+the fences. With the default <code>directUnfinishedFrames=1</code>, only the newest
+frame can remain unfinished.</p>
+<p>The worker yields between checks and gives up after one second. If the
+newest fence has already signaled, the gate deletes it immediately and
+saves a check on the following frame.</p>
+<p>The <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/platform/wasm/webgl/library_swg_webgl_views.js">JavaScript bindings</a> reuse released fence IDs. <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/app/number-gl-objects.py">Separate numbering for each object type</a>
+keeps frequent fence creation from expanding every graphics object table.</p>
+<p><a href="pacing.html">Frame pacing, worker suspension and refresh scheduling</a></p>
+</details>
+<h2 id="verify-the-renderer">Verify the renderer</h2>
+<h3 id="run-checks-without-a-browser">Run checks without a browser</h3>
+<p>From the repository root, use Node.js 24 or newer, Bash and a C++17
+compiler. The visibility script calls <code>g++</code>.</p>
+<div class="snippet"><pre><code class="language-sh">node --test test/native-webgl-handoff.test.js
+bash native/graphics/webgl/tests/classic_vertex_test.sh
+bash native/platform/sdk-replacements/visibility/tests/run.sh
+</code></pre></div>
+<details>
+<summary>What the three checks cover</summary>
+<ul>
+<li><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/test/native-webgl-handoff.test.js">Display tests</a> simulate layout changes and a switch to copy delivery.
+The C++ cases check fence retirement and gamma restoration. They skip
+if neither <code>g++</code> nor <code>clang++</code> is installed.</li>
+<li><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/graphics/webgl/tests/classic_vertex_test.cpp">Vertex tests</a> exercise assembly, HLSL, include reuse and error handling.
+The script checks generated GLSL with <code>glslangValidator</code> when available.</li>
+<li><a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/platform/sdk-replacements/visibility/tests/run.sh">Visibility tests</a> check hidden geometry against rays. They also
+introduce deliberate culling mistakes to verify that the tests fail.</li>
+</ul>
+<p>At revision <code>802b6326</code>, a <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/native/platform/sdk-replacements/visibility/tests/gaps.cpp#L57-L70">visibility test run</a> rejected the test object
+in 31,008 of 60,000 synthetic scenes. Sampled rays found no visible point
+among the rejected bounds. An actual scene can still expose a visibility bug.</p>
+</details>
+<details>
+<summary>Recount the shader pairs after editing the list</summary>
+<div class="snippet"><pre><code class="language-sh">awk -F'"' '/^[{]/ { ++pairs; v[$2]=1; p[$4]=1 }
+  END { print pairs, length(v), length(p) }' native/graphics/webgl/draw/AheadPairs.inc
+</code></pre></div>
+<p>The three counts are candidate pairs, distinct vertex programs and
+distinct pixel programs, respectively.</p>
+</details>
+<h3 id="compare-delivery-paths-in-a-running-client">Compare delivery paths in a running client</h3>
+<ol>
+<li><a href="game-files.html">Build and start Classic</a> with your own game files. In the browser
+console, look for <code>SWG present: direct</code> or <code>SWG present: copy</code>.
+A later warning can report a switch to copying.</li>
+<li>Open <code>/native/?present=direct</code> and <code>/native/?present=copy</code> in separate
+runs, logging out between them. The query overrides <code>[Direct3d9] directPresent</code>.
+Direct delivery still needs browser support.</li>
+<li>Keep the scene, resolution, zoom and graphics options fixed. Resize
+the window horizontally. Check that buttons near both edges respond
+where they appear, then repeat with a non-default gamma setting.</li>
+</ol>
+<p>If the picture stalls, run this twice in the page console a few seconds apart.</p>
+<div class="snippet"><pre><code class="language-js">globalThis.__swgScreenSnapshot?.()
+</code></pre></div>
+<p>Compare samples only when their <code>id</code> matches. A rising <code>failed</code> count
+points to display errors.</p>
+<details>
+<summary>How to read the display counters</summary>
+<p>In direct mode, the <a href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/public/native/boot.mjs#L1208-L1247">screen snapshot</a> reports a worker counter that
+the page samples periodically. Copy mode counts successful paints and
+accumulates page work in <code>displayMs</code>. The counters cannot tell you how long the GPU took or how
+many frames reached the monitor.</p>
+</details></div></article><nav class="see" aria-label="Related articles"><span class="overline">Related</span><a href="shaders.html">Shader translator <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav><nav class="ends" aria-label="Read in order"><a href="streaming.html"><span>Previous</span><strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12H4m6-6-6 6 6 6"/></svg>Asset streaming</strong></a><a href="pacing.html"><span>Next</span><strong>Frame pacing<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></strong></a></nav><div class="small-source"><a class="eyebrow source" href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/docs/performance/rendering.md"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Source</a></div></main>
+      <aside class="side summary"><nav aria-label="On this page"><div class="overline">On this page</div><ol><li><a href="#follow-a-frame">Follow a frame</a></li><li><a href="#translate-and-reuse-shaders">Translate and reuse shaders</a></li><li><a href="#move-geometry-and-textures">Move geometry and textures</a></li><li><a href="#present-the-frame">Present the frame</a></li><li><a href="#verify-the-renderer">Verify the renderer</a></li></ol><a class="src-link" href="https://github.com/Cekis/swg-web-client/blob/e78bf2415042b8195a337f8bbb2a03ee92445f1f/docs/performance/rendering.md"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> Read the source</a></nav></aside></div><footer class="end"><a href="index.html"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke-dasharray="11 2.2" transform="rotate(-7 12 12)"/><ellipse cx="12" cy="12" rx="12.1" ry="3.7" transform="rotate(-34 12 12)"/><path d="M12 1 13.8 9 18 12 13.8 13.6 12 23 10.2 13.6 6 12 10.2 9Z" fill="currentColor" stroke-width=".6"/></svg> Classic Field Guide</a>
+  <div><a href="https://github.com/Cekis/swg-web-client/tree/e78bf2415042b8195a337f8bbb2a03ee92445f1f">Source e78bf241</a> <a href="assets/newsreader-OFL.txt">Newsreader</a> <a href="assets/ibmplexsans-OFL.txt">IBM Plex</a></div></footer><dialog id="nav" aria-label="Contents"><header><strong>Contents</strong><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><nav aria-label="Chapters" class="chapters"><details class="group"><summary><span class="nr">01</span> Start playing <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="start.html">Classic</a></li><li><a href="build.html">Build Classic</a></li><li><a href="play.html">Player guide</a></li><li><a href="game-files.html">Launch diagnostics</a></li><li><a href="support.html">Support and limits</a></li></ul></details><details class="group" open><summary><span class="nr">02</span> Inside the port <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="inside.html">Inside the port</a></li><li><a href="comparison.html">Desktop and web</a></li><li><a href="runtime.html">Runtime</a></li><li><a href="input.html">Input and camera</a></li><li><a href="world.html">World streaming</a></li><li><a href="streaming.html">Asset streaming</a></li><li><a href="rendering.html" aria-current="page">Rendering</a></li><li><a href="pacing.html">Frame pacing</a></li><li><a href="network.html">Network and audio</a></li><li><a href="measurements.html">Frame timings</a></li></ul></details><details class="group"><summary><span class="nr">03</span> Engine reference <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="decisions.html">Design decisions</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Browser modules</a></li><li><a href="gateway.html">Gateway API</a></li><li><a href="isolation.html">Data and privacy</a></li><li><a href="shaders.html">Shader translator</a></li><li><a href="inventory.html">Source inventory</a></li></ul></details><details class="group"><summary><span class="nr">04</span> Contribute <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="tools.html">Command line</a></li><li><a href="tests.html">Tests and benchmarks</a></li><li><a href="style.html">Style guide</a></li></ul></details></nav></dialog>
+  <dialog id="find" aria-label="Find a page"><header><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.9"/><path d="m15.5 15.5 5.4 5.4"/></svg><input type="search" id="query" aria-label="Search this guide" placeholder="Find a setting, a command or a chapter" autocomplete="off" autofocus><button class="glyph" aria-label="Close" data-dismiss><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></header><div id="matches" role="status"></div><div id="results"></div></dialog>
+  <dialog id="zoom" aria-label="Enlarged illustration"><button class="glyph" aria-label="Close" data-dismiss><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button><div id="detail"></div></dialog>
+</body>
+</html>
