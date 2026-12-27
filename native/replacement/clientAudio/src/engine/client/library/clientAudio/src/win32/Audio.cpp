@@ -1743,9 +1743,12 @@ CrcString const *AudioNamespace::cacheSound(TemporaryCrcString const &path, Samp
 			(needToCacheSample &&
 			(iterSampleCache->second.m_sampleRawData == NULL)))
 		{
-			AbstractFile *file = TreeFile::open(path.getString(), AbstractFile::PriorityData, true);
+			// A sound that isn't kept in memory only has to exist: opening a packed file reads and unpacks all of it
 
-			if (file != NULL)
+			bool const onlyCount = !needToCacheSample && ConfigClientAudio::getCountSoundsWithoutReading();
+			AbstractFile *file = onlyCount ? NULL : TreeFile::open(path.getString(), AbstractFile::PriorityData, true);
+
+			if ((file != NULL) || (onlyCount && TreeFile::exists(path.getString())))
 			{
 				++s_cacheMissCount;
 
