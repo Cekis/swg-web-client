@@ -25,7 +25,7 @@ A single expensive template can stall the progress display. The preload loop che
 
 The [desktop transition](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGame/src/shared/network/GameNetwork.cpp#L480-L497) closes the old ground scene first. The Web Client enables [`[ClientGame] loadingScreenFirst`](../../native/source/engine/client/library/clientGame/src/shared/network/GameNetwork.cpp#L694-L707) by default. The [preview](../../native/source/game/client/library/swgClientUserInterface/src/shared/core/SwgCuiManager.cpp#L185-L222) moves the destination page to the front unless the page is unavailable, a loading screen is already visible or the interface is changing modes.
 
-The [game loop](../../native/app/build-app.sh#L85-L92) runs on a worker. The page can still receive input during a preload step.
+The [game loop](../../native/app/build-app.sh#L112) runs on a worker. The page can still receive input during a preload step.
 
 [`GroundScene::postload`](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L1524-L1540) loads the snapshot unless the scene disables it. [`preloadWorldSnapshot`](../../native/source/engine/client/library/clientGame/src/shared/core/ConfigClientGame.cpp#L1113-L1116) defaults to on for a memory limit of 375 MiB or more.
 
@@ -33,7 +33,7 @@ The [template loop](../../native/source/engine/client/library/clientGame/src/sha
 
 The [scene update](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L2220-L2246) also advances the [space preloader](../../native/source/engine/client/library/clientGame/src/shared/core/SpacePreloadedAssetManager.cpp#L295-L320) in space scenes and the [file cache](../../native/source/engine/shared/library/sharedUtility/src/shared/CachedFileManager.cpp#L183-L202) when files are queued. The space preloader gets its own `loadingSliceMs` interval. The file cache uses a separate one-second loop. Neither shares the snapshot timer.
 
-The [readiness checks](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L1982-L2002) precede each [camera step](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L2455-L2479). With deferred textures enabled, [`picturesAreThere`](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L2358-L2373) allows another draw after the turn and can wait for [recently visible or nearby textures](../../native/graphics/webgl/draw/Demand.inc#L493-L498). The five-second threshold applies only to this final check.
+The [readiness checks](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L1982-L2002) precede each [camera step](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L2455-L2479). With deferred textures enabled, [`picturesAreThere`](../../native/source/engine/client/library/clientGame/src/shared/scene/GroundScene.cpp#L2358-L2373) allows another draw after the turn and can wait for [recently visible or nearby textures](../../native/graphics/webgl/draw/Demand.inc#L501-L505). The five-second threshold applies only to this final check.
 
 Three other options are off by default.
 
@@ -150,9 +150,9 @@ To identify the triangle under the pointer, the game first rules out regions of 
 <details>
 <summary>Collision mesh traversal</summary>
 
-The [desktop collision code](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L525-L573) already divides some meshes into buckets. For larger buckets, the Web Client builds [bounding boxes on first use](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L584-L620) for [groups of 16 blocks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L76-L82), each block holding up to 16 faces. Missing a full group eliminates 256 faces.
+The [desktop collision code](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L525-L573) already divides some meshes into buckets. For larger buckets, the Web Client builds [bounding boxes on first use](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L600-L637) for [groups of 16 blocks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L96-L97), each block holding up to 16 faces. Missing a full group eliminates 256 faces.
 
-[Buckets with 32 faces or fewer](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L643-L677) use direct triangle tests. For larger buckets, a box can rule out a hit, but the surviving triangles still determine what the ray struck. [`meshPickingBlocks`](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L770-L779) defaults to on.
+[Buckets with 32 faces or fewer](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L666-L691) use direct triangle tests. For larger buckets, a box can rule out a hit, but the surviving triangles still determine what the ray struck. [`meshPickingBlocks`](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSetTemplate.cpp#L793-L794) defaults to on.
 
 </details>
 

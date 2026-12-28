@@ -86,7 +86,7 @@ If the gateway forgets your folder, check `game-folders.json`. Its saved path ta
 
 ### Credentials
 
-For ordinary startup, the gateway holds one pending sign-in in memory. **The game can collect it once within five minutes.** A collection attempt clears it, even after expiry. A new sign-in replaces it. Only `#sign-in` appears in the URL. The [browser](../public/native/boot.mjs#L873-L883) excludes the temporary file from profile saves.
+For ordinary startup, the gateway holds one pending sign-in in memory. **The game can collect it once within five minutes.** A collection attempt clears it, even after expiry. A new sign-in replaces it. Only `#sign-in` appears in the URL. The [browser](../native/platform/wasm/userfs/library_swg_userfs.js#L498-L507) excludes the temporary file from profile saves.
 
 ![The folder path and layouts stay local. The game can collect a pending sign-in from the gateway once within five minutes. Check which login and game servers receive sign-in and game traffic over UDP.](assets/local-and-server.svg)
 

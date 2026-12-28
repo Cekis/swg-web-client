@@ -42,7 +42,7 @@ This check matters when two abilities share a cooldown. If the first command fai
 
 ### Character layouts
 
-For a given browser profile and gateway address, the Web Client [groups saved files by installation path](../../lib/native-app.js#L886-L913). Changing the login server keeps those files available. Moving the installation selects a different set of files.
+For a given browser profile and gateway address, the Web Client [groups saved files by installation path](../../lib/native-app.js#L968-L975). Changing the login server keeps those files available. Moving the installation selects a different set of files.
 
 The [layout path](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L197-L215) is `profiles/<login>/<galaxy>/<character ID>.uis`. Check all three identifiers before you [import a backup](../PLAYING.md#profile-backup-and-import).
 
@@ -50,7 +50,7 @@ The [layout path](../../native/source/engine/client/library/clientUserInterface/
 
 - **Chat tabs.** The game reads [layout versions 0003 through 0006](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L643-L675). [Versions 0003 through 0005](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L371-L425) use older channel IDs, so the game discards their chat tab settings.
 - **Window positions.** If the saved dimensions differ from the current render resolution, the [layout reader](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L328-L366) ignores saved sizes and positions. Set the resolution before rearranging windows.
-- **Toolbar and pet bar.** The [browser saves these positions separately](../../public/native/boot.mjs#L784-L799). When the game starts at a previously used resolution, it can restore the bars while keeping the latest shortcuts and chat settings.
+- **Toolbar and pet bar.** The [browser saves these positions separately](../../public/native/boot.mjs#L1140-L1158). When the game starts at a previously used resolution, it can restore the bars while keeping the latest shortcuts and chat settings.
 
 ### Save intervals
 
@@ -58,7 +58,7 @@ Log out before closing the tab. A browser can discard the page before the game f
 
 The [game’s autosave loop](../../native/source/engine/client/library/clientUserInterface/src/shared/core/CuiSettings.cpp#L935-L955) checks for changed settings during play. It saves when autosave is enabled and the configured interval has elapsed.
 
-The browser also [requests a checkpoint](../../native/platform/wasm/win32/js/library_swg_win32.js#L773-L809) once a minute, when the tab becomes hidden and before asking you to confirm that you want to leave. In the [standard build](../../native/build-web.sh#L56-L86), the [link list](../../native/app/build-app.sh#L36-L42) omits the [checkpoint handler](../../native/app/src/SaveCheckpoint.cpp#L49-L93). The [request returns zero](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32User.cpp#L4746-L4754). The timer cannot force the game to save unsaved changes. Files the game has already written can still reach browser storage.
+The browser also [requests a checkpoint](../../native/platform/wasm/win32/js/library_swg_win32.js#L773-L809) once a minute, when the tab becomes hidden and before asking you to confirm that you want to leave. In the [standard build](../../native/build-web.sh#L56-L86), the [link list](../../native/app/build-app.sh#L59-L65) omits the [checkpoint handler](../../native/app/src/SaveCheckpoint.cpp#L49-L93). The [request returns zero](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Win32User.cpp#L4746-L4754). The timer cannot force the game to save unsaved changes. Files the game has already written can still reach browser storage.
 
 ---
 

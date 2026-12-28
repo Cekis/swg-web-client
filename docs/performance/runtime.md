@@ -17,8 +17,8 @@ The [archive reader](asset-streaming.md) and [network code](network-and-audio.md
 <details>
 <summary><strong>Entry points</strong></summary>
 
-1. The [gateway](../../lib/native-app.js#L268-L280) sends cross-origin isolation headers. The [startup checks](../../public/native/boot.mjs#L1784-L1801) require `crossOriginIsolated` and probe for shared 64-bit WebAssembly memory when the gateway advertises Memory64.
-2. With `-sINVOKE_RUN=0`, the page can instantiate `SwgClient.mjs` without starting the game. Once the profile and archives are ready, it calls [`Module.callMain(launchArgs)`](../../public/native/boot.mjs#L2157-L2182) and handles any rejection without waiting for the game to exit.
+1. The [gateway](../../lib/native-app.js#L283-L297) sends cross-origin isolation headers. The [startup checks](../../public/native/boot.mjs#L2039-L2056) require `crossOriginIsolated` and probe for shared 64-bit WebAssembly memory when the gateway advertises Memory64.
+2. With `-sINVOKE_RUN=0`, the page can instantiate `SwgClient.mjs` without starting the game. Once the profile and archives are ready, it calls [`Module.callMain(launchArgs)`](../../public/native/boot.mjs#L2451-L2459) and handles any rejection without waiting for the game to exit.
 3. On the worker, [`main`](../../native/app/src/WinMainStartup.cpp) quotes arguments using Windows command-line rules. [`WinMain`](../../native/patches/game/client/application/SwgClient/src/win32/WinMain.cpp#L134-L145) sets the memory budget. [`ClientMain`](../../native/patches/game/client/application/SwgClient/src/win32/ClientMain.cpp#L405-L430) installs the game systems and enters [`Game::run`](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1082-L1095).
 
 The linker flag `-sOFFSCREENCANVASES_TO_PTHREAD=#draw` transfers the drawing surface to the worker. The page handles [input and focus](../../native/platform/wasm/win32/js/library_swg_win32.js#L5-L12), visibility changes, fullscreen requests and startup errors.
@@ -44,9 +44,9 @@ During `swg_frame_yield`, the worker’s event loop runs while the WebAssembly s
 - [`swg_win32_js_attach`](../../native/platform/wasm/win32/js/library_swg_win32.js#L459-L466) is a synchronous proxy call. A busy page can delay the worker here.
 - [`swg_frame_yield`](../../native/platform/wasm/frame/FrameYield.cpp#L8-L24) calls an asynchronous JavaScript import. Its promise suspends C++ while the worker processes events.
 
-The [production link](../../native/app/build-app.sh#L43-L51) enables JavaScript Promise Integration (JSPI) with `-sJSPI=1`. The renderer builds with [`SWG_DIRECT_PRESENT`](../../native/graphics/webgl/build.sh#L12-L16). The [presentation bridge](../../native/graphics/webgl/draw/PresentBridge.inc#L196-L215) calls `swg_frame_yield`, which invokes the [`swg_frame_js_yield` import](../../native/platform/wasm/frame/library_swg_frame.js#L213-L222), declared `__async: true`. On a visible page, the worker normally receives a `requestAnimationFrame` callback and resumes C++ in a separate task. The callback cannot establish when the frame reached the display.
+The [production link](../../native/app/build-app.sh#L68-L72) enables JavaScript Promise Integration (JSPI) with `-sJSPI=1`. The renderer builds with [`SWG_DIRECT_PRESENT`](../../native/graphics/webgl/build.sh#L12-L16). The [presentation bridge](../../native/graphics/webgl/draw/PresentBridge.inc#L203-L217) calls `swg_frame_yield`, which invokes the [`swg_frame_js_yield` import](../../native/platform/wasm/frame/library_swg_frame.js#L213-L222), declared `__async: true`. On a visible page, the worker normally receives a `requestAnimationFrame` callback and resumes C++ in a separate task. The callback cannot establish when the frame reached the display.
 
-Without JSPI, [startup shims](../../native/platform/wasm/frame/swg_frame_pre.js) let the module load and mark suspension as unavailable. The renderer uses [pixel readback](../../native/graphics/webgl/draw/PresentBridge.inc#L214-L246) to fill a shared buffer for the page to paint. This fallback still requires shared Memory64.
+Without JSPI, [startup shims](../../native/platform/wasm/frame/swg_frame_pre.js) let the module load and mark suspension as unavailable. The renderer uses [pixel readback](../../native/graphics/webgl/draw/PresentBridge.inc#L218-L255) to fill a shared buffer for the page to paint. This fallback still requires shared Memory64.
 
 </details>
 
@@ -98,7 +98,7 @@ On a device reporting 8 GiB, the default target is 6 GiB. When tracked allocatio
 <details>
 <summary><strong>Worker pool, stack sizes and memory limits</strong></summary>
 
-By default, the [production link](../../native/app/build-app.sh#L85-L94) prepares 23 workers and permits the pool to grow. The game thread and each default pthread get a 1 MiB stack. Emscripten disallows blocking waits on the browser’s main thread.
+By default, the [production link](../../native/app/build-app.sh#L109-L112) prepares 23 workers and permits the pool to grow. The game thread and each default pthread get a 1 MiB stack. Emscripten disallows blocking waits on the browser’s main thread.
 
 | Setting | Build flags |
 | --- | --- |

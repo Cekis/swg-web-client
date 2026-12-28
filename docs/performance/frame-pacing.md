@@ -111,9 +111,9 @@ The GPU may still be drawing. By default, the renderer permits **one unfinished 
 
 The Windows [graphics layer](../../native/source/engine/client/library/clientGraphics/src/win32/Graphics.cpp#L1092-L1096) delegates presentation to the graphics API. The Direct3D renderer [disables tearing by default](../../native/source/engine/client/application/Direct3d9/src/win32/ConfigDirect3d9.cpp#L65-L70). The [browser bridge](../../native/platform/wasm/frame/library_swg_frame.js#L1-L23) approximates that behavior by waiting for a refresh.
 
-The [Emscripten build](../../native/app/build-app.sh#L43-L48) enables JavaScript Promise Integration (JSPI), [runs the game on a pthread](../../native/app/build-app.sh#L89-L91) and transfers `#draw` to that worker. The [presentation code](../../native/graphics/webgl/draw/PresentBridge.inc#L38-L105) positions `#draw` above `#canvas`, which retains input and focus.
+The [Emscripten build](../../native/app/build-app.sh#L68-L72) enables JavaScript Promise Integration (JSPI), [runs the game on a pthread](../../native/app/build-app.sh#L112-L114) and transfers `#draw` to that worker. The [presentation code](../../native/graphics/webgl/draw/PresentBridge.inc#L48-L88) positions `#draw` above `#canvas`, which retains input and focus.
 
-The [renderer](../../native/graphics/webgl/draw/State.inc#L327-L356) inserts a GPU fence after the draw commands, flushes them and [yields through JSPI](../../native/platform/wasm/frame/FrameYield.cpp#L16-L22). The WebAssembly stack stays suspended in place. The [worker callback](../../native/platform/wasm/frame/library_swg_frame.js#L45-L83) requests the next refresh and schedules C++ to resume once the callback returns.
+The [renderer](../../native/graphics/webgl/draw/State.inc#L338-L368) inserts a GPU fence after the draw commands, flushes them and [yields through JSPI](../../native/platform/wasm/frame/FrameYield.cpp#L16-L22). The WebAssembly stack stays suspended in place. The [worker callback](../../native/platform/wasm/frame/library_swg_frame.js#L45-L83) requests the next refresh and schedules C++ to resume once the callback returns.
 
 By default the [fence check](../../native/graphics/webgl/draw/FrameGate.h#L12-L39) waits for the frame immediately preceding the latest submission. The worker yields between checks so the browser can update the fence status. It stops polling after about one second if the GPU never signals completion.
 
@@ -128,7 +128,7 @@ Copying skips the direct refresh wait but requires synchronization with the GPU.
 <details>
 <summary><strong>Fallback conditions and transfer size</strong></summary>
 
-If [JSPI is unavailable](../../native/platform/wasm/frame/swg_frame_pre.js), the worker cannot suspend and the renderer uses [pixel readback](../../native/graphics/webgl/draw/PresentBridge.inc#L185-L245). The same fallback applies if the worker lacks refresh callbacks or the browser cannot display its canvas. At four bytes per RGBA8 pixel, the [page painter](../../native/graphics/webgl/draw/PresentBridge.inc#L124-L160) receives `3840 × 2160 × 4 = 33,177,600` bytes per 4K frame.
+If [JSPI is unavailable](../../native/platform/wasm/frame/swg_frame_pre.js), the worker cannot suspend and the renderer uses [pixel readback](../../native/graphics/webgl/draw/PresentBridge.inc#L203-L255). The same fallback applies if the worker lacks refresh callbacks or the browser cannot display its canvas. At four bytes per RGBA8 pixel, the [page painter](../../native/graphics/webgl/draw/PresentBridge.inc#L127-L164) receives `3840 × 2160 × 4 = 33,177,600` bytes per 4K frame.
 
 If suspension fails, the renderer switches to copying immediately for the rest of the session. The same switch occurs if three consecutive waits end with the canvas visible and **no refresh since startup**. Once a refresh has arrived, later stalls use the watchdog described below.
 
@@ -141,7 +141,7 @@ To compare paths, change only the presentation preference. Keep the limit on unf
 <details>
 <summary><strong>Presentation settings and defaults</strong></summary>
 
-The [renderer](../../native/graphics/webgl/draw/State.inc#L302-L310) reads these keys from `[Direct3d9]`.
+The [renderer](../../native/graphics/webgl/draw/State.inc#L312-L322) reads these keys from `[Direct3d9]`.
 
 | Key | Default | Effect of changing it |
 | --- | ---: | --- |

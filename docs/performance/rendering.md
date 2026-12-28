@@ -23,7 +23,7 @@ The renderer translates material passes, buffer bindings and indexed draws into 
 
 The [graphics loader](../../native/source/engine/client/library/clientGraphics/src/win32/Graphics.cpp#L248-L291) selects the renderer. The [WebGL implementation](../../native/graphics/webgl/draw/Api.inc) checks that the API table occupies 119 pointer-sized slots. Some optional slots are empty, including the generic instanced draw entry. Repeated meshes use a separate path.
 
-[Device setup](../../native/graphics/webgl/draw/State.inc#L253-L313) requires at least 16 fragment texture units and 13 vertex attributes. It requests depth and stencil buffers and preserves the drawing buffer for screenshots and other readbacks. User clip planes are unavailable.
+[Device setup](../../native/graphics/webgl/draw/State.inc#L264-L325) requires at least 16 fragment texture units and 13 vertex attributes. It requests depth and stencil buffers and preserves the drawing buffer for screenshots and other readbacks. User clip planes are unavailable.
 
 [Web Client build script](../../native/build-web.sh) · [Renderer and shader translator](../../native/graphics/webgl/build.sh) · [WebGL 2 and canvas transfer](../../native/app/build-app.sh)
 
@@ -31,7 +31,7 @@ The [graphics loader](../../native/source/engine/client/library/clientGraphics/s
 
 ### Wireframe mode
 
-In wireframe mode, a square panel shows a diagonal where the [quad renderer](../../native/graphics/webgl/draw/Buffers.inc#L517-L523) splits it into two triangles.
+In wireframe mode, a square panel shows a diagonal where the [quad renderer](../../native/graphics/webgl/draw/Buffers.inc#L525-L541) splits it into two triangles.
 
 WebGL 2 has no polygon line mode. The renderer [draws triangle edges as lines](../../native/graphics/webgl/draw/Wireframe.inc#L1-L56) and skips triangles with repeated indices, including strip connectors. Lines retain the depth test but have no front or back face, so back edges can appear.
 
@@ -82,7 +82,7 @@ The [primitive sorter](../../native/source/engine/client/library/clientGraphics/
 
 | Geometry | Conditions and limits |
 | --- | --- |
-| Terrain | [Static batches](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientTerrainStaticBatches.inc) use nine vertices per tile by default and target 4,096 tiles per page. The 7,281-tile limit keeps the page at 65,529 vertices, below the reserved 16-bit index. The renderer can [update only the changed range](../../native/graphics/webgl/draw/Buffers.inc#L114-L146). |
+| Terrain | [Static batches](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientTerrainStaticBatches.inc) use nine vertices per tile by default and target 4,096 tiles per page. The 7,281-tile limit keeps the page at 65,529 vertices, below the reserved 16-bit index. The renderer can [update only the changed range](../../native/graphics/webgl/draw/Buffers.inc#L143-L152). |
 | Particles | `[ClientParticle] mergeNeighbours` is on by default. [Adjacent emitters](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L973-L1001) must share a single non-heat pass, shader, lights and fade. The [emitter](../../native/source/engine/client/library/clientParticle/src/shared/ParticleEmitter.cpp#L392-L437) combines quads in order, up to 5,000 particles per run. |
 | Repeated meshes | With `[ClientGraphics] mergeObjects` enabled, the [sorter](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L855-L890) finds adjacent, unfaded copies of the same mesh and pass. The [instanced draw path](../../native/graphics/webgl/draw/Instances.inc) splits the run when lighting changes and sends [up to 113 transforms](../../native/graphics/webgl/translator/SwgProgram.h#L24-L30) per call. |
 
@@ -137,7 +137,7 @@ The renderer uses this subtraction only when the view matrix agrees with the cam
 
 The vertex code adjusts pixel centers and converts clip depth with `z = 2z − w`. Rendering into a texture flips the vertical axis, so the renderer also reverses which winding counts as front-facing.
 
-[Camera transforms](../../native/graphics/webgl/draw/State.inc#L83-L115) · [Face culling](../../native/graphics/webgl/draw/State.inc#L127-L137)
+[Camera transforms](../../native/graphics/webgl/draw/State.inc#L94-L126) · [Face culling](../../native/graphics/webgl/draw/State.inc#L143-L148)
 
 </details>
 
@@ -189,8 +189,8 @@ Two consecutive draws can use the same texture without binding it twice. The des
 
 - **Lights.** The [desktop sorter](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1130-L1145) rebuilds the active light list for each call. The Web Client [compares light masks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1438-L1459) and reuses the list for objects under the same lights. [`skipEqualLights`](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L241-L258) is on by default. The comparison resets at each phase boundary.
 - **Bindings.** Like the [desktop state cache](../../native/source/engine/client/application/Direct3d9/src/win32/Direct3d9_StateCache.cpp), the [WebGL state cache](../../native/graphics/webgl/draw/GlState.h) tracks bindings, the viewport, masks and other state. It skips duplicate changes and queries WebGL only for unknown values. Context loss invalidates the cache.
-- **Targets.** [Framebuffer attachments](../../native/graphics/webgl/draw/State.inc#L164-L185) normally stay in place until the selected cube face, mip level or size changes.
-- **Programs.** A [1,024-slot table](../../native/graphics/webgl/program/SwgProgram.cpp#L33-L55) checks the full program ID. On a collision the renderer searches a linked list. For a changed uniform array it skips matching registers at both ends and uploads the remaining span in one call.
+- **Targets.** [Framebuffer attachments](../../native/graphics/webgl/draw/State.inc#L171-L200) normally stay in place until the selected cube face, mip level or size changes.
+- **Programs.** A [1,024-slot table](../../native/graphics/webgl/program/SwgProgram.cpp#L36-L58) checks the full program ID. On a collision the renderer searches a linked list. For a changed uniform array it skips matching registers at both ends and uploads the remaining span in one call.
 - **Errors.** [Setup checks](../../native/graphics/webgl/draw/Common.h#L59-L96) remain strict. During rendering, `[Direct3d9] lazyGlChecks` is on by default and skips queries after individual groups of calls. Direct presentation favors checks when the GPU has caught up. An error can restore detailed checks.
 
 </details>
@@ -212,7 +212,7 @@ The desktop renderer appends vertices to shared storage and discards its content
 
 When the browser accepts a view of the whole heap, the [WebAssembly bindings](../../native/platform/wasm/webgl/library_swg_webgl_views.js) pass that view with a byte offset and length. Otherwise they create a smaller view. Reusing the view saves a JavaScript allocation. The upload still transfers the bytes to the GPU.
 
-The [indexed draw path](../../native/graphics/webgl/draw/Buffers.inc#L456-L516) can cache the lowest and highest index until the next upload. If those bounds cannot establish that the draw is valid, it scans the requested subset.
+The [indexed draw path](../../native/graphics/webgl/draw/Buffers.inc#L464-L524) can cache the lowest and highest index until the next upload. If those bounds cannot establish that the draw is valid, it scans the requested subset.
 
 WebGL reserves `0xffff` for primitive restart in a 16-bit draw. If the game uses that value as a vertex index or supplies a negative base, the renderer rebuilds the draw with 32-bit indices.
 
@@ -243,7 +243,7 @@ Eligible textures reach the GPU as compressed blocks when the browser supports t
 <details>
 <summary>Compression, color channels and floating-point formats</summary>
 
-[Texture creation](../../native/graphics/webgl/draw/Textures.inc#L64-L106) selects the storage format.
+[Texture creation](../../native/graphics/webgl/draw/Textures.inc#L68-L100) selects the storage format.
 
 | Input | Upload path |
 | --- | --- |
@@ -287,7 +287,7 @@ The canvas uses one sample per pixel. Where the [saved antialiasing setting](../
 
 The [gamma pass](../../native/graphics/webgl/draw/Gamma.inc) saves the original image. The [restore step](../../native/graphics/webgl/draw/Gamma.inc#L148-L169) reuses a successful framebuffer check until a resize or context reset and retries failed checks. Each corrected frame still requires its own restore.
 
-[Presentation sequence](../../native/graphics/webgl/draw/State.inc#L327-L356)
+[Presentation sequence](../../native/graphics/webgl/draw/State.inc#L338-L368)
 
 </details>
 
@@ -304,11 +304,11 @@ The page keeps one canvas for pointer input and transfers another to the game wo
 <details>
 <summary>Canvas alignment, skipped copies and transfer cost</summary>
 
-At [startup](../../public/native/boot.mjs#L203-L210) the page keeps `#canvas` for pointer events and transfers `#draw` to the worker. If the worker can suspend and the page can display `#draw`, the [display bridge](../../native/graphics/webgl/draw/PresentBridge.inc#L38-L104) positions it over `#canvas`.
+At [startup](../../public/native/boot.mjs#L203-L210) the page keeps `#canvas` for pointer events and transfers `#draw` to the worker. If the worker can suspend and the page can display `#draw`, the [display bridge](../../native/graphics/webgl/draw/PresentBridge.inc#L48-L88) positions it over `#canvas`.
 
 Resizing the window can shift a letterboxed image without changing its dimensions. To keep the picture aligned with pointer input, the bridge watches both the input canvas and its parent. It reads the position and size together, then updates only the CSS values that changed.
 
-On the [copy path](../../native/graphics/webgl/draw/PresentBridge.inc#L200-L251), a shared flag protects the pending image. If the [page painter](../../native/graphics/webgl/draw/PresentBridge.inc#L124-L161) still needs that image, the worker skips the next copy. After a paint failure the next transfer uses a fresh buffer and reads the current frame.
+On the [copy path](../../native/graphics/webgl/draw/PresentBridge.inc#L218-L255), a shared flag protects the pending image. If the [page painter](../../native/graphics/webgl/draw/PresentBridge.inc#L127-L164) still needs that image, the worker skips the next copy. After a paint failure the next transfer uses a fresh buffer and reads the current frame.
 
 | One full RGBA8 readback | Amount |
 | --- | ---: |
@@ -348,7 +348,7 @@ If the page reports that the game has stopped, restart and sign in again. A disc
 <details>
 <summary>Context loss and restart advice</summary>
 
-The [renderer discards device state](../../native/graphics/webgl/draw/State.inc#L44-L61) and sends a [loss notification](../../native/graphics/webgl/draw/PresentBridge.inc#L114-L124). The page [stops the session](../../public/native/boot.mjs#L2183-L2191) and [records the time](../../public/native/boot.mjs#L1351-L1367) so it can offer more specific advice if the context fails again within five minutes.
+The [renderer discards device state](../../native/graphics/webgl/draw/State.inc#L44-L61) and sends a [loss notification](../../native/graphics/webgl/draw/PresentBridge.inc#L122-L126). The page [stops the session](../../public/native/boot.mjs#L2180-L2196) and [records the time](../../public/native/boot.mjs#L1515-L1520) so it can offer more specific advice if the context fails again within five minutes.
 
 </details>
 
@@ -404,7 +404,7 @@ Compare samples only if their `id` values match. A rising `failed` count indicat
 <details>
 <summary>Display counters</summary>
 
-In direct mode, the [screen snapshot](../../public/native/boot.mjs#L1208-L1247) reports a worker counter that the page samples periodically. In copy mode, it counts successful paints and accumulates the page’s painting time in `displayMs`.
+In direct mode, the [screen snapshot](../../public/native/boot.mjs#L1401-L1445) reports a worker counter that the page samples periodically. In copy mode, it counts successful paints and accumulates the page’s painting time in `displayMs`.
 
 Neither counter measures GPU time or confirms how many frames reached the monitor.
 
