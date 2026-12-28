@@ -113,9 +113,9 @@ The Windows [graphics layer](../../native/source/engine/client/library/clientGra
 
 The [Emscripten build](../../native/app/build-app.sh#L68-L72) enables JavaScript Promise Integration (JSPI), [runs the game on a pthread](../../native/app/build-app.sh#L112-L114) and transfers `#draw` to that worker. The [presentation code](../../native/graphics/webgl/draw/PresentBridge.inc#L48-L88) positions `#draw` above `#canvas`, which retains input and focus.
 
-The [renderer](../../native/graphics/webgl/draw/State.inc#L338-L368) inserts a GPU fence after the draw commands, flushes them and [yields through JSPI](../../native/platform/wasm/frame/FrameYield.cpp#L16-L22). The WebAssembly stack stays suspended in place. The [worker callback](../../native/platform/wasm/frame/library_swg_frame.js#L45-L83) requests the next refresh and schedules C++ to resume once the callback returns.
+The [renderer](../../native/graphics/webgl/draw/State.inc#L371-L401) inserts a GPU fence after the draw commands, flushes them and [yields through JSPI](../../native/platform/wasm/frame/FrameYield.cpp#L16-L22). The WebAssembly stack stays suspended in place. The [worker callback](../../native/platform/wasm/frame/library_swg_frame.js#L45-L83) requests the next refresh and schedules C++ to resume once the callback returns.
 
-By default the [fence check](../../native/graphics/webgl/draw/FrameGate.h#L12-L39) waits for the frame immediately preceding the latest submission. The worker yields between checks so the browser can update the fence status. It stops polling after about one second if the GPU never signals completion.
+By default the [fence check](../../native/graphics/webgl/draw/FrameGate.h#L12-L40) waits for the frame immediately preceding the latest submission. The worker yields between checks so the browser can update the fence status. It stops polling after about one second if the GPU never signals completion.
 
 </details>
 
@@ -141,7 +141,7 @@ To compare paths, change only the presentation preference. Keep the limit on unf
 <details>
 <summary><strong>Presentation settings and defaults</strong></summary>
 
-The [renderer](../../native/graphics/webgl/draw/State.inc#L312-L322) reads these keys from `[Direct3d9]`.
+The [renderer](../../native/graphics/webgl/draw/State.inc#L337-L352) reads these keys from `[Direct3d9]`.
 
 | Key | Default | Effect of changing it |
 | --- | ---: | --- |
@@ -149,6 +149,7 @@ The [renderer](../../native/graphics/webgl/draw/State.inc#L312-L322) reads these
 | `directUnfinishedFrames` | `1` | `0` waits for the latest fence, reducing overlap between CPU and GPU work |
 | `quietFrameWait` | `0` | `1` uses [asynchronous atomic waits](../../native/platform/wasm/frame/library_swg_frame.js#L223-L256) where available to reduce timer and message traffic |
 | `hiddenPause` | `1` | `0` keeps requesting draws while hidden or unfocused, subject to browser throttling |
+| `sharedIdleGpu` | `1` | In MULTI, `0` checks the GPU on every suspended update while keeping `hiddenPause` in effect |
 
 </details>
 
@@ -165,7 +166,7 @@ The [page handler](../../native/platform/wasm/frame/library_swg_frame.js#L169-L2
 
 During a [background wait](../../native/platform/wasm/frame/library_swg_frame.js#L109-L150), the worker drops its refresh subscription and keeps an interruptible update clock capped at about 60 Hz. Returning to the game wakes that wait. The next foreground wait requests a fresh refresh. The one-second watchdog still covers a stalled display.
 
-[Pending uploads](../../native/graphics/webgl/draw/HiddenPause.inc) still reach the GPU. Direct mode checks fences. Copy mode synchronizes by reading one pixel. The game requests [page and network work](../../native/platform/wasm/frame/FrameYield.cpp#L33-L46) about every 250 ms. A build without the frame bridge or a failed direct suspension falls back to normal drawing.
+[Pending uploads](../../native/graphics/webgl/draw/HiddenPause.inc) still reach the GPU. Direct mode checks fences. Copy mode synchronizes by reading one pixel. In MULTI, a suspended client can skip further checks once its work completes. The client still services updates, waits for outstanding fences and checks again when it submits more work. Set `sharedIdleGpu=0` under `[Direct3d9]` to compare the two behaviors without enabling background draws. The game requests [page and network work](../../native/platform/wasm/frame/FrameYield.cpp#L33-L46) about every 250 ms. A build without the frame bridge or a failed direct suspension falls back to normal drawing.
 
 </details>
 

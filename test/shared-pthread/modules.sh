@@ -13,7 +13,7 @@ native=$here/site/native
 (cd "$base" && sha256sum --check "$test/headers.sha256")
 (cd "$test" && sha256sum --check commands.sha256)
 mkdir -p "$out" "$native"
-cp "$here"/{shared-pthread.html,scale-pthread.html,start.mjs,proof.mjs,frame.mjs} "$test/"
+cp "$here"/{shared-pthread.html,scale-pthread.html,start.mjs,idle.mjs,proof.mjs,frame.mjs} "$test/"
 printf 'export const fixture=true;\n' > "$test/fixture-origin.mjs"
 cp "$here/frame.html" "$native/index.html"
 cp "$here/observe-owner.mjs" "$native/native-shared-gl.mjs"

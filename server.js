@@ -1070,7 +1070,7 @@ if (isMain) {
   });
   server.listen(webPort, '127.0.0.1', () => {
     console.log('SWG Web Client   http://127.0.0.1:%d/', webPort);
-    if (native?.sharedGpu) console.log('Classic clients http://127.0.0.1:%d/native/multi.html', webPort);
+    if (native?.sharedGpu) console.log('Multiple clients http://127.0.0.1:%d/native/multi.html', webPort);
     else if (native) console.log('Native client   http://127.0.0.1:%d/native/', webPort);
     if (target.host) console.log('LoginServer      %s:%d   (UDP)', target.host, target.port);
     if (target.gamePort) console.log('ConnectionServer %s:%d   (UDP)', target.host, target.gamePort);

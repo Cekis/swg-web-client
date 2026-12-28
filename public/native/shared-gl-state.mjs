@@ -80,7 +80,7 @@ export function createGlState(gl, {
   const defaultVertexArray = gl.createVertexArray()
   if (!defaultVertexArray) throw new Error('Cannot allocate a client vertex array')
   const owner = {}
-  let disposed = false
+  let disposed = false, relinked = false
   let vao = defaultVertexArray, program = null, renderbuffer = null
   let read = defaultFramebuffer, draw = defaultFramebuffer, unit = 0
   const values = initial(gl, width, height)
@@ -245,6 +245,10 @@ export function createGlState(gl, {
     restoreBuffers(c.full)
     restoreAttributes(c.full)
     restoreTextures(c.full)
+    // A failed re-link can keep the old executable live until the next
+    // switch. It cannot be rebound after a sibling takes the context.
+    if (relinked && program && !gl.getProgramParameter(program, gl.LINK_STATUS)) program = null
+    relinked = false
     gl.useProgram(program)
     for (const [cap, enabled] of caps) enabled ? gl.enable(cap) : gl.disable(cap)
     for (const method in values) gl[method](...values[method])
@@ -264,7 +268,8 @@ export function createGlState(gl, {
     switch (method) {
       case 'enable': case 'disable': caps.set(a, method === 'enable'); break
       case 'pixelStorei': stores.set(a, b); break
-      case 'useProgram': program = a; break
+      case 'linkProgram': if (a === program) relinked = true; break
+      case 'useProgram': program = a; relinked = false; break
       case 'bindRenderbuffer': renderbuffer = b; break
       case 'bindFramebuffer':
         if (a !== gl.DRAW_FRAMEBUFFER) read = b ?? defaultFramebuffer
@@ -480,7 +485,11 @@ export function createGlState(gl, {
   function dispose() {
     if (disposed) return
     disposed = true
-    if (c.current === owner) c.current = null
+    if (c.current === owner) {
+      // deleteProgram defers physical deletion while the program is bound.
+      if (program && !gl.isContextLost()) gl.useProgram(null)
+      c.current = null
+    }
     gl.deleteVertexArray(defaultVertexArray)
     for (const data of [buffers, indexed, arrays, frames, attributes, textures, samplers,
       bufferRefs, textureRefs, dirtyPointers, dirtyAttachments]) data.clear()

@@ -88,6 +88,10 @@ export function createSharedGl(gl, options = {}) {
   const pool = createPool(gl, options);
   const sessions = new Set();
   const unitLimit = gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS);
+  const attributeLimit = gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
+  const uniformLimit = gl.getParameter(gl.MAX_UNIFORM_BUFFER_BINDINGS);
+  const uniformAlignment = gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT);
+  const feedbackLimit = gl.getParameter(gl.MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS);
   const texTargets = new Set([gl.TEXTURE_2D, gl.TEXTURE_CUBE_MAP, gl.TEXTURE_3D, gl.TEXTURE_2D_ARRAY]);
   const binding = new Map([[gl.TEXTURE_2D,gl.TEXTURE_BINDING_2D], [gl.ARRAY_BUFFER,gl.ARRAY_BUFFER_BINDING],
     [gl.ELEMENT_ARRAY_BUFFER,gl.ELEMENT_ARRAY_BUFFER_BINDING], [gl.COPY_READ_BUFFER,gl.COPY_READ_BUFFER_BINDING],
@@ -114,16 +118,20 @@ export function createSharedGl(gl, options = {}) {
     const width = () => Math.max(1, canvas.width);
     const height = () => Math.max(1, canvas.height);
     yieldContext();
-    let s = surface(gl, width(), height());
-    let state;
+    const errors = new Set();
+    let s, state;
     try {
+      s = surface(gl, width(), height());
       state = createGlState(gl, { defaultFramebuffer:s.frame, width:s.width, height:s.height });
     } catch (error) {
       freeSurface(gl, s);
+      // The failed session has no owner left to drain allocation errors.
+      if (!gl.isContextLost()) drain();
       throw error;
     }
+    const linked = new WeakSet();
     const objects = new Map(), handles = new Map(), reverse = new Map();
-    const errors = new Set(), pixelStore = new Map();
+    const pixelStore = new Map();
     const names = new WeakMap(), wrappers = new WeakMap();
     const tracker = createUploadTracker(gl, {onReady, mayWitness:pool.mayWitness});
     let gone = false, planet = '', mark = null, frames = 0, draws = 0, copies = 0;
@@ -151,7 +159,13 @@ export function createSharedGl(gl, options = {}) {
       if (s.width === w && s.height === h) return;
       yieldContext();
       const old = s;
-      s = surface(gl, w, h);
+      try {
+        s = surface(gl, w, h);
+      } catch (error) {
+        // yieldContext left no active owner. Keep this error with the caller.
+        if (!gl.isContextLost()) drain();
+        throw error;
+      }
       state.replaceFramebuffer(old.frame, s.frame);
       freeSurface(gl, old);
       activate();
@@ -337,6 +351,23 @@ export function createSharedGl(gl, options = {}) {
           ((method === 'bindBufferRange' || method === 'bindBufferBase') &&
             target !== gl.UNIFORM_BUFFER && target !== gl.TRANSFORM_FEEDBACK_BUFFER))
         return reject(method, gl.INVALID_ENUM);
+      // Mirror the GLuint value passed to WebGL. Distinct JS keys that
+      // alias the same physical slot would overwrite it twice on restore.
+      if (method === 'bindSampler' || method.startsWith('vertexAttrib') ||
+          method === 'enableVertexAttribArray' || method === 'disableVertexAttribArray') {
+        args[0] = target >>> 0;
+        if (args[0] >= (method === 'bindSampler' ? unitLimit : attributeLimit))
+          return reject(method, gl.INVALID_VALUE);
+      } else if (method === 'bindBufferBase' || method === 'bindBufferRange') {
+        args[1] = args[1] >>> 0;
+        if (args[1] >= (target === gl.UNIFORM_BUFFER ? uniformLimit : feedbackLimit))
+          return reject(method, gl.INVALID_VALUE);
+      }
+      if ((method === 'bindBufferRange' && args[2] != null &&
+           (args[3] < 0 || args[4] <= 0 || (target === gl.UNIFORM_BUFFER ?
+            args[3] % uniformAlignment : (args[3] % 4 || args[4] % 4)))) ||
+          ((method === 'scissor' || method === 'viewport') && ((args[2] | 0) < 0 || (args[3] | 0) < 0)))
+        return reject(method, gl.INVALID_VALUE);
       if ((renderAttachment.has(method) || method === 'framebufferRenderbuffer') &&
           (target === gl.READ_FRAMEBUFFER ? state.defaultRead : state.defaultDraw))
         return reject(method, gl.INVALID_OPERATION);
@@ -363,6 +394,13 @@ export function createSharedGl(gl, options = {}) {
           if (item.eligible || item.lease) detach(item);
         }
         args[index] = item.value;
+      }
+      // A failed bind leaves the previous physical program active. Replaying
+      // it at a client switch would leave a sibling's program in use instead.
+      // Classic already asks for LINK_STATUS, so normal use needs no readback.
+      if (method === 'useProgram' && args[0] && !linked.has(args[0])) {
+        if (!gl.getProgramParameter(args[0], gl.LINK_STATUS)) return reject(method, gl.INVALID_OPERATION);
+        linked.add(args[0]);
       }
       if (method === 'bindFramebuffer' && args[1] == null) args[1] = s.frame;
       if (method === 'bindVertexArray' && args[0] == null) args[0] = state.defaultVertexArray;
@@ -397,6 +435,8 @@ export function createSharedGl(gl, options = {}) {
           upload.eligible = tracker.tracking(upload.handle);
         }
       }
+      if (method === 'linkProgram') linked.delete(args[0]);
+      if (method === 'getProgramParameter' && args[1] === gl.LINK_STATUS && value) linked.add(args[0]);
       if (method === 'getUniformLocation') return create('UniformLocation', value);
       if (method.startsWith('draw') && method !== 'drawBuffers') ++draws;
       state.record(method, args);
@@ -449,7 +489,10 @@ export function createSharedGl(gl, options = {}) {
       if (gone) return;
       gone = true;
       sessions.delete(session);
+      // Preserve a live sibling's pending errors before raw cleanup. Any
+      // remaining driver errors belong to the departing session.
       if (current === owner) current = null;
+      else current?.drain();
       tracker.dispose();
       for (const item of handles.values()) {
         if (item.lease) item.lease.release();
@@ -458,6 +501,7 @@ export function createSharedGl(gl, options = {}) {
       for (const [value, kind] of objects) gl['delete' + kind](value);
       state.dispose();
       freeSurface(gl, s);
+      if (!gl.isContextLost()) drain();
       objects.clear(); handles.clear(); reverse.clear(); methods.clear();
     }
     const session = Object.freeze({context, present, dispose,

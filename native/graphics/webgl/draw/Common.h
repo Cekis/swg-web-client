@@ -66,9 +66,7 @@ namespace Web {
  bool cardFull=false,cardNew=false; // Room.inc: storage was refused once; new storage since the last answer. Then ask more often
  void (*cardAsked)(bool full)=nullptr; // Demand.inc wants to know when storage was refused, and until when all was well
  // The question on behalf of all calls so far.
- void glCheckFrame(char const *op){
-  g.sinceCheck=0;
-  GLenum error=glGetError();
+ void glReportFrame(char const *op,GLenum error){
   if(error&&cardAsked){ // refused storage isn't a mistake of a call: Demand.inc makes room. The uploads into it fail too, and may be told first.
    GLenum other=0;bool full=false;
    for(int i=0;i<8&&error;++i){if(error==GL_OUT_OF_MEMORY)full=true;else if(!other)other=error;error=glGetError();}
@@ -84,6 +82,10 @@ namespace Web {
   if(!g.strictGL){g.strictGL=true;++g.strictTrips;std::fprintf(stderr,"SWG WebGL: error 0x%x before %s; every call group is checked again\n",unsigned(error),op);}
   char buf[24];snprintf(buf,sizeof(buf),"GL 0x%04x",error);fail(op,buf);
   for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+ }
+ void glCheckFrame(char const *op){
+  g.sinceCheck=0;
+  glReportFrame(op,glGetError());
  }
  // After a shown picture. idle: the card has finished everything, so the answer comes at once.
  void glCheckShown(bool idle){

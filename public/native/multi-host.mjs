@@ -165,9 +165,10 @@ export function startHost(createSharedGl) {
   const $ = id => document.getElementById(id);
   const slots = [];
   let current, next = 1, pending, exiting = false;
+  const title = document.title;
   const idle = 'Open a client to get started';
   const labels = {
-    loading:'Opening', attached:'Renderer ready', presented:'Connected', detached:'Session ended',
+    loading:'Opening', attached:'Renderer ready', presented:'Running', detached:'Session ended',
     failed:'Renderer error', lost:'Graphics device lost', invalid:'Client unavailable'
   };
   const problem = {
@@ -288,7 +289,7 @@ export function startHost(createSharedGl) {
     const summary = has ? current.title + ' · ' + status(current) + ' · ' + pool.count + ' linked · Temporary profile' : idle;
     if ($('state').textContent !== summary) $('state').textContent = summary;
     $('restart').hidden = !has || blocked || (!current.alert && current.state !== 'detached');
-    document.title = has ? current.title + ' · Classic sessions' : 'Classic sessions';
+    document.title = has ? current.title + ' · ' + title : title;
     scheduleMeter();
   }
   function focusGame() {

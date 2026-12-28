@@ -37,6 +37,7 @@ class FrameDouble extends NodeDouble {
 }
 function run() {
   const document=new NodeDouble(),win=new EventTarget();
+  document.title=html.match(/<title>([^<]+)<\/title>/)[1];
   const timers=new Set();
   win.setInterval=(fn,ms)=>{assert.equal(ms,1000); timers.add(fn); return fn;};
   win.clearInterval=fn=>timers.delete(fn);
@@ -124,8 +125,10 @@ test('loss, selective restart, retired client and keyboard switch',()=>{
 });
 
 test('temporary profiles, native exit and focus recovery without sending input to another game', async()=>{
-  const {open,node,handles,click,win}=run();
+  const {open,node,handles,click,win,doc}=run();
+  assert.equal(doc.title,'SWG Web Client · Multiple sessions');
   const a=open(), b=open();
+  assert.equal(doc.title,'Client 2 · SWG Web Client · Multiple sessions');
   const key=code=>{
     const event=new Event('keydown',{cancelable:true});
     Object.assign(event,{altKey:true,shiftKey:true,code});

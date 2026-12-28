@@ -54,9 +54,9 @@ The regular build [transfers the drawing canvas](../../native/app/build-app.sh#L
 
 Each queue holds **512 commands**, with space for **4,096 floats** and **1,024 integers** for uniforms. A shader change must stay behind earlier draws that still use the previous program.
 
-A call that returns a result or borrows an upload buffer [waits for the page](../../native/graphics/webgl/draw/SharedGlCommands.h#L51-L85). The page executes pending commands first, then the requested call. The worker can reuse its buffer when the call returns. The GPU may still be processing the submitted draws.
+A call that returns a result or borrows an upload buffer [waits for the page](../../native/graphics/webgl/draw/SharedGlCommands.h#L62-L99). The page executes pending commands first, then the requested call. The worker can reuse its buffer when the call returns. The GPU may still be processing the submitted draws.
 
-At [presentation](../../native/graphics/webgl/draw/SharedPresent.inc#L15-L35), the [host](../../public/native/shared-gl.mjs#L427-L446) copies the selected render target to the shared canvas and draws that canvas into the client’s output. The worker can then yield for the next refresh.
+At [presentation](../../native/graphics/webgl/draw/SharedPresent.inc#L15-L35), the [host](../../public/native/shared-gl.mjs#L467-L486) copies the selected render target to the shared canvas and draws that canvas into the client’s output. The worker can then yield for the next refresh.
 
 ## Thread diagnostics
 

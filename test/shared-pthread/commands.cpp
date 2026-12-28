@@ -5,6 +5,7 @@
 #include "SharedGlCommands.h"
 #include "SharedScene.h"
 #include "PresentBridge.inc"
+#include "idle.inc"
 
 #if !defined(__wasm64__) || !defined(__EMSCRIPTEN_PTHREADS__) || !SWG_SHARED_GPU
 #error This proof requires the shared wasm64 pthread implementation
@@ -37,21 +38,30 @@ GLuint shader(GLenum kind, char const *source) {
 }
 
 bool capture(int stage) {
- GLubyte rgba[4] = {};
- glReadPixels(side/2,side/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+ // Sample the vector stripe and the original texture in one synchronous read.
+ constexpr int x = 7, width = side/2 - x + 1;
+ GLubyte row[width * 4] = {};
+ glReadPixels(x,side/2,width,1,GL_RGBA,GL_UNSIGNED_BYTE,row);
  if (glGetError() != GL_NO_ERROR || !SwgScreen::send(side, side)) return false;
  SwgSharedCommands::sync([&] {
-  EM_ASM({ Module['proofDrawn']($0,$1,$2,$3,$4); },
-    stage, int(rgba[0]), int(rgba[1]), int(rgba[2]), int(rgba[3]));
+  GLubyte const *rgba = row + sizeof(row) - 4;
+  EM_ASM({ Module['proofDrawn']($0,$1,$2,$3,$4,$5,$6,$7,$8); },
+    stage, int(rgba[0]), int(rgba[1]), int(rgba[2]), int(rgba[3]),
+    int(row[0]), int(row[1]), int(row[2]), int(row[3]));
  });
  return true;
 }
 
-int nextCommand() {
+int nextCommand(GLuint scratch,int allowed) {
  // A small sleep is legal only on the client pthread. The page thread never waits.
  for (int tries=0; tries<3000; ++tries) {
   int command=0;
   SwgSharedCommands::sync([&] { command=EM_ASM_INT({ return Module['proofNext']() | 0; }); });
+  if (command==4) {
+   if (!Web::sampleIdle(scratch,allowed)) return -2;
+   SwgSharedCommands::sync([] { EM_ASM({ Module['proofIdleDone'](); }); });
+   continue;
+  }
   if (command==3) {
    // For a non-mandatory scene frame, HiddenPause.inc consults exactly this
    // visibility word. Deliver the decision even when there will be no draw.
@@ -120,11 +130,20 @@ int main() {
  GLuint const vs=shader(GL_VERTEX_SHADER,
   "#version 300 es\nlayout(location=0) in vec2 pos;\n"
   "void main(){gl_Position=vec4(pos,0.,1.);}");
- GLuint const fs=shader(GL_FRAGMENT_SHADER, id ?
-  "#version 300 es\nprecision highp float;\nuniform sampler2D imageColor;out vec4 frag;\n"
-  "void main(){vec4 t=texelFetch(imageColor,ivec2(gl_FragCoord.xy),0);frag=vec4(t.gbr,1.);}" :
-  "#version 300 es\nprecision highp float;\nuniform sampler2D imageColor;out vec4 frag;\n"
-  "void main(){vec4 t=texelFetch(imageColor,ivec2(gl_FragCoord.xy),0);frag=vec4(t.rgb,1.);}");
+ GLuint const fs=shader(GL_FRAGMENT_SHADER,
+  "#version 300 es\nprecision highp float; precision highp int;\n"
+  "uniform sampler2D imageColor; uniform bool rotateColor; out vec4 frag;\n"
+  "uniform vec3 red[2]; uniform vec4 green[2]; uniform ivec4 blue[2];\n"
+  "void main(){\n"
+  " if(gl_FragCoord.x<16.){\n"
+  "  float r=dot(red[0]+2.*red[1],vec3(1.,2.,4.));\n"
+  "  float g=dot(green[0]+2.*green[1],vec4(1.,2.,3.,4.));\n"
+  "  ivec4 v=blue[0]+2*blue[1];\n"
+  "  frag=vec4(r,g,float(v.x+2*v.y+3*v.z+4*v.w),255.)/255.;\n"
+  " }else{\n"
+  "  vec4 t=texelFetch(imageColor,ivec2(gl_FragCoord.xy),0);\n"
+  "  frag=vec4(rotateColor?t.gbr:t.rgb,1.);\n"
+  " }\n}");
  if (!vs || !fs) return 1;
  GLuint const program=glCreateProgram();
  glAttachShader(program,vs); glAttachShader(program,fs);
@@ -138,8 +157,14 @@ int main() {
  glDeleteShader(vs); glDeleteShader(fs);
  glUseProgram(program);
  GLint const sampler=glGetUniformLocation(program,"imageColor");
- if (sampler<0) return fail("sampler location");
+ GLint const rotate=glGetUniformLocation(program,"rotateColor");
+ GLint const red=glGetUniformLocation(program,"red[0]");
+ GLint const green=glGetUniformLocation(program,"green[0]");
+ GLint const blue=glGetUniformLocation(program,"blue[0]");
+ if (sampler<0 || rotate<0) return fail("texture uniform location");
+ if (red<0 || green<0 || blue<0) return fail("vector uniform locations");
  glUniform1i(sampler,0);
+ glUniform1i(rotate,id);
 
  GLfloat const triangle[]={-1,-1,3,-1,-1,3};
  for (int i=0;i<repeated;++i) memcpy(vertices+6*i,triangle,sizeof(triangle));
@@ -192,9 +217,26 @@ int main() {
   // preserve each session's VAO, sampler, program and texture across swaps.
   glClearColor(0,0,1,1);
   glClear(GL_COLOR_BUFFER_BIT);
+  // Change every channel each frame. The caller overwrites both source rows
+  // before the draw drains the queue, so borrowing a worker pointer fails.
+  int const token = 8*stage + 32*id;
+  GLfloat r[] = {token+0.5f,-1.25f,4, 2,5,7.5f};
+  GLfloat g[] = {-0.5f,token*0.5f+0.25f,-2,1, 3,4,5,10};
+  GLint b[] = {-token,1,-3,4, 10,-8,9,16};
+  auto const &batch = SwgSharedCommands::Detail::batch();
+  unsigned const before = batch.count;
+  glUniform3fv(red,2,r);
+  glUniform4fv(green,2,g);
+  glUniform4iv(blue,2,b);
+  if (batch.count!=before+3 || batch.floats.used!=14 || batch.integers.used!=8)
+   return fail("vector batch was not queued intact");
+  for (volatile GLfloat &v:r) v=0;
+  for (volatile GLfloat &v:g) v=0;
+  for (volatile GLint &v:b) v=0;
   glDrawArrays(GL_TRIANGLES,0,3);
   if (!capture(stage++)) return fail("draw or present");
-  int const cmd=nextCommand();
+  int const cmd=nextCommand(unmarked,id);
+  if (cmd==-2) return fail("hidden-frame service, order or framebuffer");
   if (cmd==2) break;
   if (cmd!=1) return fail("worker command timeout");
  }

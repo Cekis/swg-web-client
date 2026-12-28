@@ -212,7 +212,29 @@ async function run() {
   await draw(next,'original geometry outside write survives owner disposal',{first:3});
   stillVisible(c);
   checkpoint('A2 and C share only the texture',pixels.byteLength);
+  // A2 is still current. A sampler2D accepts uniform1i, never uniform1f.
+  // Confirm the driver error once, then leave a second one pending at close.
+  result.phase = 'active A2 program disposal';
+  const g = next.g, sampler = g.getUniformLocation(next.program, 'tableColor');
+  require(sampler && g.getParameter(g.CURRENT_PROGRAM) === next.program, 'A2 program not active');
+  const physical = gl.getParameter(gl.CURRENT_PROGRAM);
+  require(physical && gl.isProgram(physical), 'missing physical A2 program');
+  assertGl(g, result.phase);
+  g.uniform1f(sampler, 0);
+  const controlError = g.getError();
+  require(controlError === g.INVALID_OPERATION, 'sampler type mismatch did not raise INVALID_OPERATION');
+  assertGl(g, 'A2 control error consumed');
+  g.uniform1f(sampler, 0);
   retire(next);
+  // A sibling activation would itself unbind the old program. Observe the
+  // physical binding first, without consuming the next client's error.
+  const unboundBeforeSwitch = gl.getParameter(gl.CURRENT_PROGRAM) === null;
+  const siblingError = c.g.getError();
+  const restored = c.g.getParameter(c.g.CURRENT_PROGRAM) === c.program;
+  const released = !gl.isProgram(physical);
+  result.programDisposal = {controlError, unboundBeforeSwitch, siblingError, restored, released};
+  require(unboundBeforeSwitch && siblingError === gl.NO_ERROR && restored && released,
+    'A2 disposal failed ' + JSON.stringify(result.programDisposal));
   await draw(c,'last remaining planet');
   checkpoint('one planet',0,2);
   retire(c);

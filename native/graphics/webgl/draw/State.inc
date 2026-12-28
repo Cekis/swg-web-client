@@ -15,13 +15,32 @@ void bindTarget(Tex*,CubeFace,int);
 #include "Multisample.inc"
 namespace Web {
 #ifdef SWG_TRANSFER_PRESENT
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+static bool sharedIdleGpu=false,idleConfirmed=false,idleDirect=false,validProbe=false;
+#endif
 struct GateOps {
  typedef GLsync Mark;
  static Mark mark(){return glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);}
  // Answered by the browser from what it noted in the event loop; no trip to the graphics process.
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+ static bool done(Mark m){
+  SwgSharedCommands::Maintenance probe;
+  GLint v=0;glGetSynciv(m,GL_SYNC_STATUS,1,nullptr,&v);
+  // Keep normal gate semantics on a missing answer, but never grant idle.
+  if(v!=GL_SIGNALED&&v!=GL_UNSIGNALED)validProbe=false;
+  return v!=GL_UNSIGNALED;
+ }
+ static void drop(Mark m){if(m){SwgSharedCommands::Maintenance probe;glDeleteSync(m);}}
+ static bool nap(){
+  if(swg_frame_nap())return true;
+  validProbe=false;
+  return false;
+ }
+#else
  static bool done(Mark m){GLint v=GL_SIGNALED;glGetSynciv(m,GL_SYNC_STATUS,1,nullptr,&v);return v!=GL_UNSIGNALED;}
  static void drop(Mark m){if(m)glDeleteSync(m);}
  static bool nap(){return swg_frame_nap()!=0;}
+#endif
  static double now(){return emscripten_get_now();}
 };
 static FrameGate<GateOps> gate;
@@ -43,6 +62,9 @@ void registration(Gl_api::CallbackFunction *p,Gl_api::CallbackFunction f,bool ad
 }
 static bool pendingLost=false,pendingRestored=false;
 static void contextLost(){
+#if defined(SWG_TRANSFER_PRESENT) && defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+ resetHiddenCheckpoint();
+#endif
  g.lost=true;g.scene=false;g.shader=nullptr;clearBuffers();g.target=nullptr;
  Primary::release(true);Gamma::release(true);forgetResources();GlState::forget();Layouts::forget();dropPoses(true);callbacks(g.lostList);
 #ifdef SWG_TRANSFER_PRESENT
@@ -205,6 +227,9 @@ bool copyFromTarget(){
  return glCheck("copy target");
 }
 void resize(int w,int h){
+#if defined(SWG_TRANSFER_PRESENT) && defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+ resetHiddenCheckpoint();
+#endif
  if(g.target||g.lock||w<=0||h<=0||w>16384||h>16384){fail("resize","busy or invalid size");return;}
  int actualW=0,actualH=0;
  emscripten_webgl_get_drawing_buffer_size(g.handle,&actualW,&actualH);
@@ -319,11 +344,19 @@ bool install(Gl_install*p){
  SwgLive::at("quietFrameWait", SwgScreen::quiet);
  hiddenPause=ConfigFile::getKeyBool("Direct3d9","hiddenPause",true);
  SwgLive::at("hiddenPause", hiddenPause);
+#if defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+ resetHiddenCheckpoint();
+ sharedIdleGpu=ConfigFile::getKeyBool("Direct3d9","sharedIdleGpu",true);
+ SwgLive::at("sharedIdleGpu",sharedIdleGpu);
+#endif
 #endif
  if(!p->skipInitialClearViewport)clear(true,0xff000000,true,1,true,0);
  return true;
 }
 void begin(){
+#if defined(SWG_TRANSFER_PRESENT) && defined(SWG_SHARED_GPU) && SWG_SHARED_GPU
+ resetHiddenCheckpoint();
+#endif
  contextEvents();
  if(!g.handle||g.scene||g.lost){fail("begin scene","invalid state");return;}
  Primary::begin();

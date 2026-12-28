@@ -23,7 +23,7 @@ The renderer translates material passes, buffer bindings and indexed draws into 
 
 The [graphics loader](../../native/source/engine/client/library/clientGraphics/src/win32/Graphics.cpp#L248-L291) selects the renderer. The [WebGL implementation](../../native/graphics/webgl/draw/Api.inc) checks that the API table occupies 119 pointer-sized slots. Some optional slots are empty, including the generic instanced draw entry. Repeated meshes use a separate path.
 
-[Device setup](../../native/graphics/webgl/draw/State.inc#L264-L325) requires at least 16 fragment texture units and 13 vertex attributes. It requests depth and stencil buffers and preserves the drawing buffer for screenshots and other readbacks. User clip planes are unavailable.
+[Device setup](../../native/graphics/webgl/draw/State.inc#L289-L355) requires at least 16 fragment texture units and 13 vertex attributes. It requests depth and stencil buffers and preserves the drawing buffer for screenshots and other readbacks. User clip planes are unavailable.
 
 [Web Client build script](../../native/build-web.sh) · [Renderer and shader translator](../../native/graphics/webgl/build.sh) · [WebGL 2 and canvas transfer](../../native/app/build-app.sh)
 
@@ -137,7 +137,7 @@ The renderer uses this subtraction only when the view matrix agrees with the cam
 
 The vertex code adjusts pixel centers and converts clip depth with `z = 2z − w`. Rendering into a texture flips the vertical axis, so the renderer also reverses which winding counts as front-facing.
 
-[Camera transforms](../../native/graphics/webgl/draw/State.inc#L94-L126) · [Face culling](../../native/graphics/webgl/draw/State.inc#L143-L148)
+[Camera transforms](../../native/graphics/webgl/draw/State.inc#L116-L148) · [Face culling](../../native/graphics/webgl/draw/State.inc#L165-L170)
 
 </details>
 
@@ -189,9 +189,9 @@ Two consecutive draws can use the same texture without binding it twice. The des
 
 - **Lights.** The [desktop sorter](https://github.com/SWG-Source/client-tools/blob/ea41440e357b7f17531f77ddbf3d87c43703de73/src/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1130-L1145) rebuilds the active light list for each call. The Web Client [compares light masks](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L1438-L1459) and reuses the list for objects under the same lights. [`skipEqualLights`](../../native/source/engine/client/library/clientGraphics/src/shared/ShaderPrimitiveSorter.cpp#L241-L258) is on by default. The comparison resets at each phase boundary.
 - **Bindings.** Like the [desktop state cache](../../native/source/engine/client/application/Direct3d9/src/win32/Direct3d9_StateCache.cpp), the [WebGL state cache](../../native/graphics/webgl/draw/GlState.h) tracks bindings, the viewport, masks and other state. It skips duplicate changes and queries WebGL only for unknown values. Context loss invalidates the cache.
-- **Targets.** [Framebuffer attachments](../../native/graphics/webgl/draw/State.inc#L171-L200) normally stay in place until the selected cube face, mip level or size changes.
+- **Targets.** [Framebuffer attachments](../../native/graphics/webgl/draw/State.inc#L193-L222) normally stay in place until the selected cube face, mip level or size changes.
 - **Programs.** A [1,024-slot table](../../native/graphics/webgl/program/SwgProgram.cpp#L36-L58) checks the full program ID. On a collision the renderer searches a linked list. For a changed uniform array it skips matching registers at both ends and uploads the remaining span in one call.
-- **Errors.** [Setup checks](../../native/graphics/webgl/draw/Common.h#L59-L96) remain strict. During rendering, `[Direct3d9] lazyGlChecks` is on by default and skips queries after individual groups of calls. Direct presentation favors checks when the GPU has caught up. An error can restore detailed checks.
+- **Errors.** [Setup checks](../../native/graphics/webgl/draw/Common.h#L59-L98) remain strict. During rendering, `[Direct3d9] lazyGlChecks` is on by default and skips queries after individual groups of calls. Direct presentation favors checks when the GPU has caught up. An error can restore detailed checks.
 
 </details>
 
@@ -289,7 +289,7 @@ The canvas uses one sample per pixel. Where the [saved antialiasing setting](../
 
 The [gamma pass](../../native/graphics/webgl/draw/Gamma.inc) saves the original image. The [restore step](../../native/graphics/webgl/draw/Gamma.inc#L148-L169) reuses a successful framebuffer check until a resize or context reset and retries failed checks. Each corrected frame still requires its own restore.
 
-[Presentation sequence](../../native/graphics/webgl/draw/State.inc#L338-L368)
+[Presentation sequence](../../native/graphics/webgl/draw/State.inc#L371-L401)
 
 </details>
 
@@ -331,7 +331,7 @@ Direct presentation allows one unfinished frame by default. Setting `[Direct3d9]
 <details>
 <summary>Fence checks and resource reuse</summary>
 
-Direct presentation [inserts a fence](../../native/graphics/webgl/draw/State.inc#L17-L27) before flushing WebGL commands. After the browser can display the frame, [FrameGate](../../native/graphics/webgl/draw/FrameGate.h) checks the fences. With `directUnfinishedFrames=1` the worker normally waits only for the older of the two most recent frames.
+Direct presentation [inserts a fence](../../native/graphics/webgl/draw/State.inc#L17-L46) before flushing WebGL commands. After the browser can display the frame, [FrameGate](../../native/graphics/webgl/draw/FrameGate.h) checks the fences. With `directUnfinishedFrames=1` the worker normally waits only for the older of the two most recent frames.
 
 The worker yields between checks and stops waiting after about one second. If the newest fence has already signaled, the worker deletes it too, saving a check on the next frame.
 
@@ -350,7 +350,7 @@ If the page reports that the game has stopped, restart and sign in again. A disc
 <details>
 <summary>Context loss and restart advice</summary>
 
-The [renderer discards device state](../../native/graphics/webgl/draw/State.inc#L44-L61) and sends a [loss notification](../../native/graphics/webgl/draw/PresentBridge.inc#L122-L126). The page [stops the session](../../public/native/boot.mjs#L2180-L2196) and [records the time](../../public/native/boot.mjs#L1515-L1520) so it can offer more specific advice if the context fails again within five minutes.
+The [renderer discards device state](../../native/graphics/webgl/draw/State.inc#L63-L83) and sends a [loss notification](../../native/graphics/webgl/draw/PresentBridge.inc#L122-L126). The page [stops the session](../../public/native/boot.mjs#L2180-L2196) and [records the time](../../public/native/boot.mjs#L1515-L1520) so it can offer more specific advice if the context fails again within five minutes.
 
 </details>
 

@@ -201,6 +201,7 @@ static void forgetBlank(Tex&t){for(size_t i=0;i<blanks.size();i++)if(blanks[i]==
 static void settle(Tex&t){
  Later*l=t.later;if(!l)return;
  if(!finish(t,nullptr,true)||l->cut){fail("texture","its file can't be read again");return;}
+ drop(*l); // A full-size texture may still have a pending lower-resolution replacement.
  Tex*full=l->full;t.id=full->id;t.card=full->card;full->id=0;full->card=0; // the count moves along
  for(int i=0;i<6;i++){memcpy(t.first[i],full->first[i],4);t.representative[i]=full->representative[i];}
  t.order=l->order;leave(t);t.later=nullptr;forgetBlank(t);unlist(t,*l);delete full;delete l->tiny;swg_texture_source_delete(l->source);delete l;
@@ -442,7 +443,7 @@ static bool grow(bool const entering){ // true: something went to the card
   Later&l=*wishes[i]->later;if(!busy(l)||whole(*wishes[i]))continue;
   int const is=swg_texture_source_ask(l.source,1);
   if(!is)++asked;
-  if(is<0&&++l.tries>=3){l.given=true;l.again=frame;++counts.failed;fail("texture","its file can't be read again");}
+  if(is<0&&++l.tries>=3){if(l.next)drop(l);l.given=true;l.again=frame;++counts.failed;fail("texture","its file can't be read again");}
  }
  for(size_t i=0;i<wishes.size()&&!close;i++)close=wishes[i]->later->metres<=nearMetres&&wishes[i]->later->seen+2>=frame;
  double const left=swg_texture_source_time(0),longest=entering?60.:left>3.?3.:left<1.?1.:left;

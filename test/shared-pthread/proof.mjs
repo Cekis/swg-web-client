@@ -1,3 +1,4 @@
+import {measureIdle} from './idle.mjs';
 // Request one frame from every real worker on each turn. The dedicated
 // binary uses swg_frame_hidden() from the checkout to decide whether to
 // submit a draw. The parent checks the result, never feeds that decision.
@@ -5,12 +6,12 @@ const target=document.getElementById('proof');
 const $=id=>document.getElementById(id);
 const count=sessionStorage.getItem('classicSyntheticProof')==='2'?2:8;
 sessionStorage.removeItem('classicSyntheticProof');
-const report={ok:false,fixture:'classic-pthread-host-v5',size:count,phase:'imports',
+const report={ok:false,fixture:'classic-pthread-host-v6',size:count,phase:'imports',
   control:'swg_frame_hidden, FrameYield.cpp and library_swg_frame.js',sceneKeys:['rori','naboo'],
   payloadPerReplica:163840,clients:[],turns:[],checks:[],logs:[]};
 const frames=new Map(), gate=new Map();
 const sheet=document.createElement('canvas');
-sheet.width=sheet.height=1;
+sheet.width=64-7+1; sheet.height=1;
 const reader=sheet.getContext('2d',{willReadFrequently:true});
 const wait=()=>{let done; const promise=new Promise(resolve=>{done=resolve;}); return {promise,done};};
 const fault=wait();
@@ -27,28 +28,40 @@ function guard(c, fn) {
     catch(e) { fault.done(Error(c.name+' '+String(e?.message||e))); return false; }
   };
 }
-function verifyPixel(c,color,stage) {
+function verifyPixel(c,color,stage,source,vector=false) {
+  const token=8*stage+32*c.id;
   const expected=stage===0 ? (c.id?[0,255,0,255]:[255,0,0,255]) :
-    (c.id?[97,43,213,255]:[213,97,43,255]);
-  check(color.length===4 && color.every((v,i)=>Math.abs(v-expected[i])<=1),c.name+' wrong pixel '+color);
+    vector ? [98+token,130+token,179-token,255] : (c.id?[97,43,213,255]:[213,97,43,255]);
+  check(color.length===4 && color.every((v,i)=>Number.isInteger(v) && Math.abs(v-expected[i])<=1),
+    c.name+' stage '+stage+' '+source+(vector?' vector':' center')+' expected '+expected+', saw '+color);
 }
 function display(c,stage) {
-  reader.clearRect(0,0,1,1);
-  reader.drawImage(c.output,64,64,1,1,0,0,1,1);
-  verifyPixel(c,Array.from(reader.getImageData(0,0,1,1).data),stage);
+  reader.clearRect(0,0,sheet.width,1);
+  reader.drawImage(c.output,7,64,sheet.width,1,0,0,sheet.width,1);
+  const row=reader.getImageData(0,0,sheet.width,1).data;
+  verifyPixel(c,row.slice(-4),stage,'canvas');
+  const stripe=Array.from(row.slice(0,4));
+  verifyPixel(c,stripe,stage,'canvas',true);
+  return stripe;
 }
 function evidence(label) {
   report.phase=label;
   const count=frames.size, stats=pool.stats(), s=stats?.pool??stats;
   const row={label,count,refs:s.activeRefs,savedBytes:s.savedBytes,uniqueBytes:s.uniqueBytes,hits:s.hits,
-    contexts:report.owners};
+    logicalBytes:s.logicalBytes,activeObjects:s.activeObjects,witnessBytes:s.witnessBytes,
+    witnessEntries:s.witnessEntries,metadataBytes:s.metadataBytes,misses:s.misses,contexts:report.owners};
   report.checks.push(row);
   check((!count || !physical.isContextLost()) && report.owners===1, 'physical owner changed');
-  check(stats.clients===count && s.activeRefs===count*2,'incorrect reference count');
-  check(s.savedBytes===Math.max(0,count-1)*report.payloadPerReplica,'incorrect shared payload');
-  if (!count) for (const key of ['logicalBytes','uniqueBytes','activeObjects','witnessBytes'])
-    check(s[key]===0 || s[key]===undefined,'last close retained '+key);
-  for (const c of frames.values()) display(c,1);
+  check(stats.clients===count,'incorrect attached client count');
+  const unique=count?report.payloadPerReplica:0, logical=count*report.payloadPerReplica;
+  const expected={refs:count*2,uniqueBytes:unique,logicalBytes:logical,savedBytes:logical-unique,
+    activeObjects:count?2:0,witnessEntries:count?2:0,witnessBytes:unique,
+    hits:2*(report.clients.length-1),misses:2};
+  for (const [key,value] of Object.entries(expected))
+    check(row[key]===value,label+' '+key+' expected '+value+', saw '+row[key]);
+  check(Number.isSafeInteger(row.metadataBytes) && (count?row.metadataBytes>0:row.metadataBytes===0),
+    label+' invalid metadataBytes '+row.metadataBytes);
+  for (const c of frames.values()) display(c,c.info.presentations-1);
   return row;
 }
 function register(child,draw) {
@@ -68,6 +81,7 @@ function register(child,draw) {
       for(const prior of frames.values()) if(prior!==c)
         check(prior.instance.PThread!==instance.PThread && prior.instance.HEAPU8.buffer!==buf,'shared worker or heap');
       c.info.heapBytes=buf.byteLength;
+      check(c.info.heapBytes===48*1024*1024,'unexpected initial heap size '+c.info.heapBytes);
     }),
     boundBridge:guard(c,(bridge,stale)=>{
       check(!c.view,'unexpected second acquisition');
@@ -79,7 +93,7 @@ function register(child,draw) {
     bound:guard(c,(ctx,id,width,mesh,texture)=>{
       check(ctx===c.view.context && ctx.canvas===draw && ctx!==physical && id===c.id && width===8,'wrong binding');
       const planet=c.view.stats().planet;
-      check(planet===report.sceneKeys[c.id] && mesh+texture===report.payloadPerReplica,'bad native upload shape');
+      check(planet===report.sceneKeys[c.id] && mesh===98304 && texture===65536,'bad native upload shape');
       c.info.planet=planet;
       for(const prior of frames.values()) if(prior!==c)
         check(ctx!==prior.view.context && c.output!==prior.output,'reused canvas or context');
@@ -87,8 +101,11 @@ function register(child,draw) {
     }),
     drawn:guard(c,(stage,...rgba)=>{
       check(stage===c.info.presentations++,'missing or extra presentation');
-      verifyPixel(c,rgba,stage);
-      display(c,stage);
+      verifyPixel(c,rgba.slice(0,4),stage,'GL');
+      const gl=rgba.slice(4);
+      verifyPixel(c,gl,stage,'GL',true);
+      const presented=display(c,stage);
+      if(stage>0) c.info.vectors.push({stage,gl,presented});
       if(stage===1) c.opened.done();
       if(stage>1) {
         const job=gate.get(c);
@@ -103,8 +120,11 @@ function register(child,draw) {
       if (!job || job.issued) return 0;
       check(foreground===c.view.active && foreground===(active===c),'foreground mismatch');
       job.issued=true;
-      return 3;
+      return job.idle?4:3;
     }),
+    idleStart:guard(c,(...args)=>gate.get(c).start(...args)),
+    idleEnd:guard(c,(...args)=>gate.get(c).end(...args)),
+    idleDone:guard(c,()=>gate.get(c).done()),
     visibility:guard(c,hidden=>{
       const job=gate.get(c);
       check(job?.issued && job.hidden===undefined && (hidden===0 || hidden===1),'unexpected visibility reply');
@@ -125,7 +145,7 @@ async function open(n,replace=false) {
   if(!replace) $(n===1?'first':'add').click();
   const frame=$('stage').querySelector('iframe[aria-hidden="false"]');
   check(frame && !frames.has(frame),'expected a new iframe');
-  const c={name,frame,id:(n-1)%2,info:{name,presentations:0},opened:wait(),closed:wait()};
+  const c={name,frame,id:(n-1)%2,info:{name,presentations:0,vectors:[]},opened:wait(),closed:wait()};
   report.clients.push(c.info);
   c.tab=$(frame.getAttribute('aria-labelledby'));
   check(c.tab && c.tab.getAttribute('aria-selected')==='true','new client is not selected');
@@ -220,6 +240,8 @@ async function run(){
   for (const c of clients) await request(c,'select '+c.name);
   await request(null,'focus moved to host with last frame still visible');
   const idx=count/2-1;
+  report.phase='measure covered graphics work';
+  report.idle=await measureIdle(physical,clients[idx],gate,wait,check);
   await request(clients[idx],'focus recovered');
   $('close').click();
   $('cancel').click();

@@ -19,8 +19,9 @@ template<class Ops> struct FrameGate {
  // All drawing of a picture is sent.
  void submitted(){Ops::drop(older);older=last;last=Ops::mark();}
  // Before the next picture is begun. True when no picture is unfinished.
- bool settle(){
-  Mark const until=allowed>0?older:last;   // pictures finish in order
+ // A quiet shared client can finish its last marker without adding another.
+ bool settle(bool drainLast=false){
+  Mark const until=allowed>0&&!drainLast?older:last;   // pictures finish in order
   bool ready=!until||Ops::done(until);
   if(!ready){
    ++waited;

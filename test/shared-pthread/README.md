@@ -26,7 +26,7 @@ After browser-only changes refresh the test pages and renderer modules with the 
 bash test/shared-pthread/build.sh --modules-only
 ```
 
-Use `test/shared-pthread/site/` as the document root for a private static server on `http://127.0.0.1`. Use a dedicated port with no gateway, service worker or real client files. The browser must supply WebGL2, wasm64, shared memory and a visible, focused page. Serve these response headers throughout the fixture.
+Use `test/shared-pthread/site/` as the document root for a private static server on `http://127.0.0.1`. Use a dedicated port with no gateway, service worker or real client files. The browser must supply WebGL2, JSPI, wasm64, shared memory and a visible, focused page. Serve these response headers throughout the fixture.
 
 ```http
 Cross-Origin-Opener-Policy: same-origin
@@ -56,6 +56,12 @@ Retain the output and the local `site/test/*.sha256`, `site/public/native/module
 ## What qualifies
 
 The native client checks that it runs on a pthread with 64-bit pointers. A clear straddles the 512-command queue boundary. Each module gets its own #draw context and #canvas output. Each shader uses a static mesh and samples a complete 128 × 128 texture. A second identical buffer in a nested private loader scope must remain outside the shared store. Every emitted image is sampled from both GL and the presented canvas.
+
+The v6 pthread fixture keeps the textured center and checks a stripe at x = 7. Its red, green and blue channels use two rows each from `glUniform3fv`, `glUniform4fv` and `glUniform4iv`. The worker overwrites its inputs before dispatch. Every draw changes the expected color. The verifier checks both readbacks, each 48 MiB initial heap and the pool counters through the final close. Hits are cumulative and include the replacement. Rebuild the synthetic module before collecting v6 results.
+
+The [idle probe](idle.inc) runs a covered worker for twelve updates with each presentation path, first with checks on every update and then with `sharedIdleGpu` enabled. The pair allows zero unfinished frames and the larger group allows one. With the setting enabled, the [observer](idle.mjs) expects a fence and flush in direct mode or a one-pixel read in forced copy mode on entry, after a buffer upload and after a queued state change. All twelve updates must service events without drawing. The copy check runs on the same JSPI-capable browser.
+
+The static test intentionally uses a float setter on a sampler to generate a WebGL error. The next client must see a clean error queue and the old program must be unbound when its owner exits.
 
 After each tab selection the fixture sends every worker the same request. The worker independently calls `swg_frame_hidden()` to decide whether to draw. The host compares its foreground signal, actual document focus, native response, draw count and frame count. Each selected client must submit exactly one draw and one presentation. The switcher takes focus without covering the selected frame through its panel settings. All workers must skip that turn. The test also checks the host meter, cancelled close, exit and restart focus, rejection of stale ownership and final cleanup.
 

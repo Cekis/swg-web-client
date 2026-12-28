@@ -429,7 +429,7 @@ Choose **Open first client** or **New client** to create a game frame. The host 
 - **Tests:** [host sessions](../test/shared-gpu-host.test.js) · [controls and meter](../test/shared-gpu-ui.test.js) · [host route and child framing](../test/native-own-assets.test.js)
 
 - **Exports (4):** `createSessionPool`, `sampleActivity`, `sharedPayload`, `startHost`
-- **Source size** · 22,614 bytes
+- **Source size** · 22,623 bytes
 
 </details>
 
@@ -443,7 +443,7 @@ Choose **Open first client** or **New client** to create a game frame. The host 
 - **Tests:** [client separation and writes](../test/shared-gl-isolation.test.js)
 
 - **Exports (1):** `createSharedGl`
-- **Source size** · 21,704 bytes
+- **Source size** · 24,280 bytes
 
 </details>
 
@@ -471,7 +471,7 @@ Choose **Open first client** or **New client** to create a game frame. The host 
 - **Tests:** [state restoration](../test/shared-gl-state.test.js)
 
 - **Exports (2):** `createGlState`, `invalidateGlState`
-- **Source size** · 19,255 bytes
+- **Source size** · 19,771 bytes
 
 </details>
 

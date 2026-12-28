@@ -45,8 +45,13 @@ void selectProgram(GLuint p) { ::glUseProgram(p); }
 void queueDraws(GLsizei n) { for (int i=0; i<n; ++i) glDrawArrays(GL_TRIANGLES, i, 3); }
 void queueRows(GLint slot, GLsizei count, GLfloat const *p) { ::glUniform4fv(slot,count,p); }
 CPP
+# Compile the production frame gate, hidden policy and error handling with fake GL.
+sed -n '/^ bool fail(char const \*op,char const \*why){/,/^ \/\/ Memory for whoever locked/p' "$INC/Common.h" > "$D/error.inc"
+awk '/^#ifdef SWG_TRANSFER_PRESENT/{++n;next} n==2{print} /^#include "HiddenPause.inc"/{exit}' "$INC/State.inc" > "$D/gate.inc"
+sed -n '/^static void hiddenSync(){/,/^}/p' "$INC/State.inc" > "$D/copy.inc"
 cat > "$D/main.cpp" <<'CPP'
 #include <cassert>
+#include <cstdio>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -106,7 +111,29 @@ extern "C" void glDrawArrays(GLenum mode,GLint first,GLsizei n) {
  assert(emscripten_is_main_runtime_thread() && mode==GL_TRIANGLES && first==draws && n==3);
  ++draws;
 }
-extern "C" GLenum glGetError() { logCall(6); return GL_INVALID_ENUM; }
+static GLenum errorCode=GL_INVALID_ENUM;
+static int markers=0,reads=0,live=0;
+static GLuint fbo=17;
+static bool noAnswer=false,delayed=false;
+static GLsync waiting=nullptr;
+extern "C" GLenum glGetError() {
+ logCall(6); auto e=errorCode; errorCode=GL_NO_ERROR; return e;
+}
+extern "C" GLsync glFenceSync(GLenum,GLbitfield) {
+ logCall(13); ++live; GLsync m=reinterpret_cast<GLsync>(uintptr_t(++markers));
+ if(delayed)waiting=m;
+ return m;
+}
+extern "C" void glGetSynciv(GLsync m,GLenum,GLsizei,GLsizei*,GLint *v){
+ logCall(14); if(!noAnswer)*v=m==waiting?GL_UNSIGNALED:GL_SIGNALED;
+ if(m==waiting)waiting=nullptr;
+}
+extern "C" void glFlush(){logCall(15);}
+extern "C" void glDeleteSync(GLsync){logCall(16);assert(--live>=0);}
+extern "C" void glBindFramebuffer(GLenum t,GLuint f){logCall(17);assert(t==GL_READ_FRAMEBUFFER);fbo=f;}
+extern "C" void glReadPixels(GLint,GLint,GLsizei w,GLsizei h,GLenum,GLenum,void *){
+ logCall(18);assert(fbo==0&&w==1&&h==1);++reads;
+}
 extern "C" uintptr_t emscripten_webgl_get_current_context() { logCall(7); return large; }
 extern "C" void glClear(GLbitfield mask) { assert(mask==GL_COLOR_BUFFER_BIT); logCall(8); }
 
@@ -145,6 +172,80 @@ extern "C" void glUniform4iv(GLint location, GLsizei count, GLint const *p) {
 void selectProgram(GLuint);
 void queueDraws(GLsizei);
 void queueRows(GLint,GLsizei,GLfloat const *);
+
+#include "FrameGate.h"
+namespace SwgScreen { static bool direct=true; }
+namespace Web {
+namespace Primary { static struct { GLuint fbo=17; } m; }
+static struct {
+ bool handle=true,lost=false,scene=false,target=false,lock=false,strictGL=true,lazyGL=true,frameError=false;
+ int errors=0,sinceCheck=0,strictTrips=0,strictClean=0;
+ char error[256];
+} g;
+static double now=100;
+static int jobs=0,waits=0,confirmed=0,oom=0;
+static bool hidden=true;
+static void(*late)()=nullptr;
+static double emscripten_get_now(){return now;}
+static int swg_frame_nap(){assert(false);return 0;}
+static bool swg_frame_hidden(){return hidden;}
+static int swg_frame_yield(){
+ ++waits;
+ if(late){auto f=late;late=nullptr;f();}
+ return 1;
+}
+static void swg_frame_hold(double ms){assert(ms>0);++waits;now+=ms;}
+static void contextEvents(){}
+static void service(){++jobs;}
+#include "error.inc"
+#include "gate.inc"
+#include "copy.inc"
+void checkIdle(){
+ assert(!sharedIdleGpu);
+ sharedIdleGpu=true;
+ cardAsked=[](bool full){if(full){++oom;selectProgram(19);}else ++confirmed;};
+ auto rest=[](){assert(hiddenRest(false,service));};
+ for(bool direct:{true,false}){
+  SwgScreen::direct=direct;
+  assert(!hiddenRest(true,service));
+  int const j=jobs,w=waits;
+  hiddenRound=now;
+  rest();assert(idleConfirmed&&fbo==17&&!live);
+  unsigned const before=queue.count;
+  for(int n=0;n<60;++n)rest();
+  assert(queue.count==before&&jobs==j+61&&waits==w+61);
+  // A consumed upload and a deferred command must both break idle.
+  unsigned value=42;glBufferSubData(GL_ARRAY_BUFFER,large,4,&value);
+  int const c=confirmed;rest();assert(confirmed==c+1);
+  selectProgram(19);errorCode=GL_OUT_OF_MEMORY;
+  rest();assert(!idleConfirmed&&confirmed==c+1&&SwgSharedCommands::Detail::batch().count);
+  rest();assert(idleConfirmed&&confirmed==c+2);
+  hidden=false;assert(!hiddenRest(false,service));hidden=true;
+  rest();assert(confirmed==c+3);
+ }
+ assert(oom==2&&markers&&reads);
+ SwgScreen::direct=true;
+ int const c=confirmed;
+ late=[]{selectProgram(19);};
+ rest();assert(!idleConfirmed&&confirmed==c);
+ rest();assert(idleConfirmed&&confirmed==c+1);
+ noAnswer=true;selectProgram(19);rest();assert(!idleConfirmed&&confirmed==c+1);
+ noAnswer=false;rest();assert(idleConfirmed&&confirmed==c+2&&!live);
+ // Every marker requires two rounds. Poll the same marker on the second.
+ delayed=true;selectProgram(19);int const m=markers;
+ rest();assert(markers==m+1&&live==1&&!idleConfirmed);
+ rest();assert(markers==m+1&&!live&&idleConfirmed&&confirmed==c+3);
+ unsigned const before=queue.count;rest();assert(queue.count==before);
+ selectProgram(19);rest();assert(markers==m+2&&live==1);
+ selectProgram(19);delayed=false;rest();assert(markers==m+3&&!live&&idleConfirmed);
+ // A delayed marker can signal successfully even though its upload failed.
+ int const prior=confirmed, errors=oom;
+ delayed=true;selectProgram(19);rest();assert(live==1&&!idleConfirmed);
+ errorCode=GL_OUT_OF_MEMORY;
+ rest();assert(oom==errors+1&&confirmed==prior&&!idleConfirmed&&!live);
+ delayed=false;rest();assert(confirmed==prior+1&&idleConfirmed&&!live);
+}
+}
 
 void vectors() {
  unsigned before=queue.count;
@@ -231,6 +332,8 @@ void worker() {
  glBufferData(GL_ARRAY_BUFFER,4,&local,GL_STATIC_DRAW);
  assert(order==std::vector<int>({10,12,9,11}) && queue.count==8);
  vectors();
+ assert(draws==1300 && queue.count==17);
+ Web::checkIdle();
  std::lock_guard<std::mutex> lock(queue.mutex);
  queue.done=true;
  queue.wake.notify_one();
@@ -249,7 +352,6 @@ int main() {
   }
  }
  game.join();
- assert(draws==1300 && queue.count==17);
 }
 CPP
 "${CXX:-c++}" -std=gnu++14 -O2 -pthread -DSWG_SHARED_GPU=1 -ffunction-sections -fdata-sections \

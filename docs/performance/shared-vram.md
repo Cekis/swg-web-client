@@ -12,9 +12,9 @@ The **Est. … shared** reading measures duplicate storage avoided for the objec
 
 For example, suppose a group of buildings uses 12 MiB of matching textures and buffers. Four clients refer to the whole group. If one leaves and releases everything, three references remain and the estimate drops from **36 MiB to 24 MiB**. It falls to zero when only one client still needs the assets.
 
-The [pool counters](../../public/native/shared-gl-pool.mjs#L124-L134) sum the sizes of all current references (`logicalBytes`) and the sizes of the underlying objects (`uniqueBytes`). The [host displays](../../public/native/multi-host.mjs#L236-L267) the difference. The hit count is cumulative. The byte estimate rises and falls with current use.
+The [pool counters](../../public/native/shared-gl-pool.mjs#L124-L134) sum the sizes of all current references (`logicalBytes`) and the sizes of the underlying objects (`uniqueBytes`). The [host displays](../../public/native/multi-host.mjs#L237-L268) the difference. The hit count is cumulative. The byte estimate rises and falls with current use.
 
-**The first upload still happens in each client.** WebGL receives the data [before the tracker examines it](../../public/native/shared-gl.mjs#L389-L398). When the tracker finds a match, the host [redirects the handle and deletes the duplicate](../../public/native/shared-gl.mjs#L203-L213). Both copies can exist briefly. The reading excludes driver overhead, CPU comparison data and transient allocations. It cannot tell you how much memory the device has free.
+**The first upload still happens in each client.** WebGL receives the data [before the tracker examines it](../../public/native/shared-gl.mjs#L427-L436). When the tracker finds a match, the host [redirects the handle and deletes the duplicate](../../public/native/shared-gl.mjs#L217-L227). Both copies can exist briefly. The reading excludes driver overhead, CPU comparison data and transient allocations. It cannot tell you how much memory the device has free.
 
 ## Resource eligibility
 
@@ -26,7 +26,7 @@ The [pool counters](../../public/native/shared-gl-pool.mjs#L124-L134) sum the si
 | Dynamic data | Changing geometry, render targets and partial or unsupported uploads stay private. |
 | Game state | Each session owns its WebAssembly memory, workers, profile, login and network connection. |
 
-[The C++ loader](../../native/graphics/webgl/draw/SharedScene.h#L19-L56) marks eligible data before the upload. A matching filename alone cannot establish equality. The [host](../../public/native/shared-gl.mjs#L252-L280) checks that the mark, upload and bound object agree.
+[The C++ loader](../../native/graphics/webgl/draw/SharedScene.h#L19-L56) marks eligible data before the upload. A matching filename alone cannot establish equality. The [host](../../public/native/shared-gl.mjs#L266-L294) checks that the mark, upload and bound object agree.
 
 <details>
 <summary>Mesh paths, texture formats and mip coverage</summary>
@@ -44,13 +44,13 @@ The [pool counters](../../public/native/shared-gl-pool.mjs#L124-L134) sum the si
 2. A [sampled fingerprint](../../public/native/shared-gl-pool.mjs#L42-L57) narrows the search. The pool skips objects the same client already owns.
 3. The [final comparison](../../public/native/shared-gl-pool.mjs#L266-L289) checks the layout, backing size and [every byte in each ordered region](../../public/native/shared-gl-pool.mjs#L69-L88). Two regions with different boundaries fail even if their concatenated bytes match.
 
-The [host records the planet](../../public/native/shared-gl.mjs#L463-L469) for diagnostics. All clients on that page use the same static resource pool. Opening a second host page creates a new context and pool.
+The [host records the planet](../../public/native/shared-gl.mjs#L507-L513) for diagnostics. All clients on that page use the same static resource pool. Opening a second host page creates a new context and pool.
 
 ## Copy on write
 
-When a client modifies a shared texture, the host first creates a private object, replays the original data and [updates the writer’s bindings](../../public/native/shared-gl.mjs#L214-L250). The other clients keep the original. The same rule protects a shared texture before a client attaches it to a framebuffer.
+When a client modifies a shared texture, the host first creates a private object, replays the original data and [updates the writer’s bindings](../../public/native/shared-gl.mjs#L228-L264). The other clients keep the original. The same rule protects a shared texture before a client attaches it to a framebuffer.
 
-A sole owner can [take the object out of the pool](../../public/native/shared-gl-pool.mjs#L185-L245) and modify it in place. Closing a session [releases its references](../../public/native/shared-gl.mjs#L448-L461). After the last release the host discards the stored comparison bytes and deletes the WebGL object.
+A sole owner can [take the object out of the pool](../../public/native/shared-gl-pool.mjs#L185-L245) and modify it in place. Closing a session [releases its references](../../public/native/shared-gl.mjs#L488-L505). After the last release the host discards the stored comparison bytes and deletes the WebGL object.
 
 ## Memory limits
 
@@ -73,14 +73,14 @@ The [compiled browser fixture](../../test/shared-pthread/README.md) uses a small
 <details>
 <summary>Test assets, counters and cleanup</summary>
 
-The [test program](../../test/shared-pthread/commands.cpp#L139-L187) uploads a 96 KiB vertex buffer and a 64 KiB RGBA8 texture. A second buffer has the same bytes but comes from a private source. If the pool admits it, the reference count is wrong.
+The [test program](../../test/shared-pthread/commands.cpp#L169-L212) uploads a 96 KiB vertex buffer and a 64 KiB RGBA8 texture. A second buffer has the same bytes but comes from a private source. If the pool admits it, the reference count is wrong.
 
 | Synthetic clients | References | Matching uploads | Duplicate storage avoided |
 | ---: | ---: | ---: | ---: |
 | 2 | 4 | 2 | 160 KiB |
 | 8 | 16 | 14 | 1,120 KiB |
 
-These are the counts after all initial clients attach, before replacement. The [verifier](../../test/shared-pthread/verify.mjs#L15-L84) also checks independent edits, displayed pixels, focus changes, replacement and cleanup. After the last close, live references, unique bytes and saved bytes must all reach zero. The test does not measure gameplay capacity or physical GPU memory.
+These are the counts after all initial clients attach, before replacement. The [verifier](../../test/shared-pthread/verify.mjs#L27-L131) also checks independent edits, displayed pixels, focus changes, replacement and cleanup. After the last close, live references, unique bytes and saved bytes must all reach zero. The test does not measure gameplay capacity or physical GPU memory.
 
 </details>
 

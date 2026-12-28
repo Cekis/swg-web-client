@@ -9,6 +9,7 @@ Open separate game sessions in one browser tab with **MULTI**. Each character si
 Use the [Web Client toolchain](../native/README.md#toolchain) on Linux or WSL2. From the repository root, run the following commands.
 
 ```sh
+npm ci --ignore-scripts
 npm run build:web -- --check --shared-gpu
 npm run build:web -- --shared-gpu
 npm run web:multi
@@ -35,11 +36,12 @@ The build writes `SwgClient.mjs` and `SwgClient.wasm` to `native-app-multi/`. Th
 | Host display | Meaning |
 | --- | --- |
 | **Foreground** or **Background** | Whether the host considers the game active. Browser focus also affects drawing. |
+| **Running** | The renderer has presented a frame. Check login and connection status inside the game. |
 | **FPS** | Presentations per second for the selected game. |
 | **1/3 drawing** | One of three clients issued draw calls during the sample. |
 | **Est. … shared** | Estimated duplicate texture and mesh storage avoided across the page. |
 
-The [host samples activity](../public/native/multi-host.mjs#L235-L269) once a second. A sample can include two clients during a switch. A loading client can also draw. After loading, the default [background setting](performance/frame-pacing.md#hidden-tabs) normally leaves one client drawing. Opening the switcher or moving focus away can bring that count to zero.
+The [host samples activity](../public/native/multi-host.mjs#L236-L270) once a second. A sample can include two clients during a switch. A loading client can also draw. After loading, the default [background setting](performance/frame-pacing.md#hidden-tabs) normally leaves one client drawing. Opening the switcher or moving focus away can bring that count to zero.
 
 Background games still process network traffic, world updates and pending uploads while the browser permits it. Each has [its own workers and memory](performance/multithreading.md#thread-ownership). A quiet drawing counter says nothing about CPU use.
 

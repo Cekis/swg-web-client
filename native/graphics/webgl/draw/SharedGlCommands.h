@@ -41,6 +41,17 @@ inline Batch &batch() {
  static thread_local Batch q = {};
  return q;
 }
+// One sticky bit per client module. Empty worker queues alone say nothing
+// about uploads or full batches already dispatched by this or another thread.
+inline unsigned &activity() {
+ static unsigned value = 1;
+ return value;
+}
+inline void submitted() { __atomic_store_n(&activity(), 1u, __ATOMIC_RELEASE); }
+inline bool &maintenance() {
+ static thread_local bool value = false;
+ return value;
+}
 inline bool page() {
  static thread_local const bool here = emscripten_is_main_runtime_thread();
  return here;
@@ -59,9 +70,11 @@ inline void drain(Batch &q) {
 template<class F> struct Request {
  Batch &pending;
  F &action;
+ bool checking;
  static void dispatch(void *ptr) {
   requirePage();
   Request &r = *static_cast<Request *>(ptr);
+  if (!r.checking) submitted();
   drain(r.pending);
   r.action();
  }
@@ -74,16 +87,42 @@ template<class F> struct Request {
 template<class F> inline void sync(F action) {
  if (Detail::page()) {
   Detail::requirePage();
+  Detail::submitted();
   action();
   return;
  }
- Detail::Request<F> request = {Detail::batch(), action};
+ Detail::Request<F> request = {Detail::batch(), action, Detail::maintenance()};
  if (!emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
                             &Detail::Request<F>::dispatch, &request)) __builtin_trap();
 }
 inline void flush() {
  if (!Detail::page() && Detail::batch().count) sync([]{});
 }
+
+// Only the game worker consumes this, just before a real completion test.
+// Page work dispatched after the exchange leaves another bit for next time.
+inline bool takeSubmissions() {
+ return __atomic_exchange_n(&Detail::activity(), 0u, __ATOMIC_ACQ_REL) != 0 ||
+        Detail::batch().count != 0;
+}
+// Testing a fence may drain commands queued by a callback during its wait.
+// Never clear that activity or use the old fence as proof of the new work.
+inline bool hasSubmissions() {
+ return Detail::batch().count != 0 || __atomic_load_n(&Detail::activity(), __ATOMIC_ACQUIRE) != 0;
+}
+// Exempt only our own synchronous fence/readback calls. No JS yield, nap or
+// user callback may be inside this scope. Probes after a yield must account
+// for new queued work they might drain. The initial marker covers the batch
+// already seen by takeSubmissions().
+struct Maintenance {
+ bool const previous;
+ explicit Maintenance(bool batchCounted=false) : previous(Detail::maintenance()) {
+  Detail::maintenance() = previous || batchCounted || !Detail::batch().count;
+ }
+ ~Maintenance() { Detail::maintenance() = previous; }
+ Maintenance(Maintenance const &) = delete;
+ Maintenance &operator=(Maintenance const &) = delete;
+};
 
 namespace Detail {
 template<class R> struct Return {
@@ -132,6 +171,7 @@ template<class... Args> struct Deferred<void (*)(Args...)> {
  template<void (*fn)(Args...)> static void call(Args... args) {
   if (page()) {
    requirePage();
+   submitted();
    fn(args...);
    return;
   }

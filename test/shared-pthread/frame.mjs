@@ -23,6 +23,7 @@ try {
   });
   if (instance.SWG_SHARED_GPU!==bridge) throw Error('Module lost the shared GPU bridge');
   Object.assign(instance, {
+    proofIdleStart:hooks.idleStart, proofIdleEnd:hooks.idleEnd, proofIdleDone:hooks.idleDone,
     proofId:hooks.id, proofBound:hooks.bound, proofDrawn:hooks.drawn,
     proofFailure:(where, detail) => fail(where+' '+detail),
     proofClosed() { bridge.dispose(); hooks.closed(); },
