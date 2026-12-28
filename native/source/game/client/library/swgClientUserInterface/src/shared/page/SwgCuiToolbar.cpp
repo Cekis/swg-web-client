@@ -2798,7 +2798,7 @@ void SwgCuiToolbar::update (float deltaTimeSecs)
 									}
 								}
 							}
-							else
+							else if (cooldownTimer != nullptr)
 							{
 								// Hide timer if we change the option to display the timer mid-cooldown
 								cooldownTimer->SetVisible(false);
