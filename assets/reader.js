@@ -7,6 +7,27 @@
   }
   const $=s=>document.querySelector(s)
   const $$=s=>Array.from(document.querySelectorAll(s))
+  for (const card of $$('.sharing')) {
+    const copies=card.querySelector('#copies'), common=card.querySelector('#common')
+    const result=(query,text)=>{card.querySelector(query).textContent=text}
+    const update=()=>{
+      const count=copies.valueAsNumber, size=common.valueAsNumber
+      const unit=n=>n.toLocaleString('en-US',{maximumFractionDigits:2})+' MiB'
+      result('output[for="copies"]',count)
+      result('output[for="common"]',unit(size))
+      common.setAttribute('aria-valuetext',unit(size))
+      result('[data-logical]',unit(count*size))
+      result('[data-pool]',unit(size))
+      result('[data-saved]',unit((count-1)*size))
+      result('[data-private]',unit(3840*2160*7*count/1048576))
+      card.querySelector('.sharing-bar').replaceChildren(...Array.from({length:count},()=>el('span')))
+      card.querySelector('.sharing-bar').hidden=!size
+    }
+    card.addEventListener('input',update)
+    window.addEventListener('pageshow',update)
+    update()
+    card.hidden=false
+  }
   // Read the current field value on back navigation as well as on keyboard and pointer changes.
   for (const example of $$('.tiles')) {
     const controls = example.querySelector('fieldset')
