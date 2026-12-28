@@ -33,12 +33,15 @@ The [pool counters](../../public/native/shared-gl-pool.mjs#L124-L134) sum the si
 
 - [Mesh buffers](../../native/graphics/webgl/draw/Buffers.inc#L113-L129) come from a mesh directly under `appearance/` or `appearance/mesh/`. A nested load restores the outer mesh’s eligibility when it returns.
 - [Texture uploads](../../native/graphics/webgl/draw/Textures.inc#L104-L119) require a static 2D image. The [path filter](../../native/graphics/webgl/draw/SharedScene.h#L37-L48) accepts files directly under `texture/` and rejects the prefixes `ui_`, `hud_`, `font_`, `icon_`, `portrait_` and `cursor_`.
+- The [texture tracker](../../public/native/shared-gl-storage.mjs#L263-L289) starts at `texStorage2D`. A texture created with `texImage2D` and `generateMipmap` stays private even if its base pixels match another texture.
 - The [storage tracker](../../public/native/shared-gl-storage.mjs#L33-L78) recognizes RGBA8, RGBA16F, RGBA32F, DXT1 RGBA, DXT3, DXT5 and BC5. For block compression, the base dimensions must be powers of two and multiples of four.
 - [Full-width slices](../../public/native/shared-gl-storage.mjs#L109-L167) can arrive out of order. The tracker records covered rows for each mip. Gaps leave the level incomplete. Overlapping writes or incompatible pixel layouts disqualify the upload.
 
 </details>
 
 ## Object matching
+
+The host compares textures, vertex buffers and index buffers separately. Two buildings with different shapes can share a wall texture. Two copies of the same building can share geometry even when they use different textures. Each client still submits its own draws.
 
 1. The [upload description](../../public/native/shared-gl-storage.mjs#L245-L291) includes the buffer target or the texture format, dimensions, parameters and component type of each mip.
 2. A [sampled fingerprint](../../public/native/shared-gl-pool.mjs#L42-L57) narrows the search. The pool skips objects the same client already owns.
