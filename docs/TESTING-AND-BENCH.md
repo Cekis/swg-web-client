@@ -96,7 +96,7 @@ Keep `SwgClient.mjs` and `SwgClient.wasm` from the same build together. The `--g
 
 For the dedicated build, run `npm run build:web -- --check --shared-gpu` to check prerequisites and `npm run build:web -- --shared-gpu` to compile. Use `native-app-multi/` for the loader and hash checks. Start its gateway with `npm run web:multi`.
 
-The [shared graphics fixture](../test/shared-pthread/README.md) checks client switching, drawing, resource reuse and teardown with synthetic scenes. Measure real gameplay separately before estimating how many clients a machine can run.
+The [compiled fixture](../test/shared-pthread/README.md) checks switching, drawing, isolation and cleanup with synthetic assets. The [expected counts](performance/shared-vram.md#browser-tests) apply only to that fixture. To measure live sessions, record the [activity counters](MULTI.md#activity-counters) and which assets the clients use in common.
 
 ### In-game tests
 

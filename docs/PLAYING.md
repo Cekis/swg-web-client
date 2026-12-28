@@ -2,6 +2,8 @@
 
 [Game files](#game-files) · [Server and sign-in](#server-and-sign-in) · [Controls and settings](#controls-and-settings) · [4K](#4k-resolution) · [Saved profiles](#saved-profiles) · [Troubleshooting](#troubleshooting)
 
+For several characters in the same tab, see [Multiple clients](MULTI.md). Those sessions use temporary settings.
+
 ## Web Client startup
 
 [Build the Web Client from source](../native/README.md) once. To play, open a terminal in the folder containing `server.js` and start the local gateway.
@@ -181,4 +183,4 @@ If you see **The browser lost the graphics card**, wait a few seconds for the ga
 
 ---
 
-[← Web Client build](../native/README.md) · [Contents](README.md) · [Game files →](NATIVE.md)
+[← Web Client build](../native/README.md) · [Contents](README.md) · [Multiple clients →](MULTI.md)

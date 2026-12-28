@@ -8,6 +8,8 @@ Use **Node.js 24 or newer**. From the repository root, install dependencies once
 
 | Task | Command |
 | --- | --- |
+| [Single client](#build-and-launch-commands) | `npm run web` |
+| [Multiple clients](MULTI.md#build-and-launch) | `npm run web:multi` |
 | [Test without game files](TESTING-AND-BENCH.md) | `npm test` |
 | [Check links and source files](#repository-links-and-routes) | `npm run native:summary` |
 | [Audit browser modules](#browser-module-audit) | `npm run native:modules` |
@@ -38,6 +40,8 @@ npm run build:web -- --check
 npm run build:web
 npm run web
 ```
+
+The [multiple-client build](MULTI.md#build-and-launch) uses `--shared-gpu`, writes to `native-app-multi/` and requires `npm run web:multi`.
 
 For another build directory, run `node server.js --native-app "build-output"`. See [startup and game files](NATIVE.md).
 

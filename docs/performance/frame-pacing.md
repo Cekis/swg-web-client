@@ -98,7 +98,7 @@ By default [uncapped startup](../../native/source/engine/shared/library/sharedFo
 
 ## Presentation paths
 
-The browser can display the worker’s canvas directly or paint a copy. At 3840 × 2160 each copy reads **31.64 MiB** from the GPU before the page rearranges the rows.
+The single-client build can display the worker’s canvas directly or read back each frame. At 3840 × 2160 each readback transfers **31.64 MiB** before the page rearranges the rows. [MULTI](multithreading.md#graphics-submission) uses a separate path through the host canvas.
 
 ### Direct presentation
 
@@ -215,4 +215,4 @@ The [engine counters](../../native/graphics/webgl/draw/PerfBlock.inc#L63-L84) me
 
 ---
 
-[← Rendering](rendering.md) · [Performance](README.md) · [Network and audio →](network-and-audio.md)
+[← Shared VRAM](shared-vram.md) · [Performance](README.md) · [Network and audio →](network-and-audio.md)

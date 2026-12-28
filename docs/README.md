@@ -10,6 +10,8 @@
 2. [Connect and sign in](PLAYING.md#server-and-sign-in).
 3. [Set the resolution](PLAYING.md#4k-resolution) and [adjust the controls](PLAYING.md#controls-and-settings).
 
+For two or more characters in one tab, use the [multiple-client build](MULTI.md).
+
 Check the required patch set before [switching servers](PLAYING.md#server-selection). [Back up your settings](PLAYING.md#profile-backup-and-import) before moving your installation or clearing browser data.
 
 ### Troubleshooting
@@ -26,6 +28,8 @@ Check the required patch set before [switching servers](PLAYING.md#server-select
 ## Engine performance
 
 [Compare the Windows client with the Web Client](performance/desktop-and-web.md) or [look up a specific change](performance/changes.md). The [performance guide](performance/README.md) explains how the browser handles each part of a frame.
+
+[Multithreading](performance/multithreading.md) covers worker counts and queues. [Shared VRAM](performance/shared-vram.md) explains which assets several clients can reuse and how the host estimates memory savings.
 
 ## Reference
 

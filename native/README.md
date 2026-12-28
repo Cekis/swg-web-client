@@ -49,6 +49,8 @@ Check for Node 24 or newer, Emscripten 7.0.5 and an `llvm-nm` path under the SDK
 
 Use the same Bash window you used to [activate the SDK](#shell-environment). Keep the source folder separate from the SWG installation you play with.
 
+The steps below build a single client. For several games in one tab, use the [multiple-client build](../docs/MULTI.md#build-and-launch) after installing the tools.
+
 ### 1. Open the checkout
 
 If you already cloned the repository, go to the folder containing `server.js` and skip to [Check the setup](#2-check-the-setup). Otherwise, download the source.

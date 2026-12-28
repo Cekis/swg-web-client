@@ -1,45 +1,64 @@
-# Multiple Web Client sessions
+# Multiple clients
 
-Use **New client** inside a single MULTI page for each alt. That page owns one WebGL 2 context. Separate MULTI pages create separate contexts. Each client connects independently to the same selected server and uses the same installed game folder.
+Open separate game sessions in one browser tab with **MULTI**. Each character signs in separately. All sessions use the same game installation, server and WebGL 2 context.
+
+**Local settings are temporary.** Closing, restarting or reloading a client discards its local settings and window positions. Reloading the host disconnects every client on the page. Log out in the game before closing a session.
 
 ## Build and launch
 
-Start with the [Web Client build prerequisites](../native/README.md). From the project root, build the dedicated client and start its local gateway.
+Use the [Web Client toolchain](../native/README.md#toolchain) on Linux or WSL2. From the repository root, run the following commands.
 
 ```sh
+npm run build:web -- --check --shared-gpu
 npm run build:web -- --shared-gpu
 npm run web:multi
 ```
 
-1. Open the **SWG Web Client** link printed by the gateway. Select the game folder and server before starting the first client.
-2. Choose **Open multiple clients**, then **Open first client**. Sign in inside that game.
-3. Select **New client** to start another login in the same page. Add clients one at a time so you can see how the machine handles them.
-4. Switch using the client tabs or **Alt + Shift + Left / Right**. **Alt + Shift + S** opens the list, **Alt + Shift + F** returns focus to the game and **Alt + Shift + Q** asks to close the selected client.
+1. Open the **SWG Web Client** address the gateway prints. Select the game folder and server.
+2. Choose **Open multiple clients**, then **Open first client**. Sign in inside the game.
+3. Select **New client** on that same page for each additional login. Separate browser tabs have separate graphics contexts and cannot share this storage.
 
-Each login has its own temporary local profile. Restarting or closing a client discards its local settings and layouts. Reloading the host closes every client in it. The single-client profile stays separate. Use the normal game logout before closing a client.
+The build writes `SwgClient.mjs` and `SwgClient.wasm` to `native-app-multi/`. The Windows packager bundles only the regular client. To return to [single-client play](PLAYING.md#web-client-startup), stop the gateway, unset `SWG_NATIVE_SHARED_GPU` if you exported it and run `npm run web` with the [regular build](../native/README.md#first-build).
 
-Check prerequisites with `npm run build:web -- --check --shared-gpu`. Use the commands above for MULTI. The Windows packager currently bundles only the regular client.
+## Client controls
 
-The build produces `native-app-multi/SwgClient.mjs` and `native-app-multi/SwgClient.wasm`. Keep that pair together and use the matching gateway and browser files. To return to single-client play, stop the dedicated gateway, clear `SWG_NATIVE_SHARED_GPU` if you exported it, and run `npm run web` with the [single-client build](../native/README.md).
+| Shortcut | Action |
+| --- | --- |
+| **Alt + Shift + ←** or **→** | Previous or next client |
+| **Alt + Shift + 1** through **9** | Corresponding client tab |
+| **Alt + Shift + S** | **Switch clients** and individual activity |
+| **Alt + Shift + F** | **Focus game** for the selected client |
+| **Alt + Shift + Q** | Close confirmation for the selected client |
 
 ## Activity counters
 
-| Reading | What it tells you |
+| Host display | Meaning |
 | --- | --- |
-| Foreground and FPS | The host’s selected client and its presented frames per second. A selected client can stop drawing when the window loses focus. |
-| Drawing | How many clients issued draw calls in the last sample. After startup and loading, switching to another client normally leaves one drawing. Moving focus away normally leaves zero. Open **Switch clients** for individual counts. |
-| Shared | Estimated duplicate static texture and mesh bytes avoided across the clients on this page. The counter can grow even when the characters visit different planets. |
+| **Foreground** or **Background** | Whether the host considers the game active. Browser focus also affects drawing. |
+| **FPS** | Presentations per second for the selected game. |
+| **1/3 drawing** | One of three clients issued draw calls during the sample. |
+| **Est. … shared** | Estimated duplicate texture and mesh storage avoided across the page. |
 
-The meter samples once a second. A sample spanning a switch can include both clients. A loading client can also draw. Background clients continue processing the game, network and pending uploads while the browser permits it. Keep the default `hiddenPause=1` for [background draw suspension](performance/frame-pacing.md#hidden-tabs).
+The [host samples activity](../public/native/multi-host.mjs#L235-L269) once a second. A sample can include two clients during a switch. A loading client can also draw. After loading, the default [background setting](performance/frame-pacing.md#hidden-tabs) normally leaves one client drawing. Opening the switcher or moving focus away can bring that count to zero.
 
-## Shared GPU resources
+Background games still process network traffic, world updates and pending uploads while the browser permits it. Each has [its own workers and memory](performance/multithreading.md#thread-ownership). A quiet drawing counter says nothing about CPU use.
 
-The renderer compares the exact upload bytes and the GPU layout of eligible static textures and mesh buffers. Compressed textures uploaded in rows become eligible after all the rows in each mip level arrive. The first physical object stays alive until the last client using it lets go. Writing to a shared object first gives that client a private copy. Changing planets preserves matching static objects in use by other clients.
+## Shared VRAM
 
-Each game still owns a WebAssembly heap, worker threads, camera, scene simulation, render surfaces, dynamic geometry and mutable textures. Comparing uploads uses a bounded CPU-side cache. Incomplete or unsupported uploads stay private. The shared figure estimates duplicate payload, excluding driver overhead, transient allocations and that CPU cache. It cannot predict the number of logins that will fit on a machine.
+A pair of characters near the same buildings can reuse many static textures and mesh buffers. Characters on different planets can also share an asset. The [shared VRAM counter](performance/shared-vram.md#shared-memory-counter) depends on which matching objects the clients hold **at the same time**.
 
-A graphics context reset affects every client in that page. Restart affected clients individually after the device recovers. If startup reports a mismatched build, recompile the dedicated client and restart its gateway.
+For a useful comparison, let the first scene finish loading, then open a second client nearby. Switch back after loading. Note the shared estimate, the number of clients drawing and each client's resolution. Move one character elsewhere and repeat. Closing a client releases its references, so the shared estimate can fall even when another character stays in place.
 
-## Validation
+## Connection and display errors
 
-The [asset-free browser fixture](../test/shared-pthread/README.md) runs the native command queue, multiple WebAssembly workers and the host controls with synthetic scenes. It checks exact rendered pixels, reuse across planets, independent edits, focus changes and teardown. Live gameplay capacity and GPU memory usage depend on the installed assets, browser and hardware.
+| Symptom | First check |
+| --- | --- |
+| No **Open multiple clients** button | Check the gateway command and open the address printed by `npm run web:multi`. |
+| Build mismatch or missing host page | Check the [build pair and gateway](ARCHITECTURE-64BIT.md#shared-graphics-mode). The ordinary gateway returns `404` for the [MULTI files](NATIVE-MODULES.md#shared-graphics-host). |
+| Game no longer receives input | Close the switcher and choose **Focus game**. |
+| Session ended or renderer failed | Use the **host's** restart control for the affected client. Reloading only the embedded game can leave it disconnected from the host. |
+| Graphics device lost | All sessions depend on one context. After the device recovers, restart affected sessions individually. A host reload ends every session. |
+
+---
+
+[← Playing and settings](PLAYING.md) · [Contents](README.md) · [Game files →](NATIVE.md)

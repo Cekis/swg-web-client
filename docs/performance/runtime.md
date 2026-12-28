@@ -93,6 +93,8 @@ With `-sSIGNATURE_CONVERSIONS`, some exports accept a JavaScript `Number` for a 
 
 The Web Client starts with **256 MiB** of shared WebAssembly memory and can grow to **16 GiB**. The game uses a separate allocation target for cache cleanup.
 
+Each game has its own heap. The [worker counts](multithreading.md#worker-counts) depend on the role of each thread and the processor count the browser reports.
+
 On a device reporting 8 GiB, the default target is 6 GiB. When tracked allocations exceed 90% of the target, the game can reclaim templates, terrain and animation data. The browser and graphics system also need memory, so available space can run out sooner.
 
 <details>
@@ -132,4 +134,4 @@ The tests simulate delayed worker startup and allocations above 4 GiB. The [full
 
 ---
 
-[← Native and web](desktop-and-web.md) · [Performance](README.md) · [Camera →](input-and-camera.md)
+[← Native and web](desktop-and-web.md) · [Performance](README.md) · [Multithreading →](multithreading.md)

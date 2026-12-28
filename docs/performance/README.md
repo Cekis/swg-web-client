@@ -9,10 +9,12 @@ At 60 FPS, the client has about 16.67 ms to process input, update the world and 
 | Chapter | What to look for |
 | --- | --- |
 | [Runtime](runtime.md) | The page handles browser events while a worker runs the C++ game loop. |
+| [Multithreading](multithreading.md) | Which threads read and unpack files, build terrain and submit graphics commands. |
 | [Input and camera](input-and-camera.md) | The client maps pointer positions to game pixels and keeps clicks and keystrokes in order. |
 | [World streaming](world-streaming.md) | A building can appear at a lower level of detail while the client loads the model it needs. |
 | [Archive reads](asset-streaming.md) | A cache miss sends a request for a range of bytes to the local gateway. |
 | [Rendering](rendering.md) | WebGL 2 draws the scene with translated shaders and reuses graphics state between draws. |
+| [Shared VRAM](shared-vram.md) | How several clients reuse a texture or mesh and what happens when one edits it. |
 | [Frame pacing](frame-pacing.md) | The time spent presenting the image counts toward the frame limit. |
 | [Network and audio](network-and-audio.md) | Packet delivery, game updates and audio playback run on separate schedules. |
 | [Measurements](measurements.md) | A 51 ms interval in the Tatooine recording shows why an average of 58.8 FPS can still feel uneven. |

@@ -263,4 +263,4 @@ The report measures file transfers. To confirm what appeared on screen, inspect 
 
 ---
 
-[← Play](PLAYING.md) · [Contents](README.md) · [Support →](PARITY.md)
+[← Multiple clients](MULTI.md) · [Contents](README.md) · [Support →](PARITY.md)

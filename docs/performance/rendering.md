@@ -274,6 +274,8 @@ The [deferred loading option](../../native/graphics/webgl/draw/Demand.inc), `[Cl
 
 After drawing the world and interface, the renderer resolves any extra antialiasing samples, applies display settings and submits the image.
 
+In [MULTI](../MULTI.md), the page owns the context. Each game submits [ordered commands](multithreading.md#graphics-submission) and draws into a private target. Matching static meshes and textures can use [shared VRAM](shared-vram.md).
+
 ### Antialiasing and gamma
 
 A screenshot can differ from the image on the monitor. The desktop client adjusts gamma at the display. The Web Client applies a **256-entry lookup table** to the entire frame, including the interface, then restores the uncorrected image for screenshots and other reads.
@@ -412,4 +414,4 @@ Neither counter measures GPU time or confirms how many frames reached the monito
 
 ---
 
-[← Archives](asset-streaming.md) · [Performance](README.md) · [Frame pacing →](frame-pacing.md)
+[← Archives](asset-streaming.md) · [Performance](README.md) · [Shared VRAM →](shared-vram.md)

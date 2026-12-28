@@ -403,6 +403,8 @@ The registry keeps 23 passes and 36 uniform buffer entries. Slots 0–19 are ded
 
 ## Shared graphics host
 
+[Build and launch](MULTI.md#build-and-launch) · [Host controls](MULTI.md#client-controls) · [Shared VRAM](performance/shared-vram.md) · [Graphics submission](performance/multithreading.md#graphics-submission)
+
 On the dedicated gateway (`npm run web:multi` or `SWG_NATIVE_SHARED_GPU=1`), choose the game folder and server, then **Open multiple clients**. The host opens at `/native/multi.html`. A `404` on the [seven host assets](NATIVE-HTTP-API.md#built-in-assets-own) is expected on the ordinary gateway. For a graphics mode mismatch, check the [build and gateway pairing](ARCHITECTURE-64BIT.md#shared-graphics-mode).
 
 **Sign in inside each client.** The clients use the same game folder and server. Each keeps its own temporary settings and registry in memory. Closing, reloading or restarting a client discards its changes. Use the ordinary client for persistent profiles.

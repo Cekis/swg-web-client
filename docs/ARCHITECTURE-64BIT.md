@@ -8,6 +8,8 @@ A browser worker runs the C++ game and draws frames with WebGL 2. A local Node.j
 
 To load a texture, the worker requests a byte range over HTTP. To reach the game server, it opens a WebSocket to the gateway’s UDP relay.
 
+[Thread ownership](performance/multithreading.md#thread-ownership) separates work on the game thread from the archive reader, terrain workers, network worker and audio callback.
+
 ![The page and game worker exchange events and display updates. The page uses HTTP and the worker uses byte ranges and WebSocket with the local gateway. The gateway reads program and game files and connects its relay to login and game servers over UDP.](assets/classic-runtime.svg)
 
 <details>
@@ -67,6 +69,8 @@ Without JavaScript Promise Integration (JSPI), or with `?present=copy`, the page
 Build the separate `native-app-multi/` pair with `npm run build:web -- --shared-gpu`. Start its dedicated gateway with `npm run web:multi`. The gateway accepts `--shared-gpu` or `SWG_NATIVE_SHARED_GPU=1` and requires the default `draw` display. The [shared host](NATIVE-MODULES.md#shared-graphics-host) opens a separate game frame for each client. Boot checks the host, the exact child URL and the compiled `_swg_shared_gpu_abi()` result (`1`) before mounting profiles or calling `callMain()`.
 
 The game workers keep separate WebAssembly memories. The host owns the WebGL 2 context and presents each client’s render target on its own canvas. Eligible static buffers and textures can share storage across planets when their layout and bytes match. Each client keeps its settings in memory and signs in separately. The game folder and server selection apply to every client.
+
+[Multiple clients](MULTI.md) covers setup, controls and session limits. [Shared VRAM](performance/shared-vram.md) covers the storage formats, comparison algorithm and copy-on-write rules.
 
 ### Route map
 
