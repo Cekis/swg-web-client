@@ -449,6 +449,8 @@ test('RT-25-03: flywheel-doctor checkSyntax scans lib/terrain, lib/parity, and p
   );
 
   const root = makeTempDir(t, 'swg-rt2503-');
+  // Match the project's module scope so Node 24 checks .js fixtures as ES modules.
+  writeRel(root, 'package.json', '{"type":"module"}\n');
   writeRel(root, 'tools/ok.mjs', 'export const a = 1;\n');
   writeRel(root, 'lib/ok.js', 'export const b = 2;\n');
   writeRel(root, 'lib/terrain/bad-terrain.js', 'export const broken = (\n');

@@ -39,6 +39,8 @@ function writeRel(root, rel, content) {
 }
 
 function seedValidSyntaxRepo(root, { withRootFiles = true } = {}) {
+  // Match the project's module scope so Node 24 checks .js fixtures as ES modules.
+  writeRel(root, 'package.json', '{"type":"module"}\n');
   writeRel(root, 'tools/ok.mjs', 'export const a = 1;\n');
   writeRel(root, 'lib/ok.js', 'export const b = 2;\n');
   writeRel(root, 'public/native/ok.mjs', 'export const c = 3;\n');

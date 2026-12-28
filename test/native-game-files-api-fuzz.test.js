@@ -608,6 +608,8 @@ test('GET and non-POST methods on /api/game-files return 404', async t => {
       '/api/game-files/status',
     ];
     for (const method of methods) {
+      // Node 24 can send DELETE without implicit chunking. Frame each body explicitly.
+      const body = method === 'GET' || method === 'HEAD' ? undefined : '{"action":"status"}';
       for (const path of paths) {
         const res = await sendHttp({
           port,
@@ -617,8 +619,9 @@ test('GET and non-POST methods on /api/game-files return 404', async t => {
             host,
             origin,
             'content-type': 'application/json',
+            ...(body !== undefined && { 'content-length': Buffer.byteLength(body) }),
           },
-          body: method === 'GET' || method === 'HEAD' ? undefined : '{"action":"status"}',
+          body,
         });
         const label = `${method} ${path}`;
         assert.equal(res.status, 404, `${label}: status`);
