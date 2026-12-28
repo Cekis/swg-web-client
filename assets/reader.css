@@ -838,3 +838,56 @@ html{background:var(--bg)}
 .prose .sharing-note{font-size:.92em;line-height:1.55;margin:1.1em 0 0}
 @media(max-width:680px){.sharing-values{grid-template-columns:1fr}.sharing-values span{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}}
 @media print{.sharing{display:none!important}}
+
+/* GPU storage and pthread counts. The original table and examples remain printable. */
+@media screen { .prose .static-example {display:none!important} }
+@media print { .prose :is(.interactive-hint,.allocation){display:none!important} }
+.prose .allocation{container-type:inline-size;margin:1.2em 0 1.7em;padding:clamp(12px,2.5vw,24px);border:1px solid var(--rule);border-radius:12px;background:linear-gradient(110deg,var(--layer),var(--bg));font-variant-numeric:tabular-nums;line-height:1.4}
+.prose .allocation table{width:100%;min-width:0;margin:0;border:none;table-layout:auto;font-size:16px;line-height:1.25}
+.prose .allocation table :is(td,th){border:0;border-bottom:1px solid var(--line);background:transparent!important;padding:0 3px;vertical-align:middle;white-space:normal}
+.prose .allocation thead th{color:var(--aloof);padding:0 0 12px;font-size:14px;text-align:center}
+.prose .allocation tr :first-child:is(td,th){text-align:left;padding-left:0}
+.prose .allocation tr :last-child:is(td,th){text-align:right;padding-right:0;white-space:nowrap}
+.prose .allocation table tbody th{padding-block:11px;font-weight:570;color:var(--ink)}
+.prose .allocation table tbody td:last-child{color:var(--sea);font-weight:560}
+.prose .allocation small{display:block;font:inherit;font-size:14px;color:var(--aloof);margin-top:3px}
+.prose .allocation td label{display:grid;place-items:center;cursor:pointer;min-height:48px;min-width:40px;border-radius:5px}
+.prose .allocation td label:hover{background:var(--raised)}
+.prose .allocation input{accent-color:var(--gold);cursor:pointer;margin:0;display:block}
+.prose .allocation input[type=checkbox]{width:21px;height:21px}
+.allocation-tools{display:flex;gap:8px;flex-wrap:wrap;padding:18px 0}
+.allocation-tools button{font:inherit;font-size:15px;border:1px solid var(--rule);color:var(--copy);background:var(--layer);border-radius:6px;padding:8px 14px;cursor:pointer;min-height:42px}
+.allocation-tools button:last-child{margin-left:auto}
+.allocation-tools button:is(:hover,:active){border-color:var(--gold);color:var(--gold)}
+.allocation :is(input,button):focus-visible{outline:2px solid var(--sea);outline-offset:4px}
+.allocation-summary{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;border-top:1px solid var(--rule);padding-top:18px}
+.allocation-summary span{display:grid;align-content:space-between;gap:5px;font-size:15px;color:var(--copy)}
+.prose .allocation-summary strong{font:620 clamp(21px,4.4cqi,30px)/1.25 var(--sans,system-ui);color:var(--ink);font-variant-numeric:tabular-nums}
+.prose .allocation-summary span:nth-child(2) strong{color:var(--gold)}
+.prose .allocation-summary span:nth-child(3) strong{color:var(--sea)}
+.prose .allocation p.allocation-note{color:var(--aloof);margin:18px 0 0;line-height:1.5;font-size:15px}
+.allocation-settings{display:grid;grid-template-columns:1fr 1fr;gap:clamp(18px,6cqi,60px);padding-bottom:14px}
+.allocation-settings label{display:flex;justify-content:space-between;align-items:baseline;gap:12px;color:var(--ink);font-size:16px;font-weight:550}
+.allocation-settings output{font-size:21px;line-height:1.25;color:var(--gold)}
+.allocation-settings input{width:100%;min-height:44px}
+@container (max-width:510px){
+  .allocation-settings,.allocation-summary{grid-template-columns:1fr;gap:7px}
+  .allocation-summary span{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .allocation-tools{gap:6px}
+  .allocation-tools button{padding:7px 10px;font-size:14px}
+  .prose .allocation table{font-size:14px}
+  .prose .allocation table td{padding:0}
+  .prose .allocation td label{min-width:36px}
+  .prose .allocation small{font-size:13px}
+}
+@container (max-width:315px){
+  .allocation-tools button{padding-inline:7px}
+  .prose .allocation td label{min-width:31px}
+  .prose .allocation thead th{font-size:13px}
+}
+#overlap-model table{border-collapse:collapse;table-layout:fixed}
+#overlap-model :is(th,td){min-width:0;max-width:none}
+#overlap-model thead th:first-child{width:31%}
+#overlap-model thead th:last-child{width:21%}
+#overlap-model td label{min-width:0}
+@container (max-width:290px){#overlap-model tbody td:last-child{font-size:13px}}

@@ -7,6 +7,133 @@
   }
   const $=s=>document.querySelector(s)
   const $$=s=>Array.from(document.querySelectorAll(s))
+  // Keep the source table and worked totals for print and script-free readers.
+  const metric = (parent, name, key) => {
+    const item=el('span',{},name)
+    const value=el('strong',{'data-metric':key})
+    item.append(value)
+    parent.append(item)
+    return value
+  }
+  const measure=(target,value,unit='')=>{
+    target.textContent=value.toLocaleString('en-US')+unit
+  }
+  const exampleButton=(label,action)=>{
+    const b=el('button',{type:'button'},label)
+    b.addEventListener('click',action)
+    return b
+  }
+  const matrixSource=$('#asset-overlap + p + .scrolltable')
+  if (matrixSource) {
+    const rows=Array.from(matrixSource.querySelectorAll('tbody tr')).slice(0,-1).map(tr=>{
+      const [name,size,users]=Array.from(tr.cells,c=>c.textContent.trim())
+      return {name,size:parseInt(size,10),users:users.split(/,\s*/)}
+    })
+    const clients=['A','B','C']
+    if (rows.length && rows.every(r=>Number.isFinite(r.size)&&r.users.every(c=>clients.includes(c)))) {
+      const box=el('section',{class:'allocation',id:'overlap-model','aria-label':'Shared asset estimates'})
+      const grid=el('table',{'aria-label':'Resources used by each client'})
+      const head=grid.createTHead().insertRow()
+      for (const title of ['Resource',...clients,'Saved']) head.append(el('th',{scope:'col'},title))
+      const body=grid.createTBody()
+      for (const row of rows) {
+        const tr=body.insertRow()
+        const name=el('th',{scope:'row'},row.name)
+        name.append(el('small',{},row.size+' MiB'))
+        tr.append(name)
+        row.fields=clients.map(c=>{
+          const label=el('label')
+          const field=el('input',{type:'checkbox','aria-label':'Client '+c+', '+row.name,autocomplete:'off'})
+          field.defaultChecked=row.users.includes(c)
+          label.append(field)
+          tr.insertCell().append(label)
+          return field
+        })
+        row.amount=tr.insertCell()
+      }
+      const tools=el('div',{class:'allocation-tools'})
+      const summary=el('div',{class:'allocation-summary','aria-live':'polite','aria-atomic':'true'})
+      const logical=metric(summary,'Separate copies','logical')
+      const unique=metric(summary,'Shared pool','unique')
+      const saved=metric(summary,'Storage saved','saved')
+      const legend=el('p',{class:'allocation-note'})
+      const update=()=>{
+        let bytes=0, live=0, refs=0, objects=0
+        for (const {size,fields,amount} of rows) {
+          const n=fields.filter(f=>f.checked).length
+          bytes+=n*size
+          refs+=n
+          if (n) { live+=size; ++objects }
+          measure(amount,Math.max(n-1,0)*size,' MiB')
+        }
+        measure(logical,bytes,' MiB')
+        measure(unique,live,' MiB')
+        measure(saved,bytes-live,' MiB')
+        legend.textContent=refs+(refs===1?' reference':' references')+' · '+objects+
+          (objects===1?' stored object':' stored objects')+' · Estimated GPU storage'
+      }
+      const set=test=>{
+        for (const r of rows) r.fields.forEach((f,i)=>{f.checked=test(f,i)})
+        update()
+      }
+      tools.append(exampleButton('Without B',()=>set((f,i)=>f.defaultChecked&&i!==1)),
+        exampleButton('All shared',()=>set(()=>true)),exampleButton('Reset',()=>set(f=>f.defaultChecked)))
+      box.append(grid,tools,summary,legend)
+      box.addEventListener('change',update)
+      window.addEventListener('pageshow',update)
+      update()
+      const intro=matrixSource.previousElementSibling
+      const example=matrixSource.nextElementSibling
+      if (example?.matches('p')) example.classList.add('static-example')
+      intro.classList.add('static-example')
+      matrixSource.classList.add('static-example')
+      matrixSource.before(el('p',{class:'interactive-hint'},'Each check marks a client using the same asset. The pool keeps one copy until the last client releases it.'),box)
+    }
+  }
+  const games=$('#multiple-games')
+  if (games && $('#archive-reads-and-callbacks')) {
+    const box=el('section',{id:'thread-model',class:'allocation','aria-label':'Default worker counts'})
+    const sliders=el('div',{class:'allocation-settings'})
+    const slider=(id,label,initial,max)=>{
+      const container=el('div')
+      const control=el('label',{for:id},label)
+      const number=el('output',{for:id})
+      control.append(number)
+      const field=el('input',{id,type:'range',min:1,max,step:1,value:initial})
+      container.append(control,field)
+      sliders.append(container)
+      return {field,number}
+    }
+    const modules=slider('game-count','Clients',4,16)
+    const cores=slider('cpu-count','Reported processors',8,64)
+    const summary=el('div',{class:'allocation-summary','aria-live':'polite','aria-atomic':'true'})
+    const prepared=metric(summary,'Prewarmed workers','workers')
+    const unpackers=metric(summary,'Extra unpackers','archive')
+    const terrain=metric(summary,'Terrain threads','terrain')
+    const details=el('p',{class:'allocation-note'})
+    const update=()=>{
+      const n=modules.field.valueAsNumber, cpu=cores.field.valueAsNumber
+      const loaders=cpu>=8?2:cpu>=4?1:0
+      const ground=cpu>=8?3:cpu>=6?2:1
+      measure(modules.number,n)
+      measure(cores.number,cpu)
+      measure(prepared,n*23)
+      measure(unpackers,n*loaders)
+      measure(terrain,n*ground)
+      details.textContent='Initial Wasm memory · '+(n*256).toLocaleString('en-US')+' MiB across '+
+        n+(n===1?' module':' modules')+'. Physical memory use varies.'
+    }
+    box.append(sliders,summary,details)
+    box.addEventListener('input',update)
+    window.addEventListener('pageshow',update)
+    update()
+    const first=games.nextElementSibling, second=first?.nextElementSibling
+    if (first?.matches('p') && second?.matches('p')) {
+      first.classList.add('static-example')
+      second.classList.add('static-example')
+      second.after(el('p',{class:'interactive-hint'},'Each client prepares 23 workers by default. File unpackers and terrain threads use workers from that pool. The browser schedules active threads across the available processors.'),box)
+    }
+  }
   for (const card of $$('.sharing')) {
     const copies=card.querySelector('#copies'), common=card.querySelector('#common')
     const result=(query,text)=>{card.querySelector(query).textContent=text}
