@@ -16,6 +16,19 @@ The [pool counters](../../public/native/shared-gl-pool.mjs#L124-L134) sum the si
 
 **The first upload still happens in each client.** WebGL receives the data [before the tracker examines it](../../public/native/shared-gl.mjs#L427-L436). When the tracker finds a match, the host [redirects the handle and deletes the duplicate](../../public/native/shared-gl.mjs#L217-L227). Both copies can exist briefly. The reading excludes driver overhead, CPU comparison data and transient allocations. It cannot tell you how much memory the device has free.
 
+## Asset overlap
+
+Three clients can share different parts of the same scene. In this example, all three use the wall texture. Only A and B use the same mesh. A and C also have a matching door panel.
+
+| Resource | Size | Clients | Duplicate storage avoided |
+| --- | ---: | --- | ---: |
+| Wall texture | 8 MiB | A, B, C | 16 MiB |
+| Mesh buffer | 3 MiB | A, B | 3 MiB |
+| Door panel | 1 MiB | A, C | 1 MiB |
+| **Total** | **12 MiB** | **7 references** | **20 MiB** |
+
+The seven references account for **32 MiB**. The pool stores **12 MiB**. If B leaves, A keeps the mesh and the two remaining clients still share the wall and panel. The estimate drops to **9 MiB**, even though the pool still holds all three objects.
+
 ## Resource eligibility
 
 | Resource | Sharing rule |

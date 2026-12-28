@@ -24,7 +24,7 @@ The engine sets its own [worker counts](../../native/source/engine/shared/librar
 
 ![Default worker counts for 1–3, 4–5, 6–7 and 8 or more processors. Extra unpackers number 0, 1, 1 and 2. Terrain workers total 1, 1, 2 and 3, including the request thread.](../assets/thread-budget.svg)
 
-With **eight reported processors**, the loader can unpack one file while two helpers unpack others. Terrain generation has a request thread and two helpers. If the loader cannot install or the scene needs no new ground, those counts no longer describe the work in progress.
+With **eight reported processors**, the loader can unpack one file while two helpers unpack others. Terrain generation has a request thread and two helpers. These counts describe available workers. They can sit idle when the scene needs no new files or ground.
 
 <details>
 <summary>Build flags and engine settings</summary>
@@ -40,6 +40,14 @@ The game and default pthread stacks are 1 MiB each. [Heap growth and stack sizes
 
 </details>
 
+### Multiple games
+
+Each module sizes its own worker pool. Four games with the default build prepare **92 pthread workers** across the page. Those workers can take different jobs during play.
+
+With eight reported processors and the default settings, four games can use **eight extra unpackers** and **twelve terrain threads**. Those jobs use the pools above. Adding them to 92 would count the same workers twice. The browser schedules runnable threads across the available processors.
+
+Two clients can share a [texture](shared-vram.md#asset-overlap) while each does its own file lookup and decompression. A background client can keep the CPU busy even when the [host shows one client drawing](../MULTI.md#activity-counters).
+
 ## Archive reads and callbacks
 
 One [archive reader](../../native/platform/engine/shared/library/sharedFile/src/linux/OsFile.cpp#L612-L626) can service six requests because it handles response events as they arrive. It copies each piece into the waiting caller’s memory. A request slot is independent of the number of threads decompressing files.
@@ -47,6 +55,12 @@ One [archive reader](../../native/platform/engine/shared/library/sharedFile/src/
 [Read-ahead](../../native/platform/engine/shared/library/sharedFile/src/linux/OsFile.cpp#L826-L847) has a queue of 256 jobs and up to four helpers. When [`readPastQueue`](../../native/source/engine/shared/library/sharedFile/src/shared/FileStreamer.cpp#L157-L158) is enabled and [play begins](../../native/platform/engine/shared/library/sharedFile/src/linux/OsFile.cpp#L1199-L1205), at most three helpers can take speculative work. That leaves capacity for a file the game already needs.
 
 In each [game update](../../native/source/engine/client/library/clientGame/src/shared/core/Game.cpp#L1210-L1217), the client requests model detail levels before processing loader callbacks. A burst of completions can therefore cost time on the game thread even after the last read finishes. [Callback budgets](world-streaming.md#loader-callbacks) control how much of that work the game accepts in one frame.
+
+### Terrain insertion
+
+Workers [reserve a position](../../native/source/engine/client/library/clientTerrain/src/shared/appearance/ClientProceduralTerrainAppearance_LevelOfDetail.cpp#L1251-L1367) in the request queue before they start building a tile. Finishing early preserves that position. If tile 2 finishes before tile 1, the game thread must still wait for tile 1.
+
+The [insertion budget](world-streaming.md#terrain-tiles) applies after generation. During play the game checks its 1 ms target between groups of tiles that share a parent. More terrain threads can reduce generation time. They leave the insertion budget unchanged.
 
 ## Graphics submission
 

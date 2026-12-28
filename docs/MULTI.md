@@ -49,7 +49,16 @@ Background games still process network traffic, world updates and pending upload
 
 A pair of characters near the same buildings can reuse many static textures and mesh buffers. Characters on different planets can also share an asset. The [shared VRAM counter](performance/shared-vram.md#shared-memory-counter) depends on which matching objects the clients hold **at the same time**.
 
-For a useful comparison, let the first scene finish loading, then open a second client nearby. Switch back after loading. Note the shared estimate, the number of clients drawing and each client's resolution. Move one character elsewhere and repeat. Closing a client releases its references, so the shared estimate can fall even when another character stays in place.
+For a comparison, keep the resolution fixed. Wait for the scene to finish loading after each change.
+
+| Session state | Expected reading |
+| --- | --- |
+| One client | Zero duplicate storage avoided. The pool can already contain assets. |
+| Second client nearby | Matching uploads raise the estimate. Each client still has a separate color and depth target. |
+| One character travels | The estimate changes as assets enter and leave memory. Both clients may still need the same textures. |
+| One client remains | After cleanup the estimate returns to zero. The remaining client can keep every object it needs. |
+
+[Asset overlap](performance/shared-vram.md#asset-overlap) shows how to calculate the counter for several clients. [Worker counts](performance/multithreading.md#multiple-games) explain why CPU use can rise even when most clients have stopped drawing.
 
 ## Connection and display errors
 

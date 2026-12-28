@@ -2,7 +2,7 @@
 
 The Web Client runs the desktop game loop on an Emscripten pthread. The page can receive input while the worker loads assets or draws a frame, but the game acts on a click only when it next processes input.
 
-[Startup sequence](#startup-sequence) · [Thread waits](#thread-waits) · [Windows and Wasm64 data types](#windows-and-wasm64-data-types) · [Runtime diagnostics](#runtime-diagnostics)
+[Startup sequence](#startup-sequence) · [Thread waits](#thread-waits) · [Data types](#windows-and-wasm64-data-types) · [Memory layout](#memory-layout) · [Runtime diagnostics](#runtime-diagnostics)
 
 ## Startup sequence
 
@@ -71,6 +71,33 @@ The Windows x64 data model is LLP64. Wasm64 uses LP64. The [Win32 type definitio
 The [Web Client build](../../native/build-web.sh#L55-L88) uses Emscripten 7.0.5. The [source overlay](../../native/overlay.sh) applies `platform` and then `patches` over `native/source`. For example, the [browser OS adapter](../../native/platform/engine/shared/library/sharedFoundation/src/linux/Os.cpp) runs the Windows message pump against the replacement API. The [freeze step](../../native/freeze64.sh) copies overrides, STLport headers and compiler flags. Base files remain linked to the checkout and can still change during compilation.
 
 The [compiler flags](../../native/flags.sh) retain GNU C++14, delayed template parsing and Microsoft extensions. Engine compilation includes `-fwasm-exceptions`, `-msimd128`, `-pthread` and `-sMEMORY64=1`.
+
+</details>
+
+## Memory layout
+
+A keyboard format descriptor contains a pointer. A server message contains the value of a field. The two layouts have different rules.
+
+### Keyboard state
+
+The [keyboard format](../../native/platform/engine/client/library/clientDirectInput/src/linux/dinput_web.cpp#L169-L177) describes **256 keys**. Each key has a one-byte state and a separate 24-byte description. The game reads 256 bytes of state from a device configured with 6,144 bytes of key descriptions.
+
+![The 32-byte keyboard format contains five four-byte fields, four bytes of padding and an eight-byte pointer to the key descriptions. Each 24-byte description includes an eight-byte pointer, three four-byte fields and four bytes of padding.](../assets/input-layout.svg)
+
+In [`DIDATAFORMAT`](../../native/platform/external/3rd/library/directx9/include/dinput.h#L285-L300), the first five fields occupy bytes 0–19. The pointer begins at byte 24 to preserve eight-byte alignment. [`SetDataFormat`](../../native/platform/engine/client/library/clientDirectInput/src/linux/dinput_web.cpp#L1010-L1015) checks both structure sizes before reading the array. A stale size can prevent keyboard setup even when the browser delivers every key event.
+
+### Serialized fields
+
+The [server process ID](../../native/source/engine/client/library/clientGame/src/shared/object/ClientObject.h#L292) uses an eight-byte `unsigned long` in Wasm64. Its field in a game message remains **four bytes**. The value `0xA1B2C3D4` occupies bytes `D4 C3 B2 A1`. Reading eight bytes would also consume four bytes of the next field.
+
+The [writer](../../native/patches/external/ours/library/archive/src/shared/Archive.h#L257-L279) stores the low 32 bits. The [reader](../../native/patches/external/ours/library/archive/src/shared/Archive.h#L35-L61) reads four bytes into a temporary of the correct signedness. For example, `FF FF FF FF` becomes **−1** for a signed field and **4,294,967,295** for an unsigned field.
+
+<details>
+<summary>Layout and compatibility tests</summary>
+
+- The [DirectInput test](../../native/platform/engine/client/library/clientDirectInput/test/dinput_test.cpp#L124-L139) configures the keyboard and mouse and checks acquisition as focus changes.
+- The [player object test](../../native/app/tests/playerobject_baseline_test.cpp#L181-L193) packs the same process ID as `unsigned long` and `uint32` and compares the bytes.
+- In the [text filter](../../native/patches/engine/shared/library/sharedGame/src/shared/core/TextManager.cpp#L319-L343), the index for a missing word occupies 32 bits. The code narrows the library’s 64-bit `npos` to that width before comparing. The [regression test](../../native/app/tests/textmanager_npos_test.cpp#L14-L31) covers empty strings, spacing and multiline text.
 
 </details>
 
