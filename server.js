@@ -1,6 +1,8 @@
 import manifest from './package.json' with { type: 'json' };
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { modelIds } from './lib/splash-models.js';
+import { paintings, paintingPath, surveyScanners } from './public/paintings.js';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { clientTarget } from './lib/deployment.js';
@@ -33,6 +35,7 @@ const POST_ROUTES = new Set([
 const SIGN_IN_WAIT_MS = 300000;
 const utf8Fatal = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
+const modelRoutes = new Map(modelIds.map(id => ['/fighters/' + id + '.png', id]));
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css']],
@@ -72,6 +75,17 @@ const files = new Map([
   ['/three.core.js', ['../node_modules/three/build/three.core.js', 'text/javascript']],
   ['/mark.svg', ['mark.svg', 'image/svg+xml']],
   ['/spaceport.png', ['spaceport.png', 'image/png']],
+  ['/tatooine-sky.png', ['tatooine-sky.png', 'image/png']],
+  ['/tatooine.js', ['tatooine.js', 'text/javascript']],
+  ['/paintings.js', ['paintings.js', 'text/javascript']],
+  ...Object.keys(surveyScanners).map(id=>['/splashes/'+id+'.png', ['splashes/'+id+'.png','image/png']]),
+  ['/splashes/orbit.jpg', ['splashes/orbit.jpg', 'image/jpeg']],
+  ['/splash-scenery.js', ['splash-scenery.js', 'text/javascript']],
+  ['/splash-landmarks.js', ['splash-landmarks.js', 'text/javascript']],
+  ['/splash-motion.js', ['splash-motion.js', 'text/javascript']],
+  ['/splash.js', ['splash.js', 'text/javascript']],
+  ...Object.keys(paintings).filter(key => paintingPath(key).endsWith('.jpg')).map(key =>
+    ['/' + paintingPath(key), [paintingPath(key), 'image/jpeg']]),
   ['/parity-character.js', ['parity-character.js', 'text/javascript']],
   ['/parity-combat.js', ['parity-combat.js', 'text/javascript']],
   ['/parity-economy.js', ['parity-economy.js', 'text/javascript']],
@@ -593,6 +607,13 @@ export function gateway(defaults = { host: '', port: '' }, game = new GameFiles(
     try {
       if (nativeRoute && await nativeRoute(req, res, controller.signal)) return;
       applyBaselineHeaders();
+      if (req.method === 'GET' && modelRoutes.has(req.url)) {
+        const image = await game.assets?.fighter?.(modelRoutes.get(req.url));
+        if (res.destroyed || res.headersSent || res.writableEnded) return;
+        if (!image) return json(404, { error: 'missing' });
+        res.writeHead(200, { 'Content-Type': image.type, 'Content-Length': image.bytes.byteLength });
+        return res.end(image.bytes);
+      }
       const staticEntry = req.method === 'GET' ? files.get(req.url) : undefined;
       if (staticEntry) {
         const [file, type] = staticEntry;

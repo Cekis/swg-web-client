@@ -151,13 +151,25 @@
 /* Keep the viewport fixed when chat or the on-screen keyboard opens. */
 body:has(#world:not([hidden])) { overflow: hidden; background: #10171d }
 body:has(#world:not([hidden])) > :is(header, footer),
-body:has(#world:not([hidden]))::before, body:has(#world:not([hidden]))::after { display: none }
+body:has(#world:not([hidden],[data-painting="tatooine"])) #tatooine, body:has(#world:not([hidden]))::after { display: none }
 body:has(#world:not([hidden])) main { padding: 0; display: block }
 #world { --edge: clamp(15px, 2.4vw, 38px); position: fixed; inset: 0; width: 100%; isolation: isolate; pointer-events: none }
 #world :is(button,input,select,textarea,.comms,#stage,.parity-shell) { pointer-events: auto }
 /* Keep HUD contrast local. A full-screen gradient alters game lighting. */
 #stage, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100% }
 #stage { z-index: -1; background: #10171d }
+#world[data-painting="tatooine"] #stage { visibility: hidden }
+body:has(#world[data-painting="tatooine"]) #tatooine { height: 100% }
+#entry-art, #entry-art > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 62% 50% }
+#entry-art { z-index: -1; pointer-events: none }
+/* Keep the entire Destroyer and both opposing frigates in frame. */
+#world:is([data-painting="star-destroyer"],[data-painting="space-gcw"],[data-painting="corvette"]) #entry-art { background: #03060b }
+#world:is([data-painting="star-destroyer"],[data-painting="space-gcw"],[data-painting="corvette"]) #entry-art > * { object-fit: contain; object-position: center }
+#entry-art::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(#040912aa, transparent 30%, transparent 72%, #04091288);
+}
+#world[data-painting] #reticle { display: none }
 #stage canvas { display: block; cursor: grab; touch-action: none; outline: none }
 #stage canvas:active { cursor: grabbing }
 #stage canvas[data-look] { cursor: crosshair }

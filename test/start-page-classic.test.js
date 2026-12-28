@@ -11,5 +11,7 @@ test('the start page, its style and its script hold one game folder selector', (
 });
 
 test('the start page keeps its background picture', () => {
-  assert.match(read('public/style.css'), /body::before\s*\{[^}]*url\(\/spaceport\.png\) 65% 40% \/ cover no-repeat/);
+  assert.match(read('public/index.html'), /<img id="tatooine-still" src="\/spaceport\.png"/);
+  const css = read('public/style.css');
+  assert.match(css, /#tatooine > \*[^{}]*\{[^}]*object-fit: cover;[^}]*object-position: 65% 40%/);
 });

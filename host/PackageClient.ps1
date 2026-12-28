@@ -128,6 +128,15 @@ foreach ($folder in 'lib','lib/parity','lib/terrain','public','public/native') {
         }
     }
 }
+# Package only the named illustrations, never local game renders or gallery exports.
+Assert-ConfinedPath $root (Join-Path $root 'public/paintings.js') 'public/paintings.js' | Out-Null
+$paintings = @(& $node --input-type=module -e "import {pathToFileURL} from 'node:url'; import path from 'node:path'; const {paintings,paintingPath,surveyScanners}=await import(pathToFileURL(path.join(process.argv[1],'public','paintings.js')).href); for (const key of Object.keys(paintings)) if (key!=='tatooine') console.log(paintingPath(key)); for (const id of Object.keys(surveyScanners)) console.log('splashes/'+id+'.png'); console.log('splashes/orbit.jpg');" -- $root)
+if ($LASTEXITCODE -ne 0 -or !$paintings.Count) { throw 'Unable to read the splash artwork list.' }
+foreach ($painting in $paintings) {
+    if ($painting -cnotmatch '\Asplashes/[a-z0-9_-]+\.(?:jpg|png)\z') { throw 'Invalid splash artwork path.' }
+    $name = "public/$painting"
+    $files[$name] = Assert-ConfinedPath $root (Join-Path $root $name) $name
+}
 if ($PSBoundParameters.ContainsKey('NativeAppDir')) {
     if ([string]::IsNullOrWhiteSpace($NativeAppDir) -or -not (Test-Path -LiteralPath $NativeAppDir -PathType Container)) {
         throw "Missing NativeAppDir directory: $NativeAppDir"

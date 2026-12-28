@@ -1,6 +1,7 @@
 import { inventoryPanel } from './inventory.js';
 import { panels } from './panels.js';
 import { viewport } from './viewport.js';
+import { loadingArt } from './splash.js';
 import { placementPanel } from './placement.js';
 import { mountLiveParityOverlay } from './parity-mount.js';
 import { mountWorldEnvPanel } from './parity-world-env.js';
@@ -162,6 +163,7 @@ export async function enterWorld({ character, galaxy, preview, username, target,
   const firstName = player => (typeof player === 'string' ? player : '').split(/\s+/)[0] || '';
   $('roster').hidden = true;
   $('world').hidden = false;
+  const showArrival = loadingArt($('world'), $('entry-art'), signal);
   const windows = panels({ signal, preview, action, pause: () => view.pause() });
   const view = viewport({ signal, preview, action: preview ? undefined : action, interact: windows.start, bubbles: windows.bubbles, errors });
   const placement = placementPanel({ signal, action, notice: text => line({ kind:'system', from:'Structure', text }) });
@@ -239,6 +241,7 @@ export async function enterWorld({ character, galaxy, preview, username, target,
     phase = event.phase;
     if (phase !== 'ready') { windows.reset(); inventory.reset(); placement.close(false); }
     view.phase(phase);
+    showArrival(event);
     $('phase').textContent = preview ? 'Offline preview' : Object.hasOwn(phases, phase) ? phases[phase] : '';
     $('phase').classList.toggle('online', phase === 'ready' && !preview);
     if (typeof event.scene === 'string' && event.scene) {

@@ -12,9 +12,14 @@
   <link rel="stylesheet" href="/interactions.css">
   <link rel="stylesheet" href="/panels.css">
   <link rel="stylesheet" href="/inventory.css">
+  <script type="module" src="/tatooine.js"></script>
   <script type="module" src="/client.js"></script>
 </head>
 <body>
+  <div id="tatooine" aria-hidden="true">
+    <img id="tatooine-still" src="/spaceport.png" alt="">
+    <canvas id="tatooine-flight" width="1672" height="941" data-plate="/tatooine-sky.png" hidden></canvas>
+  </div>
   <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
     <symbol id="drive-icon" viewBox="0 0 24 24"><path d="M3 14l2-9h14l2 9"/><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.5m3 0h.5"/></symbol>
     <symbol id="up-icon" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
@@ -157,6 +162,7 @@
 
     <section id="world" aria-labelledby="player" hidden>
       <div id="stage"></div>
+      <div id="entry-art" aria-hidden="true" hidden></div>
       <div id="nameplates" aria-hidden="true"></div>
       <div id="reticle" aria-hidden="true"></div>
       <div id="scene-notice" role="status">Connecting to the scene…</div>
@@ -349,7 +355,7 @@
 
   <footer>
     <button class="link" id="about"><svg><use href="#info"/></svg>About this client</button>
-    <div class="location"><svg><use href="#planet"/></svg>Tatooine <span>Outer Rim</span></div>
+    <div class="location"><svg><use href="#planet"/></svg><strong id="art-title">Tatooine</strong><span id="art-region">Outer Rim</span></div>
   </footer>
 
   <dialog id="folder-dialog" aria-labelledby="folder-title">

@@ -19,14 +19,23 @@ body {
   position: relative;
   isolation: isolate;
 }
-body::before, body::after {
+#tatooine, body::after {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
 }
-body::before { background: url(/spaceport.png) 65% 40% / cover no-repeat }
+#tatooine > *, .login-slide > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 65% 40%;
+}
+.login-slide > * { object-position: inherit }
+@media (prefers-reduced-motion: reduce) { #tatooine-flight { display: none } }
 body::after {
   background:
     linear-gradient(90deg, #050d18be, #050d18c4 max(35%, 415px), transparent max(52%, 535px)),
@@ -154,6 +163,7 @@ footer { padding-top: 0; padding-bottom: clamp(18px, 3.2vh, 38px) }
 #about:hover { color: white }
 #about svg { width: 17px }
 .location { gap: 15px; font-size: 12px; letter-spacing: .2em; text-shadow: 0 1px 5px #000 }
+.location strong { font-weight: inherit }
 .location svg { color: var(--gold); width: 23px; height: 23px }
 .location span { color: #d5d8d8; font-weight: 500 }
 .eyebrow { color: var(--gold); font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere }
@@ -217,7 +227,7 @@ dt { color: #9eb1c5 }
 dd { margin: 0; text-align: right; color: #eef3f5; overflow-wrap: anywhere }
 #status:empty { display: none }
 @media (min-width: 800px) and (max-aspect-ratio: 5/4) {
-  body::before { background-position: 81% center }
+  #tatooine > * { object-position: 81% center }
   body::after { background: linear-gradient(90deg, #050e19e6, #050e19cc 42%, transparent 62%), linear-gradient(0deg, #030b14df, transparent 25%) }
 }
 @media (max-width: 900px) {
@@ -232,7 +242,8 @@ dd { margin: 0; text-align: right; color: #eef3f5; overflow-wrap: anywhere }
   #summary { margin-block: 7px 19px }
 }
 @media (max-width: 680px), (max-aspect-ratio: 4/5) {
-  body::before { background-size: auto max(47svh, 76vw); background-position: 87% top }
+  #tatooine { height: max(47svh, 76vw) }
+  #tatooine > * { object-position: 87% top }
   body::after, body:has(#roster:not([hidden]))::after {
     background: linear-gradient(180deg, #080f1759, transparent 14%, transparent 22%, #080f17c9 37%, #080f17 47%);
   }
@@ -279,7 +290,8 @@ dd { margin: 0; text-align: right; color: #eef3f5; overflow-wrap: anywhere }
   h1 { margin-bottom: 18px }
 }
 @media (max-height: 580px) and (orientation: landscape) and (max-width: 900px) {
-  body::before { background-size: cover; background-position: 70% 40% }
+  #tatooine { height: 100% }
+  #tatooine > * { object-position: 70% 40% }
   body::after { background: linear-gradient(90deg, #050d18df, #050d18b8 49%, transparent 76%) }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1,4 +1,5 @@
 import { enterWorld } from './world.js';
+import { signInArt } from './splash.js';
 import { validHost, validHostName, validPort, validServerName } from './endpoint.js';
 
 const $ = id => document.getElementById(id);
@@ -275,6 +276,7 @@ if (typeof document.addEventListener === 'function') {
 }
 
 let filesReady = false;
+signInArt(login, $('world'), $('tatooine'), () => filesReady);
 let nativeStops = false;   // a file is missing without which the native client stops; the browser client may still work
 let selectingFolder = false;
 

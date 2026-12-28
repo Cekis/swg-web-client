@@ -16,6 +16,8 @@ Leave the terminal open. In Chrome or Edge, open the address beside **SWG Web Cl
 
 On your first visit, [choose an installation](#game-files) to reveal the account fields. If the page says **Game files ready**, check the folder path and [sign in](#server-and-sign-in).
 
+The sign-in page shuffles its artwork and crossfades every 30 seconds while visible. Set your device to reduce motion to keep one still image. Scenes that need models from your installation join the rotation once game files are ready. During world entry the browser shows artwork for your destination when available.
+
 ## Game files
 
 Update SWG with your server’s launcher, then close it. Keep different patch sets in separate folders.
