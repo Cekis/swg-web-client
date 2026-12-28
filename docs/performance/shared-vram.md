@@ -29,6 +29,8 @@ Three clients can share different parts of the same scene. In this example, all 
 
 The seven references account for **32 MiB**. The pool stores **12 MiB**. If B leaves, A keeps the mesh and the two remaining clients still share the wall and panel. The estimate drops to **9 MiB**, even though the pool still holds all three objects.
 
+In the [four-view recording](cpu-and-memory.md#shared-graphics-data), duplicate data accounted for **74.85%** of the pool’s reference bytes in one city and **35.51%** across four planets. The driver reports total graphics memory separately.
+
 ## Resource eligibility
 
 | Resource | Sharing rule |

@@ -27,6 +27,8 @@ Check the required patch set before [switching servers](PLAYING.md#server-select
 
 ## Engine performance
 
+[4K performance on Tatooine](performance/4k-performance.md) includes the full route, running frame times and stationary views. For several characters in one tab, see [frame rates by character count](performance/multi-performance.md) and [CPU, RAM and graphics memory](performance/cpu-and-memory.md).
+
 [Compare the Windows client with the Web Client](performance/desktop-and-web.md) or [look up a specific change](performance/changes.md). The [performance guide](performance/README.md) explains how the browser handles each part of a frame.
 
 [Multithreading](performance/multithreading.md) covers worker counts and queues. [Shared VRAM](performance/shared-vram.md) explains which assets several clients can reuse and how the host estimates memory savings.

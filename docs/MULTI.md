@@ -45,6 +45,8 @@ The [host samples activity](../public/native/multi-host.mjs#L236-L270) once a se
 
 Background games still process network traffic, world updates and pending uploads while the browser permits it. Each has [its own workers and memory](performance/multithreading.md#thread-ownership). A quiet drawing counter says nothing about CPU use.
 
+The [1080p measurements](performance/multi-performance.md) separate the selected game’s frame rate from the total across the tab. [CPU and memory use](performance/cpu-and-memory.md) includes the background clients.
+
 ## Shared VRAM
 
 A pair of characters near the same buildings can reuse many static textures and mesh buffers. Characters on different planets can also share an asset. The [shared VRAM counter](performance/shared-vram.md#shared-memory-counter) depends on which matching objects the clients hold **at the same time**.

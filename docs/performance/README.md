@@ -4,6 +4,17 @@ At 60 FPS, the client has about 16.67 ms to process input, update the world and 
 
 [Compare the Windows and browser clients](desktop-and-web.md) or [look up changes by subsystem](changes.md).
 
+## Performance results
+
+| Recording | Measurements |
+| --- | --- |
+| [4K on Tatooine](4k-performance.md) | 49,355 frame intervals, with separate results for standing, turning and running. |
+| [Multiple clients at 1080p](multi-performance.md) | Frame rate by character count, frames within budget and the difference between one view and all views drawing. |
+| [CPU and memory](cpu-and-memory.md) | Worker activity, system RAM, graphics memory and shared assets in one city and across planets. |
+| [4K with a 60 FPS limit](measurements.md#4k-recording-on-tatooine) | An eight-second input sample with a 51 ms hitch. |
+
+The 4K and 1080p recordings used different builds and scenes. The two 4K recordings also used different frame limits.
+
 ## Subsystems
 
 | Chapter | What to look for |
@@ -17,7 +28,7 @@ At 60 FPS, the client has about 16.67 ms to process input, update the world and 
 | [Shared VRAM](shared-vram.md) | How several clients reuse a texture or mesh and what happens when one edits it. |
 | [Frame pacing](frame-pacing.md) | The time spent presenting the image counts toward the frame limit. |
 | [Network and audio](network-and-audio.md) | Packet delivery, game updates and audio playback run on separate schedules. |
-| [Measurements](measurements.md) | A 51 ms interval in the Tatooine recording shows why an average of 58.8 FPS can still feel uneven. |
+| [Frame timing analysis](measurements.md) | Engine counters, percentiles and how to record frame intervals. |
 
 ## Performance comparisons
 
@@ -50,4 +61,4 @@ A 3840 × 2160 image at four bytes per pixel occupies **31.64 MiB**. Reading bac
 
 ---
 
-[← Support](../PARITY.md) · [Contents](../README.md) · [Native and web →](desktop-and-web.md)
+[← Support](../PARITY.md) · [Contents](../README.md) · [4K performance →](4k-performance.md)

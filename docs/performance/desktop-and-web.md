@@ -85,7 +85,7 @@ Compare algorithms **within a target**. The host and Memory64 builds use differe
 
 ## Benchmark setup
 
-The [4K recordings](measurements.md) cover only the Web Client. To compare the clients, run both on the same machine with the same patched assets, character and view.
+The [uncapped 4K route](4k-performance.md) and [60 FPS sample](measurements.md) cover only the Web Client. To compare the clients, run both on the same machine with the same patched assets, character and view.
 
 1. **Match the picture.** Check the actual render resolution, display refresh rate, frame limit, detail settings and shadows. Keep the scene, camera path and time of day as close as possible.
 2. **Match the timing points.** Measure the time between successive starts of presentation. The Web Client [records that interval](../../native/graphics/webgl/draw/PerfBlock.inc#L63-L71) inside the [WebGL presentation code](../../native/graphics/webgl/draw/State.inc#L371-L401). On the desktop, take timestamps at entry to `Direct3d9Namespace::present`. Timing a single call measures only the work and waiting inside it.
@@ -96,4 +96,4 @@ If the pause disappears on the second turn, investigate [first-use work](renderi
 
 ---
 
-[← Field guide](../README.md) · [Performance](README.md) · [Runtime →](runtime.md)
+[← CPU and memory](cpu-and-memory.md) · [Performance](README.md) · [Runtime →](runtime.md)

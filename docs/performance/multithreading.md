@@ -48,6 +48,8 @@ With eight reported processors and the default settings, four games can use **ei
 
 Two clients can share a [texture](shared-vram.md#asset-overlap) while each does its own file lookup and decompression. A background client can keep the CPU busy even when the [host shows one client drawing](../MULTI.md#activity-counters).
 
+The [20-character measurement](cpu-and-memory.md#worker-threads) found 460 dedicated workers. The browser and gateway used 6.06 logical cores in total at the median.
+
 ## Archive reads and callbacks
 
 One [archive reader](../../native/platform/engine/shared/library/sharedFile/src/linux/OsFile.cpp#L612-L626) can service six requests because it handles response events as they arrive. It copies each piece into the waiting caller’s memory. A request slot is independent of the number of threads decompressing files.

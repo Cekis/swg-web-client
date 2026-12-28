@@ -1,14 +1,14 @@
 # Frame timing analysis
 
-The Web Client averaged **58.8 FPS** during an eight-second walk on Tatooine at 4K. The median frame interval was 16.7 ms, close to the 60 Hz target. The longest gap lasted **51 ms**, more than three refresh periods.
+With a 60 FPS limit and <kbd>W</kbd> held for eight seconds on Tatooine at 4K, the Web Client averaged **58.8 FPS**. The median frame interval was 16.7 ms, close to the 60 Hz target. The longest gap lasted **51 ms**, more than three refresh periods.
 
-[4K recording](#4k-recording-on-tatooine) · [Timing counters](#frame-timing-counters) · [Session recording](#session-recording)
+[Uncapped 4K route](4k-performance.md) · [60 FPS recording](#4k-recording-on-tatooine) · [Timing counters](#frame-timing-counters) · [Session recording](#session-recording)
 
 ## 4K recording on Tatooine
 
 ![In eight seconds on Tatooine, 470 engine frames had a median interval of 16.7 ms. Two intervals exceeded 33.4 ms.](../assets/frame-intervals.svg)
 
-Of the 470 intervals recorded while moving forward, two exceeded 33.4 ms. The 51 ms gap came about a second into the walk and a 34 ms gap followed just after the three-second mark.
+Of the 470 intervals recorded while holding <kbd>W</kbd>, two exceeded 33.4 ms. The 51 ms gap came about one second into the sample. A 34 ms gap followed just after the three-second mark.
 
 Each dot measures the time between [successive starts of presentation](../../native/graphics/webgl/draw/PerfBlock.inc#L63-L71) in the engine. The lines mark one and two refresh periods at 60 Hz, or 16.67 and 33.33 ms. Measuring when a pixel reached the monitor or a keypress became visible takes a separate test.
 
@@ -42,6 +42,8 @@ The route check failed, so the three samples may cover different scenery. The re
 </details>
 
 ## Frame timing counters
+
+The [multiple-client recording](multi-performance.md#presentation-timing) separates time inside the presentation call from the gap before the next one. At eight characters, the gap alone exceeded 16.67 ms in 692 of the 700 late frames in the plaza view.
 
 Find the pause in the [engine intervals](frame-pacing.md#timing-counters), then use the other counters from that time window to narrow down its cause.
 
